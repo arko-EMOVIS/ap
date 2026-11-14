@@ -29,7 +29,7 @@ November 13, 2026.
 
 | # | Input | Received |
 |---|---|---|
-| 1 | Tracker copy | Yes: `1391 - Emovis US, Inc\Accounts Payable\2026 Accounts Payable.xlsx` (not in `Reference\`) |
+| 1 | Tracker copy | Yes: `1391 - Emovis US, Inc\Accounts Payable\2026 Accounts Payable.xlsx`, plus the Beta tracker made from it (see below) |
 | 2 | SAP exports | No. Goes in `Automation\SAP Exports` (not created yet) |
 | 3 | Sample emails | No. Goes in `Automation\00 Inbox` (not created yet) |
 | 4 | AP folder copies | Yes: all four companies, three folders each, 1,576 files |
@@ -82,7 +82,29 @@ OK): robocopy recreated every folder empty, then copied only the files
 whose name matches a tracker File Name, then the tracker. 1,576 copied,
 109 tracker rows had no file on disk.
 
-## Tracker profile (sandbox copy; column names only)
+## Beta tracker (the file the program reads)
+
+`1391 - Emovis US, Inc\Accounts Payable\2026 Accounts Payable Beta.xlsx`,
+made November 13, 2026 from the sandbox tracker copy, which is left
+untouched beside it. Changed through Excel itself (COM), never openpyxl,
+so the slicer, 3 slicer caches and 2 pivots survived (checked).
+
+- 37 columns, A–AK: … PR/PO, GR, **GR Variance** (P), Follow-Up Date …
+  Payment Date, Paid By, **Reviewed By** (AE), **SAP Doc #** (AF),
+  **SAP Payment #** (AG), Age, Aging Range, Status, File Name (AH–AK).
+  Column M is **Requestor**.
+- Reviewed By = Legacy on all 1,643 rows (§3.2), dropdown = the Recorder
+  names plus Legacy. GR Variance: format `#,##0.00;(#,##0.00)`, light gray
+  fill when filled.
+- Status uses the §3.3 formula: Paid 1,470, Pending 105, Recorded 38,
+  Ready 30. Before: Recorded 1,505, Pending 107, Ready to Record 31. The
+  difference is 3 rows that have a Date Recorded and now count as
+  Recorded.
+- The agent columns (Agent Notes … Last Agent Check) were not added; in
+  the Local Phase they live on the review spreadsheet (§3.2).
+- A filter that was active in the copy was cleared before the changes.
+
+## Tracker profile (original sandbox copy; column names only)
 
 - Sheets: *AP Invoices* (table `APInvoices`, header in row 2, title in
   row 1, 1,643 data rows), *Zach Invoices & POs* (pivot), *AWS PO Tracker*
@@ -119,13 +141,11 @@ with what was decided.
 - Sandbox layout is `<company>\Accounts Payable\<three folders>`, one level
   deeper than §6.2, mirroring the live folders, and the tracker copy sits
   in 1391's `Accounts Payable`. Decided: keep it (Decisions 2).
-- **The §3 tracker changes have not been made.** No GR Variance, Reviewed
-  By, SAP Doc # or SAP Payment #; the table still ends at AG with the
-  formulas in AD–AG. Status values are Pending / Ready to Record /
-  Recorded / N/A (no Review, Ready, Paid). The program must read columns
-  by header name. *Not decided: question 1.*
-- Column M's header is a person's name. It should be Requestor
-  (Decisions 3); the header is not fixed yet (question 2).
+- **The §3 tracker changes are not in the live tracker.** They are in the
+  Beta tracker in the sandbox (Decisions 7). The program must still read
+  columns by header name, because the live tracker differs.
+- Column M's header was a person's name in the copy. Arko fixed the live
+  tracker; the Beta tracker says Requestor (Decisions 3).
 - Tracker has 1,643 rows (plan: 1,561); open now: 107 Pending, 31 Ready to
   Record (plan: 86 Pending).
 - About 51 rows carry several POs in PR/PO (plan: 11), written three ways:
@@ -154,8 +174,13 @@ with what was decided.
   `Vendor\YYYY\MM YYYY` (confirmed, Decisions 4); 46 files sit in
   `Vendor\MM YYYY` or `Vendor\YYYY` or directly under the vendor.
 - In 1391, 21 vendor folders (43 files) sit inside the *ISR Recruitment
-  Limited* vendor folder; each also exists at the top level. Looks like
-  an accidental drag in the live folder. *Not decided: question 3.*
+  Limited* vendor folder, in the sandbox and in the live folder. Arko: a
+  mistake. Investigated November 13, 2026 (live: listing only): all 21
+  were created together on October 22, 2026 at 14:38; every one of the 43
+  files has a same-named, same-size file at the same place under the
+  top-level vendor folder (sandbox copies are byte-identical); no file
+  exists only in the nested folders; ISR's own `2026` folder holds 1 file
+  and is not part of the mistake. Nothing deleted: *question 1.*
 - For 386 of 1,417 paid files the vendor in the file name differs from the
   vendor folder name, so the vendor folder directory (§12.1 #6) is needed,
   not a name match.
@@ -211,14 +236,16 @@ Answers from Arko to questions raised during the build, with the date.
    hand during the test phase; scheduling is revisited later. Wherever
    the plan (§6.1, §8) and `HANDOFF.md` say "Cowork", read "a local
    Claude Code session".
+7. (Nov 13, 2026) The §3 tracker changes go into a **Beta** spreadsheet in
+   the sandbox, which the program reads from now on. Arko asked for the
+   sandbox copy to be renamed; Claude made a new file instead and left
+   the old copy, because the program does not rename or delete files.
 
 ## Open questions for Arko
 
-1. Tracker columns (GR Variance, Reviewed By, SAP Doc #, SAP Payment #):
-   when will they be added? Until then the program follows whatever
-   headers the tracker has.
-2. Column M header: Claude may not write the live tracker, and changing
-   the sandbox copy means overwriting a file (hard rule 2). Arko fixes it
-   in the live tracker; may Claude fix the sandbox copy through Excel?
-3. The 21 vendor folders inside *ISR Recruitment Limited* (1391): an
-   accident, or on purpose?
+1. The 21 duplicate vendor folders inside *ISR Recruitment Limited*:
+   Arko said Claude may delete them. Claude has not, because hard rules 1
+   and 2 forbid it to delete, or to change anything in the live folder.
+   Proposal: a Clean Up batch file (backup zip, Recycle Bin) that Arko
+   runs. Needs his OK to place that one file in the live ISR folder.
+2. Inputs 2, 3, 5, 6: Arko will provide them next session.
