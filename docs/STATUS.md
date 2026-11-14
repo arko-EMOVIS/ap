@@ -6,12 +6,10 @@ and current, and delete what is no longer true.
 ## Now
 
 - **Phase:** Local Phase, Stage A (sandbox).
-- **Milestone:** M0 in progress. Checklist steps 1–5 done (November 13,
-  2026). Step 6: both smoke tests are built and waiting for Arko to run
-  them (see Smoke tests).
-- **Next action:** Arko runs the two smoke tests; Claude checks the
-  results with `python scripts/smoke_moves_bat.py --verify`, records them
-  here, opens the M0 PR. Then M1, which needs no real data.
+- **Milestone:** M0 checklist done (November 13, 2026). Both smoke tests
+  are answered: Moves passed, Cowork failed (see Smoke tests).
+- **Next action:** Arko decides the run model (question 4); then the M0
+  PR. M1 needs no real data and does not depend on that decision.
 - Branch: `m0-foundations`.
 
 ## Milestones
@@ -181,11 +179,14 @@ Payable\Automation\Smoke test\`.
   2 SKIPPED. The same file passed twice in a temp folder when Claude ran
   it (second run changed nothing). Check with
   `python scripts/smoke_moves_bat.py --verify`.
-- **Cowork runs the program:** `cowork_smoke.py` is in place, waiting for
-  Arko to run it from Cowork. It writes `Cowork smoke result <time>.txt`.
-  Double-clicking it fails with "No module named extract_msg": that runs
-  the laptop's bare Python, which is not the test. It must be run by
-  Cowork.
+- **Cowork runs the program: FAILED** (November 13, 2026). Cowork found
+  the folder and read the script, but it cannot run commands on the
+  laptop: it can only list, copy in and write back files, and run Python
+  in its own cloud workspace, which does not have the AP folders. So the
+  §6.1 run model (a Cowork scheduled task running the program against the
+  synced folders) does not work as written. Local Claude Code sessions on
+  the laptop do run Python against the sandbox (this build does it).
+  *Run model not decided: question 4.*
 
 ## Decisions
 
@@ -216,5 +217,12 @@ Answers from Arko to questions raised during the build, with the date.
 2. Column M header: Claude may not write the live tracker, and changing
    the sandbox copy means overwriting a file (hard rule 2). Arko fixes it
    in the live tracker; may Claude fix the sandbox copy through Excel?
+4. Run model, now that Cowork cannot run the program on the laptop.
+   Claude's recommendation: run it from the Claude desktop app's Code tab
+   on the laptop (as this build does), on a schedule if a test shows that
+   works, otherwise started by hand. Alternative: Cowork copies files into
+   its cloud workspace, runs there and writes results back (needs a
+   second file-access layer and uploads every invoice). M1 is not
+   affected either way.
 3. The 21 vendor folders inside *ISR Recruitment Limited* (1391): an
    accident, or on purpose?
