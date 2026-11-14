@@ -138,8 +138,11 @@ Purchasing*. The column names the loader uses are in `rules/exports.toml`.
   CAD 174, EUR 125, GBP 1). Also `Receptor`, `Short Text`, `Delivery
   Date`, `Status of document` (Approved, Without release strategy,
   "Awaiting Aproval", Hold), `Vendor Name`, `Company Code`, `Cost Center`,
-  `G/L Account`, `Order Quantity`, `Supplier`, `WBS Element`. No deletion
-  or closed flag. Ours: 1,467 POs, 328 suppliers; no PO mixes currency,
+  `G/L Account`, `Order Quantity`, `Supplier`, `WBS Element`. The file
+  saved at 15:07 on November 14 has 21 columns: Arko added `Deletion
+  Indicator` and `Special Gen. Block`, and both are empty on all 9,006
+  rows, so they tell nothing yet (not in `rules/exports.toml`). Still no
+  closed ("delivery completed", "final invoice") flag. Ours: 1,467 POs, 328 suppliers; no PO mixes currency,
   supplier or company. 644 lines on 497 POs have Amount to invoice above
   zero; 52 lines are invoiced beyond what was delivered.
 - **Material Documents** (one row per goods-receipt line): no company
@@ -159,6 +162,41 @@ Purchasing*. The column names the loader uses are in `rules/exports.toml`.
 - **Across files:** 92% of the POs in Material Documents and 96-99% of
   the POs that requisitions became are in the PO list; the rest are
   missing from it (saved filter, as §2.3 says).
+
+## AP Reminder Emails workbook (November 14, 2026)
+
+Profiled read-only by a subagent (sheet layout and the macro's source;
+nothing was run). `AP Reminder Emails.xlsm` sits in the sandbox next to
+the trackers (`1391 - Emovis US, Inc\Accounts Payable`). Its Directory
+sheet holds employee email addresses: it never goes into git.
+
+- **Reminders** sheet, table `tblReminders`, header in row 8. Column A is
+  `Skip`. **The paste layout is the tracker's columns A:Q, in tracker
+  order, pasted into B:R:** Date Received, Company, Vendor ID, Vendor
+  Name, Invoice #, Invoice Date, Currency, Tax, GST, QST, Amount,
+  Description, Requestor, PR/PO, GR, Follow-Up Date, # of Follow-Up
+  Attempts. Then columns the workbook fills itself: Days, Missing, Email,
+  Status, PDF, Result, Sent On. Above the table: Mode (Test / Send),
+  Draft (On / Off), GR deadline day.
+- **Settings**: sender (shared mailbox), CC, test address, days between
+  reminders (2), the PDF rule, each company's *Not Recorded In SAP*
+  folder, day colour thresholds (10, 20, 30) and all the email wording.
+- **Directory**, table `tblDirectory`: Name (the requestor exactly as in
+  the tracker), Email, Source, Added On. About 20 names.
+- **Send Log**: Sent On, Mode, Requestor, Sent To, Missing PO, Missing
+  GR, Invoices, Attachments, Result.
+- **What the macro does** (`RunReminders`; also PasteRows, CheckRows,
+  ConfirmSent, ClearRows, LookUpEmails):
+  - Missing = PO when PR/PO is blank or "No"; Missing = GR when PR/PO
+    holds a PO and GR is blank or "No". A row is left out when PR/PO is
+    N/A or contains "PR", when GR is Yes, N/A or Partial, or on Skip.
+  - One email per requestor, looked up by exact name in Directory (then
+    Outlook); several requestors, none, or no email = "Check".
+  - It attaches the invoice PDFs from the company's *Not Recorded In
+    SAP* folder, found by the house file name, then by invoice number.
+  - Draft On saves drafts; Draft Off sends. In Send mode it adds 1 to
+    # of Follow-Up Attempts and holds back a requestor emailed in the
+    last 2 days. Needs classic desktop Outlook.
 
 ## Plan vs. data
 

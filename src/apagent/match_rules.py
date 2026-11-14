@@ -220,6 +220,8 @@ class PoMatch(_Model):
     new_po_needed: bool = False
     # True when this invoice was put ahead of others of the same date because
     # its amount on this PO equals the open GR to the cent (_exact_amount_first).
+    # It says who was offered the GR first, not that the invoice is a Yes: an
+    # undated rival or a PO without funds can still make it Unclear.
     exact_gr_match: bool = False
     problems: tuple[Problem, ...] = ()
 
@@ -489,6 +491,7 @@ def _share(
         exact: dict[str, list[str]] = {}
         if rules.sharing.same_date_exact_amount:
             ordered, exact = _exact_amount_first(po, ordered, plans, summary, rules)
+        behind_exact = {k for rivals in exact.values() for k in rivals}
         for key in ordered:
             plan = plans[key]
             invoice: Invoice = plan["invoice"]
@@ -512,7 +515,13 @@ def _share(
                         f"A new PO is needed: PO {po} has {_usd(funds_left)} left to invoice, "
                         f"the invoice needs {_usd(amount)} on it."
                     )
-                if gr.gr != "Yes" and gr_check(amount, open_total, tol).gr == "Yes":
+                # A rival waiting behind the exact invoice gets its own note
+                # in _same_date_ties: that invoice is not an older one.
+                if (
+                    key not in behind_exact
+                    and gr.gr != "Yes"
+                    and gr_check(amount, open_total, tol).gr == "Yes"
+                ):
                     problems.append("older_invoice_first")
                     reasons.append(
                         f"On its own the open GR on PO {po} would cover this invoice, but older "
@@ -527,8 +536,8 @@ def _share(
                 waiting = ", ".join(plans[k]["invoice"].invoice_number for k in exact[key])
                 reasons.append(
                     f"The open GR of {_usd(gr_left)} on PO {po} is exactly this invoice's "
-                    f"amount, so it goes to this invoice; invoice(s) {waiting} of the same "
-                    f"date wait."
+                    f"amount, so it is offered to this invoice first; invoice(s) {waiting} "
+                    f"of the same date wait."
                 )
             match = PoMatch(
                 po=po, amount=amount, gr=gr, open_gr=open_total, taken_by_older=taken,
@@ -569,8 +578,14 @@ def _exact_amount_first(
     - in the usual order somebody in the group would go short without a Yes;
     - every invoice in the group that asks for anything is clean: its amount
       on this PO is known and the PO fits it (the same test as for a GR call);
+    - so is every older invoice on the PO: otherwise what is open when the
+      group's turn comes is only assumed;
     - exactly one invoice's amount equals the GR that is open when the group's
-      turn comes (after older invoices took theirs), to the cent.
+      turn comes (after older invoices took theirs), to the cent, and that
+      invoice is on this PO alone (the whole invoice, not a part of it);
+    - nothing else explains the open GR as well: no rival is within its own
+      tolerance of it, no rival equals the PO's whole open GR, and no set of
+      rivals adds up to it.
 
     Returns the new order and, per invoice put first, the rivals left waiting.
     The Yes itself still comes from ``gr_check`` in ``_share``.
@@ -590,9 +605,25 @@ def _exact_amount_first(
             and not _po_problems(plan["invoice"], summary, rules)[0]
         )
 
+    def only_explanation(winner: str, rivals: Sequence[str], start: Decimal) -> bool:
+        if len(plans[winner]["pos"]) != 1:
+            return False
+        sums = {Decimal(0)}  # what sets of rivals can add up to, up to ``start``
+        for rival in rivals:
+            asked = claim(rival)
+            if asked == summary.open_gr:
+                return False
+            if asked > start and gr_check(asked, start, tol).gr == "Yes":
+                return False
+            sums |= {s + asked for s in sums if s + asked <= start}
+            if start in sums or len(sums) > 10_000:
+                return False
+        return True
+
     out: list[str] = []
     exact: dict[str, list[str]] = {}
     left = summary.open_gr
+    certain = True  # no invoice so far has a share of the GR that is in doubt
     for when, members in groupby(ordered, key=lambda k: getattr(plans[k]["invoice"], field)):
         group = list(members)
         start = left
@@ -612,12 +643,15 @@ def _exact_amount_first(
             and not all_served
             and start > 0
             and len(winners) == 1
+            and certain
             and all(clean(k) for k in asking)
+            and only_explanation(winners[0], [k for k in asking if k != winners[0]], start)
         ):
             winner = winners[0]
             exact[winner] = [k for k in asking if k != winner]
             group = [winner, *(k for k in group if k != winner)]
             left = start - _take(start, start)  # the winner takes all that is open
+        certain = certain and all(clean(k) for k in asking)
         out += group
     return out, exact
 
@@ -647,7 +681,7 @@ def _same_date_ties(
             match, reasons = parts[(rival, po)]
             reasons.append(
                 f"Invoice {number} of the same date is for exactly the open GR of PO {po}, "
-                f"so the goods receipt is taken to be for it; nothing is left for this "
+                f"so the open GR is offered to it first; nothing is left for this "
                 f"invoice. To be checked by a person."
             )
             parts[(rival, po)] = (

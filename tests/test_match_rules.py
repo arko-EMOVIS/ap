@@ -636,6 +636,9 @@ def test_the_same_date_invoice_that_equals_the_open_gr_gets_the_yes():
             assert "order_unknown" in out[k].problems
             assert out[k].pos[0].exact_gr_match is False
             assert any("INV-c" in s and "exactly" in s for s in out[k].reasons)
+            # INV-c is of the same date: it must not be called an older invoice.
+            assert "older_invoice_first" not in out[k].problems
+            assert not any("older invoice" in s for s in out[k].reasons)
 
 
 def test_exact_amount_also_wins_when_the_usual_order_gives_nobody_a_yes():
@@ -715,17 +718,73 @@ def test_exact_amount_on_a_po_without_funds_is_still_no_yes():
     assert (out["c"].gr, out["c"].new_po_needed) == ("Unclear", True)
 
 
-def test_exact_amount_works_for_one_po_of_a_split_invoice():
+def test_exact_amount_means_the_whole_invoice_not_its_part_on_one_po():
     split = ((PO1, "300.00"), (PO2, "200.00"))
     invoices = [inv("a", amount="455.00"),
                 inv("c", amount="500.00", pr_po=f"{PO1}/{PO2}", split=split)]
-    lines = [po(PO1, delivered="300.00"), po(PO2, delivered="200.00")]
-    out = run(invoices, lines)
-    assert (out["a"].gr, out["c"].gr) == ("Unclear", "Yes")
-    assert [m.exact_gr_match for m in out["c"].pos] == [True, False]
-    # The other PO does not cover its part: the invoice is not a Yes.
-    out = run(invoices, [po(PO1, delivered="300.00"), po(PO2, delivered="50.00")])
-    assert out["c"].gr == "Partial"
+    out = run(invoices, [po(PO1, delivered="300.00"), po(PO2, delivered="200.00")])
+    assert out["c"].gr != "Yes" and out["c"].needs_review is True
+    assert not any(m.exact_gr_match for k in "ac" for m in out[k].pos)
+
+
+@pytest.mark.parametrize(
+    "older",
+    [
+        {"pr_po": f"{PO1}/{PO2}"},  # several POs, no amounts: it may take less than 300.00
+        {"pr_po": f"{PO1}/TBD"},
+        {"vendor_id": "999"},
+        {"amount": "-50.00", "pr_po": f"{PO1}/{PO2}",
+         "split": ((PO1, "300.00"), (PO2, "-350.00"))},  # a credit memo's positive part
+    ],
+)
+def test_exact_amount_needs_every_older_invoice_on_the_po_to_be_clean(older):
+    # 400.00 open. If the older invoice really takes 300.00, 100.00 is open
+    # and "a" is exact; if it takes 150.00, "b" is. Not known: nobody gets a Yes.
+    invoices = [inv("old", **({"amount": "300.00"} | older)),
+                inv("a", amount="100.00", day=2), inv("b", amount="250.00", day=2)]
+    out = run(invoices, [po(PO1, delivered="400.00"), po(PO2)])
+    assert out["a"].gr != "Yes" and out["b"].gr != "Yes"
+    assert out["a"].needs_review is True and out["b"].needs_review is True
+    assert not any(m.exact_gr_match for k in "ab" for m in out[k].pos)
+
+
+@pytest.mark.parametrize(
+    ("amounts", "open_gr", "older"),
+    [
+        (("1000.00", "600.00", "400.00"), "1000.00", None),  # the rivals add up to it too
+        (("300.00", "300.01"), "300.00", None),  # a rival is one cent off: within tolerance
+        (("300.00", "500.00"), "500.00", "200.00"),  # a rival equals the PO's whole open GR
+    ],
+)
+def test_exact_amount_gives_no_yes_when_something_else_explains_the_gr_as_well(
+    amounts, open_gr, older
+):
+    invoices = [inv(f"k{i}", amount=a, day=5) for i, a in enumerate(amounts)]
+    if older:
+        invoices.append(inv("old", amount=older, day=1))
+    for order in permutations(invoices):
+        out = run(list(order), [po(delivered=open_gr)])
+        same_date = [out[i.key] for i in invoices if i.key != "old"]
+        assert all(r.gr == "Unclear" and r.needs_review for r in same_date)
+        assert not any(r.pos[0].exact_gr_match for r in same_date)
+
+
+def test_exact_amount_is_looked_for_in_each_date_group_of_a_po():
+    invoices = [inv("a", amount="455.00", day=1), inv("c", amount="300.00", day=1),
+                inv("d", amount="80.00", day=4), inv("e", amount="70.00", day=4)]
+    out = run(invoices, [po(delivered="300.00")])
+    assert [out[k].gr for k in "ac"] == ["Unclear", "Yes"]
+    assert [out[k].gr for k in "de"] == ["No", "No"]  # nothing is left for the later date
+
+
+def test_an_exact_invoice_that_ends_up_without_a_yes_is_described_truthfully():
+    invoices = [inv("b", amount="400.00"), inv("c", amount="300.00"),
+                inv("u", amount="455.00", invoice_date=None)]
+    out = run(invoices, [po(delivered="300.00")])
+    assert out["c"].gr == "Unclear" and out["c"].pos[0].exact_gr_match is True
+    for k in "bc":
+        assert not any("taken to be" in s or "goes to this" in s for s in out[k].reasons)
+        assert any("offered" in s for s in out[k].reasons)
 
 
 def test_the_exact_amount_rule_can_be_switched_off_in_the_rule_file():
