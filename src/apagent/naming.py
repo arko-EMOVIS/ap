@@ -1,6 +1,6 @@
 """Build the PDF file name exactly as the tracker's File Name formula (plan §12.1 #4).
 
-The tracker's formula (docs/STATUS.md, Tracker profile):
+The tracker's formula (docs/DATA_PROFILE.md, Tracker profile):
 
     Vendor Name & " Inv. " & Invoice # & " " & TEXT(Invoice Date,"m-d-yyyy")
     & " " & prefix & TEXT(Amount,"#,##0.00;(#,##0.00)")

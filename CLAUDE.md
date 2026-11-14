@@ -9,8 +9,12 @@ reminder chase list.
 - **The spec is `docs/AP_Automation_Plan.md`.** Read the section you are
   implementing before writing code. Section numbers (§) below refer to it.
 - **Where the build stands: `docs/STATUS.md`.** Read it at the start of every
-  session and update it before you finish.
+  session and update it before you finish. It holds the milestones, the
+  inputs still needed, Arko's decisions and the open questions.
 - **Build order and done criteria: `docs/HANDOFF.md`.**
+- **What the real files look like: `docs/DATA_PROFILE.md`** (sandbox
+  inventory, tracker columns, where the data differs from the plan). Read
+  the part you need when a task touches real files; not every session.
 
 Nothing is in production. We are building the Local Phase, Stage A (sandbox
 backtest, §6). Production (Graph, Azure, Claude API, §7) comes later; keep it
@@ -102,7 +106,13 @@ which sandbox folders are present.
 
 - Arko is the AP lead and product owner, not a software engineer. Explain
   results in plain terms; show examples from the data rather than code.
-- Small commits on a feature branch, one PR per milestone.
+- Small commits on a feature branch. A milestone may be several PRs, one
+  per piece that stands on its own (tests pass, nothing half-wired).
+- Questions for Arko: ask them together, numbered, each with the choice
+  Claude would make and why, so he can answer in one message. Do not stop
+  the build for a question whose answer only changes a later piece; build
+  the cautious reading, list it in `docs/STATUS.md` under Decisions as
+  "Claude's reading, not confirmed", and carry on.
 - **Keep GitHub current.** At the start of every session run `git pull`
   on `main` before anything else. Push after every commit, not just at the
   end, so the GitHub copy always matches the laptop. Before finishing a
@@ -113,4 +123,61 @@ which sandbox folders are present.
   14, 2026). Merge only when tests and ruff pass, and tell Arko what was
   merged. This covers the repo only; the hard rules above still apply.
 - When the real data contradicts the plan, do not silently pick one: note
-  it in `docs/STATUS.md` under "Plan vs. data" and ask.
+  it in `docs/DATA_PROFILE.md` under "Plan vs. data" and ask.
+
+## How sessions work
+
+The session Arko talks to is the **orchestrator**. Its job is the part that
+needs the best judgment: reading the plan, deciding the design, writing
+the brief and the tests that define "done", checking what comes back, and
+talking to Arko. It hands the rest down.
+
+Arko has authorized Claude to use subagents and side sessions whenever it
+judges they make the work better or faster (November 14, 2026). No need to
+ask each time.
+
+- **Review (required).** Before a PR merges, an independent reviewer
+  checks anything with arithmetic, file safety, or that touches stamps,
+  moves or tracker rows. The reviewer gets the code and the plan section,
+  not Claude's conclusion, and changes nothing. Act on what it finds
+  before merging.
+- **Building.** Pieces that do not depend on each other are built in
+  parallel, each by its own subagent or side session in its own worktree
+  and branch. Two writers never edit the same files. The orchestrator
+  settles shared contracts (models in `answers.py`, interfaces in
+  `apagent/io/`, rule files) first, so the pieces fit.
+- **Searching, profiling, running checks.** Hand these down; keep only the
+  conclusion.
+- **Which model.** Pick per task, the cheapest that does it well:
+  - the session's model: orchestration, design that is still open, and
+    independent review of arithmetic and file safety
+  - Opus or Sonnet: building a piece that has a clear brief and tests
+  - Sonnet or Haiku: searches, counts, profiling real files, running
+    pytest and ruff, mechanical edits
+- **Answering the program's question files** (triage, read, exception) is
+  done by a subagent on the model production will use (§5: Haiku for
+  triage, Sonnet for read and exception), never by the orchestrator's
+  model. Otherwise the backtest measures a better reader than production
+  will have.
+- **Limits.** Every subagent and side session is bound by the hard rules
+  above; say so in its brief, with the sandbox path if it needs real
+  files. None reads the live folders or the live tracker. The
+  orchestrator checks a result itself (reads the diff, runs the tests)
+  before reporting or merging it. Business-rule questions still go to
+  Arko.
+
+A brief names the files to read, the files it may change, what "done"
+looks like, and what is already decided. A subagent knows nothing else.
+
+## Shell notes (this laptop)
+
+Learned the hard way; they save a failed command each.
+
+- Run `pytest` and `ruff check` as their own commands and read the result
+  before committing. Piping them into `tail` hides a failure from `&&`.
+- For a script longer than a few lines, write it to a file with the Write
+  tool and run the file. Long heredocs break in Git Bash.
+- Edit files with the Edit tool, not `sed`: Windows paths and `$` in
+  amounts get mangled.
+- There is no CI on GitHub. "Tests pass" means run locally on the branch
+  head, and again on `main` after the merge.
