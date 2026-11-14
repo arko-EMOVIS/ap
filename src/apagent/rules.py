@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import tomllib
 from pathlib import Path
 from typing import Literal
@@ -85,10 +86,52 @@ class GrTolerance(BaseModel):
     cap: Money = Field(ge=0)
 
 
+class PrPoRules(BaseModel):
+    """How the tracker's PR/PO cell is read (rules/matching.toml)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    po_number: str
+    pr_number: str
+    separators: tuple[str, ...] = Field(min_length=1)
+    not_needed: tuple[str, ...]
+    none_yet: tuple[str, ...]
+
+    @model_validator(mode="after")
+    def _check(self) -> PrPoRules:
+        for pattern in (self.po_number, self.pr_number):
+            try:
+                re.compile(pattern)
+            except re.error as exc:
+                raise ValueError(f"not a valid pattern: {pattern!r} ({exc})") from exc
+        if any(not s for s in self.separators):
+            raise ValueError("a separator is empty")
+        return self
+
+
+SortField = Literal["invoice_date", "date_received", "invoice_number"]
+
+
+class SharingRules(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    # Which invoice on a shared PO gets the open GR first.
+    oldest_first: tuple[SortField, ...] = Field(min_length=1)
+
+
+class ShortlistRules(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    max_candidates: int = Field(ge=1, le=50)
+
+
 class MatchingRules(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     gr_tolerance: GrTolerance
+    pr_po: PrPoRules
+    sharing: SharingRules
+    shortlist: ShortlistRules
 
 
 def load_naming(path: Path | None = None) -> NamingRules:

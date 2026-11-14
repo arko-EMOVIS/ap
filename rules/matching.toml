@@ -7,3 +7,31 @@
 [gr_tolerance]
 percent_of_net = "0.5"
 cap = "25.00"
+
+# How the tracker's PR/PO cell is read (Claude's reading of the Beta tracker,
+# November 14, 2026; not yet confirmed by Arko). The patterns are regular
+# expressions that must match a whole number.
+#   po_number   a purchase order
+#   pr_number   a requisition, written "PR <number>" or "Minor PR <number>"
+#   separators  what stands between several numbers in one cell
+#   not_needed  the cell says no PO is needed
+#   none_yet    the cell says there is no PO yet (an empty cell counts too)
+# Capital letters and spaces around a value do not matter. Anything else in
+# the cell is not guessed: the row goes to For You.
+[pr_po]
+po_number = '45[0-9]{8}'
+pr_number = '20[0-9]{8}'
+separators = ["/", ",", " - "]
+not_needed = ["N/A"]
+none_yet = ["No"]
+
+# Which of several invoices on one PO gets the open GR first. Fields of the
+# invoice, compared in this order; the earliest comes first (Claude's choice,
+# not yet confirmed by Arko). Allowed: invoice_date, date_received,
+# invoice_number.
+[sharing]
+oldest_first = ["invoice_date", "date_received", "invoice_number"]
+
+# The exception shortlist (plan §4.1 #8): at most this many candidate POs.
+[shortlist]
+max_candidates = 8
