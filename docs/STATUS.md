@@ -180,7 +180,7 @@ with what was decided.
   files has a same-named, same-size file at the same place under the
   top-level vendor folder (sandbox copies are byte-identical); no file
   exists only in the nested folders; ISR's own `2026` folder holds 1 file
-  and is not part of the mistake. Nothing deleted: *question 1.*
+  and is not part of the mistake. Arko deletes them (Decisions 8).
 - For 386 of 1,417 paid files the vendor in the file name differs from the
   vendor folder name, so the vendor folder directory (§12.1 #6) is needed,
   not a name match.
@@ -240,12 +240,10 @@ Answers from Arko to questions raised during the build, with the date.
    the sandbox, which the program reads from now on. Arko asked for the
    sandbox copy to be renamed; Claude made a new file instead and left
    the old copy, because the program does not rename or delete files.
+8. (Nov 14, 2026) The 21 duplicate vendor folders inside *ISR Recruitment
+   Limited* (1391): Arko deletes them himself, in the live folder and the
+   sandbox. Claude deletes nothing. Until he has, the sweep will see them.
 
 ## Open questions for Arko
 
-1. The 21 duplicate vendor folders inside *ISR Recruitment Limited*:
-   Arko said Claude may delete them. Claude has not, because hard rules 1
-   and 2 forbid it to delete, or to change anything in the live folder.
-   Proposal: a Clean Up batch file (backup zip, Recycle Bin) that Arko
-   runs. Needs his OK to place that one file in the live ISR folder.
-2. Inputs 2, 3, 5, 6: Arko will provide them next session.
+1. Inputs 2, 3, 5, 6: Arko will provide them next session.
