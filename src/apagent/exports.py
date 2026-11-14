@@ -95,22 +95,38 @@ class PoSummary(_Row):
     to_invoice: Decimal | None
     # What was ordered; None when any line's net order value is unknown.
     net_value: Decimal | None = None
+    # None when any line's amount to deliver is unknown.
+    to_deliver: Decimal | None = None
     statuses: tuple[str, ...] = ()  # the distinct line statuses, in line order
     lines: tuple[PoLine, ...]
 
     @property
     def funds_left(self) -> Decimal | None:
-        """What can still be invoiced on the PO: ordered - invoiced. None = not known."""
-        return None if self.net_value is None else self.net_value - self.invoiced
+        """What can still be invoiced on the PO; None = not known.
+
+        Ordered - Invoiced, and the export's own "Amount to invoice"; the lower
+        of the two when both are known.
+        """
+        known = [] if self.net_value is None else [self.net_value - self.invoiced]
+        if self.to_invoice is not None:
+            known.append(self.to_invoice)
+        return min(known) if known else None
 
     @property
     def open_gr(self) -> Decimal:
-        """Goods received and not yet invoiced: Delivered - Invoiced, over all lines.
+        """Goods received and not yet invoiced, over all lines.
 
-        A line invoiced beyond its deliveries lowers the PO's total, which is
-        the cautious side: it can only make a GR = Yes less likely.
+        Delivered - Invoiced (plan §12.1 #5). When the export also gives the
+        amounts still to invoice and to deliver, their difference is the same
+        figure seen from the other side (Arko, Nov 14, 2026); where SAP's two
+        views disagree the lower one counts. A line invoiced beyond its
+        deliveries lowers the total. Both are the cautious side: they can only
+        make a GR = Yes less likely.
         """
-        return self.delivered - self.invoiced
+        received = self.delivered - self.invoiced
+        if self.to_invoice is None or self.to_deliver is None:
+            return received
+        return min(received, self.to_invoice - self.to_deliver)
 
 
 class MixedPoError(ValueError):
@@ -125,12 +141,18 @@ def summarize_pos(lines: Iterable[PoLine]) -> dict[str, PoSummary]:
     out: dict[str, PoSummary] = {}
     for po, rows in grouped.items():
         first = rows[0]
+        items = [r.item for r in rows if r.item]
+        if len(set(items)) != len(items):
+            # The loader drops exact duplicates; a line counted twice would
+            # double the PO's goods receipts.
+            raise MixedPoError(f"PO {po}: an item appears more than once")
         for name in ("company", "supplier_id", "currency"):
             values = {getattr(r, name) for r in rows}
             if len(values) > 1:
                 raise MixedPoError(f"PO {po}: lines disagree on {name}: {sorted(map(str, values))}")
         unknown = any(r.to_invoice is None for r in rows)
         no_net = any(r.net_value is None for r in rows)
+        no_deliver = any(r.to_deliver is None for r in rows)
         out[po] = PoSummary(
             company=first.company,
             po=po,
@@ -140,6 +162,7 @@ def summarize_pos(lines: Iterable[PoLine]) -> dict[str, PoSummary]:
             invoiced=sum((r.invoiced for r in rows), Decimal(0)),
             to_invoice=None if unknown else sum((r.to_invoice for r in rows), Decimal(0)),
             net_value=None if no_net else sum((r.net_value for r in rows), Decimal(0)),
+            to_deliver=None if no_deliver else sum((r.to_deliver for r in rows), Decimal(0)),
             statuses=tuple(dict.fromkeys(r.status for r in rows if r.status)),
             lines=tuple(rows),
         )

@@ -90,7 +90,8 @@ def shortlist(
     for number, summary in pos.items():
         if summary.company != invoice.company or _id(summary.supplier_id) != vendor:
             continue
-        if summary.to_invoice is not None and summary.to_invoice <= 0:
+        funds = summary.funds_left
+        if funds is not None and funds <= 0:
             continue
         lines = summary.lines
         dates = [d.delivery_date for d in lines if d.delivery_date is not None]
@@ -99,7 +100,7 @@ def shortlist(
             po=number,
             open_gr=summary.open_gr,
             to_invoice=summary.to_invoice,
-            covers_invoice=summary.to_invoice is not None and summary.to_invoice >= net_amount,
+            covers_invoice=funds is not None and funds >= net_amount,
             short_texts=_distinct([ln.short_text for ln in lines]),
             first_delivery=min(dates, default=None),
             last_delivery=max(dates, default=None),

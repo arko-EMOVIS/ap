@@ -25,6 +25,12 @@ separators = ["/", ",", " - "]
 not_needed = ["N/A"]
 none_yet = ["No"]
 
+# A PO whose "Status of document" in the PO list is one of these is not
+# matched: the row is Unclear until the PO is approved. Spelled as SAP
+# spells them.
+[po_status]
+blocked = ["Hold", "Awaiting Aproval"]
+
 # Which of several invoices on one PO gets the open GR first. Fields of the
 # invoice, compared in this order; the earliest comes first (Claude's choice,
 # not yet confirmed by Arko). Allowed: invoice_date, date_received,

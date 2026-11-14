@@ -185,7 +185,8 @@ Problem = Literal[
     "po_not_in_exports",  # the PO is not in today's PO list
     "other_company",  # the PO belongs to another company than the invoice
     "other_supplier",  # the PO belongs to another supplier, or the vendor ID is blank
-    "currency_mismatch",  # invoice and PO currencies differ
+    "currency_mismatch",  # invoice and PO currencies differ, or the invoice has none
+    "po_not_approved",  # the PO is on hold or awaiting approval in SAP
     "split_unknown",  # several POs and no amount per PO
     "split_does_not_add_up",  # the amounts per PO do not add up to the invoice
     "credit_memo",  # zero or negative amount
@@ -327,7 +328,9 @@ def _resolve(
         else:
             found = [c.po for c in conversions
                      if c.pr == ref.number and c.company == company and c.po is not None]
-            if not found:
+            waiting = any(c.pr == ref.number and c.company == company and c.po is None
+                          for c in conversions)
+            if not found or waiting:  # a requisition converted only in part is not done
                 unconverted.append(ref.number)
             for po in dict.fromkeys(found):
                 if (ref.number, po) not in pr_to_po:
@@ -419,7 +422,9 @@ def _age(invoice: Invoice, fields: Sequence[str]) -> tuple[Any, ...]:
     return (*key, invoice.key)
 
 
-def _po_problems(invoice: Invoice, summary: PoSummary) -> tuple[list[Problem], list[str]]:
+def _po_problems(
+    invoice: Invoice, summary: PoSummary, rules: MatchingRules
+) -> tuple[list[Problem], list[str]]:
     po = summary.po
     problems: list[Problem] = []
     reasons: list[str] = []
@@ -432,10 +437,16 @@ def _po_problems(invoice: Invoice, summary: PoSummary) -> tuple[list[Problem], l
         problems.append("other_supplier")
         reasons.append(f"PO {po} is for supplier {summary.supplier_id or '(blank)'}, "
                        f"the invoice's vendor ID is {invoice.vendor_id or '(blank)'}.")
-    if (invoice.currency and summary.currency
-            and invoice.currency.strip().casefold() != summary.currency.strip().casefold()):
+    ours = (invoice.currency or "").strip().casefold()
+    if summary.currency and ours != summary.currency.strip().casefold():
         problems.append("currency_mismatch")
-        reasons.append(f"PO {po} is in {summary.currency}, the invoice in {invoice.currency}.")
+        reasons.append(f"PO {po} is in {summary.currency}, "
+                       f"the invoice in {invoice.currency or '(no currency)'}.")
+    blocked = {s.casefold() for s in rules.po_status.blocked}
+    held = [s for s in summary.statuses if s.casefold() in blocked]
+    if held:
+        problems.append("po_not_approved")
+        reasons.append(f"PO {po} is not approved in SAP (status: {', '.join(held)}).")
     return problems, reasons
 
 
@@ -458,8 +469,10 @@ def _share(
                                 problems=("po_not_in_exports",))
                 parts[(key, po)] = (match, [f"PO {po} is not in today's PO list."])
             continue
+        if summary.po != po:
+            raise ValueError(f"PO {po} is filed under the summary of PO {summary.po}")
         open_total = summary.open_gr
-        gr_left, funds_left = open_total, summary.to_invoice
+        gr_left, funds_left = open_total, summary.funds_left
         older: list[str] = []
         order = rules.sharing.oldest_first
         for key in sorted(keys, key=lambda k: _age(plans[k]["invoice"], order)):
@@ -467,7 +480,7 @@ def _share(
             invoice: Invoice = plan["invoice"]
             amount: Decimal | None = plan["amounts"][po]
             taken = max(open_total, Decimal(0)) - max(gr_left, Decimal(0))
-            problems, reasons = _po_problems(invoice, summary)
+            problems, reasons = _po_problems(invoice, summary, rules)
             gr: GrResult | None = None
             new_po = False
             if not plan["credit"] and amount is not None and not problems:
@@ -497,8 +510,8 @@ def _share(
                 new_po_needed=new_po, problems=tuple(problems),
             )
             parts[(key, po)] = (match, reasons)
-            if plan["credit"]:
-                continue
+            # A credit memo takes nothing (its claim is not positive), but a
+            # positive part of one still holds its share back.
             claim = plan["net"] if amount is None else amount
             took = _take(claim, gr_left)
             gr_left -= took
@@ -520,7 +533,8 @@ def _overall(calls: list[GrCall | None], new_po: bool, blocked: bool) -> Tracker
 
 
 def _result(
-    plan: dict[str, Any], parts: Mapping[tuple[str, str], tuple[PoMatch, list[str]]]
+    plan: dict[str, Any], parts: Mapping[tuple[str, str], tuple[PoMatch, list[str]]],
+    tol: GrTolerance,
 ) -> MatchResult:
     invoice: Invoice = plan["invoice"]
     problems: list[Problem] = list(plan["problems"])
@@ -534,6 +548,16 @@ def _result(
     new_po = any(m.new_po_needed for m in matches)
     calls = [m.gr.gr if m.gr else None for m in matches]
     gr = _overall(calls, new_po, blocked=bool(plan["problems"]))
+    short = sum((m.gr.shortfall for m in matches if m.gr), Decimal(0))
+    allowed = min(plan["net"] * tol.percent_of_net / 100, tol.cap)
+    if gr == "Yes" and short > allowed:
+        # The tolerance belongs to the invoice, not to each PO: parts that
+        # each pass can still add up to more than the invoice may be short.
+        gr = "Partial"
+        reasons.append(
+            f"Over all its POs the invoice is short {_usd(short)}, "
+            f"more than the {_usd(allowed)} it may be."
+        )
     variance = None
     if gr != "Unclear":
         parts_variance = [m.gr.variance for m in matches if m.gr and m.gr.variance is not None]
@@ -553,7 +577,7 @@ def match_invoices(
     companies: CompanyRules,
     rules: MatchingRules,
     *,
-    exports_fresh: bool = True,
+    exports_fresh: bool,
 ) -> dict[str, MatchResult]:
     """Match a run's not-yet-recorded invoices to their POs (plan §4.1 #7).
 
@@ -576,5 +600,5 @@ def match_invoices(
             plans[invoice.key] = outcome
     parts = _share(plans, pos, rules)
     for key, plan in plans.items():
-        results[key] = _result(plan, parts)
+        results[key] = _result(plan, parts, rules.gr_tolerance)
     return {key: results[key] for key in keys}

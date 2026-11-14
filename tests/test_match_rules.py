@@ -506,3 +506,87 @@ def test_a_yes_only_ever_comes_with_enough_open_gr():
                     if out[key].gr == "Yes":
                         assert left > 0 and amount - left <= allowed, (delivered, first, second)
                     left -= min(amount, max(left, D(0)))
+
+
+# --- Found by the independent review (November 14, 2026) ------------------------------
+
+
+def test_the_cap_belongs_to_the_invoice_not_to_each_po():
+    # 6,000.00 over two POs, each 15.00 short: 30.00 in all, over the 25.00 cap.
+    split = ((PO1, "3000.00"), (PO2, "3000.00"))
+    lines = [po(PO1, delivered="2985.00", to_invoice="9000.00"),
+             po(PO2, delivered="2985.00", to_invoice="9000.00")]
+    r = one(inv(amount="6000.00", pr_po=f"{PO1}/{PO2}", split=split), lines)
+    assert (r.gr, r.variance, r.needs_review) == ("Partial", D("-30.00"), True)
+    assert any("short $30.00" in s for s in r.reasons)
+    # 12.50 short on each is exactly the cap: still Yes.
+    lines = [po(PO1, delivered="2987.50", to_invoice="9000.00"),
+             po(PO2, delivered="2987.50", to_invoice="9000.00")]
+    r = one(inv(amount="6000.00", pr_po=f"{PO1}/{PO2}", split=split), lines)
+    assert (r.gr, r.variance) == ("Yes", D("-25.00"))
+
+
+def test_the_percent_limit_also_belongs_to_the_invoice():
+    # 1,000.00 over two POs: 0.5% is 5.00 for the invoice; 2.50 + 2.51 is over.
+    split = ((PO1, "500.00"), (PO2, "500.00"))
+    lines = [po(PO1, delivered="497.50"), po(PO2, delivered="497.50")]
+    assert one(inv(pr_po=f"{PO1}/{PO2}", split=split), lines).gr == "Yes"
+    lines = [po(PO1, delivered="497.50"), po(PO2, delivered="497.49")]
+    r = one(inv(pr_po=f"{PO1}/{PO2}", split=split), lines)
+    assert r.gr == "Partial" and r.needs_review is True
+
+
+def test_invoice_without_a_currency_is_unclear_when_the_po_has_one():
+    r = one(inv(currency=None), [po(currency="USD")])
+    assert r.gr == "Unclear" and "currency_mismatch" in r.problems
+
+
+@pytest.mark.parametrize("status", ["Hold", "Awaiting Aproval", "hold"])
+def test_po_on_hold_or_awaiting_approval_is_unclear(status):
+    r = one(inv(), [po(status=status)])
+    assert (r.gr, r.needs_review) == ("Unclear", True)
+    assert "po_not_approved" in r.problems and r.pos[0].gr is None
+
+
+@pytest.mark.parametrize("status", ["Approved", "Without release strategy", ""])
+def test_other_po_statuses_are_matched(status):
+    assert one(inv(), [po(status=status)]).gr == "Yes"
+
+
+def test_requisition_converted_only_in_part_is_unclear():
+    conv = [PrConversion(company="1391", pr=PR1, po=PO1), PrConversion(company="1391", pr=PR1)]
+    r = one(inv(pr_po=f"PR {PR1}"), [po()], conversions=conv)
+    assert r.gr == "Unclear" and "pr_not_converted" in r.problems
+
+
+def test_positive_part_of_a_credit_memo_still_holds_gr_back():
+    credit = inv("c", amount="-100.00", pr_po=f"{PO1}/{PO2}", day=1,
+                 split=((PO1, "800.00"), (PO2, "-900.00")))
+    later = inv("b", amount="1000.00", day=2)
+    out = run([credit, later], [po(PO1), po(PO2)])
+    assert out["c"].gr == "Unclear"
+    assert (out["b"].gr, out["b"].pos[0].taken_by_older) == ("Partial", D("800.00"))
+
+
+def test_funds_left_uses_ordered_minus_invoiced_when_it_is_lower():
+    line = po(delivered="1000.00", invoiced="0.00", to_invoice="5000.00", net_value="400.00")
+    r = one(inv(), [line])
+    assert r.new_po_needed is True and r.pos[0].funds_left == D("400.00")
+    assert r.gr == "Unclear"
+
+
+def test_open_gr_uses_the_lower_of_sap_s_two_views():
+    # Delivered - Invoiced says 1,000.00 is open; SAP says nothing is left to invoice.
+    r = one(inv(), [po(delivered="1000.00", to_invoice="0.00", to_deliver="0.00")])
+    assert r.gr == "No"
+
+
+def test_freshness_must_be_stated():
+    with pytest.raises(TypeError):
+        match_invoices([inv()], summarize_pos([po()]), (), COMPANIES, RULES)
+
+
+def test_summary_filed_under_another_po_number_is_refused():
+    wrong = {PO1: summarize_pos([po(PO2)])[PO2]}
+    with pytest.raises(ValueError):
+        match_invoices([inv()], wrong, (), COMPANIES, RULES, exports_fresh=True)

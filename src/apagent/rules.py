@@ -119,6 +119,13 @@ class SharingRules(BaseModel):
     oldest_first: tuple[SortField, ...] = Field(min_length=1)
 
 
+class PoStatusRules(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    # "Status of document" values of a PO that must not be matched yet.
+    blocked: tuple[str, ...]
+
+
 class ShortlistRules(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -131,6 +138,7 @@ class MatchingRules(BaseModel):
     gr_tolerance: GrTolerance
     pr_po: PrPoRules
     sharing: SharingRules
+    po_status: PoStatusRules
     shortlist: ShortlistRules
 
 
