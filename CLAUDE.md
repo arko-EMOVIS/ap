@@ -104,6 +104,12 @@ exist.)
 - Arko is the AP lead and product owner, not a software engineer. Explain
   results in plain terms; show examples from the data rather than code.
 - Small commits on a feature branch, one PR per milestone.
+- **Keep GitHub current.** At the start of every session run `git pull`
+  on `main` before anything else. Push after every commit, not just at the
+  end, so the GitHub copy always matches the laptop. Before finishing a
+  session, confirm `git status` is clean and nothing is unpushed. If a
+  pull or push fails (conflict, sign-in), stop and tell Arko; never
+  force-push `main`.
 - Arko has authorized Claude to merge its own PRs in this repo (November
   14, 2026). Merge only when tests and ruff pass, and tell Arko what was
   merged. This covers the repo only; the hard rules above still apply.
