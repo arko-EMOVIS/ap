@@ -45,6 +45,17 @@ approved = ["Approved", "Without release strategy"]
 oldest_first = ["invoice_date", "date_received", "invoice_number"]
 same_date_exact_amount = true
 
+# Credit memos (an invoice whose amount to cover is below zero).
+# Arko, November 14, 2026: a credit memo needs a cancellation goods receipt;
+# no receipt = No. A cancellation receipt is a Material Documents line on the
+# credit memo's PO with one of these movement types and an amount below zero.
+# Claude's reading, not confirmed: the receipt must fit the amount (one line
+# to the cent, or all the lines of one posting date within the GR tolerance)
+# and still show as open in the PO list (Delivered below Invoiced); a receipt
+# that fits but is not open goes to a person.
+[credit_memo]
+cancellation_movement_types = ["102"]
+
 # The exception shortlist (plan §4.1 #8): at most this many candidate POs.
 [shortlist]
 max_candidates = 8

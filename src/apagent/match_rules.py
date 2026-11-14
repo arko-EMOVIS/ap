@@ -12,11 +12,11 @@ from collections.abc import Mapping, Sequence
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from itertools import groupby
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 
 from pydantic import BaseModel, ConfigDict
 
-from apagent.exports import PoSummary, PrConversion
+from apagent.exports import GrLine, PoSummary, PrConversion
 from apagent.money import Money, require_money
 from apagent.naming import excel_amount_text
 from apagent.rules import Company, CompanyRules, GrTolerance, MatchingRules, PrPoRules
@@ -31,7 +31,9 @@ class GrResult(BaseModel):
     # The tracker's GR Variance: None = leave blank; a negative amount is a
     # shortfall and shows as (18.40) in the column's number format.
     variance: Decimal | None
-    net_amount: Decimal
+    net_amount: Decimal  # below zero for a credit memo
+    # What is open for the call: the open GR; for a credit memo (credit_check)
+    # the open cancellation, how far the PO is delivered below invoiced.
     open_gr: Decimal
     shortfall: Decimal
     tolerance: Decimal
@@ -76,7 +78,8 @@ def gr_check(net_amount: Decimal, open_gr: Decimal, tolerance: GrTolerance) -> G
              proposal for review: the code cannot know whether that GR is
              meant for this invoice; if it is not, the person sets No.
     No       no GR is open, or only a leftover no bigger than the tolerance
-    Unclear  the amount is zero or negative (credit memo): not a GR question
+    Unclear  the amount is zero or negative: a credit memo is checked by
+             ``credit_check`` instead (its cancellation goods receipt), never here
 
     The tolerance applies to each invoice on its own, also when several
     invoices draw on one PO (Arko, Nov 14, 2026).
@@ -123,6 +126,66 @@ def gr_check(net_amount: Decimal, open_gr: Decimal, tolerance: GrTolerance) -> G
         reason = f"no open GR to speak of (only {excel_amount_text(gr)} is open)"
         return result("No", shortfall, allowed, reason)
     return result("Partial", shortfall, allowed, "open GR is short by more than the tolerance")
+
+
+def credit_check(
+    net_amount: Decimal,
+    fit_amount: Decimal | None,
+    open_cancellation: Decimal,
+    tolerance: GrTolerance,
+) -> GrResult:
+    """Does a cancellation goods receipt cover a credit memo?
+
+    The one place that can say GR = Yes for a credit memo (Arko, Nov 14,
+    2026: a credit memo needs a cancellation goods receipt; no receipt = No).
+
+    ``net_amount``         the amount to cover, below zero (see ``gr_amount``)
+    ``fit_amount``         the cancellation receipt found to fit it, as a
+                           positive amount; None when none fits
+    ``open_cancellation``  how far the PO list shows the PO delivered below
+                           invoiced, left for this credit memo
+
+    With ``credit`` = -net and ``allowed`` the GR tolerance of the credit:
+
+    Yes      the receipt is within ``allowed`` of the credit, and
+             min(receipt, open cancellation) falls short of the credit by no
+             more than ``allowed``
+    No       no receipt (or one that does not fit the credit)
+    Unclear  a receipt fits but the PO list does not show it as open (it may be
+             a correction, or used by another credit memo); or the input is not
+             a credit memo with a positive receipt. A person decides.
+
+    Never Yes without a positive receipt and a positive open cancellation,
+    whatever the tolerance in the rule file says.
+    """
+    net = require_money(net_amount, "net_amount")
+    fit = None if fit_amount is None else require_money(fit_amount, "fit_amount")
+    left = require_money(open_cancellation, "open_cancellation")
+
+    def result(call: GrCall, shortfall: Decimal, allowed: Decimal, reason: str) -> GrResult:
+        short = call == "Yes" and shortfall > 0
+        return GrResult(
+            gr=call, variance=-shortfall if short else None, net_amount=net, open_gr=left,
+            shortfall=shortfall, tolerance=allowed, within_tolerance=short,
+            needs_review=call == "Unclear", reason=reason,
+        )
+
+    if net >= 0:
+        return result("Unclear", Decimal(0), Decimal(0), "not a credit memo")
+    credit = -net
+    allowed = min(credit * tolerance.percent_of_net / 100, tolerance.cap)
+    if fit is None:
+        return result("No", credit, allowed, "no cancellation goods receipt fits the credit")
+    if fit <= 0:
+        return result("Unclear", credit, allowed, "the cancellation receipt is not above zero")
+    if abs(fit - credit) > allowed:
+        return result("No", credit, allowed, "the cancellation receipt does not fit the credit")
+    if left <= 0:
+        return result("Unclear", credit, allowed, "nothing is delivered below invoiced on the PO")
+    shortfall = max(credit - min(fit, left), Decimal(0))
+    if shortfall <= allowed:
+        return result("Yes", shortfall, allowed, "the cancellation receipt covers the credit")
+    return result("Unclear", shortfall, allowed, "too little is delivered below invoiced")
 
 
 def gr_note(result: GrResult, po: str) -> str:
@@ -196,7 +259,9 @@ Problem = Literal[
     "po_not_approved",  # the PO's status in SAP is not one of the approved ones
     "split_unknown",  # several POs and no amount per PO
     "split_does_not_add_up",  # the amounts per PO do not add up to the invoice
-    "credit_memo",  # zero or negative amount
+    # A zero or negative amount the cancellation-receipt rule cannot settle:
+    # zero, several POs, PO in doubt, or a receipt that fits but is in doubt.
+    "credit_memo",
     "new_po_needed",  # the PO has no funds left for the full invoice
     "older_invoice_first",  # the open GR goes to an older invoice on the same PO
     "order_unknown",  # invoices of the same date share a GR that cannot cover them all
@@ -417,13 +482,29 @@ def _prepare(
     if cell.state == "unrecognised" or unconverted:
         amounts = dict.fromkeys(pos)  # the full cell is not known, so neither is any part
     credit = net <= 0
-    if credit:
+    # A credit memo on exactly one known PO is checked against the PO's
+    # cancellation goods receipts (_credit_memos); any other stays for a person.
+    credit_rule = (
+        net < 0 and cell.state == "refs" and not unconverted and not problems
+        and len(pos) == 1 and amounts[pos[0]] is not None
+    )
+    if credit and not credit_rule:
         problems.append("credit_memo")
-        reasons.append(f"The amount to cover is {_usd(net)}: a credit memo is not a GR question.")
+        reasons.append(_credit_not_checked(net))
     return {
         "invoice": invoice, "net": net, "pos": pos, "amounts": amounts, "credit": credit,
-        "problems": problems, "reasons": reasons, "pr_to_po": tuple(pr_to_po),
+        "credit_rule": credit_rule, "problems": problems, "reasons": reasons,
+        "pr_to_po": tuple(pr_to_po),
     }
+
+
+def _credit_not_checked(net: Decimal) -> str:
+    if net == 0:
+        return "The amount to cover is $0.00: there is nothing for a goods receipt to cover."
+    return (
+        f"The amount to cover is {_usd(net)}: a credit memo, which the code checks against a "
+        f"cancellation goods receipt only when it names exactly one PO that is in order."
+    )
 
 
 def _age(invoice: Invoice, fields: Sequence[str]) -> tuple[Any, ...]:
@@ -720,6 +801,237 @@ def _same_date_ties(
         )
 
 
+# --- M2: credit memos and their cancellation goods receipts ----------------------------
+
+
+class _Fit(NamedTuple):
+    """Cancellation lines that fit one credit memo."""
+
+    lines: frozenset[int]  # positions in the PO's sorted cancellation lines
+    amount: Decimal  # their total, made positive
+    posted: date | None
+    count: int
+
+
+# What the credit-memo step says for one credit memo: the call, the
+# calculation (if any), extra problems and reasons.
+_CreditCall = tuple[TrackerGr, GrResult | None, list[Problem], list[str]]
+
+
+def _cancellations(
+    po: str, summary: PoSummary, gr_lines: Sequence[GrLine], rules: MatchingRules
+) -> list[GrLine]:
+    """The PO's cancellation goods receipts, in a fixed order (input order never matters)."""
+    types = {t.strip().casefold() for t in rules.credit_memo.cancellation_movement_types}
+    ours = (summary.currency or "").strip().casefold()
+    found = [
+        g for g in gr_lines
+        if g.po == po and g.company == summary.company
+        and g.movement_type.strip().casefold() in types and g.amount < 0
+        and (g.currency or "").strip().casefold() in ("", ours)
+    ]
+    return sorted(found, key=lambda g: (
+        g.posting_date or date.min, g.material_document, g.item, g.pos or 0, g.amount,
+        g.currency or "", g.reference,
+    ))
+
+
+def _fits(credit: Decimal, allowed: Decimal, lines: Sequence[GrLine]) -> list[_Fit]:
+    """The ways the PO's cancellation lines can fit a credit, best first.
+
+    One line equal to the credit to the cent comes before all the lines of one
+    posting date that add up to the credit within ``allowed``; among either,
+    the latest posting date first. A line with no posting date is in no group.
+    """
+    def order(fit: _Fit) -> tuple[Any, ...]:
+        return (fit.posted is None, -(fit.posted.toordinal() if fit.posted else 0),
+                sorted(fit.lines))
+
+    singles = [_Fit(frozenset({i}), -g.amount, g.posting_date, 1)
+               for i, g in enumerate(lines) if -g.amount == credit]
+    days: dict[date, list[int]] = {}
+    for i, g in enumerate(lines):
+        if g.posting_date is not None:
+            days.setdefault(g.posting_date, []).append(i)
+    groups = []
+    for day, found in days.items():
+        total = -sum((lines[i].amount for i in found), Decimal(0))
+        if abs(total - credit) <= allowed:
+            groups.append(_Fit(frozenset(found), total, day, len(found)))
+    seen = {f.lines for f in singles}
+    return sorted(singles, key=order) + [g for g in sorted(groups, key=order)
+                                         if g.lines not in seen]
+
+
+def _assign(keys: Sequence[str], options: Mapping[str, Sequence[_Fit]]) -> dict[str, _Fit] | None:
+    """A fit for each credit memo, no line serving two; None when there is none.
+
+    Tries the best fits first, in the order of ``keys``. Gives up (None) after
+    a bounded search: then nobody gets a Yes.
+    """
+    chosen: dict[str, _Fit] = {}
+    used: set[int] = set()
+    steps = 0
+
+    def place(i: int) -> bool:
+        nonlocal steps
+        if i == len(keys):
+            return True
+        for fit in options[keys[i]]:
+            steps += 1
+            if steps > 10_000:
+                return False
+            if used & fit.lines:
+                continue
+            chosen[keys[i]] = fit
+            used.update(fit.lines)
+            if place(i + 1):
+                return True
+            used.difference_update(fit.lines)
+            del chosen[keys[i]]
+        return False
+
+    return dict(chosen) if place(0) else None
+
+
+def _receipt_text(fit: _Fit) -> str:
+    when = f"posted {fit.posted.isoformat()}" if fit.posted else "with no posting date"
+    if fit.count == 1:
+        return f"a cancellation receipt of {_usd(fit.amount)} ({when})"
+    return f"{fit.count} cancellation receipts of {_usd(fit.amount)} together ({when})"
+
+
+def _credit_memos(
+    plans: Mapping[str, dict[str, Any]], pos: Mapping[str, PoSummary],
+    parts: Mapping[tuple[str, str], tuple[PoMatch, list[str]]],
+    gr_lines: Sequence[GrLine], rules: MatchingRules,
+) -> dict[str, _CreditCall]:
+    """The call for each credit memo on one known PO (Arko, Nov 14, 2026).
+
+    A credit memo needs a cancellation goods receipt on its PO; none that fits
+    is No. One that fits is Yes only when the PO list still shows that much
+    delivered below invoiced (``credit_check``). Credit memos on one PO share
+    its cancellation lines (a line serves one credit memo) and its open
+    cancellation (oldest first); anything not certain is Unclear for a person.
+    Positive invoices are not touched.
+    """
+    tol = rules.gr_tolerance
+    out: dict[str, _CreditCall] = {}
+    by_po: dict[str, list[str]] = {}
+    for key, plan in plans.items():
+        if plan["credit_rule"]:
+            by_po.setdefault(plan["pos"][0], []).append(key)
+    for po, keys in by_po.items():
+        summary = pos.get(po)
+        clean: list[str] = []
+        for key in keys:
+            if summary is None or parts[(key, po)][0].problems:
+                # The PO is in doubt: as before the rule, a person decides.
+                out[key] = ("Unclear", None, ["credit_memo"],
+                            [_credit_not_checked(plans[key]["net"])])
+            else:
+                clean.append(key)
+        if summary is None or not clean:
+            continue
+        # Other credits on the PO the rule cannot check may use the same receipt.
+        blockers = [
+            k for k, p in plans.items()
+            if po in p["pos"] and k not in clean
+            and (p["credit"] or ((a := p["amounts"][po]) is not None and a < 0))
+        ]
+        lines = _cancellations(po, summary, gr_lines, rules)
+        options: dict[str, list[_Fit]] = {}
+        for key in clean:
+            credit = -plans[key]["net"]
+            options[key] = _fits(credit, min(credit * tol.percent_of_net / 100, tol.cap), lines)
+        open_total = summary.open_cancellation
+        for key in clean:
+            if options[key]:
+                continue
+            net = plans[key]["net"]
+            if lines:
+                many = "receipt" if len(lines) == 1 else "receipts"
+                reason = (f"PO {po} has {len(lines)} cancellation {many}, "
+                          f"none for {_usd(-net)}.")
+            else:
+                reason = (f"PO {po} has no cancellation goods receipt for this credit memo "
+                          f"of {_usd(-net)}.")
+            out[key] = ("No", credit_check(net, None, open_total, tol), [], [reason])
+        order = rules.sharing.oldest_first
+        fitting = sorted((k for k in clean if options[k]),
+                         key=lambda k: _age(plans[k]["invoice"], order))
+        if not fitting:
+            continue
+        assigned = None if blockers else _assign(fitting, options)
+        checks: dict[str, GrResult] = {}
+        if assigned is not None:
+            left = open_total
+            for key in fitting:
+                net = plans[key]["net"]
+                checks[key] = credit_check(net, assigned[key].amount, left, tol)
+                left -= _take(-net, left)
+        if assigned is not None and all(c.gr == "Yes" for c in checks.values()):
+            for key in fitting:
+                check, fit = checks[key], assigned[key]
+                reason = (f"PO {po} has {_receipt_text(fit)} for this credit memo, and the PO "
+                          f"list shows it delivered below invoiced.")
+                if check.shortfall > 0:
+                    reason += (f" What is still open falls {_usd(check.shortfall)} short of the "
+                               f"credit, within tolerance.")
+                out[key] = ("Yes", check, [], [reason])
+            continue
+        numbers = {k: plans[k]["invoice"].invoice_number for k in plans}
+        for key in fitting:
+            others = [numbers[k] for k in fitting if k != key]
+            best = (assigned or {}).get(key) or options[key][0]
+            if blockers:
+                names = ", ".join(numbers[k] for k in blockers)
+                reason = (f"PO {po} has {_receipt_text(best)} that fits this credit memo, but "
+                          f"credit(s) {names} on the same PO cannot be checked by the code and "
+                          f"may be what the receipt is for. To be checked by a person.")
+            elif assigned is None:
+                reason = (f"This credit memo and credit memo(s) {', '.join(others)} on PO {po} "
+                          f"need a cancellation receipt each, and the fitting receipts do not go "
+                          f"round: which receipt is for which is not known. To be checked by a "
+                          f"person.")
+            elif not others:
+                reason = (f"PO {po} has {_receipt_text(best)} that fits this credit memo, but "
+                          f"the PO list shows only {_usd(open_total)} delivered below invoiced: "
+                          f"the receipt may be a correction or already used by an earlier credit "
+                          f"memo. To be checked by a person.")
+            else:
+                need = sum((-plans[k]["net"] for k in fitting), Decimal(0))
+                reason = (f"This credit memo and credit memo(s) {', '.join(others)} on PO {po} "
+                          f"have fitting cancellation receipts, but need {_usd(need)} in all and "
+                          f"the PO list shows only {_usd(open_total)} delivered below invoiced: "
+                          f"which ones the receipts are for is not known. To be checked by a "
+                          f"person.")
+            out[key] = ("Unclear", checks.get(key), ["credit_memo"], [reason])
+    return out
+
+
+def _credit_result(
+    plan: dict[str, Any], parts: Mapping[tuple[str, str], tuple[PoMatch, list[str]]],
+    outcome: _CreditCall,
+) -> MatchResult:
+    """The result for a credit memo on one known PO; ``outcome`` is from _credit_memos."""
+    invoice: Invoice = plan["invoice"]
+    call, check, extra, why = outcome
+    po = plan["pos"][0]
+    match, po_reasons = parts[(invoice.key, po)]
+    match = match.model_copy(update={"gr": check})
+    problems: list[Problem] = [*plan["problems"], *extra]
+    problems += [p for p in match.problems if p not in problems]
+    return MatchResult(
+        key=invoice.key, gr=call,
+        variance=check.variance if call == "Yes" and check is not None else None,
+        net_amount=plan["net"], needs_review=call == "Unclear", new_po_needed=False,
+        problems=tuple(dict.fromkeys(problems)),
+        reasons=(*plan["reasons"], *why, *po_reasons), pos=(match,),
+        pr_to_po=plan["pr_to_po"],
+    )
+
+
 def _overall(calls: list[GrCall | None], new_po: bool, blocked: bool) -> TrackerGr:
     if blocked or not calls or None in calls or "Unclear" in calls:
         return "Unclear"
@@ -793,12 +1105,18 @@ def match_invoices(
     rules: MatchingRules,
     *,
     exports_fresh: bool,
+    gr_lines: Sequence[GrLine],
 ) -> dict[str, MatchResult]:
     """Match a run's not-yet-recorded invoices to their POs (plan §4.1 #7).
 
     The invoices compete for the same POs: each PO's open GR and funds go to
     its invoices oldest first (rules/matching.toml [sharing]). Whatever is not
     certain comes out Unclear for a person; only ``gr_check`` can give a Yes.
+
+    A credit memo on one known PO is checked against the PO's cancellation
+    goods receipts in ``gr_lines`` (Material Documents; rules/matching.toml
+    [credit_memo]); only ``credit_check`` can give it a Yes. ``gr_lines`` is
+    required: leaving it out would quietly turn every credit memo into No.
     """
     keys = [i.key for i in invoices]
     if len(set(keys)) != len(keys):
@@ -814,6 +1132,10 @@ def match_invoices(
         else:
             plans[invoice.key] = outcome
     parts = _share(plans, pos, rules)
+    credits = _credit_memos(plans, pos, parts, gr_lines, rules)
     for key, plan in plans.items():
-        results[key] = _result(plan, parts, rules.gr_tolerance)
+        if plan["credit_rule"]:
+            results[key] = _credit_result(plan, parts, credits[key])
+        else:
+            results[key] = _result(plan, parts, rules.gr_tolerance)
     return {key: results[key] for key in keys}

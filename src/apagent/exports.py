@@ -132,6 +132,26 @@ class PoSummary(_Row):
             return received
         return min(received, self.to_invoice - self.to_deliver)
 
+    @property
+    def open_cancellation(self) -> Decimal:
+        """How far the PO is delivered below invoiced; 0 when it is not.
+
+        A cancellation goods receipt (movement type 102) lowers Delivered at
+        once, while Invoiced goes down only when the credit memo is posted in
+        SAP. So a cancellation still waiting for its credit memo shows as
+        Delivered - Invoiced below zero; this is that amount, made positive.
+
+        When the export also gives the amounts still to invoice and to deliver,
+        their difference is the same figure seen from the other side, and the
+        HIGHER of the two views counts. That is the opposite of ``open_gr`` on
+        purpose: here a bigger figure makes a credit memo's GR = Yes more
+        likely, so the cautious side is the one that leaves less below zero.
+        """
+        balance = self.delivered - self.invoiced
+        if self.to_invoice is not None and self.to_deliver is not None:
+            balance = max(balance, self.to_invoice - self.to_deliver)
+        return max(Decimal(0), -balance)
+
 
 class MixedPoError(ValueError):
     """The lines of one PO disagree on company, supplier or currency."""

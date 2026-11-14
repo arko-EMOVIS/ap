@@ -1,10 +1,11 @@
 """GR calculation with tolerance and GR Variance (plan §3.2, §12.1 #5)."""
 
+import random
 from decimal import Decimal as D
 
 import pytest
 
-from apagent.match_rules import gr_amount, gr_check, gr_note, open_gr
+from apagent.match_rules import credit_check, gr_amount, gr_check, gr_note, open_gr
 from apagent.naming import excel_amount_text
 from apagent.rules import GrTolerance, load_companies, load_matching
 
@@ -252,6 +253,97 @@ def test_clear_answers_need_no_review():
     assert gr_check(D("1000.00"), D("1000.00"), TOL).needs_review is False
     assert gr_check(D("13428.00"), D("13409.60"), TOL).needs_review is False
     assert gr_check(D("1000.00"), D("0"), TOL).needs_review is False
+
+
+def test_gr_check_still_makes_no_call_on_a_credit_memo():
+    assert gr_check(D("-250.00"), D("-250.00"), TOL).gr == "Unclear"
+    assert gr_check(D("-250.00"), D("250.00"), TOL).gr == "Unclear"
+
+
+# --- credit memos: the cancellation goods receipt (Arko, November 14, 2026) -----
+
+
+def test_credit_check_fitting_receipt_and_open_cancellation_is_yes():
+    r = credit_check(D("-250.00"), D("250.00"), D("250.00"), TOL)
+    assert (r.gr, r.variance, r.needs_review, r.within_tolerance) == ("Yes", None, False, False)
+    r = credit_check(D("-250.00"), D("250.00"), D("249.00"), TOL)  # short 1.00, allowed 1.25
+    assert (r.gr, r.variance, r.shortfall, r.within_tolerance) == (
+        "Yes", D("-1.00"), D("1.00"), True
+    )
+    r = credit_check(D("-250.00"), D("250.00"), D("248.00"), TOL)
+    assert (r.gr, r.variance, r.needs_review) == ("Unclear", None, True)
+
+
+def test_credit_check_without_a_receipt_is_no():
+    r = credit_check(D("-250.00"), None, D("250.00"), TOL)
+    assert (r.gr, r.variance, r.needs_review) == ("No", None, False)
+
+
+@pytest.mark.parametrize("fit", [None, D("0"), D("0.00"), D("-250.00")])
+@pytest.mark.parametrize("open_cancellation", [D("250.00"), D("0"), D("-10.00")])
+@pytest.mark.parametrize(("percent", "cap"), [("0.5", "25.00"), ("1000", "1000000.00")])
+def test_credit_check_never_says_yes_without_a_receipt(fit, open_cancellation, percent, cap):
+    loose = GrTolerance.model_construct(percent_of_net=D(percent), cap=D(cap))
+    assert credit_check(D("-250.00"), fit, open_cancellation, loose).gr != "Yes"
+
+
+@pytest.mark.parametrize("open_cancellation", [D("0"), D("0.00"), D("-250.00")])
+@pytest.mark.parametrize(("percent", "cap"), [("0.5", "25.00"), ("1000", "1000000.00")])
+def test_credit_check_never_says_yes_when_nothing_is_open(open_cancellation, percent, cap):
+    loose = GrTolerance.model_construct(percent_of_net=D(percent), cap=D(cap))
+    r = credit_check(D("-250.00"), D("250.00"), open_cancellation, loose)
+    assert (r.gr, r.needs_review) == ("Unclear", True)
+
+
+@pytest.mark.parametrize("net", [D("0"), D("0.00"), D("250.00")])
+def test_credit_check_is_only_for_credit_memos(net):
+    assert credit_check(net, D("250.00"), D("250.00"), TOL).gr != "Yes"
+
+
+def test_credit_check_refuses_a_receipt_that_does_not_fit_the_credit():
+    assert credit_check(D("-250.00"), D("251.26"), D("1000.00"), TOL).gr == "No"
+    assert credit_check(D("-250.00"), D("251.25"), D("1000.00"), TOL).gr == "Yes"
+
+
+@pytest.mark.parametrize("bad", [250.0, "250.00", D("NaN"), D("250.001")])
+def test_credit_check_accepts_only_decimals_in_whole_cents(bad):
+    with pytest.raises((TypeError, ValueError)):
+        credit_check(bad, D("250.00"), D("250.00"), TOL)
+    with pytest.raises((TypeError, ValueError)):
+        credit_check(D("-250.00"), bad, D("250.00"), TOL)
+    with pytest.raises((TypeError, ValueError)):
+        credit_check(D("-250.00"), D("250.00"), bad, TOL)
+
+
+def _within_cents(short_c: int, credit_c: int) -> bool:
+    """The tolerance in integer cents: short <= min(credit * 0.5%, 25.00)."""
+    return short_c * 1000 <= credit_c * 5 and short_c <= 2500
+
+
+def test_credit_check_yes_only_with_a_fitting_receipt_and_enough_open_in_whole_cents():
+    rng = random.Random(20261114)
+    yes = 0
+    for _ in range(5000):
+        credit_c = rng.choice([1, 2, 199, 200, 201, 5000, 500_000, 500_001, 10**7,
+                               rng.randint(1, 3_000_000)])
+        fit_c = rng.choice([None, 0, -credit_c, credit_c, credit_c + rng.randint(-3000, 3000)])
+        open_c = rng.choice([0, -1, credit_c, credit_c - rng.randint(0, 3000),
+                             rng.randint(-5000, 3_000_000)])
+        fit = None if fit_c is None else D(fit_c) / 100
+        r = credit_check(D(-credit_c) / 100, fit, D(open_c) / 100, TOL)
+        case = (credit_c, fit_c, open_c)
+        if r.gr == "Yes":
+            yes += 1
+            assert fit_c is not None and fit_c > 0 and open_c > 0, case
+            assert _within_cents(abs(fit_c - credit_c), credit_c), case
+            short_c = max(credit_c - min(fit_c, open_c), 0)
+            assert _within_cents(short_c, credit_c), case
+            assert r.variance == (D(-short_c) / 100 if short_c else None), case
+        elif (fit_c is not None and fit_c > 0 and open_c > 0
+              and _within_cents(abs(fit_c - credit_c), credit_c)):
+            # Everything was there: only a shortfall over the tolerance stops a Yes.
+            assert not _within_cents(max(credit_c - min(fit_c, open_c), 0), credit_c), case
+    assert yes > 500  # the sweep really reaches the Yes side
 
 
 def test_each_invoice_on_a_shared_po_gets_its_own_tolerance():
