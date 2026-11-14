@@ -468,21 +468,22 @@ Answers from Arko to questions raised during the build, with the date.
       Review.xlsx*; every move is checked before, never overwrites, is
       in the ledger and can be undone from it; sandbox only. Until that
       is built and reviewed, batch files.
+    - (Nov 14, 2026, night) **Leftover cents of GR** (all but a few
+      cents of what was received on a PO is already invoiced): **No**,
+      not Partial. Confirmed. Normally it does not arise: when Arko
+      applies a receipt to an invoice he uses up the cents and credits
+      the expense account; if he did not, he adjusts on the next one.
 
 ## Open questions for Arko
 
-Asked on November 14, 2026 (late evening), each with Claude's choice.
-None blocks the build.
+Asked on November 14, 2026 (night), with Claude's choice. It does not
+block the build.
 
-1. Leftover cents, said better: it is about the goods receipt, not the
-   PO's funds. A PO has plenty of money left, but of everything
-   received on it so far all but 3 cents has already been invoiced
-   (Delivered minus Invoiced = 0.03, left from rounding). A new
-   invoice of 1,089.85 comes in. Claude's choice, as built: **No**,
-   not Partial (the cut-off is the invoice's own tolerance, 5.45).
-2. GR covers the invoice but the PO has no funds left for it ("new PO
-   needed"). On November 14 Arko confirmed "such a PO never gives
-   Yes" (Decisions 13), and the program says Unclear. His later "sure"
-   may mean Yes with a new-PO note instead. Which one? Claude's
-   choice: keep Unclear until he says so in so many words, because
-   the change would create new Yes rows.
+1. GR covers the invoice but the PO has no money left for it. Example:
+   PO ordered 10,000; received 10,400; invoiced 9,000. Open GR 1,400,
+   left to invoice 1,000. An invoice of 1,400 comes in. Today: GR =
+   Unclear with "new PO needed" (Decisions 10 and 13: Arko asked for
+   the flag; "such a PO never gives Yes" was Claude's wording, which
+   he confirmed with the rest of that list). Alternative: GR = Yes
+   with the new-PO note. Claude's choice: keep Unclear, because the
+   invoice cannot be recorded in full against that PO anyway.
