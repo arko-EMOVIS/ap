@@ -104,5 +104,8 @@ exist.)
 - Arko is the AP lead and product owner, not a software engineer. Explain
   results in plain terms; show examples from the data rather than code.
 - Small commits on a feature branch, one PR per milestone.
+- Arko has authorized Claude to merge its own PRs in this repo (November
+  14, 2026). Merge only when tests and ruff pass, and tell Arko what was
+  merged. This covers the repo only; the hard rules above still apply.
 - When the real data contradicts the plan, do not silently pick one: note
   it in `docs/STATUS.md` under "Plan vs. data" and ask.
