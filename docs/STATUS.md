@@ -450,33 +450,39 @@ Answers from Arko to questions raised during the build, with the date.
     - No GUI is planned: the program is started from a Claude Code
       session and its output is *AP Review.xlsx* (Arko asked).
 
+19. (Nov 14, 2026, late evening) **Arko's second round of answers.**
+    - A PO in doubt (on Hold or awaiting approval, another supplier ID,
+      company or currency, or not in the PO list): Unclear, on For You
+      with the reason. Confirmed.
+    - **Over-invoiced PO** (SAP shows more invoiced than delivered):
+      usually a manual adjustment. GR stays No, and the row is flagged
+      for review with a note saying by how much. Built (PR 21). No open
+      row in the sandbox is on such a PO today.
+    - **Moves by the program.** Arko is fine with the program moving
+      files itself as long as it is clear and has review steps: new
+      invoices go to a review folder on their own; once he has reviewed
+      them, the program moves them to the right places. Hard rule 2 in
+      `CLAUDE.md` now says so. To design in M4 before any code moves a
+      file (Claude's reading, to confirm then): the review folder sits
+      in `Automation`; "reviewed" is a mark Arko sets per row in *AP
+      Review.xlsx*; every move is checked before, never overwrites, is
+      in the ledger and can be undone from it; sandbox only. Until that
+      is built and reviewed, batch files.
+
 ## Open questions for Arko
 
 Asked on November 14, 2026 (late evening), each with Claude's choice.
 None blocks the build.
 
-1. Leftover cents. A PO has 3 cents of goods receipt left open from
-   earlier rounding, and a new invoice of 1,089.85 comes in on it.
-   Strictly some GR is open, so it could be called Partial. Claude's
-   choice, as built: **No**, because 3 cents is not a receipt for this
-   invoice (the cut-off is the invoice's own tolerance, here 5.45).
-2. Something is wrong with the PO in PR/PO: it is on Hold or awaiting
-   approval, it belongs to another supplier ID (the USU / Voxai case),
-   to another company, is in another currency, or is not in the PO
-   list at all (deleted?). Claude's choice, as built: no GR call;
-   the row is **Unclear** and goes to For You with the reason, rather
-   than a plain No that nobody looks at.
-3. Moves. Today the program writes a batch file and a person runs it,
-   so that nothing moves without someone starting it. Should the
-   program move the files itself after Arko has approved the review
-   sheet? Claude's choice: keep batch files through the sandbox
-   backtest, then switch once the moves have been right for a full
-   cycle.
-4. Over-invoiced PO, asked again more clearly: SAP shows more invoiced
-   than delivered on the PO (say delivered 1,000, invoiced 1,200), so
-   no GR is open at all. Claude's choice, as built: **No**, with a
-   note "PO over-invoiced by 200.00". When some GR is open but the PO
-   has no funds left for the whole invoice, the program already flags
-   "new PO needed": Partial when the GR covers part, and Unclear (not
-   Yes) when the GR alone would cover it. Is Unclear right there, or
-   should it be Yes with the new-PO note?
+1. Leftover cents, said better: it is about the goods receipt, not the
+   PO's funds. A PO has plenty of money left, but of everything
+   received on it so far all but 3 cents has already been invoiced
+   (Delivered minus Invoiced = 0.03, left from rounding). A new
+   invoice of 1,089.85 comes in. Claude's choice, as built: **No**,
+   not Partial (the cut-off is the invoice's own tolerance, 5.45).
+2. GR covers the invoice but the PO has no funds left for it ("new PO
+   needed"). On November 14 Arko confirmed "such a PO never gives
+   Yes" (Decisions 13), and the program says Unclear. His later "sure"
+   may mean Yes with a new-PO note instead. Which one? Claude's
+   choice: keep Unclear until he says so in so many words, because
+   the change would create new Yes rows.

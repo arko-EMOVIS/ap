@@ -93,7 +93,9 @@ def gr_check(net_amount: Decimal, open_gr: Decimal, tolerance: GrTolerance) -> G
             shortfall=shortfall,
             tolerance=allowed,
             within_tolerance=call == "Yes" and shortfall > 0,
-            needs_review=call in ("Partial", "Unclear"),
+            # An over-invoiced PO usually means a manual adjustment in SAP:
+            # still No, but a person looks at it (Arko, Nov 14, 2026).
+            needs_review=call in ("Partial", "Unclear") or gr < 0,
             reason=reason,
         )
 
@@ -506,6 +508,11 @@ def _share(
                     reasons.append(gr_note(gr, po) + ".")
                 if gr.gr == "Unclear":
                     reasons.append(f"PO {po}: {gr.reason}.")
+                if gr_left < 0:
+                    reasons.append(
+                        f"PO {po} is invoiced {_usd(-gr_left)} beyond what was delivered "
+                        f"(a manual adjustment in SAP?). To be checked by a person."
+                    )
                 if amount > 0 and funds_left is not None:
                     allowed = min(amount * tol.percent_of_net / 100, tol.cap)
                     new_po = amount - max(funds_left, Decimal(0)) > allowed
@@ -771,7 +778,8 @@ def _result(
         variance = sum(parts_variance, Decimal(0)) if parts_variance else None
     return MatchResult(
         key=invoice.key, gr=gr, variance=variance, net_amount=plan["net"],
-        needs_review=gr in ("Partial", "Unclear") or new_po or "older_invoice_first" in problems,
+        needs_review=gr in ("Partial", "Unclear") or new_po or "older_invoice_first" in problems
+        or any(m.gr is not None and m.gr.needs_review for m in matches),
         new_po_needed=new_po, problems=tuple(dict.fromkeys(problems)), reasons=tuple(reasons),
         pos=tuple(matches), pr_to_po=plan["pr_to_po"],
     )

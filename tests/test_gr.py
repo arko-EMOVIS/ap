@@ -74,6 +74,8 @@ def test_over_invoiced_po_is_no_and_never_yes():
     r = gr_check(D("250.00"), D("-40.00"), TOL)
     assert (r.gr, r.variance) == ("No", D("-250.00"))
     assert "over-invoiced" in r.reason
+    assert r.needs_review is True  # usually a manual adjustment: a person looks
+    assert gr_check(D("250.00"), D("0"), TOL).needs_review is False
 
 
 @pytest.mark.parametrize("net", ["0", "-125.00"])
