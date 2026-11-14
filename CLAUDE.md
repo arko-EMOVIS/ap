@@ -79,7 +79,10 @@ py -m venv .venv
 ```
 
 Run `pytest` and `ruff` before every commit. `apagent check` shows, read-only,
-which sandbox folders are present.
+which sandbox folders are present. `apagent match` matches the tracker's open
+rows to the SAP exports and compares with the team's GR column (read-only;
+`--all` lists the rows that agree, `--today YYYY-MM-DD` states which day the
+exports must be from).
 
 ## Code conventions
 
@@ -148,6 +151,20 @@ ask each time.
   `apagent/io/`, rule files) first, so the pieces fit.
 - **Searching, profiling, running checks.** Hand these down; keep only the
   conclusion.
+- **Keep usage down** (Arko, November 14, 2026: M2 cost about a week of
+  usage on the top model). The orchestrator stays on the top model, and:
+  - **One piece per session.** Start a fresh session for each piece or
+    small group of pieces; a long session re-reads its whole history at
+    every step. End by saving state in `docs/STATUS.md`, so the next
+    session needs nothing from this one.
+  - **One review pass per piece,** on the top model, only for arithmetic,
+    file safety, stamps, moves and tracker rows. Give the reviewer every
+    planned change at once. A second pass only if the first found a wrong
+    GR = Yes or a file-safety fault, and then on the fix alone.
+  - **Keep the orchestrator's own reading small:** hand searches, file
+    profiles and long outputs to a cheap subagent and keep the conclusion.
+  - Builders run on Sonnet (Opus only when the brief involves subtle
+    arithmetic); searches, profiling and test runs on Haiku or Sonnet.
 - **Which model.** Pick per task, the cheapest that does it well:
   - the session's model: orchestration, design that is still open, and
     independent review of arithmetic and file safety
