@@ -10,7 +10,7 @@ sandbox_root = 'C:\Users\Arko Saha\Emovis Operations Ireland\Finance NA - Genera
 # per company, each with an "Accounts Payable" folder. Everything the agent
 # needs lives in ONE Automation folder under 1391, next to the tracker.
 automation = '1391 - Emovis US, Inc\Accounts Payable\Automation'
-tracker = '1391 - Emovis US, Inc\Accounts Payable\2026 Accounts Payable.xlsx'
+tracker = '1391 - Emovis US, Inc\Accounts Payable\2026 Accounts Payable Beta.xlsx'
 
 # Relative to the automation folder.
 inbox = '00 Inbox'
