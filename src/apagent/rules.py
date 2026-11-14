@@ -31,6 +31,9 @@ class Company(BaseModel):
     tracker_label: str
     # Month folder under Vendor\YYYY for paid invoices.
     paid_month_folder: Literal["MM", "MM YYYY"]
+    # True when this company's POs are raised without GST and QST, so the GR
+    # is compared with the invoice amount less GST and QST.
+    po_excludes_gst_qst: bool
 
 
 class CompanyRules(BaseModel):

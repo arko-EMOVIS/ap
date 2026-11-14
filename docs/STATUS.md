@@ -25,7 +25,7 @@ and current, and delete what is no longer true.
 
 ## M1: what was built (November 14, 2026)
 
-No real data was used; every test value is made up. 175 tests.
+No real data was used; every test value is made up. 185 tests.
 
 - **Answer formats** (`answers.py`): triage (seven email types), read
   (every field with a confidence and the page it was read from) and
@@ -291,9 +291,8 @@ Answers from Arko to questions raised during the build, with the date.
    sandbox. Claude deletes nothing. Until he has, the sweep will see them.
 
 9. (Nov 14, 2026) **Claude's readings in M1, not yet confirmed by Arko**
-   (each is the cautious choice; none can produce a wrong GR = Yes):
-   - GR short by more than the tolerance: **Partial** when some GR is
-     open, **No** when none is. The plan only says "No or Partial".
+   (each is the cautious choice; none can produce a wrong GR = Yes). The
+   Partial / No reading that stood here is settled in Decisions 10.
    - A PO invoiced beyond what was delivered counts as no open GR: GR =
      No, variance = the whole net amount, and the note says by how much
      the PO is over-invoiced.
@@ -308,12 +307,33 @@ Answers from Arko to questions raised during the build, with the date.
      MISSING INFORMATION. A tab or line break inside a name is refused
      rather than replaced.
 
+10. (Nov 14, 2026) **GR short by more than the tolerance** is Arko's
+    call, not the program's. He looks at it: if the open GR is meant for
+    this invoice it is **Partial**, if not it is **No**. The program
+    proposes Partial when some GR is open (No when none is), marks the
+    row for review (`needs_review`) and shows the open GR and the
+    shortfall; it goes on For You.
+    - If the PO has no funds left for the full invoice (the GRs used up
+      the PO), a **new PO** is needed. M2 must flag this from the PO's
+      remaining amount.
+    - Several POs on one invoice are normal, not only AWS: also a labor
+      vendor (requestors Ramona and Dina), A-LIGN and others. M2 must
+      handle an invoice split across POs for any vendor.
+11. (Nov 14, 2026) **Tolerance on a shared PO:** each invoice may be up to
+    the tolerance ($25) short on its own; Arko makes the manual
+    adjustment per invoice. Ace's variance comes from one PO line with
+    the wrong quantity or unit price.
+12. (Nov 14, 2026) **What the PO / GR has to cover:** for 1279, 1280 and
+    1391 the full invoice amount including tax. For 1320 the amount
+    without GST and QST, because 1320's POs are made without them; tax
+    on an invoice from a vendor in another country stays in. In
+    `rules/companies.toml` (`po_excludes_gst_qst`), calculated by
+    `gr_amount`. Claude's reading, to confirm on real rows in M2: the
+    tracker's Amount is the invoice total including all tax, and the
+    foreign tax sits in the Tax column, not in GST or QST.
+
 ## Open questions for Arko
 
 1. Inputs 2, 3, 5, 6: Arko will provide them next session.
-2. Are the readings in Decisions 9 right, in particular Partial vs No?
-3. Tolerance on a shared PO (needed for M2): when several invoices draw
-   on one PO, may each be up to $25 short, or does the tolerance apply
-   once to the PO's remaining GR? Ace's weekly invoices are the case.
-4. Net amount (needed for M2): is the amount compared with the GR the
-   tracker's Amount minus Tax, GST and QST?
+2. The remaining readings in Decisions 9 (over-invoiced PO, credit memos
+   Unclear, file names with a blank field): any objection?

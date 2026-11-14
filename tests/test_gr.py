@@ -4,9 +4,9 @@ from decimal import Decimal as D
 
 import pytest
 
-from apagent.match_rules import gr_check, gr_note, open_gr
+from apagent.match_rules import gr_amount, gr_check, gr_note, open_gr
 from apagent.naming import excel_amount_text
-from apagent.rules import GrTolerance, load_matching
+from apagent.rules import GrTolerance, load_companies, load_matching
 
 TOL = GrTolerance(percent_of_net=D("0.5"), cap=D("25.00"))
 
@@ -188,3 +188,70 @@ def test_bad_rule_files_are_refused(tmp_path, lines):
     path.write_text("\n".join(["[gr_tolerance]", *lines]), encoding="utf-8")
     with pytest.raises(ValueError):
         load_matching(path)
+
+
+# --- what the GR has to cover, per company (Arko, November 14, 2026) -----------
+
+COMPANIES = load_companies()
+
+
+@pytest.mark.parametrize("code", ["1279", "1280", "1391"])
+def test_most_companies_compare_the_full_invoice_amount_tax_included(code):
+    company = COMPANIES.by_code(code)
+    assert gr_amount(company, D("1149.75"), D("50.00"), D("99.75")) == D("1149.75")
+    assert gr_amount(company, D("1070.00"), None, None) == D("1070.00")
+
+
+def test_1320_leaves_out_gst_and_qst_only():
+    quebec = COMPANIES.by_code("1320")
+    # 1,000.00 + GST 50.00 + QST 99.75: the PO is for 1,000.00.
+    assert gr_amount(quebec, D("1149.75"), D("50.00"), D("99.75")) == D("1000.00")
+    assert gr_amount(quebec, D("1050.00"), D("50.00"), None) == D("1000.00")
+    # A vendor from another country: its tax is not GST/QST and stays in.
+    assert gr_amount(quebec, D("1070.00"), None, None) == D("1070.00")
+    # Credit memo.
+    assert gr_amount(quebec, D("-1149.75"), D("-50.00"), D("-99.75")) == D("-1000.00")
+
+
+def test_1320_invoice_is_checked_against_the_amount_without_gst_and_qst():
+    quebec = COMPANIES.by_code("1320")
+    to_cover = gr_amount(quebec, D("1149.75"), D("50.00"), D("99.75"))
+    assert gr_check(to_cover, D("1000.00"), TOL).gr == "Yes"
+    us = COMPANIES.by_code("1391")
+    assert gr_check(gr_amount(us, D("1149.75"), None, None), D("1000.00"), TOL).gr == "Partial"
+
+
+def test_gr_amount_refuses_floats_and_fractions_of_a_cent():
+    quebec = COMPANIES.by_code("1320")
+    with pytest.raises(TypeError):
+        gr_amount(quebec, 1149.75, None, None)
+    with pytest.raises(TypeError):
+        gr_amount(quebec, D("1149.75"), 50.0, None)
+    with pytest.raises(ValueError):
+        gr_amount(quebec, D("1149.755"), None, None)
+
+
+def test_only_1320_leaves_tax_out_in_the_rule_file():
+    assert [c.code for c in COMPANIES.company if c.po_excludes_gst_qst] == ["1320"]
+
+
+# --- short GR goes to a person (Arko, November 14, 2026) -----------------------
+
+
+def test_short_beyond_tolerance_is_proposed_partial_and_marked_for_review():
+    r = gr_check(D("1000.00"), D("400.00"), TOL)
+    assert (r.gr, r.needs_review) == ("Partial", True)
+    assert gr_check(D("-10.00"), D("0"), TOL).needs_review is True  # credit memo
+
+
+def test_clear_answers_need_no_review():
+    assert gr_check(D("1000.00"), D("1000.00"), TOL).needs_review is False
+    assert gr_check(D("13428.00"), D("13409.60"), TOL).needs_review is False
+    assert gr_check(D("1000.00"), D("0"), TOL).needs_review is False
+
+
+def test_each_invoice_on_a_shared_po_gets_its_own_tolerance():
+    # Two weekly invoices, each 18.40 short of its own receipts: both Yes.
+    for _week in (1, 2):
+        r = gr_check(D("13428.00"), D("13409.60"), TOL)
+        assert (r.gr, r.variance) == ("Yes", D("-18.40"))
