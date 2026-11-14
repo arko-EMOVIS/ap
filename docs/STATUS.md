@@ -6,17 +6,19 @@ and current, and delete what is no longer true.
 ## Now
 
 - **Phase:** Local Phase, Stage A (sandbox).
-- **Milestone:** M0 in progress. Checklist steps 1–4 done (November 13,
-  2026); steps 5–6 (scaffold, two smoke tests) not started.
-- **Next action:** Arko answers the open questions below (Python version
-  first), then scaffold (step 5) and the smoke tests (step 6).
+- **Milestone:** M0 in progress. Checklist steps 1–5 done (November 13,
+  2026). Step 6: both smoke tests are built and waiting for Arko to run
+  them (see Smoke tests).
+- **Next action:** Arko runs the two smoke tests; Claude checks the
+  results with `python scripts/smoke_moves_bat.py --verify`, records them
+  here, opens the M0 PR. Then M1, which needs no real data.
 - Branch: `m0-foundations`.
 
 ## Milestones
 
 | | Milestone | State |
 |---|---|---|
-| M0 | Foundations | In progress: inventory and profile done |
+| M0 | Foundations | In progress: scaffold done, smoke tests waiting on Arko |
 | M1 | Contracts and the safe core | Not started (needs no real data) |
 | M2 | Exports and matching | Blocked on inputs 2, 6 |
 | M3 | Intake | Blocked on input 3 |
@@ -32,22 +34,25 @@ November 13, 2026.
 | # | Input | Received |
 |---|---|---|
 | 1 | Tracker copy | Yes: `1391 - Emovis US, Inc\Accounts Payable\2026 Accounts Payable.xlsx` (not in `Reference\`) |
-| 2 | SAP exports | No: there is no `SAP Exports` folder |
-| 3 | Sample emails | No: there is no `00 Inbox` folder and no .msg file |
+| 2 | SAP exports | No. Goes in `Automation\SAP Exports` (not created yet) |
+| 3 | Sample emails | No. Goes in `Automation\00 Inbox` (not created yet) |
 | 4 | AP folder copies | Yes: all four companies, three folders each, 1,576 files |
-| 5 | Stamping code, reminder macro and layout | No |
+| 5 | Stamping code, reminder macro and layout | Partly: the two "apply SAP number" skills are installed on this laptop (not read yet). Macro and paste layout: no |
 | 6 | Entity map, AWS map, email directory | No (the tracker's *AWS PO Tracker* sheet may cover part of the AWS map) |
 | 7 | Backtest set and answer key | No |
 
 ## Environment
 
-- Python 3.12 is **not installed**; only 3.15.2 is. No venv yet. See open
-  question 1.
-- git 2.56.1. Repo is at `C:\Users\Arko Saha\dev\ap-agent` (not
+- Python 3.15.2 (Windows Python install manager), venv in `.venv`. All
+  libraries install and import on it: openpyxl 3.1.5, pandas 3.1.1,
+  PyMuPDF 1.28.2, extract-msg 0.58.2, pydantic 2.14.3. Install with plain
+  `pip install -e ".[dev]"`; `--only-binary` breaks extract-msg because
+  one of its dependencies ships as source only.
+- git 2.56.1. Repo is under the user profile in `dev\ap-agent` (not
   `C:\dev\ap-agent`); still outside OneDrive.
-- `config/local.toml` created from the example; the sandbox path in it is
-  correct.
-- Windows long paths are enabled (`LongPathsEnabled = 1`).
+- `config/local.toml` created from the example.
+- Windows long paths are enabled (`LongPathsEnabled = 1`). Windows
+  PowerShell 5.1 on this PC moves files on paths over 260 characters.
 
 ## Sandbox inventory (November 13, 2026)
 
@@ -69,9 +74,17 @@ company (Not Recorded / Awaiting Payment / Vendors' Files):
 | 1320 | 16 | 0 | 100 | 47 (25) |
 | 1391 | 89 | 19 | 855 | 103 (41) |
 
-Missing compared with §6.2: `00 Inbox`, `SAP Exports`, `Reference`,
-`_agent`, `Scoring`, `AP Review.xlsx`. Nothing was created or moved.
-All files are downloaded (none cloud-only, none zero-byte).
+Missing compared with §6.2: `00 Inbox`, `SAP Exports`, `_agent`,
+`Scoring`, `AP Review.xlsx`. All files are downloaded (none cloud-only,
+none zero-byte).
+
+Created by Claude on November 13, 2026: `1391 - Emovis US, Inc\Accounts
+Payable\Automation\Smoke test\` (dummy files, a batch file, a script).
+
+How the sandbox was built (Arko's *Copy AP Sandbox* script, read with his
+OK): robocopy recreated every folder empty, then copied only the files
+whose name matches a tracker File Name, then the tracker. 1,576 copied,
+109 tracker rows had no file on disk.
 
 ## Tracker profile (sandbox copy; column names only)
 
@@ -108,15 +121,15 @@ with what was decided.
 - Sandbox folder is *Claude Automation\AP Folders*, not *Claude Automation
   Test*. Use the real name.
 - Sandbox layout is `<company>\Accounts Payable\<three folders>`, one level
-  deeper than §6.2, and the tracker copy sits in the 1391 folder instead of
-  `Reference\`. *Not decided: question 2.*
+  deeper than §6.2, mirroring the live folders, and the tracker copy sits
+  in 1391's `Accounts Payable`. Decided: keep it (Decisions 2).
 - **The §3 tracker changes have not been made.** No GR Variance, Reviewed
   By, SAP Doc # or SAP Payment #; the table still ends at AG with the
   formulas in AD–AG. Status values are Pending / Ready to Record /
   Recorded / N/A (no Review, Ready, Paid). The program must read columns
-  by header name. *Not decided: question 3.*
-- Column M's header is a person's name, not a role such as Requestor.
-  *Not decided: question 4.*
+  by header name. *Not decided: question 1.*
+- Column M's header is a person's name. It should be Requestor
+  (Decisions 3); the header is not fixed yet (question 2).
 - Tracker has 1,643 rows (plan: 1,561); open now: 107 Pending, 31 Ready to
   Record (plan: 86 Pending).
 - About 51 rows carry several POs in PR/PO (plan: 11), written three ways:
@@ -139,12 +152,14 @@ with what was decided.
 - **Paths are too long for a plain batch `move`.** In the sandbox 1,575 of
   1,576 files have a full path over 250 characters (longest 354). Live
   paths are about 68 shorter, so the longest would still be near 286.
-  The Moves.bat smoke test must use real-length paths; the likely answer
-  is a .bat that calls PowerShell or uses `\\?\` paths. *Settle in step 6.*
+  Design chosen (Decisions 5): one file that is a .bat launcher plus
+  PowerShell, `\\?\` paths, robocopy as the fallback.
 - Paid folders are not uniform: 1280 uses `Vendor\YYYY\MM`, the others
-  `Vendor\YYYY\MM YYYY`; 46 files sit in `Vendor\MM YYYY` or `Vendor\YYYY`
-  or directly under the vendor, and 43 files in 1391 sit one level deeper
-  (`Group\Vendor\...`). *Not decided: question 5.*
+  `Vendor\YYYY\MM YYYY` (confirmed, Decisions 4); 46 files sit in
+  `Vendor\MM YYYY` or `Vendor\YYYY` or directly under the vendor.
+- In 1391, 21 vendor folders (43 files) sit inside the *ISR Recruitment
+  Limited* vendor folder; each also exists at the top level. Looks like
+  an accidental drag in the live folder. *Not decided: question 3.*
 - For 386 of 1,417 paid files the vendor in the file name differs from the
   vendor folder name, so the vendor folder directory (§12.1 #6) is needed,
   not a name match.
@@ -155,29 +170,47 @@ with what was decided.
 
 ## Smoke tests
 
-- Cowork runs the program against the sandbox: not tested
-- Moves.bat with special characters on Windows: not tested (must also
-  cover paths over 260 characters, see above)
+Both live in the sandbox at `1391 - Emovis US, Inc\Accounts
+Payable\Automation\Smoke test\`.
+
+- **Moves batch file:** built, waiting for Arko to double-click
+  `Moves - smoke test.bat`. Six dummy files: names with `&` `%` `(` `'`
+  `,` `^` `!` `€` `é`, targets up to 392 characters, one target that
+  already exists and one source that is missing. Expected: 4 MOVED,
+  2 SKIPPED. The same file passed twice in a temp folder when Claude ran
+  it (second run changed nothing). Check with
+  `python scripts/smoke_moves_bat.py --verify`.
+- **Cowork runs the program:** `cowork_smoke.py` is in place, waiting for
+  Arko to run it from Cowork. It writes `Cowork smoke result <time>.txt`.
 
 ## Decisions
 
 Answers from Arko to questions raised during the build, with the date.
 
-- (none yet)
+1. (Nov 13, 2026) Python: build on the installed 3.15; no 3.12 install.
+2. (Nov 13, 2026) Layout: **one** `Automation` folder, under 1391's
+   `Accounts Payable` next to the tracker, holds everything the agent
+   needs (`00 Inbox`, `SAP Exports`, `_agent`, `AP Review.xlsx`). No
+   per-company Automation folders. Claude's reading, not yet confirmed:
+   the per-company `Moves - <company>.bat` files stay in each company's
+   AP folder as in §6.3.
+3. (Nov 13, 2026) Column M holds requestor names; its header should be
+   **Requestor** and not gray.
+4. (Nov 13, 2026) Paid month folder: `Vendor\YYYY\MM` for 1280,
+   `Vendor\YYYY\MM YYYY` for 1279, 1320, 1391. In `rules/companies.toml`.
+5. (Nov 13, 2026) Moves batch design follows Arko's read-write skill: a
+   .bat launcher that runs PowerShell from the same file, file names
+   base64-encoded, robocopy when a path is too long. Lesson from the
+   trial: never name a PowerShell helper after a built-in alias (`LP` is
+   Out-Printer and silently returned nothing).
 
 ## Open questions for Arko
 
-1. Python: install 3.12 (`py install 3.12`) as the plan says, or build on
-   the installed 3.15?
-2. Sandbox layout: keep it as it is (company folder, then `Accounts
-   Payable`) and add `00 Inbox`, `SAP Exports`, `Reference`, `_agent` at
-   the sandbox root? Should the tracker copy stay where it is?
-3. Tracker columns: will the §3 changes be made to the sandbox copy before
-   M4, or should New Rows follow today's A–AC layout for now?
-4. Column M: is the header meant to be a person's name, and what does the
-   column hold (requestor)?
-5. Paid folders: for new moves, is `Vendor\YYYY\MM` right for 1280 and
-   `Vendor\YYYY\MM YYYY` for the rest? What are the group folders in 1391?
-6. The folder above the sandbox (*Claude Automation*) holds *Copy AP
-   Sandbox* scripts, a log and two CSVs. Claude listed their names only.
-   May it read them to learn how the sandbox was built?
+1. Tracker columns (GR Variance, Reviewed By, SAP Doc #, SAP Payment #):
+   when will they be added? Until then the program follows whatever
+   headers the tracker has.
+2. Column M header: Claude may not write the live tracker, and changing
+   the sandbox copy means overwriting a file (hard rule 2). Arko fixes it
+   in the live tracker; may Claude fix the sandbox copy through Excel?
+3. The 21 vendor folders inside *ISR Recruitment Limited* (1391): an
+   accident, or on purpose?

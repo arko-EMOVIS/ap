@@ -1,0 +1,34 @@
+# The four companies the agent works for, and the folder names it expects.
+
+[folders]
+ap = "Accounts Payable"
+not_recorded = "Vendors' Invoices Not Recorded In SAP"
+awaiting_payment = "Vendors' Invoices Recorded in SAP Awaiting Payment"
+vendor_files = "Vendors' Files (Invoices & Payments)"
+
+# paid_month_folder: the month folder under Vendor\YYYY for paid invoices
+# (Arko, November 13, 2026: "MM" for 1280, "MM YYYY" for the others).
+
+[[company]]
+code = "1279"
+folder = "1279 - Emovis Technologies US"
+tracker_label = "1279 - Tech US"
+paid_month_folder = "MM YYYY"
+
+[[company]]
+code = "1280"
+folder = "1280 - Emovis Operations NA (Puerto Rico)"
+tracker_label = "1280 - Puerto Rico"
+paid_month_folder = "MM"
+
+[[company]]
+code = "1320"
+folder = "1320 - Emovis Technologies Quebec"
+tracker_label = "1320 - Quebec"
+paid_month_folder = "MM YYYY"
+
+[[company]]
+code = "1391"
+folder = "1391 - Emovis US, Inc"
+tracker_label = "1391 - US"
+paid_month_folder = "MM YYYY"

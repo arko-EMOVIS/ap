@@ -54,8 +54,8 @@ If a task seems to require breaking one, stop and ask.
 
 ## Environment
 
-- Windows 11, Python 3.12, repo at `C:\dev\ap-agent` (outside OneDrive on
-  purpose).
+- Windows 11, Python 3.15 (the `py` launcher; 3.12 or later works), repo at
+  `%USERPROFILE%\dev\ap-agent` (outside OneDrive on purpose).
 - Data paths contain spaces and `&`. Always use `pathlib.Path`, quote paths
   in shell commands, and never build paths by string concatenation.
 - The data folders are OneDrive/SharePoint-synced: files can be
@@ -67,16 +67,15 @@ If a task seems to require breaking one, stop and ask.
 ## Commands
 
 ```
-py -3.12 -m venv .venv
+py -m venv .venv
 .venv\Scripts\python -m pip install -e ".[dev]"
 .venv\Scripts\python -m pytest -q
 .venv\Scripts\python -m ruff check .
 .venv\Scripts\python -m apagent --help
 ```
 
-Run `pytest` and `ruff` before every commit. (`pyproject.toml` and the
-`apagent` package are created in milestone M0; until then these do not
-exist.)
+Run `pytest` and `ruff` before every commit. `apagent check` shows, read-only,
+which sandbox folders are present.
 
 ## Code conventions
 
