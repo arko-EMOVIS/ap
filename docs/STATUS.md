@@ -6,21 +6,62 @@ and current, and delete what is no longer true.
 ## Now
 
 - **Phase:** Local Phase, Stage A (sandbox).
-- **Milestone:** M0 done (November 13, 2026). Next is M1.
-- **Next action:** start M1 (contracts and the safe core) in a new
-  session on a new branch; it needs no real data.
+- **Milestone:** M0 and M1 done (M1: November 14, 2026). Next is M2.
+- **Next action:** M2 (exports and matching) once Arko has provided the
+  SAP exports (input 2) and the entity and AWS maps (input 6). The open
+  questions at the end of this file are best answered before M2 starts.
 
 ## Milestones
 
 | | Milestone | State |
 |---|---|---|
 | M0 | Foundations | Done |
-| M1 | Contracts and the safe core | Not started (needs no real data) |
+| M1 | Contracts and the safe core | Done (synthetic data only; see below) |
 | M2 | Exports and matching | Blocked on inputs 2, 6 |
 | M3 | Intake | Blocked on input 3 |
 | M4 | Review spreadsheet, stamps, moves | Blocked on input 5 |
 | M5 | Reminders and the run loop | Blocked on inputs 5, 6 |
 | M6 | Backtest | Blocked on input 7 |
+
+## M1: what was built (November 14, 2026)
+
+No real data was used; every test value is made up. 175 tests.
+
+- **Answer formats** (`answers.py`): triage (seven email types), read
+  (every field with a confidence and the page it was read from) and
+  exception (one PO, a split, or "cannot tell"). Anything outside the
+  format is rejected, not repaired. No format has a GR or file-name
+  field. Amounts must be text such as `"13428.00"` in whole cents.
+- **Question/answer files** (`questions.py`): `questions\<id>.question.json`
+  and `answers\<id>.answer.json` under `_agent`. The id is a fingerprint of
+  the question, so the same question is never asked twice and a changed
+  one is new. A rejected answer is corrected in `…answer.2.json`; nothing
+  is overwritten. Answers are checked against the question's own facts
+  (attachment names, shortlisted POs, net amount).
+- **Ledger** (`ledger.py`): each action is logged before and after. The
+  action comes with a check of the real file that says *not there*,
+  *finished* or *something else*. The action only runs after "not there";
+  "finished" is marked done without redoing; "something else" is left
+  alone and goes to a person. Tested with a real process killed at three
+  points and with the ledger file cut off at every byte.
+- **File store** (`io/files.py`): for the program's own state only. It can
+  create a new file or add a line to a `.jsonl`/`.log` file; it cannot
+  overwrite, delete, move or rename, and refuses anything outside its
+  folder (including through a junction).
+- **Naming** (`naming.py`, `rules/naming.toml`): the tracker's File Name
+  formula, then `\ / : * ? " < > |` to a hyphen, plus `.pdf`.
+- **GR calculation** (`match_rules.py`, `rules/matching.toml`): Ace example
+  $13,428.00 vs $13,409.60 gives Yes, GR Variance (18.40), note "GR short
+  $18.40 (0.14%) on PO 4500952118, within tolerance".
+- **Independent reviews** (two subagents, given the code and the plan, not
+  the conclusion). GR: no wrong Yes found in 8 million cases against a
+  whole-cents calculation; guard rails added. Ledger: the kill path held;
+  the findings about failed steps, an empty ledger and the file store led
+  to the "not there / finished / something else" design above.
+- **Left for later, on purpose:** two runs at the same moment are not
+  locked out (M5, run loop); the Read answer's amounts are "as printed"
+  and the credit-memo sign is applied by the M3 checks; sharing one PO's
+  open GR between invoices is M2.
 
 ## Inputs from Arko
 
@@ -188,6 +229,11 @@ with what was decided.
   Ready to Record, Awaiting holds Recorded. 109 tracker rows have no file
   in the sandbox (101 Recorded, 7 Pending, 1 Ready to Record).
 - 44 file names appear more than once across the sandbox.
+- §3.2 shows the GR Variance example as **($18.40)** but gives the number
+  format `#,##0.00;(#,##0.00)`, which shows (18.40) with no dollar sign.
+  The code stores -18.40, which that format shows as (18.40).
+- §6.2 puts question/answer files, ledger and logs in `_agent`; the
+  ledger is `_agent\ledger.jsonl`.
 
 ## Smoke tests
 
@@ -244,6 +290,30 @@ Answers from Arko to questions raised during the build, with the date.
    Limited* (1391): Arko deletes them himself, in the live folder and the
    sandbox. Claude deletes nothing. Until he has, the sweep will see them.
 
+9. (Nov 14, 2026) **Claude's readings in M1, not yet confirmed by Arko**
+   (each is the cautious choice; none can produce a wrong GR = Yes):
+   - GR short by more than the tolerance: **Partial** when some GR is
+     open, **No** when none is. The plan only says "No or Partial".
+   - A PO invoiced beyond what was delivered counts as no open GR: GR =
+     No, variance = the whole net amount, and the note says by how much
+     the PO is over-invoiced.
+   - Credit memos and zero amounts get GR = **Unclear** (a person
+     decides); the tolerance is not applied to them.
+   - No open GR is never Yes, even if the tolerance in the rule file were
+     set very high by mistake.
+   - The tolerance is not rounded: 0.5% of $10.01 is $0.05005, so 5 cents
+     short passes and 6 cents does not.
+   - File names: a blank vendor, invoice number, date or amount means no
+     PDF name is built (the row goes to For You) rather than a file called
+     MISSING INFORMATION. A tab or line break inside a name is refused
+     rather than replaced.
+
 ## Open questions for Arko
 
 1. Inputs 2, 3, 5, 6: Arko will provide them next session.
+2. Are the readings in Decisions 9 right, in particular Partial vs No?
+3. Tolerance on a shared PO (needed for M2): when several invoices draw
+   on one PO, may each be up to $25 short, or does the tolerance apply
+   once to the PO's remaining GR? Ace's weekly invoices are the case.
+4. Net amount (needed for M2): is the amount compared with the GR the
+   tracker's Amount minus Tax, GST and QST?
