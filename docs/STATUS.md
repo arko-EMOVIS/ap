@@ -473,17 +473,12 @@ Answers from Arko to questions raised during the build, with the date.
       not Partial. Confirmed. Normally it does not arise: when Arko
       applies a receipt to an invoice he uses up the cents and credits
       the expense account; if he did not, he adjusts on the next one.
+    - (Nov 14, 2026, night) **GR covers the invoice but the PO has no
+      money left for it** (example: ordered 10,000, received 10,400,
+      invoiced 9,000, invoice of 1,400): GR = Unclear with "new PO
+      needed", on For You. Confirmed as built; such a PO never gives
+      Yes.
 
 ## Open questions for Arko
 
-Asked on November 14, 2026 (night), with Claude's choice. It does not
-block the build.
-
-1. GR covers the invoice but the PO has no money left for it. Example:
-   PO ordered 10,000; received 10,400; invoiced 9,000. Open GR 1,400,
-   left to invoice 1,000. An invoice of 1,400 comes in. Today: GR =
-   Unclear with "new PO needed" (Decisions 10 and 13: Arko asked for
-   the flag; "such a PO never gives Yes" was Claude's wording, which
-   he confirmed with the rest of that list). Alternative: GR = Yes
-   with the new-PO note. Claude's choice: keep Unclear, because the
-   invoice cannot be recorded in full against that PO anyway.
+None open (November 14, 2026, night).
