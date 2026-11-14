@@ -5,6 +5,8 @@ task, the rules, the data and the exact answer format, then looks for an
 answer file. Nothing from an answer is used until it fits the format.
 
     questions/<id>.question.json     written by the program, never changed
+    questions/<id>.question.2.json   the same question again, only if the
+                                     first file was damaged by a crash
     answers/<id>.answer.json         written by whoever answers
     answers/<id>.answer.2.json ...   a corrected answer after a rejection
 
@@ -25,7 +27,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from apagent.answers import ExceptionAnswer, ReadAnswer, TriageAnswer
 from apagent.io.files import FileBusyError, FileStore
-from apagent.ledger import Ledger
+from apagent.ledger import ABSENT, PRESENT, UNCLEAR, Ledger, State
 
 PROTOCOL = 1
 Task = Literal["triage", "read", "exception"]
@@ -85,8 +87,12 @@ class Question(BaseModel):
         return json.dumps(body, indent=2, ensure_ascii=False).encode("utf-8")
 
 
-def question_path(question_id: str) -> str:
-    return f"questions/{question_id}.question.json"
+MAX_COPIES = 5
+
+
+def question_path(question_id: str, copy: int = 1) -> str:
+    suffix = "" if copy == 1 else f".{copy}"
+    return f"questions/{question_id}.question{suffix}.json"
 
 
 def answer_path(question_id: str, attempt: int) -> str:
@@ -121,19 +127,28 @@ class QuestionDesk:
 
     def ask(self, question: Question) -> str:
         """Make sure the question file exists; return the question id."""
-        path, data = question_path(question.id), question.file_bytes()
+        data = question.file_bytes()
+        # A run that died while writing leaves a damaged file that may not be
+        # overwritten or deleted, so the question is written again beside it.
+        paths = [question_path(question.id, copy) for copy in range(1, MAX_COPIES + 1)]
 
-        def verify() -> bool:
-            return self._store.exists(path) and self._store.read_bytes(path) == data
+        def check() -> State:
+            free = False
+            for path in paths:
+                if not self._store.exists(path):
+                    free = True
+                elif self._store.read_bytes(path) == data:
+                    return PRESENT
+            return ABSENT if free else UNCLEAR
 
         def write() -> dict[str, Any]:
-            if not verify():
-                # Fails, and is flagged, if a damaged file is in the way:
-                # nothing is overwritten.
-                self._store.write_new(path, data)
-            return {"bytes": len(data)}
+            path = next(p for p in paths if not self._store.exists(p))
+            self._store.write_new(path, data)
+            return {"path": path, "bytes": len(data)}
 
-        self._ledger.run(f"question:{question.id}", "write_question", {"path": path}, write, verify)
+        self._ledger.run(
+            f"question:{question.id}", "write_question", {"path": paths[0]}, write, check
+        )
         return question.id
 
     def _latest_answer(self, question_id: str) -> tuple[int, str] | None:

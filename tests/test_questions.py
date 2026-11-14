@@ -7,7 +7,7 @@ import pytest
 
 from apagent.answers import TriageAnswer
 from apagent.io.files import FileBusyError, LocalFileStore
-from apagent.ledger import Ledger
+from apagent.ledger import ActionBlockedError, Ledger
 from apagent.questions import NOTICE, Attachment, Question, QuestionDesk
 
 FIXTURES = Path(__file__).parent / "fixtures" / "answers"
@@ -82,14 +82,43 @@ def test_question_write_goes_through_the_ledger(tmp_path, desk):
     ]
 
 
-def test_damaged_question_file_is_not_overwritten(tmp_path, desk):
+def test_damaged_question_file_is_left_alone_and_the_question_written_beside_it(tmp_path, desk):
+    # A run died while writing the question: the half file may not be replaced.
     q = triage_question()
     path = tmp_path / "questions" / f"{q.id}.question.json"
     path.parent.mkdir()
     path.write_bytes(b'{"id": "tri')
-    with pytest.raises(FileExistsError):
-        desk.ask(q)
+    assert desk.ask(q) == q.id
     assert path.read_bytes() == b'{"id": "tri'
+    second = tmp_path / "questions" / f"{q.id}.question.2.json"
+    assert json.loads(second.read_text("utf-8"))["id"] == q.id
+    desk.ask(q)
+    assert len(list(path.parent.iterdir())) == 2
+
+
+def test_question_already_on_disk_is_not_written_again_when_the_ledger_is_new(tmp_path, desk):
+    q = triage_question()
+    desk.ask(q)
+    other = tmp_path / "elsewhere"
+    (other / "questions").mkdir(parents=True)
+    name = f"{q.id}.question.json"
+    (other / "questions" / name).write_bytes((tmp_path / "questions" / name).read_bytes())
+    store = LocalFileStore(other)
+    QuestionDesk(store, Ledger(store)).ask(q)
+    assert [p.name for p in (other / "questions").iterdir()] == [name]
+
+
+def test_question_with_no_room_left_is_blocked_not_overwritten(tmp_path, desk):
+    q = triage_question()
+    folder = tmp_path / "questions"
+    folder.mkdir()
+    names = [f"{q.id}.question.json"] + [f"{q.id}.question.{n}.json" for n in range(2, 6)]
+    for name in names:
+        (folder / name).write_bytes(b"damaged")
+    with pytest.raises(ActionBlockedError):
+        desk.ask(q)
+    assert all((folder / name).read_bytes() == b"damaged" for name in names)
+    assert len(list(folder.iterdir())) == 5
 
 
 def test_no_answer_yet_is_waiting(desk):

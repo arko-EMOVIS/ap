@@ -1,8 +1,11 @@
 """The local file store: never overwrites, never leaves its root."""
 
+import sys
+from pathlib import Path
+
 import pytest
 
-from apagent.io.files import FileBusyError, LocalFileStore, OutsideRootError
+from apagent.io.files import FileBusyError, LocalFileStore, NotALogError, OutsideRootError
 
 
 def test_write_new_creates_folders_and_reads_back(tmp_path):
@@ -79,3 +82,87 @@ def test_locked_file_is_retried_then_reported_busy(tmp_path, monkeypatch):
     monkeypatch.setattr(type(tmp_path), "read_bytes", locked)
     with pytest.raises(FileBusyError):
         store.read_bytes("a.json")
+
+
+def test_only_log_files_can_be_added_to(tmp_path):
+    store = LocalFileStore(tmp_path)
+    store.write_new("questions/a.json", b"question")
+    for path in ("questions/a.json", "notes.txt", "invoice.pdf"):
+        with pytest.raises(NotALogError):
+            store.append_text(path, "extra")
+    assert store.read_bytes("questions/a.json") == b"question"
+    assert not (tmp_path / "notes.txt").exists()
+
+
+@pytest.mark.parametrize("bad", ["a.log:hidden", "C:x.log", "log.jsonl::$DATA"])
+def test_colon_paths_are_refused(tmp_path, bad):
+    store = LocalFileStore(tmp_path)
+    store.append_text("a.log", "one\n")
+    with pytest.raises(OutsideRootError):
+        store.append_text(bad, "x")
+    with pytest.raises(OutsideRootError):
+        store.write_new(bad, b"x")
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["a.log"]
+
+
+def test_root_check_ignores_upper_and_lower_case(tmp_path):
+    (tmp_path / "Root").mkdir()
+    store = LocalFileStore(tmp_path / "Root")
+    store.write_new("a.json", b"x")
+    other_case = LocalFileStore(Path(str(tmp_path / "Root").swapcase()))
+    if other_case.exists("a.json"):  # only on a case-insensitive disk (Windows)
+        assert other_case.read_bytes("a.json") == b"x"
+
+
+@pytest.mark.parametrize("pattern", ["../*", "sub/*.json", "..\\*", "*/../../*"])
+def test_list_pattern_cannot_leave_the_folder(tmp_path, pattern):
+    store = LocalFileStore(tmp_path / "root")
+    (tmp_path / "outside.json").write_bytes(b"x")
+    store.write_new("answers/a.json", b"x")
+    with pytest.raises(OutsideRootError):
+        store.list_names("answers", pattern)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="junctions are a Windows feature")
+def test_junction_leading_out_of_the_root_is_refused(tmp_path):
+    import _winapi
+
+    root, outside = tmp_path / "root", tmp_path / "outside"
+    root.mkdir()
+    outside.mkdir()
+    (outside / "victim.log").write_bytes(b"LIVE")
+    _winapi.CreateJunction(str(outside), str(root / "link"))
+    store = LocalFileStore(root)
+    for call in (
+        lambda: store.append_text("link/victim.log", "+APPENDED"),
+        lambda: store.read_bytes("link/victim.log"),
+        lambda: store.write_new("link/new.json", b"x"),
+        lambda: store.exists("link/victim.log"),
+        lambda: store.list_names("link", "*"),
+    ):
+        with pytest.raises(OutsideRootError):
+            call()
+    assert (outside / "victim.log").read_bytes() == b"LIVE"
+    assert [p.name for p in outside.iterdir()] == ["victim.log"]
+
+
+def test_locked_file_is_retried_for_writes_too(tmp_path, monkeypatch):
+    store = LocalFileStore(tmp_path, retries=3, sleep=lambda s: None)
+    store.append_text("a.log", "one\n")
+    real = Path.open
+    calls = {"n": 0}
+
+    def flaky(self, *args, **kwargs):
+        calls["n"] += 1
+        if calls["n"] < 3:
+            raise PermissionError("locked by sync")
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", flaky)
+    store.append_text("a.log", "two\n")
+    calls["n"] = -10
+    with pytest.raises(FileBusyError):
+        store.write_new("b.json", b"x")
+    monkeypatch.setattr(Path, "open", real)
+    assert store.read_bytes("a.log") == b"one\ntwo\n"
+    assert not store.exists("b.json")

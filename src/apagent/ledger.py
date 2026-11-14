@@ -2,24 +2,37 @@
 
 The ledger is one text file, one JSON line per event, only ever added to:
 
-    intent   "about to do this"      written and on disk before the action
-    done     "did it, and checked"   written after the action is verified
-    failed   "tried, it went wrong"  the next run tries again
+    intent   "about to do this"         written and on disk before the action
+    done     "it is in place, checked"  written after the result is confirmed
+    failed   "tried, it went wrong"     the next run looks again
+    blocked  "cannot tell, not touched" a person needs to look
     torn     marks a half-written line left by a run that died mid-write
 
-``Ledger.run`` is the only way actions should be carried out:
+``Ledger.run`` is the only way actions should be carried out. Besides the
+action (``do``) the caller gives a ``check`` that looks at the real thing
+(the file on disk) and answers one of:
 
-* already ``done``              -> skipped, the action is not called again
-* ``intent``/``failed`` on file -> the run stopped halfway. ``verify`` says
-  whether the effect is in place. If so it is marked done without redoing
-  it; if not, the action runs again.
-* new                           -> intent, action, verify, done
+    ABSENT   nothing of this action is there: safe to do it
+    PRESENT  the finished result is there, exactly as it should be
+    UNCLEAR  something else is there (half done, damaged, unexpected)
 
-So ``do`` must be safe to run again when ``verify`` says its effect is not
-in place, and ``verify`` must look at the real result (the file on disk),
-not at anything remembered from the run.
+Rules:
 
-One run at a time: the ledger does no locking (production adds a lock, §7.1).
+* the ledger says ``done``  -> skipped; neither ``check`` nor ``do`` is called
+* ``check`` says PRESENT    -> marked done without doing it again (a stopped
+  run had already done it, or the ledger was lost)
+* ``check`` says UNCLEAR    -> ``do`` is NOT called; logged as blocked and
+  ``ActionBlockedError`` is raised so it goes to a person
+* ``check`` says ABSENT     -> intent, ``do``, ``check`` again; only PRESENT
+  is logged as done
+
+So ``do`` is only ever called when ``check`` has just said nothing is there,
+and an action that ran but did not come out right is never repeated on top
+of itself.
+
+One run at a time: the ledger takes no lock (production adds one, §7.1).
+Because of the rules above a second run sees PRESENT and skips, but two runs
+at the very same moment are not protected against.
 """
 
 from __future__ import annotations
@@ -30,13 +43,22 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Literal
 
-from apagent.io.files import FileStore
+from apagent.io.files import FileBusyError, FileStore
 
-Phase = Literal["intent", "done", "failed"]
+Phase = Literal["intent", "done", "failed", "blocked"]
+State = Literal["absent", "present", "unclear"]
+ABSENT: State = "absent"
+PRESENT: State = "present"
+UNCLEAR: State = "unclear"
+_BOM = b"\xef\xbb\xbf"
 
 
 class LedgerCorruptError(Exception):
     """The ledger has a damaged line that is not the tail of a crashed run."""
+
+
+class LedgerUnavailableError(Exception):
+    """The ledger could not be read or written; nothing more is done this run."""
 
 
 class LedgerConflictError(Exception):
@@ -44,7 +66,11 @@ class LedgerConflictError(Exception):
 
 
 class ActionNotVerifiedError(Exception):
-    """The action ran without error but its effect is not in place."""
+    """The action ran without error but its result is not in place as expected."""
+
+
+class ActionBlockedError(Exception):
+    """What is on disk is neither "not done" nor "done": left alone for a person."""
 
 
 @dataclass
@@ -59,8 +85,8 @@ class Action:
 
 @dataclass(frozen=True)
 class Outcome:
-    # done: carried out now. skipped: was already done. recovered: a stopped
-    # run had already carried it out; it was confirmed and marked done.
+    # done: carried out now. skipped: the ledger already said done.
+    # recovered: found already in place; confirmed and marked done.
     status: Literal["done", "skipped", "recovered"]
     result: dict[str, Any] | None = field(default=None)
 
@@ -71,6 +97,12 @@ def _canon(value: Any) -> str:
 
 def _now() -> datetime:
     return datetime.now().replace(microsecond=0)
+
+
+def _state(value: Any) -> State:
+    if value not in (ABSENT, PRESENT, UNCLEAR):
+        raise TypeError(f"check must return ABSENT, PRESENT or UNCLEAR, got {value!r}")
+    return value
 
 
 class Ledger:
@@ -86,6 +118,7 @@ class Ledger:
         self._clock = clock
         self._actions: dict[str, Action] = {}
         self._seq = 0
+        self._broken = False
         self._load()
 
     # --- reading ---------------------------------------------------------
@@ -93,7 +126,16 @@ class Ledger:
     def _load(self) -> None:
         if not self._store.exists(self._path):
             return
-        data = self._store.read_bytes(self._path)
+        try:
+            data = self._store.read_bytes(self._path)
+        except FileBusyError as exc:
+            raise LedgerUnavailableError(f"{self._path} is locked; try again later") from exc
+        if not data:
+            # A ledger is never empty once it exists: this is a cloud
+            # placeholder or a failed sync, not "nothing has been done".
+            raise LedgerUnavailableError(f"{self._path} exists but reads as empty")
+        if data.startswith(_BOM):
+            data = data[len(_BOM) :]
         ends_clean = data.endswith(b"\n")
         rows = data.split(b"\n")
         if ends_clean:
@@ -112,12 +154,14 @@ class Ledger:
                     "stopped run. Nothing was changed; a person needs to look."
                 )
             bad = []
-            self._seq = max(self._seq, event["seq"])
+            if event["seq"] <= self._seq:
+                raise LedgerCorruptError(f"{self._path}: line {number} is out of order")
+            self._seq = event["seq"]
             self._apply(event)
         if bad or not ends_clean:
             # The last run died while writing. Close the line; if it was only
             # half written, mark it so later runs know it was seen.
-            self._store.append_text(self._path, "\n")
+            self._append("\n")
             if bad:
                 self._write({"phase": "torn", "lines": bad})
 
@@ -132,9 +176,11 @@ class Ledger:
         phase = event.get("phase")
         if phase == "torn":
             return event
-        if phase not in ("intent", "done", "failed") or not isinstance(event.get("action"), str):
+        if phase not in ("intent", "done", "failed", "blocked"):
             return None
-        if phase == "intent" and not (
+        if not isinstance(event.get("action"), str):
+            return None
+        if phase in ("intent", "blocked") and not (
             isinstance(event.get("kind"), str) and isinstance(event.get("params"), dict)
         ):
             return None
@@ -145,10 +191,14 @@ class Ledger:
         if phase == "torn":
             return
         action_id = event["action"]
-        if phase == "intent":
-            self._actions[action_id] = Action(action_id, event["kind"], event["params"], "intent")
-            return
         action = self._actions.get(action_id)
+        if action is not None and action.phase == "done":
+            return  # done is final; nothing later can undo it
+        if phase in ("intent", "blocked"):
+            self._actions[action_id] = Action(
+                action_id, event["kind"], event["params"], phase, error=event.get("error")
+            )
+            return
         if action is None:
             raise LedgerCorruptError(f"{self._path}: '{phase}' for {action_id} without an intent")
         action.phase = phase
@@ -157,10 +207,21 @@ class Ledger:
 
     # --- writing ---------------------------------------------------------
 
+    def _append(self, text: str) -> None:
+        if self._broken:
+            raise LedgerUnavailableError(f"{self._path}: an earlier write failed; stop this run")
+        try:
+            self._store.append_text(self._path, text)
+        except BaseException:
+            # The line may be half written. Nothing more may be logged, so
+            # nothing more may be done; the next run heals the line.
+            self._broken = True
+            raise
+
     def _write(self, event: dict[str, Any]) -> None:
+        full = {"seq": self._seq + 1, "at": self._clock().isoformat(), **event}
+        self._append(json.dumps(full, ensure_ascii=False) + "\n")
         self._seq += 1
-        full = {"seq": self._seq, "at": self._clock().isoformat(), **event}
-        self._store.append_text(self._path, _canon_line(full))
         self._apply(full)
 
     # --- use -------------------------------------------------------------
@@ -170,7 +231,7 @@ class Ledger:
         return action.phase if action else None
 
     def unfinished(self) -> list[Action]:
-        """Actions a stopped or failed run left open, oldest first."""
+        """Actions a stopped, failed or blocked run left open, oldest first."""
         return [a for a in self._actions.values() if a.phase != "done"]
 
     def run(
@@ -179,8 +240,11 @@ class Ledger:
         kind: str,
         params: dict[str, Any],
         do: Callable[[], dict[str, Any] | None],
-        verify: Callable[[], bool],
+        check: Callable[[], State],
     ) -> Outcome:
+        if self._broken:
+            raise LedgerUnavailableError(f"{self._path}: an earlier write failed; stop this run")
+        params = json.loads(_canon(params))  # own copy; fails now if not plain JSON data
         known = self._actions.get(action_id)
         if known and (known.kind, _canon(known.params)) != (kind, _canon(params)):
             raise LedgerConflictError(
@@ -188,24 +252,31 @@ class Ledger:
             )
         if known and known.phase == "done":
             return Outcome("skipped", known.result)
-        if known and verify():
+
+        head = {"action": action_id, "kind": kind, "params": params}
+        state = _state(check())
+        if state == PRESENT:
+            if known is None:
+                self._write({**head, "phase": "intent"})
             result = {"recovered": True}
             self._write({"action": action_id, "phase": "done", "result": result})
             return Outcome("recovered", result)
+        if state == UNCLEAR:
+            error = "what is on disk is neither untouched nor finished; left alone"
+            if known is None or known.phase != "blocked":
+                self._write({**head, "phase": "blocked", "error": error})
+            raise ActionBlockedError(f"{action_id}: {error}")
 
-        self._write({"action": action_id, "phase": "intent", "kind": kind, "params": params})
+        self._write({**head, "phase": "intent"})
         try:
             result = do()
         except Exception as exc:
             self._write({"action": action_id, "phase": "failed", "error": repr(exc)})
             raise
-        if not verify():
-            error = "the action ran but its result could not be confirmed"
+        after = _state(check())
+        if after != PRESENT:
+            error = f"the action ran but the result is {after}, not confirmed"
             self._write({"action": action_id, "phase": "failed", "error": error})
             raise ActionNotVerifiedError(f"{action_id}: {error}")
         self._write({"action": action_id, "phase": "done", "result": result})
         return Outcome("done", result)
-
-
-def _canon_line(event: dict[str, Any]) -> str:
-    return json.dumps(event, ensure_ascii=False) + "\n"

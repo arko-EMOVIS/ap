@@ -4,8 +4,10 @@
 version over a folder on disk. Production can supply one backed by Graph.
 
 Safety (CLAUDE.md hard rules 1 and 2): a store works only inside its root
-folder, it has no delete, move or rename, and the only ways to write are
-"create a file that does not exist yet" and "add to the end of a file".
+folder (links and junctions that lead out of it are refused), it has no
+delete, move or rename, and the only ways to write are "create a file that
+does not exist yet" and "add a line to a log" (``.jsonl`` and ``.log`` files
+only, so no other existing file can be changed).
 """
 
 from __future__ import annotations
@@ -16,9 +18,15 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Protocol
 
+APPENDABLE = (".jsonl", ".log")
+
 
 class OutsideRootError(Exception):
     """A path points outside the store's root folder."""
+
+
+class NotALogError(Exception):
+    """Only log files (.jsonl, .log) may be added to."""
 
 
 class FileBusyError(Exception):
@@ -34,7 +42,7 @@ class FileStore(Protocol):
         """Create ``path`` with ``data``. Raises FileExistsError if it exists."""
 
     def append_text(self, path: str, text: str) -> None:
-        """Add ``text`` to the end of ``path`` and make sure it is on disk."""
+        """Add ``text`` to the end of a log file and make sure it is on disk."""
 
     def list_names(self, folder: str, pattern: str) -> list[str]: ...
 
@@ -47,47 +55,69 @@ class LocalFileStore:
         retries: int = 3,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
-        self.root = Path(os.path.abspath(root))
-        self._retries = retries
+        self.root = Path(os.path.realpath(root))
+        self._retries = max(retries, 1)
         self._sleep = sleep
 
     def _full(self, path: str) -> Path:
-        full = Path(os.path.abspath(self.root / path))
+        # ":" would allow drive-relative paths and NTFS alternate data streams.
+        if ":" in str(path):
+            raise OutsideRootError(f"not a plain path inside {self.root}: {path}")
+        # realpath follows links and junctions, so one that leads out is caught.
+        full = Path(os.path.realpath(self.root / path))
         if not Path(os.path.normcase(full)).is_relative_to(os.path.normcase(self.root)):
             raise OutsideRootError(f"outside {self.root}: {path}")
         return full
+
+    def _retry[T](self, full: Path, action: Callable[[], T]) -> T:
+        """Retry while the file is locked (OneDrive sync, a virus scanner)."""
+        for attempt in range(self._retries):
+            try:
+                return action()
+            except FileExistsError:
+                raise
+            except PermissionError:
+                if attempt + 1 < self._retries:
+                    self._sleep(0.5 * (attempt + 1))
+        raise FileBusyError(str(full))
 
     def exists(self, path: str) -> bool:
         return self._full(path).exists()
 
     def read_bytes(self, path: str) -> bytes:
         full = self._full(path)
-        for attempt in range(self._retries):
-            try:
-                return full.read_bytes()
-            except PermissionError:
-                if attempt + 1 < self._retries:
-                    self._sleep(0.5 * (attempt + 1))
-        raise FileBusyError(str(full))
+        return self._retry(full, full.read_bytes)
 
     def write_new(self, path: str, data: bytes) -> None:
         full = self._full(path)
         full.parent.mkdir(parents=True, exist_ok=True)
-        # "x" fails if the file exists, so nothing is ever overwritten.
-        with full.open("xb") as fh:
-            fh.write(data)
-            fh.flush()
-            os.fsync(fh.fileno())
+
+        def create() -> None:
+            # "x" fails if the file exists, so nothing is ever overwritten.
+            with full.open("xb") as fh:
+                fh.write(data)
+                fh.flush()
+                os.fsync(fh.fileno())
+
+        self._retry(full, create)
 
     def append_text(self, path: str, text: str) -> None:
         full = self._full(path)
+        if full.suffix.lower() not in APPENDABLE:
+            raise NotALogError(f"only {', '.join(APPENDABLE)} files can be added to: {path}")
         full.parent.mkdir(parents=True, exist_ok=True)
-        with full.open("ab") as fh:
-            fh.write(text.encode("utf-8"))
-            fh.flush()
-            os.fsync(fh.fileno())
+
+        def add() -> None:
+            with full.open("ab") as fh:
+                fh.write(text.encode("utf-8"))
+                fh.flush()
+                os.fsync(fh.fileno())
+
+        self._retry(full, add)
 
     def list_names(self, folder: str, pattern: str) -> list[str]:
+        if any(part in pattern for part in ("/", "\\", "..")):
+            raise OutsideRootError(f"not a plain file-name pattern: {pattern}")
         full = self._full(folder)
         if not full.is_dir():
             return []

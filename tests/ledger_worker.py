@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 
 from apagent.io.files import LocalFileStore
-from apagent.ledger import Ledger
+from apagent.ledger import ABSENT, PRESENT, UNCLEAR, Ledger
 
 
 def main() -> int:
@@ -33,10 +33,12 @@ def main() -> int:
                 os._exit(9)
             return {"bytes": len(data)}
 
-        def verify(path=path, data=data):
-            return store.exists(path) and store.read_bytes(path) == data
+        def check(path=path, data=data):
+            if not store.exists(path):
+                return ABSENT
+            return PRESENT if store.read_bytes(path) == data else UNCLEAR
 
-        outcome = ledger.run(f"write:{n}", "write", {"path": path}, do, verify)
+        outcome = ledger.run(f"write:{n}", "write", {"path": path}, do, check)
         report.append(f"{n}={outcome.status}")
         if point == "after-done" and at == str(n):
             os._exit(9)
