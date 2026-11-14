@@ -443,7 +443,9 @@ def test_over_invoiced_po_shared_by_two_invoices_is_no_for_both():
               [po(delivered="500.00", invoiced="700.00")])
     for key in ("a", "b"):
         r = out[key]
-        assert (r.gr, r.variance, r.needs_review) == ("No", D("-100.00"), False)
+        # Still No, but flagged: usually a manual adjustment (Arko, Nov 14, 2026).
+        assert (r.gr, r.variance, r.needs_review) == ("No", D("-100.00"), True)
+        assert any("$200.00 beyond what was delivered" in s for s in r.reasons)
         assert r.pos[0].taken_by_older == 0 and r.pos[0].older_invoices == ()
         assert "older_invoice_first" not in r.problems
 

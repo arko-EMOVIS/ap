@@ -33,8 +33,13 @@ If a task seems to require breaking one, stop and ask.
    time.
 2. **Never delete a file.** Never overwrite one, except to add a stamp to a
    PDF, verified before and after (§4.1 #12). Moves go through generated
-   `Moves - <company>.bat` files that a person runs (§6.3); the program
-   itself does not move files in the Local Phase.
+   `Moves - <company>.bat` files that a person runs (§6.3). Arko has
+   agreed (November 14, 2026) that the program may move files itself,
+   in two steps: new invoices go to a review folder, and only after he
+   has reviewed them does the program move them to their final places.
+   Until that design is built and reviewed (`docs/STATUS.md`, Decisions
+   19), the program itself moves nothing. A move never overwrites, is
+   written to the ledger before and after, and stays inside the sandbox.
 3. **Never re-save the real tracker.** Saving it with openpyxl drops its
    slicers. The program reads the tracker and writes `AP Review.xlsx`; it
    never writes the tracker. Work on a copy in the sandbox.
