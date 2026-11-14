@@ -7,12 +7,13 @@ several invoices, oldest first, is M2 and happens before this is called.
 
 from __future__ import annotations
 
+from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from apagent.money import require_money
+from apagent.money import Money, require_money
 from apagent.naming import excel_amount_text
 from apagent.rules import Company, GrTolerance
 
@@ -123,3 +124,111 @@ def gr_note(result: GrResult, po: str) -> str:
     )
     verdict = "within tolerance" if result.within_tolerance else "over tolerance"
     return f"GR short ${excel_amount_text(result.shortfall)} ({percent}%) on PO {po}, {verdict}"
+
+
+# --- M2: the shapes the matching takes and returns ------------------------------
+
+
+class _Model(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class PrPoRef(_Model):
+    """One number from the tracker's PR/PO cell."""
+
+    kind: Literal["po", "pr", "minor_pr"]
+    number: str
+
+
+class PrPoCell(_Model):
+    """The tracker's PR/PO cell, read by the rules in rules/matching.toml.
+
+    refs          one or more PO / PR numbers
+    not_needed    "N/A": no PO is needed
+    none          "No" or empty: no PO yet
+    unrecognised  something in the cell could not be read; ``refs`` holds what
+                  could, ``unread`` the rest. Never guessed: a person decides.
+    """
+
+    state: Literal["refs", "not_needed", "none", "unrecognised"]
+    refs: tuple[PrPoRef, ...] = ()
+    unread: tuple[str, ...] = ()
+
+
+class Invoice(_Model):
+    """What the matching needs to know about one invoice (a tracker or review row)."""
+
+    key: str  # the row's fixed id
+    company: str  # company code
+    vendor_id: str | None
+    invoice_number: str
+    invoice_date: date | None
+    date_received: date | None
+    currency: str | None
+    amount: Money  # the invoice total, tax included
+    gst: Money | None = None
+    qst: Money | None = None
+    pr_po: str | int | None  # the PR/PO cell as typed
+    # The amount per PO when it is known (the AWS account map, or a split a
+    # person entered); it must add up to what the POs have to cover.
+    split: tuple[tuple[str, Money], ...] | None = None
+
+
+# Why a row needs the exception step (plan §4.1 #8) or a person.
+Problem = Literal[
+    "no_po",  # nothing in PR/PO yet
+    "pr_not_converted",  # a requisition that is not a PO yet
+    "unrecognised_pr_po",  # the PR/PO cell could not be read
+    "po_not_in_exports",  # the PO is not in today's PO list
+    "other_company",  # the PO belongs to another company than the invoice
+    "other_supplier",  # the PO belongs to another supplier, or the vendor ID is blank
+    "currency_mismatch",  # invoice and PO currencies differ
+    "split_unknown",  # several POs and no amount per PO
+    "split_does_not_add_up",  # the amounts per PO do not add up to the invoice
+    "credit_memo",  # zero or negative amount
+    "new_po_needed",  # the PO has no funds left for the full invoice
+    "older_invoice_first",  # the open GR goes to an older invoice on the same PO
+    "stale_exports",  # the exports are not today's: no GR call is made
+]
+
+
+class PoMatch(_Model):
+    """One PO's part of an invoice."""
+
+    po: str
+    # The part of the invoice this PO has to cover; None when the split is unknown.
+    amount: Decimal | None
+    # None when no GR call could be made for this PO.
+    gr: GrResult | None
+    # The PO's open GR in the exports, before any invoice in this run draws on it.
+    open_gr: Decimal | None
+    # How much of it older invoices in this run take first, and which ones.
+    taken_by_older: Decimal = Decimal(0)
+    older_invoices: tuple[str, ...] = ()
+    # What is left to invoice on the PO after older invoices; None = not known.
+    funds_left: Decimal | None = None
+    new_po_needed: bool = False
+    problems: tuple[Problem, ...] = ()
+
+
+TrackerGr = Literal["Yes", "Partial", "No", "N/A", "Unclear"]
+
+
+class MatchResult(_Model):
+    """The rule matching's answer for one invoice (plan §4.1 #7).
+
+    ``gr`` is what would go in the tracker's GR column; Unclear means the code
+    makes no call. Only the calculation in ``gr_check`` can produce a Yes.
+    """
+
+    key: str
+    gr: TrackerGr
+    variance: Decimal | None  # GR Variance: negative = shortfall, None = blank
+    net_amount: Decimal  # what the POs have to cover: see gr_amount
+    needs_review: bool
+    new_po_needed: bool
+    problems: tuple[Problem, ...]
+    reasons: tuple[str, ...]  # plain sentences for Agent Notes
+    pos: tuple[PoMatch, ...]
+    # Requisitions that have become POs: (PR number, PO number).
+    pr_to_po: tuple[tuple[str, str], ...] = ()
