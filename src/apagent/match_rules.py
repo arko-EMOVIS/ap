@@ -540,22 +540,23 @@ def _same_date_ties(
     is for: none of them gets a Yes.
     """
     when = {k: getattr(plans[k]["invoice"], field) for k in ordered}
-    short = [k for k in ordered
-             if (m := parts[(k, po)][0]).gr is not None and m.gr.gr in ("Partial", "No")]
-    for key in ordered:
+    call = {k: m.gr.gr for k in ordered if (m := parts[(k, po)][0]).gr is not None}
+    tied: dict[str, list[str]] = {}
+    for yes in (k for k in ordered if call.get(k) == "Yes"):
+        for short in (k for k in ordered if call.get(k) in ("Partial", "No")):
+            if when[yes] is None or when[short] is None or when[yes] == when[short]:
+                tied.setdefault(yes, []).append(short)
+                tied.setdefault(short, []).append(yes)
+    for key, others in tied.items():
         match, reasons = parts[(key, po)]
-        if match.gr is None or match.gr.gr != "Yes":
-            continue
-        rivals = [plans[s]["invoice"].invoice_number for s in short
-                  if when[s] is None or when[key] is None or when[s] == when[key]]
-        if rivals:
-            reasons.append(
-                f"The open GR on PO {po} would cover this invoice, but not also invoice(s) "
-                f"{', '.join(rivals)} of the same date: which one it is for is not known."
-            )
-            parts[(key, po)] = (
-                match.model_copy(update={"problems": (*match.problems, "order_unknown")}), reasons
-            )
+        numbers = ", ".join(plans[o]["invoice"].invoice_number for o in dict.fromkeys(others))
+        reasons.append(
+            f"This invoice and invoice(s) {numbers} of the same date draw on the open GR of "
+            f"PO {po}, which cannot cover them all: which one it is for is not known."
+        )
+        parts[(key, po)] = (
+            match.model_copy(update={"problems": (*match.problems, "order_unknown")}), reasons
+        )
 
 
 def _overall(calls: list[GrCall | None], new_po: bool, blocked: bool) -> TrackerGr:
@@ -591,7 +592,7 @@ def _result(
          and m.funds_left is not None),
         Decimal(0),
     )
-    if not new_po and lacking > allowed:
+    if not new_po and plan["net"] > 0 and lacking > allowed:
         new_po = True
         problems.append("new_po_needed")
         reasons.append(

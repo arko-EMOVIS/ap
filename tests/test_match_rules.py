@@ -299,15 +299,17 @@ def test_order_falls_back_to_date_received_then_invoice_number_and_undated_goes_
     # Same invoice date: the order decides who the open GR is offered to, but
     # with not enough for both the code gives nobody a Yes (see the tie tests).
     out = run(same_day, [po()])
-    assert (out["y"].gr, out["x"].gr) == ("Unclear", "Partial")
-    assert out["y"].pos[0].gr.gr == "Yes" and "order_unknown" in out["y"].problems
+    assert (out["y"].gr, out["x"].gr) == ("Unclear", "Unclear")
+    assert (out["y"].pos[0].gr.gr, out["x"].pos[0].gr.gr) == ("Yes", "Partial")
+    assert "order_unknown" in out["y"].problems and "order_unknown" in out["x"].problems
     by_number = [inv("x", amount="700.00", invoice_number="B-2"),
                  inv("y", amount="700.00", invoice_number="B-1")]
     out = run(by_number, [po()])
-    assert (out["y"].gr, out["x"].gr) == ("Unclear", "Partial")
+    assert (out["y"].pos[0].gr.gr, out["x"].pos[0].gr.gr) == ("Yes", "Partial")
     undated = [inv("x", amount="700.00", invoice_date=None), inv("y", amount="700.00", day=20)]
     out = run(undated, [po()])
-    assert (out["y"].gr, out["x"].gr) == ("Unclear", "Partial")
+    assert (out["y"].gr, out["x"].gr) == ("Unclear", "Unclear")
+    assert (out["y"].pos[0].gr.gr, out["x"].pos[0].gr.gr) == ("Yes", "Partial")
     assert out["y"].pos[0].taken_by_older == 0 and out["x"].pos[0].taken_by_older == D("700.00")
 
 
@@ -608,9 +610,11 @@ def test_same_date_invoices_that_cannot_all_be_covered_get_no_yes():
     # Oldest first cannot rank them, so nobody gets a Yes.
     same = [inv("a", amount="455.00"), inv("b", amount="2765.00"), inv("c", amount="2502.50")]
     out = run(same, [po(delivered="2502.50", to_invoice="9000.00")])
-    assert [out[k].gr for k in "abc"] == ["Unclear", "Partial", "No"]
-    assert out["a"].needs_review is True and "order_unknown" in out["a"].problems
-    assert any("same date" in s for s in out["a"].reasons)
+    assert [out[k].gr for k in "abc"] == ["Unclear", "Unclear", "Unclear"]
+    assert [out[k].pos[0].gr.gr for k in "abc"] == ["Yes", "Partial", "No"]
+    for k in "abc":
+        assert out[k].needs_review is True and "order_unknown" in out[k].problems
+        assert any("same date" in s for s in out[k].reasons)
 
 
 def test_same_date_invoices_that_are_all_covered_are_yes():
@@ -624,7 +628,18 @@ def test_a_tie_among_younger_invoices_does_not_touch_an_older_yes():
                 inv("y", amount="300.00", day=5)]
     out = run(invoices, [po(delivered="1000.00")])
     assert out["old"].gr == "Yes"
-    assert sorted(out[k].gr for k in "xy") == ["Partial", "Unclear"]
+    assert [out[k].gr for k in "xy"] == ["Unclear", "Unclear"]
+
+
+def test_same_date_invoices_with_nothing_open_stay_no():
+    out = run([inv("a", amount="455.00"), inv("b", amount="300.00")], [po(delivered="0.00")])
+    assert [out[k].gr for k in "ab"] == ["No", "No"]
+
+
+def test_credit_memo_is_never_flagged_for_a_new_po():
+    r = one(inv(amount="-250.00"), [po(delivered="0.00", to_invoice="0.00")])
+    assert (r.gr, r.new_po_needed) == ("Unclear", False)
+    assert "new_po_needed" not in r.problems
 
 
 def test_a_leftover_within_the_tolerance_is_no_not_partial():
