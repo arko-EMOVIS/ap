@@ -6,11 +6,15 @@
 # Everything above and beside it is live AP data.
 sandbox_root = 'C:\Users\Arko Saha\Emovis Operations Ireland\Finance NA - General\1391 - Emovis US, Inc\Accounts Payable\Claude Automation\AP Folders'
 
-# Sub-folders, relative to sandbox_root. Change them if the sandbox is laid
-# out differently from the plan (§6.2).
+# Relative to sandbox_root. The sandbox mirrors the live layout: one folder
+# per company, each with an "Accounts Payable" folder. Everything the agent
+# needs lives in ONE Automation folder under 1391, next to the tracker.
+automation = '1391 - Emovis US, Inc\Accounts Payable\Automation'
+tracker = '1391 - Emovis US, Inc\Accounts Payable\2026 Accounts Payable.xlsx'
+
+# Relative to the automation folder.
 inbox = '00 Inbox'
 sap_exports = 'SAP Exports'
-reference = 'Reference'
 agent_state = '_agent'
 review_workbook = 'AP Review.xlsx'
 
