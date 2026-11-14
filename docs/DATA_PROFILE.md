@@ -86,6 +86,33 @@ so the slicer, 3 slicer caches and 2 pivots survived (checked).
 - 1 slicer with 3 slicer caches, 2 pivots, 4,618 defined names (4,615
   hidden, 512 broken).
 
+## What M2 found in the Beta tracker (November 14, 2026)
+
+Counts and formats only, read from the sandbox Beta tracker.
+
+- **PR/PO cell, all 1,643 rows.** Every PO is 10 digits starting with 45;
+  every requisition is 10 digits starting with 20. 1,197 rows hold one PO,
+  331 `N/A`, 38 `No`, 13 `Minor PR <number>`, 13 `PR <number>` (2 with a
+  trailing space), 51 several numbers: 31 with `/` (8 of them with spaces
+  around it), 12 with `, `, 2 with ` - `, and 2 mixing POs and a PR. The
+  longest cell has six POs and a PR. No other wording occurs. The reading
+  is in `rules/matching.toml` (`[pr_po]`).
+- **Open rows and their GR** (what M2 has to reproduce): Pending with one
+  PO and GR No 40; Pending `No` 38; Ready with one PO and GR Yes 23;
+  Pending `Minor PR` 13; Pending `PR` 11; Ready `N/A` 7; three Pending rows
+  with several numbers (two No, one Partial).
+- **1320 tax columns** (145 rows): 118 CAD rows with GST and QST, 3 CAD
+  with QST only, 18 CAD and 5 USD with no tax, 1 USD with GST and QST.
+  **The Tax column is empty on every 1320 row**, so "a foreign vendor's
+  tax sits in Tax" (Decisions 12) cannot be checked from history.
+- **AWS PO Tracker sheet** covers the AWS account to PO map: Item is
+  `<account name> (<12-digit account number>)`, then Owner and PO, then a
+  month column and a GR column per month. Of 18 accounts, 11 have a PO, 2
+  a `PR <number>`, 5 nothing. The title row names the payer account and
+  invoice numbers.
+- `Automation\SAP Exports` was created empty by Claude on November 14,
+  2026, for input 2.
+
 ## Plan vs. data
 
 Where the real files differ from `AP_Automation_Plan.md`. One line each,

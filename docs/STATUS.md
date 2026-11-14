@@ -117,11 +117,11 @@ November 13, 2026.
 | # | Input | Received |
 |---|---|---|
 | 1 | Tracker copy | Yes: `1391 - Emovis US, Inc\Accounts Payable\2026 Accounts Payable.xlsx`, plus the Beta tracker made from it (see below) |
-| 2 | SAP exports | No. Goes in `Automation\SAP Exports` (not created yet) |
+| 2 | SAP exports | No (checked November 14). Goes in `Automation\SAP Exports`, which Claude created empty |
 | 3 | Sample emails | No. Goes in `Automation\00 Inbox` (not created yet) |
 | 4 | AP folder copies | Yes: all four companies, three folders each, 1,576 files |
 | 5 | Stamping code, reminder macro and layout | Partly: the two "apply SAP number" skills are installed on this laptop (not read yet). Macro and paste layout: no |
-| 6 | Entity map, AWS map, email directory | No (the tracker's *AWS PO Tracker* sheet may cover part of the AWS map) |
+| 6 | Entity map, AWS map, email directory | Entity map and directory: no. AWS map: the tracker's *AWS PO Tracker* sheet has account, owner and PO (see `DATA_PROFILE.md`); waiting for Arko to say it is the source to trust |
 | 7 | Backtest set and answer key | No |
 
 ## Environment
@@ -213,7 +213,53 @@ Answers from Arko to questions raised during the build, with the date.
     on real 1320 rows in M2: a foreign vendor's tax sits in the Tax
     column, not in GST or QST.
 
+13. (Nov 14, 2026) **Claude's readings in M2, not yet confirmed by Arko**
+    (asked the same day; each is the cautious choice and none can
+    produce a wrong GR = Yes). The first two are settings in
+    `rules/matching.toml`.
+    - PR/PO cell: 10 digits starting 45 is a PO; `PR` / `Minor PR` plus
+      10 digits starting 20 is a requisition; `/`, `,` and ` - `
+      separate; `N/A` = no PO needed; `No` or empty = none yet. Anything
+      else is not guessed: Unclear, For You.
+    - Oldest first on a shared PO: Invoice Date, then Date Received,
+      then invoice number. An invoice with no date goes last.
+    - An older invoice takes the open GR before a younger one even when
+      the older one is only Partial. The younger row says so and is
+      marked for review ("the GR would cover this invoice alone").
+    - Several POs on one invoice and no amount per PO: the code makes
+      no GR call (Unclear, For You); Claude's suggested split goes to
+      Agent Suggestion. Until Arko decides, such an invoice holds back
+      its full amount on each of its POs from younger invoices.
+    - New PO needed: the invoice needs more than the PO's *Amount to
+      invoice* (after older open invoices) by more than the GR
+      tolerance. A PO flagged like this never gives Yes.
+    - No PO yet, or a requisition that is not a PO yet: GR = No (as the
+      team writes it). PO missing from the exports, in another company,
+      for another supplier (or a blank Vendor ID), or in another
+      currency: Unclear.
+    - PO open GR is Delivered minus Invoiced over all lines of the PO.
+    - Stale exports: every row with a PO is Unclear; no GR call at all.
+
 ## Open questions for Arko
+
+Asked November 14, 2026, in one message; Claude's choice is built
+(Decisions 13) and each answer changes a setting, not the design.
+
+- PO list currency column: named "Currency", three-letter code, amounts
+  in that currency?
+- PR/PO cell reading as in Decisions 13: correct? Do POs always start
+  with 45 and requisitions with 20?
+- Oldest first: Invoice Date (built) or Date Received?
+- 1320: is the Tax column where a foreign vendor's tax would be typed?
+- Several POs on one invoice (not AWS): where does the amount per PO
+  come from today?
+- Is the PO list's *Amount to invoice* the right column for "no funds
+  left"?
+- Is the *AWS PO Tracker* sheet the AWS account to PO map to trust?
+- Still needed: the four SAP exports (best: those of November 13, the
+  day of the Beta tracker) and the billed-entity to company map.
+
+Earlier:
 
 1. Inputs 2, 3, 5, 6: Arko will provide them next session.
 2. The remaining readings in Decisions 9 (over-invoiced PO, credit memos
