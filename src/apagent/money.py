@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_EVEN, Decimal, InvalidOperation
 from typing import Annotated, Any
 
 from pydantic import AfterValidator, BeforeValidator, WithJsonSchema
@@ -51,6 +51,35 @@ def _two_places(value: Decimal) -> Decimal:
     if not whole_cents:
         raise ValueError(f"not an amount in whole cents: {value}")
     return value
+
+
+_CENT = Decimal("0.01")
+_NOISE = Decimal("0.000001")
+
+
+def money_from_cell(value: Any) -> Decimal:
+    """An amount read from a spreadsheet cell, as exact whole cents.
+
+    Excel hands amounts over as floats. A float is taken by its shortest
+    text form (13409.6 -> 13409.60); calculation noise below a millionth is
+    dropped. Anything that is not an amount in whole cents is refused, never
+    rounded: the caller flags the row.
+    """
+    if isinstance(value, bool) or value is None:
+        raise ValueError(f"not an amount: {value!r}")
+    if isinstance(value, float):
+        number = Decimal(repr(value))
+    else:
+        number = exact_decimal(value)
+    if not number.is_finite():
+        raise ValueError(f"not a finite amount: {value!r}")
+    try:
+        cents = number.quantize(_CENT, rounding=ROUND_HALF_EVEN)
+    except InvalidOperation as exc:
+        raise ValueError(f"too large to be an amount: {value!r}") from exc
+    if abs(number - cents) > _NOISE:
+        raise ValueError(f"not an amount in whole cents: {value!r}")
+    return cents
 
 
 _SCHEMA = WithJsonSchema(
