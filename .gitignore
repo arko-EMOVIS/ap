@@ -1,0 +1,40 @@
+# --- Real AP data never goes in git (CLAUDE.md rule 7) ---
+*.pdf
+*.msg
+*.eml
+*.xlsx
+*.xlsm
+*.xls
+*.csv
+*.zip
+*.bat
+_Moves log.txt
+# Synthetic test fixtures are the one exception
+!tests/fixtures/**
+
+# Machine-specific settings and anything secret
+config/local.toml
+.env
+.env.*
+rules/email_directory.*
+
+# Agent run state, if a run is ever pointed at the repo by mistake
+_agent/
+Scoring/
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+build/
+dist/
+
+# Editors and OS
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+~$*
