@@ -13,9 +13,15 @@ in `DATA_PROFILE.md`.
 - **Goal:** the program built through M5 over the weekend of November
   14-15, 2026, with the backtest (M6) started as soon as its emails are
   in. See "Weekend plan" below.
-- **Next action:** Arko looks at the M2 comparison (`apagent match`) and
-  answers the open questions below; then the M4 pieces that need no new
-  input, and M3 as soon as the sample emails are in.
+- **Next action:** (1) build the exact-amount rule for same-date invoices
+  (Decisions 16) with one independent review; (2) rerun `apagent match`
+  once the PO list is closed in Excel, and check the USU rows (Open
+  questions 1); (3) the M4 pieces that need no new input, and M3 as soon
+  as the sample emails are in.
+- **Usage:** M2 cost about a week of Fable usage. From here the session
+  Arko talks to should run on a cheaper model and use the top model only
+  for the independent review, once per piece (see `CLAUDE.md`, "Which
+  model").
 
 ## Weekend plan (November 14-15, 2026)
 
@@ -314,23 +320,52 @@ Answers from Arko to questions raised during the build, with the date.
 15. (Nov 14, 2026) Arko can add columns to each SAP export and save
     presets. Claude's wish list is under Open questions.
 
+16. (Nov 14, 2026) **Arko on the M2 result.**
+    - CNP Agro 042-2023: the Yes is right; the tracker was not updated
+      yet. The $5.32 comes from SAP rounding: the PO line has quantity 1
+      with the whole amount as unit price, and a goods receipt can only
+      be entered as a quantity to three decimals. The team debits the
+      variance in SAP to the same expense account. Such a receipt counts
+      as the GR for the invoice and matches automatically (this is what
+      the tolerance does).
+    - Same-date invoices on one PO: when the open GR cannot cover them
+      all, the invoice whose amount equals the open GR exactly gets the
+      Yes ("I would say so"). Background: Cole Schotz has a general
+      bucket PO with irregular amounts, and the receptor posts a goods
+      receipt for exactly the invoice amount. **Not built yet.** Build it
+      as: exact to the cent, exactly one such invoice, the others stay
+      for review.
+    - The goods receipt document carries the invoice number in its
+      Header Text ("inv: 042-2023" on the CNP Agro receipt Arko showed).
+      If that field can be added to the Material Documents export it is
+      the best evidence of which invoice a receipt is for.
+    - Wish: fill GL and Cost Center / WBS on the row from the PO. The PO
+      list has G/L Account, Cost Center and WBS Element; build it with
+      the review spreadsheet (M4).
+    - Requisition exports cannot carry a supplier ID for major PRs (the
+      vendor is typed as a name while negotiating); maybe for minor PRs.
+    - Material Documents: Plant is the company code with its first digit
+      moved to the end (1280 = 2801); Pos. is the PO line (/10 = Pos. 1).
+      Both agree with the profile.
+    - Arko added columns to the PO export preset; the file in the sandbox
+      is still the one saved at 09:09, so they are not seen yet. Later he
+      may export every column once so the unused ones can be dropped.
+
 ## Open questions for Arko
 
-1. CNP Agro invoice 042-2023 (1280): the program says Yes, $5.32 short
-   of a goods receipt posted November 13, within the tolerance. Is that
-   the right call, and is the monthly receipt meant for this invoice?
-2. Same-date invoices on one PO (Cole Schotz, three invoices of November
-   5, goods receipt equal to one of them): today all three go to you.
-   Should the program give the Yes to an invoice whose amount equals the
-   open GR exactly?
-3. USU Solutions: the tracker's Vendor ID and the PO's supplier differ,
-   and the PO is awaiting approval. Which ID is right?
-4. Export columns worth adding if SAP has them. PO list: a deletion or
-   blocked flag, "delivery completed", "final invoice", and whether the
-   line needs a goods receipt before invoicing (GR-based invoice
-   verification). Material Documents: company code and the PO item.
-5. The readings marked "not confirmed" in Decisions 13, and those in
+1. USU Solutions, invoices INV19803 and INV19843: Arko confirms Vendor ID
+   184578 is right and that 184592 is Voxai Solutions. The flag came from
+   the PO, not the vendor: the PO list shows PO 4500974214, which is typed
+   in PR/PO on both rows, under supplier 184592 with status "Awaiting
+   Aproval". So either the PO number on the two rows is a typo, or the PO
+   was raised under Voxai. Arko to check the PO number. The flag itself
+   is the intended behaviour.
+2. The PO list was locked when Claude tried to reread it (open in
+   Excel?). Close it, and save the export with the new columns into
+   `SAP Exports` when convenient.
+3. Can "Header Text" be added to the Material Documents export?
+4. The readings marked "not confirmed" in Decisions 13, and those in
    Decisions 9 (over-invoiced PO, credit memos Unclear, file names with
    a blank field): any objection?
-6. Still needed: inputs 3 (sample emails), 5 (reminder macro layout) and
+5. Still needed: inputs 3 (sample emails), 5 (reminder macro layout) and
    the email directory.
