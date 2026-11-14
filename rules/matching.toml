@@ -25,6 +25,12 @@ separators = ["/", ",", " - "]
 not_needed = ["N/A"]
 none_yet = ["No"]
 
+# The PO list's "Status of document" values with which a PO may be matched.
+# A PO with any other status (today: Hold, "Awaiting Aproval") is not
+# matched: the row is Unclear until the PO is approved.
+[po_status]
+approved = ["Approved", "Without release strategy"]
+
 # Which of several invoices on one PO gets the open GR first. Fields of the
 # invoice, compared in this order; the earliest comes first (Claude's choice,
 # not yet confirmed by Arko). Allowed: invoice_date, date_received,
