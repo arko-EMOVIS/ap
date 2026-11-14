@@ -39,9 +39,14 @@ class PoLine(_Row):
     currency: str | None = None
     delivered: Money  # value of goods received
     invoiced: Money  # value already invoiced in SAP
-    # The export's "Amount to invoice": what is left on the PO line. None
-    # when the export does not say.
+    # The export's "Net Order Value": what was ordered. None when not given.
+    net_value: Money | None = None
+    # The export's "Amount to invoice" and "Amount to deliver". Shown to the
+    # reviewer only: on lines that can be invoiced without a goods receipt
+    # "Amount to invoice" is more than Delivered - Invoiced (DATA_PROFILE.md).
     to_invoice: Money | None = None
+    to_deliver: Money | None = None
+    status: str = ""  # the export's "Status of document"
     delivery_date: date | None = None
     receptor: str = ""
     cost_center: str = ""
@@ -55,9 +60,13 @@ class GrLine(_Row):
     company: str = Number
     po: str = Number
     item: str = ""
+    # The export's "Pos.": seems to be the PO item divided by 10; not relied on.
+    pos: int | None = None
     material_document: str = ""
     posting_date: date | None = None
-    amount: Money
+    movement_type: str = ""  # 101 = goods receipt, 102 = its reversal (negative)
+    amount: Money  # in the document currency
+    currency: str | None = None
     # Holds an invoice number on only about 29% of lines (plan §2.3).
     reference: str = ""
 
@@ -70,6 +79,7 @@ class PrConversion(_Row):
     # None while the requisition has not been turned into a PO.
     po: str | None = None
     minor: bool = False
+    status: str = ""  # the export's "Status of document", e.g. Cancelled
 
 
 class PoSummary(_Row):
@@ -83,7 +93,15 @@ class PoSummary(_Row):
     invoiced: Decimal
     # None when any line's amount to invoice is unknown.
     to_invoice: Decimal | None
+    # What was ordered; None when any line's net order value is unknown.
+    net_value: Decimal | None = None
+    statuses: tuple[str, ...] = ()  # the distinct line statuses, in line order
     lines: tuple[PoLine, ...]
+
+    @property
+    def funds_left(self) -> Decimal | None:
+        """What can still be invoiced on the PO: ordered - invoiced. None = not known."""
+        return None if self.net_value is None else self.net_value - self.invoiced
 
     @property
     def open_gr(self) -> Decimal:
@@ -112,6 +130,7 @@ def summarize_pos(lines: Iterable[PoLine]) -> dict[str, PoSummary]:
             if len(values) > 1:
                 raise MixedPoError(f"PO {po}: lines disagree on {name}: {sorted(map(str, values))}")
         unknown = any(r.to_invoice is None for r in rows)
+        no_net = any(r.net_value is None for r in rows)
         out[po] = PoSummary(
             company=first.company,
             po=po,
@@ -120,6 +139,8 @@ def summarize_pos(lines: Iterable[PoLine]) -> dict[str, PoSummary]:
             delivered=sum((r.delivered for r in rows), Decimal(0)),
             invoiced=sum((r.invoiced for r in rows), Decimal(0)),
             to_invoice=None if unknown else sum((r.to_invoice for r in rows), Decimal(0)),
+            net_value=None if no_net else sum((r.net_value for r in rows), Decimal(0)),
+            statuses=tuple(dict.fromkeys(r.status for r in rows if r.status)),
             lines=tuple(rows),
         )
     return out
