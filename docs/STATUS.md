@@ -17,8 +17,9 @@ in `DATA_PROFILE.md`.
 - **Next action, each in its own fresh session:**
   0. Small M2 follow-ups from Decisions 18, one session, one review:
      credit memos against cancellation goods receipts (movement 102 in
-     Material Documents); the leftover and PO-in-doubt readings once
-     Arko has answered Open questions 1-2.
+     Material Documents). Nothing else is open in M2: where Decisions
+     9 and 13 still say "not confirmed", Arko's answers in Decisions
+     18 and 19 settle them.
   1. M3 intake: 351 emails are in `Automation\00 Inbox` (a month of ap@
      mail). Start by profiling them with a cheap subagent (types of
      attachment, senders, how many look like invoices), then build
