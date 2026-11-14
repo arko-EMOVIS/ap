@@ -8,6 +8,7 @@ from pydantic import ValidationError
 
 from apagent.exports import GrLine, MixedPoError, PoLine, PrConversion, summarize_pos
 from apagent.match_rules import Invoice, MatchResult, PrPoCell, PrPoRef
+from apagent.money import money_from_cell
 from apagent.rules import load_matching
 
 
@@ -106,3 +107,34 @@ def test_match_shapes_refuse_floats_and_unknown_fields():
             key="r1", gr="Maybe", variance=None, net_amount=D("1.00"), needs_review=False,
             new_po_needed=False, problems=(), reasons=(), pos=(),
         )
+
+
+def test_funds_left_is_ordered_minus_invoiced_and_statuses_are_kept():
+    lines = [
+        po_line(item="10", net_value="5000.00", invoiced="1200.00", status="Approved"),
+        po_line(item="20", net_value="800.00", invoiced="0.00", status="Hold"),
+        po_line(item="30", net_value="100.00", invoiced="0.00", status="Approved"),
+    ]
+    summary = summarize_pos(lines)["4500000001"]
+    assert (summary.net_value, summary.funds_left) == (D("5900.00"), D("4700.00"))
+    assert summary.statuses == ("Approved", "Hold")
+    unknown = summarize_pos([po_line(item="10", net_value="5000.00"), po_line(item="20")])
+    assert unknown["4500000001"].funds_left is None
+
+
+@pytest.mark.parametrize(
+    ("cell", "amount"),
+    [(13409.6, "13409.60"), (0.1 + 0.2, "0.30"), (25, "25.00"), ("18.40", "18.40"),
+     (-475.5, "-475.50"), (D("1.10"), "1.10"), (1e15, "1000000000000000.00")],
+)
+def test_money_from_cell_takes_excel_numbers_as_whole_cents(cell, amount):
+    got = money_from_cell(cell)
+    assert got == D(amount) and got.as_tuple().exponent == -2
+
+
+@pytest.mark.parametrize(
+    "cell", [10.005, 0.001, "1,000.50", "abc", None, True, float("nan"), float("inf"), 1e40]
+)
+def test_money_from_cell_refuses_what_is_not_whole_cents(cell):
+    with pytest.raises(ValueError):
+        money_from_cell(cell)
