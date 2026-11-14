@@ -142,3 +142,58 @@ def load_naming(path: Path | None = None) -> NamingRules:
 def load_matching(path: Path | None = None) -> MatchingRules:
     with (path or RULES_DIR / "matching.toml").open("rb") as fh:
         return MatchingRules.model_validate(tomllib.load(fh))
+
+
+# The fields the export loaders read from each kind of file.
+EXPORT_FIELDS: dict[str, frozenset[str]] = {
+    "po_list": frozenset(
+        "po_item receptor short_text net_value delivered invoiced to_deliver to_invoice "
+        "delivery_date po status supplier_name company cost_center currency gl_account "
+        "supplier_id wbs".split()
+    ),
+    "material_documents": frozenset(
+        "po plant pos material_document reference posting_date movement_type amount "
+        "currency".split()
+    ),
+    "requisitions": frozenset("pr_item po_item status plant company".split()),
+    "minor_purchasing": frozenset("pr_item po_item status plant company".split()),
+}
+
+
+class ExportFile(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    words: str = Field(min_length=1)  # the file name contains these, any capitals
+    sheet: str
+    columns: dict[str, str]  # field -> column header
+
+    def check(self, kind: str) -> ExportFile:
+        wanted = EXPORT_FIELDS[kind]
+        if set(self.columns) != wanted:
+            diff = sorted(set(self.columns) ^ wanted)
+            raise ValueError(f"{kind}: columns missing or unknown: {diff}")
+        return self
+
+
+class ExportRules(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    po_list: ExportFile
+    material_documents: ExportFile
+    requisitions: ExportFile
+    minor_purchasing: ExportFile
+
+    @model_validator(mode="after")
+    def _check(self) -> ExportRules:
+        for kind, spec in self.kinds.items():
+            spec.check(kind)
+        return self
+
+    @property
+    def kinds(self) -> dict[str, ExportFile]:
+        return {name: getattr(self, name) for name in EXPORT_FIELDS}
+
+
+def load_export_rules(path: Path | None = None) -> ExportRules:
+    with (path or RULES_DIR / "exports.toml").open("rb") as fh:
+        return ExportRules.model_validate(tomllib.load(fh))
