@@ -8,12 +8,14 @@ in `DATA_PROFILE.md`.
 ## Now
 
 - **Phase:** Local Phase, Stage A (sandbox).
-- **Milestone:** M0 and M1 done (M1: November 14, 2026).
+- **Milestone:** M0, M1 done; M2 built and run on the sandbox (November 14,
+  2026), waiting for Arko to look at the result.
 - **Goal:** the program built through M5 over the weekend of November
   14-15, 2026, with the backtest (M6) started as soon as its emails are
   in. See "Weekend plan" below.
-- **Next action:** build the M4 pieces that need no new input, in
-  parallel (see the plan), while Arko drops inputs 2, 3, 5, 6.
+- **Next action:** Arko looks at the M2 comparison (`apagent match`) and
+  answers the open questions below; then the M4 pieces that need no new
+  input, and M3 as soon as the sample emails are in.
 
 ## Weekend plan (November 14-15, 2026)
 
@@ -29,8 +31,8 @@ of dependency are built in that order, the rest in parallel.
 | Tracker reader (columns by header name) | nothing new | now |
 | Review spreadsheet writer (*AP Review.xlsx*) | nothing new | now |
 | Stamping and stamp check | OK to read the two "apply SAP number" skills on this laptop | on his OK |
-| Export loaders, vendor master, rule matching (M2) | input 2: one day of the four SAP exports | when dropped |
-| AWS split, entity to company | input 6: AWS account to PO map, billed-entity map | when dropped |
+| Export loaders, vendor master, rule matching (M2) | input 2: one day of the four SAP exports | built (see M2 below) |
+| AWS split, entity to company | AWS map: the tracker's *AWS PO Tracker* sheet (confirmed). The amount per account comes from the invoice, so the split is built with the read step (M3) | with M3 |
 | Collect, triage, read, checks, filing (M3) | input 3: 20-30 sample emails (.msg) | when dropped |
 | Chase list (M5) | input 5: the reminder macro's paste layout; input 6: email directory | when dropped |
 | Run loop and report (M5) | all of the above built | last |
@@ -38,8 +40,9 @@ of dependency are built in that order, the rest in parallel.
 
 What only Arko can do, in the order that unblocks the most:
 
-1. Save today's PO list, Material Documents, Requisition to Procurement
-   and Minor Purchasing into `Automation\SAP Exports` (create the folder).
+1. Done November 14: the four SAP exports are in `Automation\SAP Exports`.
+   For a later run, save that day's four files there (same names with
+   the new date); the program takes the newest of each kind.
 2. Drag 20-30 original emails into `Automation\00 Inbox`, covering the
    list in `HANDOFF.md` input 3.
 3. Send the AWS account to PO map and the billed-entity to company map
@@ -63,7 +66,7 @@ after the §6.6 criteria are met.
 |---|---|---|
 | M0 | Foundations | Done |
 | M1 | Contracts and the safe core | Done (synthetic data only; see below) |
-| M2 | Exports and matching | Blocked on inputs 2, 6 |
+| M2 | Exports and matching | Built; run on the sandbox; Arko to look at the result |
 | M3 | Intake | Blocked on input 3 |
 | M4 | Review spreadsheet, stamps, moves | Most pieces can start now; stamping needs input 5 |
 | M5 | Reminders and the run loop | Blocked on inputs 5, 6 |
@@ -109,6 +112,56 @@ No real data was used; every test value is made up. 185 tests.
   and the credit-memo sign is applied by the M3 checks; sharing one PO's
   open GR between invoices is M2.
 
+## M2: what was built (November 14, 2026)
+
+PRs 10-15. Run it with `python -m apagent match` (read-only; it writes
+nothing). No real data is in git; the result below is from the sandbox.
+
+- **Loaders** (`exports.py`, `io/tables.py`, `io/export_files.py`,
+  `rules/exports.toml`): the newest file of each kind in `SAP Exports`,
+  read-only. Our four companies only, exact duplicates dropped (5 in the
+  PO list), amounts as exact cents. A PO line that cannot be read takes
+  its whole PO out of the matching. Fresh means all four files saved
+  today and no problems; otherwise no GR call is made.
+- **Tracker reader and vendor list** (`io/tracker.py`, `vendors.py`):
+  reads the Beta tracker read-only, columns by header name; the vendor
+  list (supplier ID, names used, companies) and each vendor's past POs
+  come from the tracker's own rows.
+- **Rule matching** (`match_rules.py`, `rules/matching.toml`): reads the
+  PR/PO cell, turns requisitions into POs, checks company, supplier,
+  currency and PO status, shares each PO's open GR and funds across the
+  open invoices oldest first, and gives Yes / Partial / No / N/A or
+  Unclear with reasons in plain words. Only the M1 calculation gives Yes.
+- **Exception shortlist** (`match_exceptions.py`, `rules/exception.md`):
+  the open POs of the same company and supplier, ranked, and the question
+  for Claude. The question files are not written yet (that is the run
+  loop); 41 open rows would get one today.
+- **Independent review** (a subagent on the orchestrator's model, given
+  the code and the plan, three passes, about a million made-up cases
+  each): it found one wrong Yes, fixed: on an invoice split over several
+  POs the $25 cap was applied per PO instead of per invoice. Also fixed
+  from it: PO status as a list of accepted statuses, the funds tolerance
+  once per invoice, a requisition converted only in part, an invoice
+  without a currency.
+- **Result on the sandbox** (Beta tracker of November 13, exports of
+  November 14; 135 open rows):
+  - 124 rows get the team's GR (95 No, 22 Yes, 7 N/A).
+  - 1 row is Yes where the team has No: a goods receipt was posted on
+    November 13 and the invoice is $5.32 short, within the tolerance.
+    Arko to confirm it is a real Yes.
+  - 1 row is Unclear where the team has Yes, and 9 rows are Unclear or
+    Partial where the team has No or Partial: three invoices of the same
+    date on one PO whose goods receipt covers only one; a credit memo; a
+    PO awaiting approval that also belongs to another supplier ID; two
+    invoices with several POs; a PO plus a requisition not converted yet;
+    a PO with no funds left for the invoice (new PO needed).
+  - **Wrong GR = Yes: none**, subject to the one row above.
+- **Not built in M2, on purpose:** the AWS split (needs the amount per
+  account from the invoice: M3); writing question files and forward-only
+  updates (run loop, M5); "a service PO without GR documents" (§4.1 #8)
+  is not recognised as its own case, such a PO simply has no open GR;
+  goods-receipt lines are loaded but the calculation uses the PO list.
+
 ## Inputs from Arko
 
 Numbers refer to the table in `HANDOFF.md`. Checked in the sandbox on
@@ -117,11 +170,11 @@ November 13, 2026.
 | # | Input | Received |
 |---|---|---|
 | 1 | Tracker copy | Yes: `1391 - Emovis US, Inc\Accounts Payable\2026 Accounts Payable.xlsx`, plus the Beta tracker made from it (see below) |
-| 2 | SAP exports | No (checked November 14). Goes in `Automation\SAP Exports`, which Claude created empty |
+| 2 | SAP exports | Yes (November 14): four files, all with a currency column, in `Automation\SAP Exports` |
 | 3 | Sample emails | No. Goes in `Automation\00 Inbox` (not created yet) |
 | 4 | AP folder copies | Yes: all four companies, three folders each, 1,576 files |
 | 5 | Stamping code, reminder macro and layout | Partly: the two "apply SAP number" skills are installed on this laptop (not read yet). Macro and paste layout: no |
-| 6 | Entity map, AWS map, email directory | Entity map and directory: no. AWS map: the tracker's *AWS PO Tracker* sheet has account, owner and PO (see `DATA_PROFILE.md`); waiting for Arko to say it is the source to trust |
+| 6 | Entity map, AWS map, email directory | AWS map: the tracker's *AWS PO Tracker* sheet (Arko, November 14). Entity map: the four company names (Decisions 14); bill-to patterns to be found from history in M3. Email directory: no |
 | 7 | Backtest set and answer key | No |
 
 ## Environment
@@ -213,54 +266,71 @@ Answers from Arko to questions raised during the build, with the date.
     on real 1320 rows in M2: a foreign vendor's tax sits in the Tax
     column, not in GST or QST.
 
-13. (Nov 14, 2026) **Claude's readings in M2, not yet confirmed by Arko**
-    (asked the same day; each is the cautious choice and none can
-    produce a wrong GR = Yes). The first two are settings in
-    `rules/matching.toml`.
+13. (Nov 14, 2026) **M2 rules. Confirmed by Arko** unless marked.
     - PR/PO cell: 10 digits starting 45 is a PO; `PR` / `Minor PR` plus
       10 digits starting 20 is a requisition; `/`, `,` and ` - `
       separate; `N/A` = no PO needed; `No` or empty = none yet. Anything
       else is not guessed: Unclear, For You.
-    - Oldest first on a shared PO: Invoice Date, then Date Received,
-      then invoice number. An invoice with no date goes last.
-    - An older invoice takes the open GR before a younger one even when
-      the older one is only Partial. The younger row says so and is
-      marked for review ("the GR would cover this invoice alone").
-    - Several POs on one invoice and no amount per PO: the code makes
-      no GR call (Unclear, For You); Claude's suggested split goes to
-      Agent Suggestion. Until Arko decides, such an invoice holds back
-      its full amount on each of its POs from younger invoices.
-    - New PO needed: the invoice needs more than the PO's *Amount to
-      invoice* (after older open invoices) by more than the GR
-      tolerance. A PO flagged like this never gives Yes.
-    - No PO yet, or a requisition that is not a PO yet: GR = No (as the
-      team writes it). PO missing from the exports, in another company,
-      for another supplier (or a blank Vendor ID), or in another
-      currency: Unclear.
-    - PO open GR is Delivered minus Invoiced over all lines of the PO.
-    - Stale exports: every row with a PO is Unclear; no GR call at all.
+    - Oldest first on a shared PO uses the Invoice Date ("generally").
+      Then Date Received, then invoice number, only to fix the order in
+      which the GR is offered.
+    - 1320: GST and QST come off; a foreign vendor's tax is typed in Tax
+      and stays in. People make mistakes there, so the read step (M3)
+      checks the tax against the PDF.
+    - Several POs on one invoice: the amount per PO comes from the
+      invoice lines (the labor vendor Dina and Ramona share), is known
+      (AWS), or follows the project. A nearly used-up PO can take its
+      last few hundred dollars and a continuation PO the rest. Without
+      amounts per PO the code makes no GR call.
+    - Open GR: Arko sees it as Amount to invoice minus Amount to deliver.
+      The code takes the lower of that and Delivered minus Invoiced.
+    - New PO needed: the invoice needs more than is left to invoice on
+      the PO (the lower of ordered minus invoiced and Amount to invoice,
+      after older open invoices) by more than the tolerance, counted once
+      per invoice. Such a PO never gives Yes.
+    - **Claude's reading, not confirmed:** invoices of the same date (or
+      with no date) on one PO whose open GR cannot cover them all get no
+      Yes; all of them are Unclear (found on the sandbox: three invoices
+      of one day, the goods receipt equal to the third).
+    - **Claude's reading, not confirmed:** an open GR no bigger than the
+      invoice's tolerance (a leftover of cents) is No, not Partial.
+    - **Claude's reading, not confirmed:** a PO whose status is not
+      Approved or Without release strategy (today: Hold, Awaiting
+      Aproval) is Unclear. A PO for another supplier ID than the row's
+      Vendor ID, a blank Vendor ID, another company or another currency:
+      Unclear. A PO missing from the PO list: Unclear.
+    - **Claude's reading, not confirmed:** an older invoice takes the
+      open GR before a younger one even when the older one is only
+      Partial; an invoice with several POs and no amounts holds back its
+      full amount on each of them.
+    - No PO yet, or a requisition that is not a PO yet: GR = No. Stale
+      exports: no GR call at all.
+14. (Nov 14, 2026) **Company names** (Arko): 1279 Emovis Technologies
+    US, 1391 Emovis US, 1320 Emovis Technologies Quebec, 1280 Emovis
+    Operations NA. An invoice can be billed to one name and still belong
+    to another company because of the project; M3 looks for these
+    patterns in the tracker history and never decides on the bill-to
+    name alone.
+15. (Nov 14, 2026) Arko can add columns to each SAP export and save
+    presets. Claude's wish list is under Open questions.
 
 ## Open questions for Arko
 
-Asked November 14, 2026, in one message; Claude's choice is built
-(Decisions 13) and each answer changes a setting, not the design.
-
-- PO list currency column: named "Currency", three-letter code, amounts
-  in that currency?
-- PR/PO cell reading as in Decisions 13: correct? Do POs always start
-  with 45 and requisitions with 20?
-- Oldest first: Invoice Date (built) or Date Received?
-- 1320: is the Tax column where a foreign vendor's tax would be typed?
-- Several POs on one invoice (not AWS): where does the amount per PO
-  come from today?
-- Is the PO list's *Amount to invoice* the right column for "no funds
-  left"?
-- Is the *AWS PO Tracker* sheet the AWS account to PO map to trust?
-- Still needed: the four SAP exports (best: those of November 13, the
-  day of the Beta tracker) and the billed-entity to company map.
-
-Earlier:
-
-1. Inputs 2, 3, 5, 6: Arko will provide them next session.
-2. The remaining readings in Decisions 9 (over-invoiced PO, credit memos
-   Unclear, file names with a blank field): any objection?
+1. CNP Agro invoice 042-2023 (1280): the program says Yes, $5.32 short
+   of a goods receipt posted November 13, within the tolerance. Is that
+   the right call, and is the monthly receipt meant for this invoice?
+2. Same-date invoices on one PO (Cole Schotz, three invoices of November
+   5, goods receipt equal to one of them): today all three go to you.
+   Should the program give the Yes to an invoice whose amount equals the
+   open GR exactly?
+3. USU Solutions: the tracker's Vendor ID and the PO's supplier differ,
+   and the PO is awaiting approval. Which ID is right?
+4. Export columns worth adding if SAP has them. PO list: a deletion or
+   blocked flag, "delivery completed", "final invoice", and whether the
+   line needs a goods receipt before invoicing (GR-based invoice
+   verification). Material Documents: company code and the PO item.
+5. The readings marked "not confirmed" in Decisions 13, and those in
+   Decisions 9 (over-invoiced PO, credit memos Unclear, file names with
+   a blank field): any objection?
+6. Still needed: inputs 3 (sample emails), 5 (reminder macro layout) and
+   the email directory.
