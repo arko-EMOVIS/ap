@@ -53,7 +53,9 @@ def _two_places(value: Decimal) -> Decimal:
     return value
 
 
-_SCHEMA = WithJsonSchema({"type": "string", "pattern": r"^-?[0-9]+(\.[0-9]+)?$", "description": _HINT})
+_SCHEMA = WithJsonSchema(
+    {"type": "string", "pattern": r"^-?[0-9]+(\.[0-9]+)?$", "description": _HINT}
+)
 
 # Any exact number (rates, percentages).
 ExactDecimal = Annotated[Decimal, BeforeValidator(exact_decimal), _SCHEMA]
