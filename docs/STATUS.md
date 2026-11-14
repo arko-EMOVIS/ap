@@ -8,20 +8,27 @@ in `DATA_PROFILE.md`.
 ## Now
 
 - **Phase:** Local Phase, Stage A (sandbox).
-- **Milestone:** M0, M1 done; M2 built and run on the sandbox (November 14,
-  2026), waiting for Arko to look at the result.
+- **Milestone:** M0, M1 done. M2 built, run on the sandbox and seen by
+  Arko (November 14, 2026); one agreed rule is still to build (next
+  action 1).
 - **Goal:** the program built through M5 over the weekend of November
   14-15, 2026, with the backtest (M6) started as soon as its emails are
   in. See "Weekend plan" below.
-- **Next action:** (1) build the exact-amount rule for same-date invoices
-  (Decisions 16) with one independent review; (2) rerun `apagent match`
-  once the PO list is closed in Excel, and check the USU rows (Open
-  questions 1); (3) the M4 pieces that need no new input, and M3 as soon
-  as the sample emails are in.
-- **Usage:** M2 cost about a week of Fable usage. From here the session
-  Arko talks to should run on a cheaper model and use the top model only
-  for the independent review, once per piece (see `CLAUDE.md`, "Which
-  model").
+- **Next action, each in its own fresh session:**
+  1. M2 follow-up: the exact-amount rule for same-date invoices
+     (Decisions 16), with one independent review.
+  2. M3 intake: 351 emails are in `Automation\00 Inbox` (a month of ap@
+     mail). Start by profiling them with a cheap subagent (types of
+     attachment, senders, how many look like invoices), then build
+     collect, triage, read, checks and filing. The forwarded SAP
+     goods-receipt emails (Decisions 17) are in there too.
+  3. M4 pieces that need no new input (review spreadsheet, vendor folder
+     directory, moves, sweep); fill GL and Cost Center / WBS from the PO.
+- **How to work from here:** `CLAUDE.md`, "Keep usage down": one piece
+  per session, one review pass per piece, builders on Sonnet.
+- **State of the repo:** everything is on `main` (PRs 1-18), 431 tests
+  and ruff pass, nothing is in progress on any branch. The `m2-*`
+  branches on GitHub are merged and can be deleted by Arko.
 
 ## Weekend plan (November 14-15, 2026)
 
@@ -177,7 +184,7 @@ November 13, 2026.
 |---|---|---|
 | 1 | Tracker copy | Yes: `1391 - Emovis US, Inc\Accounts Payable\2026 Accounts Payable.xlsx`, plus the Beta tracker made from it (see below) |
 | 2 | SAP exports | Yes (November 14): four files, all with a currency column, in `Automation\SAP Exports` |
-| 3 | Sample emails | No. Goes in `Automation\00 Inbox` (not created yet) |
+| 3 | Sample emails | Yes (November 14): 351 `.msg` files in `Automation\00 Inbox`, a month of ap@ mail; not opened yet |
 | 4 | AP folder copies | Yes: all four companies, three folders each, 1,576 files |
 | 5 | Stamping code, reminder macro and layout | Partly: the two "apply SAP number" skills are installed on this laptop (not read yet). Macro and paste layout: no |
 | 6 | Entity map, AWS map, email directory | AWS map: the tracker's *AWS PO Tracker* sheet (Arko, November 14). Entity map: the four company names (Decisions 14); bill-to patterns to be found from history in M3. Email directory: no |
@@ -351,21 +358,36 @@ Answers from Arko to questions raised during the build, with the date.
       is still the one saved at 09:09, so they are not seen yet. Later he
       may export every column once so the unused ones can be dropped.
 
+17. (Nov 14, 2026) **Arko, later the same day.**
+    - USU Solutions, invoices INV19803 and INV19843: the program's flag
+      was right. The major PR named USU Solutions but was not linked to
+      a vendor (major PRs, over 5,000 in any currency, are typed by name
+      and converted by hand), and the PO 4500974214 was raised under the
+      wrong vendor (Voxai, 184592). The team cancels it. Lesson for the
+      matching: "PO belongs to another supplier" is a real finding, keep
+      it Unclear.
+    - SAP has no export column for a goods receipt's header or delivery
+      text. Instead the team asks everyone to forward the email SAP sends
+      when a goods receipt is created (the receipt as a PDF), with the
+      invoice attached or at least its number. These emails are in the
+      inbox. Idea to build with M3: triage recognises them, and the
+      program uses them as evidence of which invoice a receipt is for,
+      and as an early sign of a GR before the next export. They are
+      evidence only: GR = Yes still comes from the calculation on the
+      exports. Claude's reading, to confirm when M3 is designed.
+    - Working mode: the orchestrator stays on the top model; the
+      usage rules are in `CLAUDE.md`, "Keep usage down".
+
 ## Open questions for Arko
 
-1. USU Solutions, invoices INV19803 and INV19843: Arko confirms Vendor ID
-   184578 is right and that 184592 is Voxai Solutions. The flag came from
-   the PO, not the vendor: the PO list shows PO 4500974214, which is typed
-   in PR/PO on both rows, under supplier 184592 with status "Awaiting
-   Aproval". So either the PO number on the two rows is a typo, or the PO
-   was raised under Voxai. Arko to check the PO number. The flag itself
-   is the intended behaviour.
-2. The PO list was locked when Claude tried to reread it (open in
-   Excel?). Close it, and save the export with the new columns into
-   `SAP Exports` when convenient.
-3. Can "Header Text" be added to the Material Documents export?
-4. The readings marked "not confirmed" in Decisions 13, and those in
+1. The PO list saved at 14:55 on November 14 has the same 19 columns as
+   the morning file: the columns Arko added in SAP did not reach the
+   export. Wish list, none blocking: a deletion or blocked flag,
+   "delivery completed", "final invoice", and whether a line needs a
+   goods receipt before invoicing.
+2. The readings marked "not confirmed" in Decisions 13, and those in
    Decisions 9 (over-invoiced PO, credit memos Unclear, file names with
    a blank field): any objection?
-5. Still needed: inputs 3 (sample emails), 5 (reminder macro layout) and
-   the email directory.
+3. Still needed: input 5 (the reminder macro's paste layout), the email
+   directory, and for the backtest the tracker rows that belong to the
+   inbox emails as the answer key (input 7).
