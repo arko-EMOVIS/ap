@@ -34,7 +34,7 @@ in `DATA_PROFILE.md`.
      plus what the requestor has to do (Decisions 18).
 - **How to work from here:** `CLAUDE.md`, "Keep usage down": one piece
   per session, one review pass per piece, builders on Sonnet.
-- **State of the repo:** everything is on `main` (PRs 1-20), 460 tests
+- **State of the repo:** everything is on `main` (PRs 1-21), 460 tests
   and ruff pass, nothing is in progress on any branch. The `m2-*`
   branches on GitHub are merged and can be deleted by Arko.
 
