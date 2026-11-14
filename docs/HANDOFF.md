@@ -6,6 +6,14 @@ local Claude Code sessions on Arko's laptop. The spec is
 build it and how to know each step is done. Progress is tracked in
 `STATUS.md`.
 
+> **Read with `STATUS.md`.** This file was written before the first
+> local session. Where they differ, `STATUS.md` (Decisions) wins. Known
+> differences: the repo is at `%USERPROFILE%\dev\ap-agent` on Python
+> 3.15; runs happen from a local Claude Code session, not Cowork; all
+> agent files live in one `Automation` folder under 1391's *Accounts
+> Payable* (no `Reference` folder; the program reads the Beta tracker);
+> M0 and M1 are done.
+
 ## Starting point
 
 - Repo: `C:\dev\ap-agent`, empty apart from these documents.
@@ -121,13 +129,19 @@ Stage B (live folders) and production (§7) are separate later handoffs.
 
 ## How to work
 
-- **One Claude Code session per milestone.** Start it with: "Read
-  CLAUDE.md, docs/STATUS.md and docs/HANDOFF.md, then continue with
-  milestone Mx."
-- **Effort high.** Use subagents only for an independent review of the
-  three risky pieces before their PR merges: the GR calculation, ledger
-  recovery, and Moves.bat escaping. Give the reviewer the code and the
-  plan section, not your own conclusion.
+- **The orchestrating session splits each milestone into pieces** that
+  stand on their own, settles the shared contracts first, and has the
+  independent pieces built in parallel. How subagents and side sessions
+  are used, and on which model, is in `CLAUDE.md` under "How sessions
+  work".
+- **Each piece is a branch and a PR.** A milestone is done when all its
+  pieces are merged, the tests pass, and Arko has seen the output on
+  real sandbox data.
+- **Independent review before merge** for anything with arithmetic, file
+  safety, or that touches stamps, moves or tracker rows. Give the
+  reviewer the code and the plan section, not your own conclusion.
+- **Start a session with:** "Read CLAUDE.md, docs/STATUS.md and
+  docs/HANDOFF.md, then continue with the next action in STATUS."
 - **End of every session:** update `STATUS.md`, commit, push.
 
 ## Known risks to settle early
