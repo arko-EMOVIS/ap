@@ -27,7 +27,7 @@ in `DATA_PROFILE.md`.
      workbook"). The Chase List sheet is the tracker's columns A:Q.
 - **How to work from here:** `CLAUDE.md`, "Keep usage down": one piece
   per session, one review pass per piece, builders on Sonnet.
-- **State of the repo:** everything is on `main` (PRs 1-18), 431 tests
+- **State of the repo:** everything is on `main` (PRs 1-19), 460 tests
   and ruff pass, nothing is in progress on any branch. The `m2-*`
   branches on GitHub are merged and can be deleted by Arko.
 
@@ -352,9 +352,23 @@ Answers from Arko to questions raised during the build, with the date.
         of that date short. It needs every invoice of that date on the
         PO to be clean (amount on the PO known, right supplier, company,
         currency, PO approved); otherwise nobody gets a Yes, as before.
+        The same goes for every older invoice on the PO, because what
+        is open at that date's turn depends on them.
       - An invoice with no date on the same PO still blocks the Yes.
+      - Nobody gets the Yes when something else explains the open GR as
+        well: another invoice of that date is within its tolerance of
+        it (300.00 and 300.01), equals the PO's whole open GR, or some
+        of the others add up to it (1,000 open; 1,000, 600 and 400).
+      - Only a whole invoice counts, not one PO's part of an invoice
+        split over several POs.
       - The others come out Unclear (not No) with a note naming the
-        invoice the receipt was taken for.
+        invoice the open GR was offered to.
+      Review: the first pass found one wrong Yes (an older invoice with
+      an uncertain share), fixed. The second pass, on the fix, found a
+      narrow rest of it (an older zero-amount invoice or credit memo
+      with several POs and no amounts), fixed too and re-run through
+      the reviewer's 100,000 made-up cases: every new Yes passed, no
+      Yes of before was lost.
     - The goods receipt document carries the invoice number in its
       Header Text ("inv: 042-2023" on the CNP Agro receipt Arko showed).
       If that field can be added to the Material Documents export it is
@@ -404,7 +418,9 @@ blocks the build.
    invoice", and whether a line needs a goods receipt before invoicing.
 2. Same-date invoices behind the exact one (the two other Cole Schotz
    invoices): Unclear for review, or plain No? Claude's choice: Unclear
-   with the note, as built.
+   with the note, as built. And the cautious limits on that rule in
+   Decisions 16 (no Yes when two readings fit, whole invoices only):
+   any of them too strict?
 3. Over-invoiced PO (invoiced more than delivered): GR = No with a note
    saying by how much. OK?
 4. Credit memos and zero amounts: GR = Unclear, a person decides. OK?

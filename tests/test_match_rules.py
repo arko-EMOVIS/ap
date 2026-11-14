@@ -753,6 +753,7 @@ def test_exact_amount_needs_every_older_invoice_on_the_po_to_be_clean(older):
     [
         (("1000.00", "600.00", "400.00"), "1000.00", None),  # the rivals add up to it too
         (("300.00", "300.01"), "300.00", None),  # a rival is one cent off: within tolerance
+        (("300.00", "299.00"), "300.00", None),  # ... or just under it
         (("300.00", "500.00"), "500.00", "200.00"),  # a rival equals the PO's whole open GR
     ],
 )
@@ -767,6 +768,17 @@ def test_exact_amount_gives_no_yes_when_something_else_explains_the_gr_as_well(
         same_date = [out[i.key] for i in invoices if i.key != "old"]
         assert all(r.gr == "Unclear" and r.needs_review for r in same_date)
         assert not any(r.pos[0].exact_gr_match for r in same_date)
+
+
+@pytest.mark.parametrize("amount", ["0.00", "-50.00"])
+@pytest.mark.parametrize("day", [1, 2])
+def test_an_invoice_of_no_amount_with_an_unknown_split_also_blocks_the_exact_rule(amount, day):
+    # Its part on this PO may be positive: what is open for the others is not known.
+    invoices = [inv("z", amount=amount, pr_po=f"{PO1}/{PO2}", day=day),
+                inv("d", amount="100.00", day=2), inv("f", amount="1000.00", day=2)]
+    out = run(invoices, [po(PO1, delivered="100.00"), po(PO2)])
+    assert out["d"].gr != "Yes" and out["f"].gr != "Yes"
+    assert not any(m.exact_gr_match for k in "df" for m in out[k].pos)
 
 
 def test_exact_amount_is_looked_for_in_each_date_group_of_a_po():

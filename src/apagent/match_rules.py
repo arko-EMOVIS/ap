@@ -576,8 +576,8 @@ def _exact_amount_first(
 
     - the group has a date and at least two invoices;
     - in the usual order somebody in the group would go short without a Yes;
-    - every invoice in the group that asks for anything is clean: its amount
-      on this PO is known and the PO fits it (the same test as for a GR call);
+    - every invoice in the group is settled: its amount on this PO is known
+      and, if it asks for anything, the PO fits it (the test for a GR call);
     - so is every older invoice on the PO: otherwise what is open when the
       group's turn comes is only assumed;
     - exactly one invoice's amount equals the GR that is open when the group's
@@ -605,6 +605,11 @@ def _exact_amount_first(
             and not _po_problems(plan["invoice"], summary, rules)[0]
         )
 
+    def settled(key: str) -> bool:
+        """What the invoice takes from this PO's open GR is known."""
+        amount = plans[key]["amounts"][po]
+        return amount is not None and (amount <= 0 or clean(key))
+
     def only_explanation(winner: str, rivals: Sequence[str], start: Decimal) -> bool:
         if len(plans[winner]["pos"]) != 1:
             return False
@@ -613,8 +618,8 @@ def _exact_amount_first(
             asked = claim(rival)
             if asked == summary.open_gr:
                 return False
-            if asked > start and gr_check(asked, start, tol).gr == "Yes":
-                return False
+            if abs(asked - start) <= min(asked * tol.percent_of_net / 100, tol.cap):
+                return False  # as good as equal: within the rival's own tolerance
             sums |= {s + asked for s in sums if s + asked <= start}
             if start in sums or len(sums) > 10_000:
                 return False
@@ -644,14 +649,14 @@ def _exact_amount_first(
             and start > 0
             and len(winners) == 1
             and certain
-            and all(clean(k) for k in asking)
+            and all(settled(k) for k in group)
             and only_explanation(winners[0], [k for k in asking if k != winners[0]], start)
         ):
             winner = winners[0]
             exact[winner] = [k for k in asking if k != winner]
             group = [winner, *(k for k in group if k != winner)]
             left = start - _take(start, start)  # the winner takes all that is open
-        certain = certain and all(clean(k) for k in asking)
+        certain = certain and all(settled(k) for k in group)
         out += group
     return out, exact
 
