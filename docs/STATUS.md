@@ -328,9 +328,10 @@ Answers from Arko to questions raised during the build, with the date.
     without GST and QST, because 1320's POs are made without them; tax
     on an invoice from a vendor in another country stays in. In
     `rules/companies.toml` (`po_excludes_gst_qst`), calculated by
-    `gr_amount`. Claude's reading, to confirm on real rows in M2: the
-    tracker's Amount is the invoice total including all tax, and the
-    foreign tax sits in the Tax column, not in GST or QST.
+    `gr_amount`. Confirmed by Arko (Nov 14, 2026): the tracker's Amount
+    is the invoice total including tax. Still Claude's reading, to check
+    on real 1320 rows in M2: a foreign vendor's tax sits in the Tax
+    column, not in GST or QST.
 
 ## Open questions for Arko
 
