@@ -479,6 +479,7 @@ def _share(
         open_total = summary.open_gr
         gr_left, funds_left = open_total, summary.funds_left
         older: list[str] = []
+        unserved: set[str] = set()  # claims that did not get all they asked for
         order = rules.sharing.oldest_first
         ordered = sorted(keys, key=lambda k: _age(plans[k]["invoice"], order))
         for key in ordered:
@@ -525,25 +526,30 @@ def _share(
                 funds_left -= _take(claim, funds_left)
             if took > 0:
                 older.append(invoice.invoice_number)
-        _same_date_ties(po, ordered, plans, parts, order[0])
+            if took < claim:
+                unserved.add(key)
+        _same_date_ties(po, ordered, plans, parts, order[0], unserved)
     return parts
 
 
 def _same_date_ties(
     po: str, ordered: Sequence[str], plans: Mapping[str, dict[str, Any]],
     parts: dict[tuple[str, str], tuple[PoMatch, list[str]]], field: str,
+    unserved: set[str],
 ) -> None:
     """Oldest first only ranks invoices whose dates differ.
 
     When invoices of the same date (or with no date) share a PO whose open GR
     cannot cover them all, the code cannot know which one the goods receipt
-    is for: none of them gets a Yes.
+    is for: none of them gets a Yes. A rival is any such invoice that did not
+    get all it asked for on this PO, whether or not it has a GR call of its
+    own (its cell may be unreadable, its split unknown, its PO in doubt).
     """
     when = {k: getattr(plans[k]["invoice"], field) for k in ordered}
     call = {k: m.gr.gr for k in ordered if (m := parts[(k, po)][0]).gr is not None}
     tied: dict[str, list[str]] = {}
     for yes in (k for k in ordered if call.get(k) == "Yes"):
-        for short in (k for k in ordered if call.get(k) in ("Partial", "No")):
+        for short in (k for k in ordered if k in unserved and call.get(k) != "Yes"):
             if when[yes] is None or when[short] is None or when[yes] == when[short]:
                 tied.setdefault(yes, []).append(short)
                 tied.setdefault(short, []).append(yes)

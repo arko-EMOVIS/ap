@@ -662,3 +662,31 @@ def test_funds_may_be_short_by_the_tolerance_once_per_invoice_not_per_po():
              po(PO2, delivered="3000.00", to_invoice="2987.50")]
     r = one(inv(amount="6000.00", pr_po=f"{PO1}/{PO2}", split=split), lines)
     assert (r.gr, r.new_po_needed) == ("Yes", False)
+
+
+@pytest.mark.parametrize(
+    "rival",
+    [
+        {"pr_po": f"{PO1}/TBD"},  # unreadable cell that names the PO
+        {"pr_po": f"{PO1}/{PO2}"},  # several POs, no amounts
+        {"vendor_id": "999"},  # another supplier
+        {"currency": None},  # no currency against a PO that has one
+        {"pr_po": f"{PO1}/TBD", "invoice_date": None},
+    ],
+)
+def test_a_same_date_rival_without_a_gr_call_still_makes_it_a_tie(rival):
+    # Whichever of the two sorts first, the clean invoice gets no Yes.
+    lines = [po(PO1, currency="USD"), po(PO2, currency="USD")]
+    for clean, other in (("a", "b"), ("b", "a")):
+        out = run([inv(clean), inv(other, **rival)], lines)
+        assert out[clean].gr in ("Unclear", "No"), (clean, rival)
+        assert out[clean].needs_review is True
+        assert out[other].gr == "Unclear"
+
+
+def test_a_same_date_rival_that_got_its_full_share_is_no_tie():
+    # The unknown-split invoice sorts first and holds back its 400.00; the
+    # 1,000.00 open still covers the clean 600.00 invoice.
+    lines = [po(PO1), po(PO2)]
+    out = run([inv("a", amount="400.00", pr_po=f"{PO1}/{PO2}"), inv("b", amount="600.00")], lines)
+    assert out["b"].gr == "Yes" and "order_unknown" not in out["b"].problems
