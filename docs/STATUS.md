@@ -6,17 +6,15 @@ and current, and delete what is no longer true.
 ## Now
 
 - **Phase:** Local Phase, Stage A (sandbox).
-- **Milestone:** M0 checklist done (November 13, 2026). Both smoke tests
-  are answered: Moves passed, Cowork failed (see Smoke tests).
-- **Next action:** Arko decides the run model (question 4); then the M0
-  PR. M1 needs no real data and does not depend on that decision.
-- Branch: `m0-foundations`.
+- **Milestone:** M0 done (November 13, 2026). Next is M1.
+- **Next action:** start M1 (contracts and the safe core) in a new
+  session on a new branch; it needs no real data.
 
 ## Milestones
 
 | | Milestone | State |
 |---|---|---|
-| M0 | Foundations | In progress: scaffold done, smoke tests waiting on Arko |
+| M0 | Foundations | Done |
 | M1 | Contracts and the safe core | Not started (needs no real data) |
 | M2 | Exports and matching | Blocked on inputs 2, 6 |
 | M3 | Intake | Blocked on input 3 |
@@ -184,9 +182,9 @@ Payable\Automation\Smoke test\`.
   laptop: it can only list, copy in and write back files, and run Python
   in its own cloud workspace, which does not have the AP folders. So the
   §6.1 run model (a Cowork scheduled task running the program against the
-  synced folders) does not work as written. Local Claude Code sessions on
-  the laptop do run Python against the sandbox (this build does it).
-  *Run model not decided: question 4.*
+  synced folders) does not work as written. The same script run from a
+  local Claude Code session passed (Python 3.15, both libraries, read a
+  PDF, wrote the result file). Run model decided: Decisions 6.
 
 ## Decisions
 
@@ -208,6 +206,11 @@ Answers from Arko to questions raised during the build, with the date.
    base64-encoded, robocopy when a path is too long. Lesson from the
    trial: never name a PowerShell helper after a built-in alias (`LP` is
    Out-Printer and silently returned nothing).
+6. (Nov 13, 2026) Run model: the program runs from the Claude desktop
+   app's **Code tab** on the laptop, not Cowork. Arko starts each run by
+   hand during the test phase; scheduling is revisited later. Wherever
+   the plan (§6.1, §8) and `HANDOFF.md` say "Cowork", read "a local
+   Claude Code session".
 
 ## Open questions for Arko
 
@@ -217,12 +220,5 @@ Answers from Arko to questions raised during the build, with the date.
 2. Column M header: Claude may not write the live tracker, and changing
    the sandbox copy means overwriting a file (hard rule 2). Arko fixes it
    in the live tracker; may Claude fix the sandbox copy through Excel?
-4. Run model, now that Cowork cannot run the program on the laptop.
-   Claude's recommendation: run it from the Claude desktop app's Code tab
-   on the laptop (as this build does), on a schedule if a test shows that
-   works, otherwise started by hand. Alternative: Cowork copies files into
-   its cloud workspace, runs there and writes results back (needs a
-   second file-access layer and uploads every invoice). M1 is not
-   affected either way.
 3. The 21 vendor folders inside *ISR Recruitment Limited* (1391): an
    accident, or on purpose?
