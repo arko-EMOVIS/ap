@@ -86,10 +86,95 @@ so the slicer, 3 slicer caches and 2 pivots survived (checked).
 - 1 slicer with 3 slicer caches, 2 pivots, 4,618 defined names (4,615
   hidden, 512 broken).
 
+## What M2 found in the Beta tracker (November 14, 2026)
+
+Counts and formats only, read from the sandbox Beta tracker.
+
+- **PR/PO cell, all 1,643 rows.** Every PO is 10 digits starting with 45;
+  every requisition is 10 digits starting with 20. 1,197 rows hold one PO,
+  331 `N/A`, 38 `No`, 13 `Minor PR <number>`, 13 `PR <number>` (2 with a
+  trailing space), 51 several numbers: 31 with `/` (8 of them with spaces
+  around it), 12 with `, `, 2 with ` - `, and 2 mixing POs and a PR. The
+  longest cell has six POs and a PR. No other wording occurs. The reading
+  is in `rules/matching.toml` (`[pr_po]`).
+- **Open rows and their GR** (what M2 has to reproduce): Pending with one
+  PO and GR No 40; Pending `No` 38; Ready with one PO and GR Yes 23;
+  Pending `Minor PR` 13; Pending `PR` 11; Ready `N/A` 7; three Pending rows
+  with several numbers (two No, one Partial).
+- **1320 tax columns** (145 rows): 118 CAD rows with GST and QST, 3 CAD
+  with QST only, 18 CAD and 5 USD with no tax, 1 USD with GST and QST.
+  **The Tax column is empty on every 1320 row**, so "a foreign vendor's
+  tax sits in Tax" (Decisions 12) cannot be checked from history.
+- **AWS PO Tracker sheet** covers the AWS account to PO map: Item is
+  `<account name> (<12-digit account number>)`, then Owner and PO, then a
+  month column and a GR column per month. Of 18 accounts, 11 have a PO, 2
+  a `PR <number>`, 5 nothing. The title row names the payer account and
+  invoice numbers.
+- `Automation\SAP Exports` was created empty by Claude on November 14,
+  2026, for input 2.
+
+## SAP exports (November 14, 2026)
+
+Profiled read-only by a subagent; column names and counts only. Files in
+`Automation\SAP Exports`, named `<kind> 11-14-2026.xlsx`: *Purchase Order
+list*, *Material Documents*, *Requisition to Procurement*, *Minor
+Purchasing*. The column names the loader uses are in `rules/exports.toml`.
+
+- **All four:** one sheet `SAPUI5 Export`, header in row 1, no title or
+  total rows. Every ID is text; amounts are numbers with at most two
+  decimals; dates are real dates. 11 company codes; ours are four.
+
+| File | Rows | Columns | Our four | Exact duplicates |
+|---|---|---|---|---|
+| Purchase Order list | 9,006 | 19 | 2,197 (1279: 688, 1280: 495, 1320: 250, 1391: 764) | 7, of which 5 in ours |
+| Material Documents | 19,472 | 19 | 5,967 | 0 |
+| Requisition to Procurement | 3,570 | 20 | 1,312 | 0 |
+| Minor Purchasing | 5,865 | 19 | 1,047 | 0 |
+
+- **PO list** (one row per PO line): `Purchase Order` is PO and item
+  together (`45…/10`), `Purchasing Document` the PO alone. Money columns:
+  `Net Order Value`, `Delivered amount`, `Invoiced amount`, `Amount to
+  deliver`, `Amount to invoice`; one `Currency` per row (ours: USD 1,897,
+  CAD 174, EUR 125, GBP 1). Also `Receptor`, `Short Text`, `Delivery
+  Date`, `Status of document` (Approved, Without release strategy,
+  "Awaiting Aproval", Hold), `Vendor Name`, `Company Code`, `Cost Center`,
+  `G/L Account`, `Order Quantity`, `Supplier`, `WBS Element`. No deletion
+  or closed flag. Ours: 1,467 POs, 328 suppliers; no PO mixes currency,
+  supplier or company. 644 lines on 497 POs have Amount to invoice above
+  zero; 52 lines are invoiced beyond what was delivered.
+- **Material Documents** (one row per goods-receipt line): no company
+  column; `Plant` gives it (2791 = 1279, 2801 = 1280, 3201 = 1320,
+  3911 = 1391; the loader takes this map from the requisition files).
+  `Mov. Type` is 101 (receipt) or 102 (reversal, negative). `Amount DC`
+  is in `Document currency`. No PO item column; `Pos.` looks like the
+  item divided by 10. `Reference` is filled on 28% of our lines (plan:
+  29%). Per PO, the receipts add up to the PO list's Delivered amount on
+  98.4% of the POs in both files.
+- **Requisition files** (one row per requisition line, same layout):
+  `Purchase Requisition / Pos` (`20…/10`), `Purchase Order` (`45…/10`,
+  blank = not a PO yet), `Status of document` (adds Cancelled), `Plant`,
+  `Company Code`. Supplier columns are empty in Requisition to
+  Procurement. The two files share no requisition. Ours: 1,540
+  requisitions, 47 not converted; none maps to more than one PO.
+- **Across files:** 92% of the POs in Material Documents and 96-99% of
+  the POs that requisitions became are in the PO list; the rest are
+  missing from it (saved filter, as §2.3 says).
+
 ## Plan vs. data
 
 Where the real files differ from `AP_Automation_Plan.md`. One line each,
 with what was decided.
+
+- **Amount to invoice is not always Delivered minus Invoiced.** On 1,526
+  of our 2,197 PO lines the two agree; on 660 Amount to invoice is higher
+  (mostly lines not fully delivered, where it is what is left of the
+  order); on 41 it is lower (36 of them zero). Arko (November 14): open GR
+  is how much more Amount to invoice is than Amount to deliver. The code
+  takes the lower of that and Delivered minus Invoiced as the open GR, and
+  the lower of ordered minus invoiced and Amount to invoice as the funds
+  left.
+- The PO list has the currency column (§12.1 #16 done), and *Minor
+  Purchasing 1* is no longer exported.
 
 - Sandbox folder is *Claude Automation\AP Folders*, not *Claude Automation
   Test*. Use the real name.
