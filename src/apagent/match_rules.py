@@ -74,7 +74,7 @@ def gr_check(net_amount: Decimal, open_gr: Decimal, tolerance: GrTolerance) -> G
     Partial  some GR is open, but short by more than the tolerance. This is a
              proposal for review: the code cannot know whether that GR is
              meant for this invoice; if it is not, the person sets No.
-    No       no GR is open
+    No       no GR is open, or only a leftover no bigger than the tolerance
     Unclear  the amount is zero or negative (credit memo): not a GR question
 
     The tolerance applies to each invoice on its own, also when several
@@ -115,6 +115,10 @@ def gr_check(net_amount: Decimal, open_gr: Decimal, tolerance: GrTolerance) -> G
         return result("Yes", shortfall, allowed, "open GR covers the net amount")
     if shortfall <= allowed:
         return result("Yes", shortfall, allowed, "open GR is short, within tolerance")
+    if gr <= allowed:
+        # A leftover of a few cents is not a goods receipt for this invoice.
+        reason = f"no open GR to speak of (only {excel_amount_text(gr)} is open)"
+        return result("No", shortfall, allowed, reason)
     return result("Partial", shortfall, allowed, "open GR is short by more than the tolerance")
 
 
@@ -186,12 +190,13 @@ Problem = Literal[
     "other_company",  # the PO belongs to another company than the invoice
     "other_supplier",  # the PO belongs to another supplier, or the vendor ID is blank
     "currency_mismatch",  # invoice and PO currencies differ, or the invoice has none
-    "po_not_approved",  # the PO is on hold or awaiting approval in SAP
+    "po_not_approved",  # the PO's status in SAP is not one of the approved ones
     "split_unknown",  # several POs and no amount per PO
     "split_does_not_add_up",  # the amounts per PO do not add up to the invoice
     "credit_memo",  # zero or negative amount
     "new_po_needed",  # the PO has no funds left for the full invoice
     "older_invoice_first",  # the open GR goes to an older invoice on the same PO
+    "order_unknown",  # invoices of the same date share a GR that cannot cover them all
     "stale_exports",  # the exports are not today's: no GR call is made
 ]
 
@@ -442,8 +447,8 @@ def _po_problems(
         problems.append("currency_mismatch")
         reasons.append(f"PO {po} is in {summary.currency}, "
                        f"the invoice in {invoice.currency or '(no currency)'}.")
-    blocked = {s.casefold() for s in rules.po_status.blocked}
-    held = [s for s in summary.statuses if s.casefold() in blocked]
+    approved = {s.strip().casefold() for s in rules.po_status.approved}
+    held = [s for s in summary.statuses if s.strip().casefold() not in approved]
     if held:
         problems.append("po_not_approved")
         reasons.append(f"PO {po} is not approved in SAP (status: {', '.join(held)}).")
@@ -475,7 +480,8 @@ def _share(
         gr_left, funds_left = open_total, summary.funds_left
         older: list[str] = []
         order = rules.sharing.oldest_first
-        for key in sorted(keys, key=lambda k: _age(plans[k]["invoice"], order)):
+        ordered = sorted(keys, key=lambda k: _age(plans[k]["invoice"], order))
+        for key in ordered:
             plan = plans[key]
             invoice: Invoice = plan["invoice"]
             amount: Decimal | None = plan["amounts"][po]
@@ -519,7 +525,37 @@ def _share(
                 funds_left -= _take(claim, funds_left)
             if took > 0:
                 older.append(invoice.invoice_number)
+        _same_date_ties(po, ordered, plans, parts, order[0])
     return parts
+
+
+def _same_date_ties(
+    po: str, ordered: Sequence[str], plans: Mapping[str, dict[str, Any]],
+    parts: dict[tuple[str, str], tuple[PoMatch, list[str]]], field: str,
+) -> None:
+    """Oldest first only ranks invoices whose dates differ.
+
+    When invoices of the same date (or with no date) share a PO whose open GR
+    cannot cover them all, the code cannot know which one the goods receipt
+    is for: none of them gets a Yes.
+    """
+    when = {k: getattr(plans[k]["invoice"], field) for k in ordered}
+    short = [k for k in ordered
+             if (m := parts[(k, po)][0]).gr is not None and m.gr.gr in ("Partial", "No")]
+    for key in ordered:
+        match, reasons = parts[(key, po)]
+        if match.gr is None or match.gr.gr != "Yes":
+            continue
+        rivals = [plans[s]["invoice"].invoice_number for s in short
+                  if when[s] is None or when[key] is None or when[s] == when[key]]
+        if rivals:
+            reasons.append(
+                f"The open GR on PO {po} would cover this invoice, but not also invoice(s) "
+                f"{', '.join(rivals)} of the same date: which one it is for is not known."
+            )
+            parts[(key, po)] = (
+                match.model_copy(update={"problems": (*match.problems, "order_unknown")}), reasons
+            )
 
 
 def _overall(calls: list[GrCall | None], new_po: bool, blocked: bool) -> TrackerGr:
@@ -546,10 +582,26 @@ def _result(
         problems += [p for p in match.problems if p not in problems]
         reasons += po_reasons
     new_po = any(m.new_po_needed for m in matches)
-    calls = [m.gr.gr if m.gr else None for m in matches]
-    gr = _overall(calls, new_po, blocked=bool(plan["problems"]))
-    short = sum((m.gr.shortfall for m in matches if m.gr), Decimal(0))
     allowed = min(plan["net"] * tol.percent_of_net / 100, tol.cap)
+    # Funds, like the GR, may be short by the invoice's tolerance once, not
+    # once per PO.
+    lacking = sum(
+        (max(m.amount - max(m.funds_left, Decimal(0)), Decimal(0)) for m in matches
+         if m.gr is not None and m.amount is not None and m.amount > 0
+         and m.funds_left is not None),
+        Decimal(0),
+    )
+    if not new_po and lacking > allowed:
+        new_po = True
+        problems.append("new_po_needed")
+        reasons.append(
+            f"A new PO is needed: over all its POs the invoice needs {_usd(lacking)} more "
+            f"than is left to invoice on them."
+        )
+    calls = [m.gr.gr if m.gr else None for m in matches]
+    tied = any("order_unknown" in m.problems for m in matches)
+    gr = _overall(calls, new_po, blocked=bool(plan["problems"]) or tied)
+    short = sum((m.gr.shortfall for m in matches if m.gr), Decimal(0))
     if gr == "Yes" and short > allowed:
         # The tolerance belongs to the invoice, not to each PO: parts that
         # each pass can still add up to more than the invoice may be short.

@@ -122,8 +122,9 @@ class SharingRules(BaseModel):
 class PoStatusRules(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    # "Status of document" values of a PO that must not be matched yet.
-    blocked: tuple[str, ...]
+    # "Status of document" values with which a PO may be matched; a PO with
+    # any other status is left to a person.
+    approved: tuple[str, ...] = Field(min_length=1)
 
 
 class ShortlistRules(BaseModel):

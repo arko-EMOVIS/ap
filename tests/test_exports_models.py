@@ -89,7 +89,7 @@ def test_rule_file_holds_the_pr_po_reading_and_the_sharing_order():
     assert rules.pr_po.none_yet == ("No",)
     assert rules.sharing.oldest_first == ("invoice_date", "date_received", "invoice_number")
     assert rules.shortlist.max_candidates == 8
-    assert rules.po_status.blocked == ("Hold", "Awaiting Aproval")
+    assert rules.po_status.approved == ("Approved", "Without release strategy")
 
 
 def test_match_shapes_refuse_floats_and_unknown_fields():
@@ -149,9 +149,10 @@ def test_open_gr_is_the_lower_of_sap_s_two_views():
     assert summarize_pos([po_line(to_invoice="0.00")])["4500000001"].open_gr == D("600.00")
 
 
-def test_the_same_item_twice_is_refused():
+@pytest.mark.parametrize("items", [("10", "10"), ("", ""), ("10", "010")])
+def test_the_same_item_twice_is_refused(items):
     with pytest.raises(MixedPoError):
-        summarize_pos([po_line(item="10"), po_line(item="10")])
+        summarize_pos([po_line(item=items[0]), po_line(item=items[1])])
 
 
 @pytest.mark.parametrize(

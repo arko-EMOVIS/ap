@@ -45,9 +45,9 @@ class PoLine(_Row):
     invoiced: Money  # value already invoiced in SAP
     # The export's "Net Order Value": what was ordered. None when not given.
     net_value: Money | None = None
-    # The export's "Amount to invoice" and "Amount to deliver". Shown to the
-    # reviewer only: on lines that can be invoiced without a goods receipt
-    # "Amount to invoice" is more than Delivered - Invoiced (DATA_PROFILE.md).
+    # The export's "Amount to invoice" and "Amount to deliver": what is left
+    # of the order to invoice and to receive. PoSummary uses them as a second
+    # view of the open GR and the funds left (DATA_PROFILE.md).
     to_invoice: Money | None = None
     to_deliver: Money | None = None
     status: str = ""  # the export's "Status of document"
@@ -145,7 +145,7 @@ def summarize_pos(lines: Iterable[PoLine]) -> dict[str, PoSummary]:
     out: dict[str, PoSummary] = {}
     for po, rows in grouped.items():
         first = rows[0]
-        items = [r.item for r in rows if r.item]
+        items = [r.item.lstrip("0") for r in rows]
         if len(set(items)) != len(items):
             # The loader drops exact duplicates; a line counted twice would
             # double the PO's goods receipts.

@@ -296,15 +296,19 @@ def test_order_falls_back_to_date_received_then_invoice_number_and_undated_goes_
         inv("x", amount="700.00", invoice_number="B-2", date_received=date(2026, 11, 9)),
         inv("y", amount="700.00", invoice_number="B-1", date_received=date(2026, 11, 3)),
     ]
+    # Same invoice date: the order decides who the open GR is offered to, but
+    # with not enough for both the code gives nobody a Yes (see the tie tests).
     out = run(same_day, [po()])
-    assert (out["y"].gr, out["x"].gr) == ("Yes", "Partial")
+    assert (out["y"].gr, out["x"].gr) == ("Unclear", "Partial")
+    assert out["y"].pos[0].gr.gr == "Yes" and "order_unknown" in out["y"].problems
     by_number = [inv("x", amount="700.00", invoice_number="B-2"),
                  inv("y", amount="700.00", invoice_number="B-1")]
     out = run(by_number, [po()])
-    assert (out["y"].gr, out["x"].gr) == ("Yes", "Partial")
+    assert (out["y"].gr, out["x"].gr) == ("Unclear", "Partial")
     undated = [inv("x", amount="700.00", invoice_date=None), inv("y", amount="700.00", day=20)]
     out = run(undated, [po()])
-    assert (out["y"].gr, out["x"].gr) == ("Yes", "Partial")
+    assert (out["y"].gr, out["x"].gr) == ("Unclear", "Partial")
+    assert out["y"].pos[0].taken_by_older == 0 and out["x"].pos[0].taken_by_older == D("700.00")
 
 
 def test_invoices_on_different_pos_do_not_share():
@@ -541,14 +545,18 @@ def test_invoice_without_a_currency_is_unclear_when_the_po_has_one():
     assert r.gr == "Unclear" and "currency_mismatch" in r.problems
 
 
-@pytest.mark.parametrize("status", ["Hold", "Awaiting Aproval", "hold"])
-def test_po_on_hold_or_awaiting_approval_is_unclear(status):
+@pytest.mark.parametrize(
+    "status", ["Hold", "Awaiting Aproval", "hold", "Awaiting Approval", "Deleted", "Closed"]
+)
+def test_po_whose_status_is_not_an_approved_one_is_unclear(status):
     r = one(inv(), [po(status=status)])
     assert (r.gr, r.needs_review) == ("Unclear", True)
     assert "po_not_approved" in r.problems and r.pos[0].gr is None
 
 
-@pytest.mark.parametrize("status", ["Approved", "Without release strategy", ""])
+@pytest.mark.parametrize(
+    "status", ["Approved", " approved ", "Without release strategy", ""]
+)
 def test_other_po_statuses_are_matched(status):
     assert one(inv(), [po(status=status)]).gr == "Yes"
 
@@ -590,3 +598,52 @@ def test_summary_filed_under_another_po_number_is_refused():
     wrong = {PO1: summarize_pos([po(PO2)])[PO2]}
     with pytest.raises(ValueError):
         match_invoices([inv()], wrong, (), COMPANIES, RULES, exports_fresh=True)
+
+
+# --- Found on the sandbox data (November 14, 2026) -------------------------------------
+
+
+def test_same_date_invoices_that_cannot_all_be_covered_get_no_yes():
+    # Three invoices of one day on one PO; the goods receipt equals the third.
+    # Oldest first cannot rank them, so nobody gets a Yes.
+    same = [inv("a", amount="455.00"), inv("b", amount="2765.00"), inv("c", amount="2502.50")]
+    out = run(same, [po(delivered="2502.50", to_invoice="9000.00")])
+    assert [out[k].gr for k in "abc"] == ["Unclear", "Partial", "No"]
+    assert out["a"].needs_review is True and "order_unknown" in out["a"].problems
+    assert any("same date" in s for s in out["a"].reasons)
+
+
+def test_same_date_invoices_that_are_all_covered_are_yes():
+    same = [inv("a", amount="455.00"), inv("b", amount="2502.50")]
+    out = run(same, [po(delivered="2957.50", to_invoice="9000.00")])
+    assert [out[k].gr for k in "ab"] == ["Yes", "Yes"]
+
+
+def test_a_tie_among_younger_invoices_does_not_touch_an_older_yes():
+    invoices = [inv("old", amount="600.00", day=1), inv("x", amount="300.00", day=5),
+                inv("y", amount="300.00", day=5)]
+    out = run(invoices, [po(delivered="1000.00")])
+    assert out["old"].gr == "Yes"
+    assert sorted(out[k].gr for k in "xy") == ["Partial", "Unclear"]
+
+
+def test_a_leftover_within_the_tolerance_is_no_not_partial():
+    # One cent open on the PO: not a goods receipt for a 1,089.85 invoice.
+    r = one(inv(amount="1089.85"), [po(delivered="0.01")])
+    assert (r.gr, r.variance, r.needs_review) == ("No", D("-1089.84"), False)
+    # 5.45 is the tolerance of 1,089.85 (0.5%): at it No, one cent above Partial.
+    assert one(inv(amount="1089.85"), [po(delivered="5.44")]).gr == "No"
+    assert one(inv(amount="1089.85"), [po(delivered="5.45")]).gr == "Partial"
+
+
+def test_funds_may_be_short_by_the_tolerance_once_per_invoice_not_per_po():
+    split = ((PO1, "3000.00"), (PO2, "3000.00"))
+    lines = [po(PO1, delivered="3000.00", to_invoice="2985.00"),
+             po(PO2, delivered="3000.00", to_invoice="2985.00")]
+    r = one(inv(amount="6000.00", pr_po=f"{PO1}/{PO2}", split=split), lines)
+    assert (r.gr, r.new_po_needed, r.needs_review) == ("Unclear", True, True)
+    assert "new_po_needed" in r.problems
+    lines = [po(PO1, delivered="3000.00", to_invoice="2987.50"),
+             po(PO2, delivered="3000.00", to_invoice="2987.50")]
+    r = one(inv(amount="6000.00", pr_po=f"{PO1}/{PO2}", split=split), lines)
+    assert (r.gr, r.new_po_needed) == ("Yes", False)
