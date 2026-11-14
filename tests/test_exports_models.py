@@ -88,6 +88,7 @@ def test_rule_file_holds_the_pr_po_reading_and_the_sharing_order():
     assert rules.pr_po.not_needed == ("N/A",)
     assert rules.pr_po.none_yet == ("No",)
     assert rules.sharing.oldest_first == ("invoice_date", "date_received", "invoice_number")
+    assert rules.sharing.same_date_exact_amount is True
     assert rules.shortlist.max_candidates == 8
     assert rules.po_status.approved == ("Approved", "Without release strategy")
 

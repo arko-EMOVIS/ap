@@ -35,8 +35,15 @@ approved = ["Approved", "Without release strategy"]
 # invoice, compared in this order; the earliest comes first (Claude's choice,
 # not yet confirmed by Arko). Allowed: invoice_date, date_received,
 # invoice_number.
+#
+# same_date_exact_amount (Arko, November 14, 2026): when invoices of the same
+# invoice date share a PO whose open GR cannot cover them all, and exactly one
+# of them is for the open GR to the cent, that one gets the GR (the receptor
+# posts a goods receipt for exactly the invoice amount). The others stay for
+# review. false = nobody in such a group gets a Yes.
 [sharing]
 oldest_first = ["invoice_date", "date_received", "invoice_number"]
+same_date_exact_amount = true
 
 # The exception shortlist (plan §4.1 #8): at most this many candidate POs.
 [shortlist]

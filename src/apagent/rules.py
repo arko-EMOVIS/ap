@@ -117,6 +117,9 @@ class SharingRules(BaseModel):
 
     # Which invoice on a shared PO gets the open GR first.
     oldest_first: tuple[SortField, ...] = Field(min_length=1)
+    # Among invoices of the same date that the open GR cannot all cover, the
+    # one whose amount equals the open GR to the cent gets it first.
+    same_date_exact_amount: bool
 
 
 class PoStatusRules(BaseModel):
