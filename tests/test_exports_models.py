@@ -89,6 +89,7 @@ def test_rule_file_holds_the_pr_po_reading_and_the_sharing_order():
     assert rules.pr_po.none_yet == ("No",)
     assert rules.sharing.oldest_first == ("invoice_date", "date_received", "invoice_number")
     assert rules.shortlist.max_candidates == 8
+    assert rules.po_status.approved == ("Approved", "Without release strategy")
 
 
 def test_match_shapes_refuse_floats_and_unknown_fields():
@@ -111,15 +112,47 @@ def test_match_shapes_refuse_floats_and_unknown_fields():
 
 def test_funds_left_is_ordered_minus_invoiced_and_statuses_are_kept():
     lines = [
-        po_line(item="10", net_value="5000.00", invoiced="1200.00", status="Approved"),
-        po_line(item="20", net_value="800.00", invoiced="0.00", status="Hold"),
-        po_line(item="30", net_value="100.00", invoiced="0.00", status="Approved"),
+        po_line(item="10", net_value="5000.00", invoiced="1200.00", status="Approved",
+                to_invoice=None),
+        po_line(item="20", net_value="800.00", invoiced="0.00", status="Hold", to_invoice=None),
+        po_line(item="30", net_value="100.00", invoiced="0.00", status="Approved",
+                to_invoice=None),
     ]
     summary = summarize_pos(lines)["4500000001"]
     assert (summary.net_value, summary.funds_left) == (D("5900.00"), D("4700.00"))
     assert summary.statuses == ("Approved", "Hold")
-    unknown = summarize_pos([po_line(item="10", net_value="5000.00"), po_line(item="20")])
-    assert unknown["4500000001"].funds_left is None
+    # Net order value unknown on a line: the export's own Amount to invoice is used.
+    partly = summarize_pos([po_line(item="10", net_value="5000.00"), po_line(item="20")])
+    assert partly["4500000001"].funds_left == D("1200.00")
+    neither = summarize_pos([po_line(item="10", to_invoice=None)])
+    assert neither["4500000001"].funds_left is None
+
+
+def test_funds_left_is_the_lower_of_ordered_minus_invoiced_and_amount_to_invoice():
+    closed = summarize_pos([po_line(net_value="5000.00", invoiced="400.00", to_invoice="0.00")])
+    assert closed["4500000001"].funds_left == D("0.00")
+    more = summarize_pos([po_line(net_value="500.00", invoiced="400.00", to_invoice="900.00")])
+    assert more["4500000001"].funds_left == D("100.00")
+
+
+def test_open_gr_is_the_lower_of_sap_s_two_views():
+    # Delivered - Invoiced = 600.00; Amount to invoice - Amount to deliver = 600.00.
+    same = summarize_pos([po_line(net_value="1500.00", to_invoice="1100.00", to_deliver="500.00")])
+    assert same["4500000001"].open_gr == D("600.00")
+    # SAP says nothing is left to invoice on the line: no open GR.
+    closed = summarize_pos([po_line(to_invoice="0.00", to_deliver="0.00")])
+    assert closed["4500000001"].open_gr == D("0.00")
+    # The other view is higher: Delivered - Invoiced still rules.
+    higher = summarize_pos([po_line(to_invoice="900.00", to_deliver="0.00")])
+    assert higher["4500000001"].open_gr == D("600.00")
+    # Amount to deliver not given: Delivered - Invoiced.
+    assert summarize_pos([po_line(to_invoice="0.00")])["4500000001"].open_gr == D("600.00")
+
+
+@pytest.mark.parametrize("items", [("10", "10"), ("", ""), ("10", "010")])
+def test_the_same_item_twice_is_refused(items):
+    with pytest.raises(MixedPoError):
+        summarize_pos([po_line(item=items[0]), po_line(item=items[1])])
 
 
 @pytest.mark.parametrize(

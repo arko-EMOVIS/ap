@@ -164,6 +164,8 @@ def test_matches_a_whole_cents_calculation_near_every_limit():
                 want = "No"
             elif short_c <= 0 or (short_c * 1000 <= net_c * 5 and short_c <= 2500):
                 want = "Yes"
+            elif gr_c * 1000 <= net_c * 5 and gr_c <= 2500:
+                want = "No"  # a leftover no bigger than the tolerance
             else:
                 want = "Partial"
             got = gr_check(D(net_c) / 100, D(gr_c) / 100, TOL)

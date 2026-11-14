@@ -7,15 +7,18 @@ several invoices, oldest first, is M2 and happens before this is called.
 
 from __future__ import annotations
 
+import re
+from collections.abc import Mapping, Sequence
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 
+from apagent.exports import PoSummary, PrConversion
 from apagent.money import Money, require_money
 from apagent.naming import excel_amount_text
-from apagent.rules import Company, GrTolerance
+from apagent.rules import Company, CompanyRules, GrTolerance, MatchingRules, PrPoRules
 
 GrCall = Literal["Yes", "Partial", "No", "Unclear"]
 
@@ -71,7 +74,7 @@ def gr_check(net_amount: Decimal, open_gr: Decimal, tolerance: GrTolerance) -> G
     Partial  some GR is open, but short by more than the tolerance. This is a
              proposal for review: the code cannot know whether that GR is
              meant for this invoice; if it is not, the person sets No.
-    No       no GR is open
+    No       no GR is open, or only a leftover no bigger than the tolerance
     Unclear  the amount is zero or negative (credit memo): not a GR question
 
     The tolerance applies to each invoice on its own, also when several
@@ -112,6 +115,10 @@ def gr_check(net_amount: Decimal, open_gr: Decimal, tolerance: GrTolerance) -> G
         return result("Yes", shortfall, allowed, "open GR covers the net amount")
     if shortfall <= allowed:
         return result("Yes", shortfall, allowed, "open GR is short, within tolerance")
+    if gr <= allowed:
+        # A leftover of a few cents is not a goods receipt for this invoice.
+        reason = f"no open GR to speak of (only {excel_amount_text(gr)} is open)"
+        return result("No", shortfall, allowed, reason)
     return result("Partial", shortfall, allowed, "open GR is short by more than the tolerance")
 
 
@@ -182,12 +189,14 @@ Problem = Literal[
     "po_not_in_exports",  # the PO is not in today's PO list
     "other_company",  # the PO belongs to another company than the invoice
     "other_supplier",  # the PO belongs to another supplier, or the vendor ID is blank
-    "currency_mismatch",  # invoice and PO currencies differ
+    "currency_mismatch",  # invoice and PO currencies differ, or the invoice has none
+    "po_not_approved",  # the PO's status in SAP is not one of the approved ones
     "split_unknown",  # several POs and no amount per PO
     "split_does_not_add_up",  # the amounts per PO do not add up to the invoice
     "credit_memo",  # zero or negative amount
     "new_po_needed",  # the PO has no funds left for the full invoice
     "older_invoice_first",  # the open GR goes to an older invoice on the same PO
+    "order_unknown",  # invoices of the same date share a GR that cannot cover them all
     "stale_exports",  # the exports are not today's: no GR call is made
 ]
 
@@ -232,3 +241,423 @@ class MatchResult(_Model):
     pos: tuple[PoMatch, ...]
     # Requisitions that have become POs: (PR number, PO number).
     pr_to_po: tuple[tuple[str, str], ...] = ()
+
+
+# --- M2: reading the PR/PO cell ----------------------------------------------------
+
+_PR_LABEL = re.compile(r"(minor\s*)?pr\s*(.*)", re.IGNORECASE | re.DOTALL)
+
+
+def _is_one_of(text: str, values: Sequence[str]) -> bool:
+    return text.casefold() in {v.strip().casefold() for v in values}
+
+
+def _read_ref(part: str, rules: PrPoRules) -> PrPoRef | None:
+    if re.fullmatch(rules.po_number, part):
+        return PrPoRef(kind="po", number=part)
+    if re.fullmatch(rules.pr_number, part):
+        return PrPoRef(kind="pr", number=part)
+    label = _PR_LABEL.fullmatch(part)
+    if label and re.fullmatch(rules.pr_number, label.group(2)):
+        return PrPoRef(kind="minor_pr" if label.group(1) else "pr", number=label.group(2))
+    return None
+
+
+def parse_pr_po(cell: str | int | None, rules: PrPoRules) -> PrPoCell:
+    """Read the tracker's PR/PO cell by the rules in rules/matching.toml.
+
+    Nothing is guessed: any part that is not a whole PO or requisition number
+    is kept in ``unread`` and the cell is "unrecognised".
+    """
+    if cell is None:
+        return PrPoCell(state="none")
+    if isinstance(cell, bool) or not isinstance(cell, (str, int)):
+        raise TypeError(f"PR/PO cell must be text or a whole number, got {type(cell).__name__}")
+    text = str(cell).strip()
+    if not text or _is_one_of(text, rules.none_yet):
+        return PrPoCell(state="none")
+    if _is_one_of(text, rules.not_needed):
+        return PrPoCell(state="not_needed")
+    separators = sorted(rules.separators, key=len, reverse=True)
+    refs: list[PrPoRef] = []
+    unread: list[str] = []
+    for raw in re.split("|".join(map(re.escape, separators)), text):
+        part = raw.strip()
+        ref = _read_ref(part, rules)
+        if ref is None:
+            unread.append(part)
+        elif ref not in refs:
+            refs.append(ref)
+    return PrPoCell(
+        state="unrecognised" if unread else "refs", refs=tuple(refs), unread=tuple(unread)
+    )
+
+
+# --- M2: matching a run of invoices to POs -------------------------------------------
+
+
+def _usd(amount: Decimal) -> str:
+    return f"${excel_amount_text(amount)}"
+
+
+def _take(amount: Decimal, left: Decimal) -> Decimal:
+    """What a claim of ``amount`` takes from ``left``: never below 0, never more than is open."""
+    return max(min(amount, max(left, Decimal(0))), Decimal(0))
+
+
+def _supplier(value: str | None) -> str:
+    return (value or "").strip().lstrip("0")
+
+
+def _final(
+    invoice: Invoice, net: Decimal, gr: TrackerGr, problems: tuple[Problem, ...], reason: str
+) -> MatchResult:
+    """A result that needs no PO and no sharing."""
+    return MatchResult(
+        key=invoice.key, gr=gr, variance=None, net_amount=net,
+        needs_review=gr == "Unclear", new_po_needed=False,
+        problems=problems, reasons=(reason,), pos=(),
+    )
+
+
+def _resolve(
+    refs: Sequence[PrPoRef], company: str, conversions: Sequence[PrConversion]
+) -> tuple[list[str], list[tuple[str, str]], list[str]]:
+    """The POs of the cell, with each requisition replaced by the PO(s) it became."""
+    pos: list[str] = []
+    pr_to_po: list[tuple[str, str]] = []
+    unconverted: list[str] = []
+    for ref in refs:
+        if ref.kind == "po":
+            found = [ref.number]
+        else:
+            found = [c.po for c in conversions
+                     if c.pr == ref.number and c.company == company and c.po is not None]
+            waiting = any(c.pr == ref.number and c.company == company and c.po is None
+                          for c in conversions)
+            if not found or waiting:  # a requisition converted only in part is not done
+                unconverted.append(ref.number)
+            for po in dict.fromkeys(found):
+                if (ref.number, po) not in pr_to_po:
+                    pr_to_po.append((ref.number, po))
+        pos.extend(po for po in found if po not in pos)
+    return pos, pr_to_po, unconverted
+
+
+def _amounts(
+    invoice: Invoice, pos: list[str], net: Decimal, problems: list[Problem], reasons: list[str]
+) -> dict[str, Decimal | None]:
+    """The part of the invoice each PO has to cover; None where it is not known."""
+    unknown: dict[str, Decimal | None] = dict.fromkeys(pos)
+    split = invoice.split
+    if split is not None:
+        names = [po for po, _ in split]
+        if sorted(names) == sorted(pos) and len(set(names)) == len(names) and (
+            sum((a for _, a in split), Decimal(0)) == net
+        ):
+            return dict(split)
+        problems.append("split_does_not_add_up")
+        reasons.append(
+            f"The amounts per PO do not fit: they must name each PO in PR/PO once "
+            f"and add up to {_usd(net)}."
+        )
+        return unknown
+    if len(pos) == 1:
+        return {pos[0]: net}
+    problems.append("split_unknown")
+    reasons.append(
+        f"The invoice names {len(pos)} POs ({', '.join(pos)}) but not how much goes on each."
+    )
+    return unknown
+
+
+def _prepare(
+    invoice: Invoice, net: Decimal, conversions: Sequence[PrConversion],
+    rules: MatchingRules, fresh: bool,
+) -> MatchResult | dict[str, Any]:
+    """Everything about one invoice that does not depend on the other invoices."""
+    cell = parse_pr_po(invoice.pr_po, rules.pr_po)
+    if cell.state == "not_needed":
+        return _final(invoice, net, "N/A", (), "PR/PO says no PO is needed.")
+    if cell.state == "none":
+        return _final(invoice, net, "No", ("no_po",), "There is no PO in PR/PO yet.")
+    if not fresh:
+        return _final(invoice, net, "Unclear", ("stale_exports",),
+                      "The SAP exports are not today's, so no GR call was made.")
+    problems: list[Problem] = []
+    reasons: list[str] = []
+    if cell.state == "unrecognised":
+        problems.append("unrecognised_pr_po")
+        reasons.append(f"Could not read this in PR/PO: {'; '.join(repr(u) for u in cell.unread)}.")
+    pos, pr_to_po, unconverted = _resolve(cell.refs, invoice.company, conversions)
+    reasons += [f"Requisition {pr} has become PO {po}." for pr, po in pr_to_po]
+    if unconverted:
+        problems.append("pr_not_converted")
+        reasons.append(f"Requisition {', '.join(unconverted)} is not a PO yet.")
+    if not pos:
+        if cell.state == "unrecognised":
+            return MatchResult(
+                key=invoice.key, gr="Unclear", variance=None, net_amount=net,
+                needs_review=True, new_po_needed=False, problems=tuple(problems),
+                reasons=tuple(reasons), pos=(),
+            )
+        return MatchResult(
+            key=invoice.key, gr="No", variance=None, net_amount=net, needs_review=False,
+            new_po_needed=False, problems=("pr_not_converted",), reasons=tuple(reasons), pos=(),
+        )
+    amounts = _amounts(invoice, pos, net, problems, reasons)
+    if cell.state == "unrecognised" or unconverted:
+        amounts = dict.fromkeys(pos)  # the full cell is not known, so neither is any part
+    credit = net <= 0
+    if credit:
+        problems.append("credit_memo")
+        reasons.append(f"The amount to cover is {_usd(net)}: a credit memo is not a GR question.")
+    return {
+        "invoice": invoice, "net": net, "pos": pos, "amounts": amounts, "credit": credit,
+        "problems": problems, "reasons": reasons, "pr_to_po": tuple(pr_to_po),
+    }
+
+
+def _age(invoice: Invoice, fields: Sequence[str]) -> tuple[Any, ...]:
+    """Sort key, oldest first; a missing value sorts last; the row key breaks ties."""
+    key: list[tuple[bool, Any]] = []
+    for name in fields:
+        value = getattr(invoice, name)
+        key.append((value is None, "" if value is None else value))
+    return (*key, invoice.key)
+
+
+def _po_problems(
+    invoice: Invoice, summary: PoSummary, rules: MatchingRules
+) -> tuple[list[Problem], list[str]]:
+    po = summary.po
+    problems: list[Problem] = []
+    reasons: list[str] = []
+    if summary.company != invoice.company:
+        problems.append("other_company")
+        reasons.append(f"PO {po} belongs to company {summary.company}, "
+                       f"the invoice to {invoice.company}.")
+    vendor = _supplier(invoice.vendor_id)
+    if not vendor or vendor != _supplier(summary.supplier_id):
+        problems.append("other_supplier")
+        reasons.append(f"PO {po} is for supplier {summary.supplier_id or '(blank)'}, "
+                       f"the invoice's vendor ID is {invoice.vendor_id or '(blank)'}.")
+    ours = (invoice.currency or "").strip().casefold()
+    if summary.currency and ours != summary.currency.strip().casefold():
+        problems.append("currency_mismatch")
+        reasons.append(f"PO {po} is in {summary.currency}, "
+                       f"the invoice in {invoice.currency or '(no currency)'}.")
+    approved = {s.strip().casefold() for s in rules.po_status.approved}
+    held = [s for s in summary.statuses if s.strip().casefold() not in approved]
+    if held:
+        problems.append("po_not_approved")
+        reasons.append(f"PO {po} is not approved in SAP (status: {', '.join(held)}).")
+    return problems, reasons
+
+
+def _share(
+    plans: Mapping[str, dict[str, Any]], pos: Mapping[str, PoSummary], rules: MatchingRules
+) -> dict[tuple[str, str], tuple[PoMatch, list[str]]]:
+    """Each PO's open GR and funds, handed to its invoices oldest first."""
+    tol = rules.gr_tolerance
+    claims: dict[str, list[str]] = {}
+    for key, plan in plans.items():
+        for po in plan["pos"]:
+            claims.setdefault(po, []).append(key)
+    parts: dict[tuple[str, str], tuple[PoMatch, list[str]]] = {}
+    for po, keys in claims.items():
+        summary = pos.get(po)
+        if summary is None:
+            for key in keys:
+                amount = plans[key]["amounts"][po]
+                match = PoMatch(po=po, amount=amount, gr=None, open_gr=None,
+                                problems=("po_not_in_exports",))
+                parts[(key, po)] = (match, [f"PO {po} is not in today's PO list."])
+            continue
+        if summary.po != po:
+            raise ValueError(f"PO {po} is filed under the summary of PO {summary.po}")
+        open_total = summary.open_gr
+        gr_left, funds_left = open_total, summary.funds_left
+        older: list[str] = []
+        unserved: set[str] = set()  # claims that did not get all they asked for
+        order = rules.sharing.oldest_first
+        ordered = sorted(keys, key=lambda k: _age(plans[k]["invoice"], order))
+        for key in ordered:
+            plan = plans[key]
+            invoice: Invoice = plan["invoice"]
+            amount: Decimal | None = plan["amounts"][po]
+            taken = max(open_total, Decimal(0)) - max(gr_left, Decimal(0))
+            problems, reasons = _po_problems(invoice, summary, rules)
+            gr: GrResult | None = None
+            new_po = False
+            if not plan["credit"] and amount is not None and not problems:
+                gr = gr_check(amount, gr_left, tol)
+                if gr.shortfall > 0:
+                    reasons.append(gr_note(gr, po) + ".")
+                if gr.gr == "Unclear":
+                    reasons.append(f"PO {po}: {gr.reason}.")
+                if amount > 0 and funds_left is not None:
+                    allowed = min(amount * tol.percent_of_net / 100, tol.cap)
+                    new_po = amount - max(funds_left, Decimal(0)) > allowed
+                if new_po:
+                    problems.append("new_po_needed")
+                    reasons.append(
+                        f"A new PO is needed: PO {po} has {_usd(funds_left)} left to invoice, "
+                        f"the invoice needs {_usd(amount)} on it."
+                    )
+                if gr.gr != "Yes" and gr_check(amount, open_total, tol).gr == "Yes":
+                    problems.append("older_invoice_first")
+                    reasons.append(
+                        f"On its own the open GR on PO {po} would cover this invoice, but older "
+                        f"invoice(s) {', '.join(older)} take {_usd(taken)} of it first."
+                    )
+            match = PoMatch(
+                po=po, amount=amount, gr=gr, open_gr=open_total, taken_by_older=taken,
+                older_invoices=tuple(older), funds_left=funds_left,
+                new_po_needed=new_po, problems=tuple(problems),
+            )
+            parts[(key, po)] = (match, reasons)
+            # A credit memo takes nothing (its claim is not positive), but a
+            # positive part of one still holds its share back.
+            claim = plan["net"] if amount is None else amount
+            took = _take(claim, gr_left)
+            gr_left -= took
+            if funds_left is not None:
+                funds_left -= _take(claim, funds_left)
+            if took > 0:
+                older.append(invoice.invoice_number)
+            if took < claim:
+                unserved.add(key)
+        _same_date_ties(po, ordered, plans, parts, order[0], unserved)
+    return parts
+
+
+def _same_date_ties(
+    po: str, ordered: Sequence[str], plans: Mapping[str, dict[str, Any]],
+    parts: dict[tuple[str, str], tuple[PoMatch, list[str]]], field: str,
+    unserved: set[str],
+) -> None:
+    """Oldest first only ranks invoices whose dates differ.
+
+    When invoices of the same date (or with no date) share a PO whose open GR
+    cannot cover them all, the code cannot know which one the goods receipt
+    is for: none of them gets a Yes. A rival is any such invoice that did not
+    get all it asked for on this PO, whether or not it has a GR call of its
+    own (its cell may be unreadable, its split unknown, its PO in doubt).
+    """
+    when = {k: getattr(plans[k]["invoice"], field) for k in ordered}
+    call = {k: m.gr.gr for k in ordered if (m := parts[(k, po)][0]).gr is not None}
+    tied: dict[str, list[str]] = {}
+    for yes in (k for k in ordered if call.get(k) == "Yes"):
+        for short in (k for k in ordered if k in unserved and call.get(k) != "Yes"):
+            if when[yes] is None or when[short] is None or when[yes] == when[short]:
+                tied.setdefault(yes, []).append(short)
+                tied.setdefault(short, []).append(yes)
+    for key, others in tied.items():
+        match, reasons = parts[(key, po)]
+        numbers = ", ".join(plans[o]["invoice"].invoice_number for o in dict.fromkeys(others))
+        reasons.append(
+            f"This invoice and invoice(s) {numbers} of the same date draw on the open GR of "
+            f"PO {po}, which cannot cover them all: which one it is for is not known."
+        )
+        parts[(key, po)] = (
+            match.model_copy(update={"problems": (*match.problems, "order_unknown")}), reasons
+        )
+
+
+def _overall(calls: list[GrCall | None], new_po: bool, blocked: bool) -> TrackerGr:
+    if blocked or not calls or None in calls or "Unclear" in calls:
+        return "Unclear"
+    if all(c == "Yes" for c in calls):
+        return "Unclear" if new_po else "Yes"  # a PO without funds never gives a Yes
+    if all(c == "No" for c in calls):
+        return "No"
+    return "Partial"
+
+
+def _result(
+    plan: dict[str, Any], parts: Mapping[tuple[str, str], tuple[PoMatch, list[str]]],
+    tol: GrTolerance,
+) -> MatchResult:
+    invoice: Invoice = plan["invoice"]
+    problems: list[Problem] = list(plan["problems"])
+    reasons: list[str] = list(plan["reasons"])
+    matches: list[PoMatch] = []
+    for po in plan["pos"]:
+        match, po_reasons = parts[(invoice.key, po)]
+        matches.append(match)
+        problems += [p for p in match.problems if p not in problems]
+        reasons += po_reasons
+    new_po = any(m.new_po_needed for m in matches)
+    allowed = min(plan["net"] * tol.percent_of_net / 100, tol.cap)
+    # Funds, like the GR, may be short by the invoice's tolerance once, not
+    # once per PO.
+    lacking = sum(
+        (max(m.amount - max(m.funds_left, Decimal(0)), Decimal(0)) for m in matches
+         if m.gr is not None and m.amount is not None and m.amount > 0
+         and m.funds_left is not None),
+        Decimal(0),
+    )
+    if not new_po and plan["net"] > 0 and lacking > allowed:
+        new_po = True
+        problems.append("new_po_needed")
+        reasons.append(
+            f"A new PO is needed: over all its POs the invoice needs {_usd(lacking)} more "
+            f"than is left to invoice on them."
+        )
+    calls = [m.gr.gr if m.gr else None for m in matches]
+    tied = any("order_unknown" in m.problems for m in matches)
+    gr = _overall(calls, new_po, blocked=bool(plan["problems"]) or tied)
+    short = sum((m.gr.shortfall for m in matches if m.gr), Decimal(0))
+    if gr == "Yes" and short > allowed:
+        # The tolerance belongs to the invoice, not to each PO: parts that
+        # each pass can still add up to more than the invoice may be short.
+        gr = "Partial"
+        reasons.append(
+            f"Over all its POs the invoice is short {_usd(short)}, "
+            f"more than the {_usd(allowed)} it may be."
+        )
+    variance = None
+    if gr != "Unclear":
+        parts_variance = [m.gr.variance for m in matches if m.gr and m.gr.variance is not None]
+        variance = sum(parts_variance, Decimal(0)) if parts_variance else None
+    return MatchResult(
+        key=invoice.key, gr=gr, variance=variance, net_amount=plan["net"],
+        needs_review=gr in ("Partial", "Unclear") or new_po or "older_invoice_first" in problems,
+        new_po_needed=new_po, problems=tuple(dict.fromkeys(problems)), reasons=tuple(reasons),
+        pos=tuple(matches), pr_to_po=plan["pr_to_po"],
+    )
+
+
+def match_invoices(
+    invoices: Sequence[Invoice],
+    pos: Mapping[str, PoSummary],
+    conversions: Sequence[PrConversion],
+    companies: CompanyRules,
+    rules: MatchingRules,
+    *,
+    exports_fresh: bool,
+) -> dict[str, MatchResult]:
+    """Match a run's not-yet-recorded invoices to their POs (plan §4.1 #7).
+
+    The invoices compete for the same POs: each PO's open GR and funds go to
+    its invoices oldest first (rules/matching.toml [sharing]). Whatever is not
+    certain comes out Unclear for a person; only ``gr_check`` can give a Yes.
+    """
+    keys = [i.key for i in invoices]
+    if len(set(keys)) != len(keys):
+        raise ValueError("invoice keys must be unique in a run")
+    results: dict[str, MatchResult] = {}
+    plans: dict[str, dict[str, Any]] = {}
+    for invoice in invoices:
+        company = companies.by_code(invoice.company)
+        net = gr_amount(company, invoice.amount, invoice.gst, invoice.qst)
+        outcome = _prepare(invoice, net, conversions, rules, exports_fresh)
+        if isinstance(outcome, MatchResult):
+            results[invoice.key] = outcome
+        else:
+            plans[invoice.key] = outcome
+    parts = _share(plans, pos, rules)
+    for key, plan in plans.items():
+        results[key] = _result(plan, parts, rules.gr_tolerance)
+    return {key: results[key] for key in keys}
