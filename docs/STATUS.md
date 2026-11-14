@@ -173,8 +173,9 @@ with what was decided.
 Both live in the sandbox at `1391 - Emovis US, Inc\Accounts
 Payable\Automation\Smoke test\`.
 
-- **Moves batch file:** built, waiting for Arko to double-click
-  `Moves - smoke test.bat`. Six dummy files: names with `&` `%` `(` `'`
+- **Moves batch file: PASSED** (Arko double-clicked it in the sandbox,
+  November 13, 2026: 4 MOVED, 2 SKIPPED, 0 failed, all six as expected).
+  Six dummy files: names with `&` `%` `(` `'`
   `,` `^` `!` `€` `é`, targets up to 392 characters, one target that
   already exists and one source that is missing. Expected: 4 MOVED,
   2 SKIPPED. The same file passed twice in a temp folder when Claude ran
@@ -182,6 +183,9 @@ Payable\Automation\Smoke test\`.
   `python scripts/smoke_moves_bat.py --verify`.
 - **Cowork runs the program:** `cowork_smoke.py` is in place, waiting for
   Arko to run it from Cowork. It writes `Cowork smoke result <time>.txt`.
+  Double-clicking it fails with "No module named extract_msg": that runs
+  the laptop's bare Python, which is not the test. It must be run by
+  Cowork.
 
 ## Decisions
 
