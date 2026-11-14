@@ -12,7 +12,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from apagent.money import require_decimal
+from apagent.money import require_money
 from apagent.naming import excel_amount_text
 from apagent.rules import GrTolerance
 
@@ -30,13 +30,14 @@ class GrResult(BaseModel):
     open_gr: Decimal
     shortfall: Decimal
     tolerance: Decimal
+    # True only for "short, but by no more than the tolerance" (a Yes with a variance).
     within_tolerance: bool
     reason: str
 
 
 def open_gr(delivered: Decimal, invoiced: Decimal) -> Decimal:
     """Goods received and not yet invoiced on a PO: Delivered - Invoiced."""
-    return require_decimal(delivered, "delivered") - require_decimal(invoiced, "invoiced")
+    return require_money(delivered, "delivered") - require_money(invoiced, "invoiced")
 
 
 def gr_check(net_amount: Decimal, open_gr: Decimal, tolerance: GrTolerance) -> GrResult:
@@ -47,8 +48,8 @@ def gr_check(net_amount: Decimal, open_gr: Decimal, tolerance: GrTolerance) -> G
     No       no GR is open
     Unclear  the net amount is zero or negative (credit memo): not a GR question
     """
-    net = require_decimal(net_amount, "net_amount")
-    gr = require_decimal(open_gr, "open_gr")
+    net = require_money(net_amount, "net_amount")
+    gr = require_money(open_gr, "open_gr")
 
     def result(call: GrCall, shortfall: Decimal, allowed: Decimal, reason: str) -> GrResult:
         return GrResult(
@@ -58,7 +59,7 @@ def gr_check(net_amount: Decimal, open_gr: Decimal, tolerance: GrTolerance) -> G
             open_gr=gr,
             shortfall=shortfall,
             tolerance=allowed,
-            within_tolerance=shortfall <= allowed,
+            within_tolerance=call == "Yes" and shortfall > 0,
             reason=reason,
         )
 
@@ -71,16 +72,17 @@ def gr_check(net_amount: Decimal, open_gr: Decimal, tolerance: GrTolerance) -> G
     # short by its whole net amount, not more.
     shortfall = max(net - max(gr, Decimal(0)), Decimal(0))
 
+    if gr <= 0:
+        # Nothing received can never be Yes, whatever the tolerance rule says.
+        reason = "no open GR"
+        if gr < 0:
+            reason += f"; PO over-invoiced by {excel_amount_text(-gr)}"
+        return result("No", shortfall, allowed, reason)
     if shortfall == 0:
         return result("Yes", shortfall, allowed, "open GR covers the net amount")
     if shortfall <= allowed:
         return result("Yes", shortfall, allowed, "open GR is short, within tolerance")
-    if gr > 0:
-        return result("Partial", shortfall, allowed, "open GR is short by more than the tolerance")
-    reason = "no open GR"
-    if gr < 0:
-        reason += f"; PO over-invoiced by {excel_amount_text(-gr)}"
-    return result("No", shortfall, allowed, reason)
+    return result("Partial", shortfall, allowed, "open GR is short by more than the tolerance")
 
 
 def gr_note(result: GrResult, po: str) -> str:
@@ -90,9 +92,5 @@ def gr_note(result: GrResult, po: str) -> str:
     percent = (result.shortfall / result.net_amount * 100).quantize(
         Decimal("0.01"), rounding=ROUND_HALF_UP
     )
-    verdict = (
-        "within tolerance"
-        if result.within_tolerance
-        else f"over tolerance (${excel_amount_text(result.tolerance)})"
-    )
+    verdict = "within tolerance" if result.within_tolerance else "over tolerance"
     return f"GR short ${excel_amount_text(result.shortfall)} ({percent}%) on PO {po}, {verdict}"

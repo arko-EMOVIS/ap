@@ -78,7 +78,7 @@ def read_with(field, value):
         (1149.75, "exact amount"),  # a float: amounts must be text
         ("1,149.75", "not an amount"),
         ("$1149.75", "not an amount"),
-        ("1149.755", "two decimal places"),
+        ("1149.755", "whole cents"),
         ("NaN", "not an amount"),
         ("1e3", "not an amount"),
         (True, "exact amount"),

@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import re
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Annotated, Any
 
 from pydantic import AfterValidator, BeforeValidator, WithJsonSchema
 
-_PLAIN_NUMBER = re.compile(r"-?\d+(\.\d+)?")
+_PLAIN_NUMBER = re.compile(r"-?[0-9]+(\.[0-9]+)?")
 _HINT = 'write amounts as text with a dot and no thousands separator, for example "13428.00"'
 
 
@@ -38,13 +38,22 @@ def require_decimal(value: Any, name: str) -> Decimal:
     return value
 
 
+def require_money(value: Any, name: str) -> Decimal:
+    """A finite Decimal with at most two decimal places (whole cents)."""
+    return _two_places(require_decimal(value, name))
+
+
 def _two_places(value: Decimal) -> Decimal:
-    if value != value.quantize(Decimal("0.01")):
-        raise ValueError(f"more than two decimal places: {value}")
+    try:
+        whole_cents = value == value.quantize(Decimal("0.01"))
+    except InvalidOperation:  # too many digits to be an amount of money
+        whole_cents = False
+    if not whole_cents:
+        raise ValueError(f"not an amount in whole cents: {value}")
     return value
 
 
-_SCHEMA = WithJsonSchema({"type": "string", "pattern": r"^-?\d+(\.\d+)?$", "description": _HINT})
+_SCHEMA = WithJsonSchema({"type": "string", "pattern": r"^-?[0-9]+(\.[0-9]+)?$", "description": _HINT})
 
 # Any exact number (rates, percentages).
 ExactDecimal = Annotated[Decimal, BeforeValidator(exact_decimal), _SCHEMA]

@@ -103,7 +103,88 @@ def test_only_finite_decimals_are_accepted(bad):
 
 def test_note_for_a_shortfall_over_tolerance():
     r = gr_check(D("1000.00"), D("400.00"), TOL)
-    assert gr_note(r, "4500000001") == (
-        "GR short $600.00 (60.00%) on PO 4500000001, over tolerance ($5.00)"
-    )
+    assert gr_note(r, "4500000001") == "GR short $600.00 (60.00%) on PO 4500000001, over tolerance"
+    big = gr_check(D("2000000.00"), D("765432.11"), TOL)
+    assert gr_note(big, "1").startswith("GR short $1,234,567.89 (61.73%)")
     assert gr_note(gr_check(D("10.00"), D("10.00"), TOL), "4500000001") == ""
+
+
+@pytest.mark.parametrize(("percent", "cap"), [("100", "999999999.99"), ("0.5", "25.00")])
+@pytest.mark.parametrize("gr", ["0", "0.00", "-50.00"])
+def test_nothing_received_is_never_yes_whatever_the_rule_file_says(percent, cap, gr):
+    loose = GrTolerance(percent_of_net=D(percent), cap=D(cap))
+    for net in ("0.01", "1000.00"):
+        assert gr_check(D(net), D(gr), loose).gr == "No"
+
+
+def test_within_tolerance_means_short_but_accepted():
+    assert gr_check(D("1000.00"), D("995.00"), TOL).within_tolerance is True  # at the limit
+    assert gr_check(D("1000.00"), D("994.99"), TOL).within_tolerance is False
+    assert gr_check(D("1000.00"), D("1000.00"), TOL).within_tolerance is False  # covered
+    assert gr_check(D("-10.00"), D("1000.00"), TOL).within_tolerance is False  # credit memo
+    assert gr_check(D("10.00"), D("0"), TOL).within_tolerance is False
+
+
+def test_either_side_of_where_the_cap_takes_over():
+    assert gr_check(D("4999.99"), D("4975.00"), TOL).gr == "Yes"  # 24.99 short
+    assert gr_check(D("4999.99"), D("4974.99"), TOL).gr == "Partial"  # 25.00 > 24.99995
+    assert gr_check(D("5000.01"), D("4975.01"), TOL).gr == "Yes"  # 25.00 short
+    assert gr_check(D("5000.01"), D("4975.00"), TOL).gr == "Partial"  # 25.01 short
+
+
+def test_smallest_amounts():
+    assert gr_check(D("2.00"), D("1.99"), TOL).gr == "Yes"  # 0.5% of 2.00 is 0.01
+    assert gr_check(D("1.99"), D("1.98"), TOL).gr == "Partial"
+    assert gr_check(D("0.01"), D("0.00"), TOL).gr == "No"
+
+
+@pytest.mark.parametrize("bad", ["99.996", "0.001"])
+def test_fractions_of_a_cent_are_refused(bad):
+    with pytest.raises(ValueError):
+        gr_check(D("100.00"), D(bad), TOL)
+    with pytest.raises(ValueError):
+        gr_check(D(bad), D("100.00"), TOL)
+    with pytest.raises(ValueError):
+        open_gr(D("100.00"), D(bad))
+
+
+def test_open_gr_can_be_negative_and_refuses_floats():
+    assert open_gr(D("100.00"), D("140.00")) == D("-40.00")
+    with pytest.raises(TypeError):
+        open_gr(100.0, D("1.00"))
+
+
+def test_matches_a_whole_cents_calculation_near_every_limit():
+    # Same rule worked in integer cents: short <= min(net * 0.5%, 25.00).
+    nets = [*range(1, 60), 199, 200, 201, 1000, 1001, 499_999, 500_000, 500_001, 1_342_800]
+    for net_c in [*nets, 10**9]:
+        for short_c in range(-2, 2603):
+            gr_c = net_c - short_c
+            if gr_c <= 0:
+                want = "No"
+            elif short_c <= 0 or (short_c * 1000 <= net_c * 5 and short_c <= 2500):
+                want = "Yes"
+            else:
+                want = "Partial"
+            got = gr_check(D(net_c) / 100, D(gr_c) / 100, TOL)
+            assert got.gr == want, (net_c, short_c)
+            if gr_c >= 0:
+                assert got.variance == (D(-short_c) / 100 if short_c > 0 else None)
+
+
+@pytest.mark.parametrize(
+    "lines",
+    [
+        ['percent_of_net = 0.5', 'cap = "25.00"'],  # a float, not text
+        ['percent_of_net = "0.5"'],
+        ['cap = "25.00"'],
+        ['percent_of_net = "0.5"', 'cap = "25.00"', 'extra = 1'],
+        ['percent_of_net = "-1"', 'cap = "25.00"'],
+        ['percent_of_net = "0.5"', 'cap = "25.001"'],
+    ],
+)
+def test_bad_rule_files_are_refused(tmp_path, lines):
+    path = tmp_path / "matching.toml"
+    path.write_text("\n".join(["[gr_tolerance]", *lines]), encoding="utf-8")
+    with pytest.raises(ValueError):
+        load_matching(path)
