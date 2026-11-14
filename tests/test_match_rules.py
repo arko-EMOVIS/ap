@@ -631,9 +631,10 @@ def test_the_same_date_invoice_that_equals_the_open_gr_gets_the_yes():
         assert (c.gr, c.variance, c.needs_review) == ("Yes", None, False)
         assert c.pos[0].exact_gr_match is True and "order_unknown" not in c.problems
         assert any("exactly" in s for s in c.reasons)
-        for k in "ab":
-            assert (out[k].gr, out[k].needs_review) == ("Unclear", True)
-            assert "order_unknown" in out[k].problems
+        for k in "ab":  # nothing is left for them: a plain No (Arko, Nov 14, 2026)
+            assert (out[k].gr, out[k].needs_review) == ("No", False)
+            assert out[k].variance == -out[k].net_amount
+            assert "order_unknown" not in out[k].problems
             assert out[k].pos[0].exact_gr_match is False
             assert any("INV-c" in s and "exactly" in s for s in out[k].reasons)
             # INV-c is of the same date: it must not be called an older invoice.
@@ -644,15 +645,14 @@ def test_the_same_date_invoice_that_equals_the_open_gr_gets_the_yes():
 def test_exact_amount_also_wins_when_the_usual_order_gives_nobody_a_yes():
     same = [inv("a", amount="500.00"), inv("b", amount="400.00"), inv("c", amount="300.00")]
     out = run(same, [po(delivered="300.00")])
-    assert [out[k].gr for k in "abc"] == ["Unclear", "Unclear", "Yes"]
-    assert out["a"].needs_review is True and out["b"].needs_review is True
+    assert [out[k].gr for k in "abc"] == ["No", "No", "Yes"]
 
 
 def test_exact_amount_is_measured_after_older_invoices_took_theirs():
     invoices = [inv("old", amount="700.00", day=1), inv("a", amount="200.00", day=5),
                 inv("c", amount="300.00", day=5), inv("late", amount="50.00", day=9)]
     out = run(invoices, [po(delivered="1000.00")])
-    assert [out[k].gr for k in ("old", "a", "c")] == ["Yes", "Unclear", "Yes"]
+    assert [out[k].gr for k in ("old", "a", "c")] == ["Yes", "No", "Yes"]
     assert out["c"].pos[0].taken_by_older == D("700.00")
     late = out["late"]  # nothing is left for a younger invoice
     assert (late.gr, late.needs_review) == ("No", True)
@@ -785,7 +785,7 @@ def test_exact_amount_is_looked_for_in_each_date_group_of_a_po():
     invoices = [inv("a", amount="455.00", day=1), inv("c", amount="300.00", day=1),
                 inv("d", amount="80.00", day=4), inv("e", amount="70.00", day=4)]
     out = run(invoices, [po(delivered="300.00")])
-    assert [out[k].gr for k in "ac"] == ["Unclear", "Yes"]
+    assert [out[k].gr for k in "ac"] == ["No", "Yes"]
     assert [out[k].gr for k in "de"] == ["No", "No"]  # nothing is left for the later date
 
 

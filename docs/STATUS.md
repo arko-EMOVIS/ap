@@ -15,6 +15,10 @@ in `DATA_PROFILE.md`.
   14-15, 2026, with the backtest (M6) started as soon as its emails are
   in. See "Weekend plan" below.
 - **Next action, each in its own fresh session:**
+  0. Small M2 follow-ups from Decisions 18, one session, one review:
+     credit memos against cancellation goods receipts (movement 102 in
+     Material Documents); the leftover and PO-in-doubt readings once
+     Arko has answered Open questions 1-2.
   1. M3 intake: 351 emails are in `Automation\00 Inbox` (a month of ap@
      mail). Start by profiling them with a cheap subagent (types of
      attachment, senders, how many look like invoices), then build
@@ -22,12 +26,15 @@ in `DATA_PROFILE.md`.
      goods-receipt emails (Decisions 17) are in there too.
   2. M4 pieces that need no new input (review spreadsheet, vendor folder
      directory, moves, sweep); fill GL and Cost Center / WBS from the PO.
+     Stamping can start too: Arko said OK to reading his two "apply
+     SAP number" skills (Decisions 18).
   3. M5 chase list: the reminder workbook is in the sandbox and its
      paste layout is known (`DATA_PROFILE.md`, "AP Reminder Emails
-     workbook"). The Chase List sheet is the tracker's columns A:Q.
+     workbook"). The Chase List sheet is the tracker's columns A:Q,
+     plus what the requestor has to do (Decisions 18).
 - **How to work from here:** `CLAUDE.md`, "Keep usage down": one piece
   per session, one review pass per piece, builders on Sonnet.
-- **State of the repo:** everything is on `main` (PRs 1-19), 460 tests
+- **State of the repo:** everything is on `main` (PRs 1-20), 460 tests
   and ruff pass, nothing is in progress on any branch. The `m2-*`
   branches on GitHub are merged and can be deleted by Arko.
 
@@ -60,9 +67,8 @@ What only Arko can do, in the order that unblocks the most:
 2. Done November 14: emails (351 in `Automation\00 Inbox`), the AWS
    map (the tracker's *AWS PO Tracker* sheet), the company names, and
    the reminder workbook with its layout and directory.
-3. Say OK to reading the two "apply SAP number" skills (stamping).
-4. For the backtest: say which tracker rows belong to the inbox emails
-   (the answer key), kept outside the sandbox until scoring.
+3. Done November 14: OK to read the two "apply SAP number" skills;
+   the backtest answer key is worked out by Claude (Decisions 18).
 5. Look at each piece's output on the sandbox when Claude shows it. A
    milestone is only done when he has seen it on real data.
 6. Answer the open questions at the end of this file.
@@ -158,20 +164,19 @@ nothing). No real data is in git; the result below is from the sandbox.
   without a currency.
 - **Result on the sandbox** (Beta tracker of November 13, exports of
   November 14; 135 open rows):
-  - 125 rows get the team's GR (95 No, 23 Yes, 7 N/A).
+  - 127 rows get the team's GR (97 No, 23 Yes, 7 N/A).
   - 1 row is Yes where the team has No: a goods receipt was posted on
     November 13 and the invoice is $5.32 short, within the tolerance.
     Arko confirmed it is a real Yes (Decisions 16).
-  - 9 rows are Unclear or Partial where the team has No or Partial: the
-    two same-date invoices that wait behind the one for exactly the open
-    GR; a credit memo; a PO awaiting approval that also belongs to
+  - 7 rows are Unclear or Partial where the team has No or Partial: a
+    credit memo; a PO awaiting approval that also belongs to
     another supplier ID; two invoices with several POs; a PO plus a
     requisition not converted yet; a PO with no funds left for the
     invoice (new PO needed).
   - **Wrong GR = Yes: none.**
 - **Exact-amount rule** (PR 19, Decisions 16): of three invoices of
   November 5 on one PO with $2,502.50 open, the one for $2,502.50 now
-  gets Yes (as the team has it); the other two stay Unclear for review.
+  gets Yes and the other two No, as the team has them (PR 20).
 - **Not built in M2, on purpose:** the AWS split (needs the amount per
   account from the invoice: M3); writing question files and forward-only
   updates (run loop, M5); "a service PO without GR documents" (§4.1 #8)
@@ -186,7 +191,7 @@ November 13, 2026.
 | # | Input | Received |
 |---|---|---|
 | 1 | Tracker copy | Yes: `1391 - Emovis US, Inc\Accounts Payable\2026 Accounts Payable.xlsx`, plus the Beta tracker made from it (see below) |
-| 2 | SAP exports | Yes (November 14): four files, all with a currency column, in `Automation\SAP Exports`. The PO list of 15:07 has two new columns, both empty (Open questions 1) |
+| 2 | SAP exports | Yes (November 14): four files, all with a currency column, in `Automation\SAP Exports`. The PO list of 15:07 has two new columns, both empty (a deleted PO just does not show: Decisions 18) |
 | 3 | Sample emails | Yes (November 14): 351 `.msg` files in `Automation\00 Inbox`, a month of ap@ mail; not opened yet |
 | 4 | AP folder copies | Yes: all four companies, three folders each, 1,576 files |
 | 5 | Stamping code, reminder macro and layout | Macro and paste layout: yes (November 14), `AP Reminder Emails.xlsm` next to the trackers in the sandbox, profiled in `DATA_PROFILE.md`. Stamping: the two "apply SAP number" skills are installed on this laptop, not read yet (needs Arko's OK) |
@@ -361,8 +366,10 @@ Answers from Arko to questions raised during the build, with the date.
         of the others add up to it (1,000 open; 1,000, 600 and 400).
       - Only a whole invoice counts, not one PO's part of an invoice
         split over several POs.
-      - The others come out Unclear (not No) with a note naming the
-        invoice the open GR was offered to.
+      - The others come out **No** with a note naming the invoice the
+        open GR was offered to (Arko, Decisions 18: "a clear no"). If
+        an undated invoice puts the exact one in doubt, they are
+        Unclear with it.
       Review: the first pass found one wrong Yes (an older invoice with
       an uncertain share), fixed. The second pass, on the fix, found a
       narrow rest of it (an older zero-amount invoice or credit memo
@@ -405,45 +412,71 @@ Answers from Arko to questions raised during the build, with the date.
     - Working mode: the orchestrator stays on the top model; the
       usage rules are in `CLAUDE.md`, "Keep usage down".
 
+
+18. (Nov 14, 2026, evening) **Arko's answers to the open questions.**
+    - A deleted PO simply does not show in the PO list. So the new
+      Deletion Indicator column stays empty and unused, and "PO not in
+      the PO list" can mean deleted.
+    - Same-date invoices behind the exact one are a clear **No** when
+      nothing else is open on the PO. Built (PR 20).
+    - Credit memos need a **cancellation goods receipt**: a negative
+      receipt that cancels part of a normal one; in the exports it is a
+      normal receipt line with a negative amount (Material Documents,
+      movement 102). No cancellation receipt = GR **No**. Not built
+      yet: today a credit memo is Unclear (next action 0).
+    - Confirmed as built: no PDF name when the vendor, invoice number,
+      date or amount is blank (For You); a foreign vendor's tax on a
+      1320 invoice sits in Tax; an older Partial invoice takes the GR
+      first and an invoice with several POs and no amounts holds back
+      its full amount on each. On that last one: the program should
+      still try to work it out by logic, and what stays tricky goes to
+      Claude (the exception question; the Claude API in production).
+    - Stamping: OK to read the two "apply SAP number" skills on this
+      laptop and reuse their layout ("ideal").
+    - Moves: one batch file per company is fine, but Arko would rather
+      the program moved the files itself. That would change hard rule
+      2 in `CLAUDE.md` (plan §6.3), so it is asked back (Open
+      questions 3). Until he confirms, batch files.
+    - Reminders: the macro leaves out "PR pending" and "GR Partial"
+      rows only because it cannot yet say what those requestors must
+      do. Wanted: the email explains the action (fix the variance,
+      follow up for the approval, and so on). So the Chase List lists
+      those rows too, with a column saying what to do; how the macro
+      takes that column is to design in M5 with Arko.
+    - Backtest answer key: Claude works it out. The emails are roughly
+      the last month, so the key is the tracker rows whose Date
+      Received falls in the emails' date range, read from the Beta
+      tracker at scoring time and not shown to the reading steps.
+    - No GUI is planned: the program is started from a Claude Code
+      session and its output is *AP Review.xlsx* (Arko asked).
+
 ## Open questions for Arko
 
-Asked on November 14, 2026 (evening), each with Claude's choice. None
-blocks the build.
+Asked on November 14, 2026 (late evening), each with Claude's choice.
+None blocks the build.
 
-1. PO list of 15:07: the two new columns, Deletion Indicator and
-   Special Gen. Block, arrived but are empty on all 9,006 rows. Is that
-   expected (no PO line is deleted or blocked), or should the export
-   show a value? Claude's choice: leave them unused until a filled one
-   is seen. Still on the wish list: "delivery completed", "final
-   invoice", and whether a line needs a goods receipt before invoicing.
-2. Same-date invoices behind the exact one (the two other Cole Schotz
-   invoices): Unclear for review, or plain No? Claude's choice: Unclear
-   with the note, as built. And the cautious limits on that rule in
-   Decisions 16 (no Yes when two readings fit, whole invoices only):
-   any of them too strict?
-3. Over-invoiced PO (invoiced more than delivered): GR = No with a note
-   saying by how much. OK?
-4. Credit memos and zero amounts: GR = Unclear, a person decides. OK?
-5. A row with a blank vendor, invoice number, date or amount gets no
-   PDF name and goes to For You. OK?
-6. A leftover of cents open on a PO (no more than the tolerance) is No,
-   not Partial. OK?
-7. A PO on Hold or awaiting approval, for another supplier ID, another
-   company or currency, or missing from the PO list: Unclear. OK?
-8. An older invoice that is only Partial still takes the open GR before
-   a younger one; an invoice with several POs and no amounts holds back
-   its full amount on each. OK?
-9. Stamping: OK to read the two "apply SAP number" skills on this
-   laptop, to reuse their stamp layout?
-10. Moves batch files: one per company, in that company's AP folder
-    (Decisions 2). OK?
-11. Reminder workbook: should the program leave out the same rows as
-    the macro does (PR pending, GR Partial), or list them and let the
-    macro skip them? Claude's choice: list every open row in tracker
-    order and let the macro decide, so there is one rule in one place.
-12. Backtest answer key (input 7): which tracker rows belong to the 351
-    inbox emails? Claude's choice: Arko names the date range of the
-    emails; the answer key is the tracker rows received in that range,
-    saved outside the sandbox.
-13. A foreign vendor's tax on a 1320 invoice sits in the Tax column,
-    not GST or QST (Decisions 12). OK?
+1. Leftover cents. A PO has 3 cents of goods receipt left open from
+   earlier rounding, and a new invoice of 1,089.85 comes in on it.
+   Strictly some GR is open, so it could be called Partial. Claude's
+   choice, as built: **No**, because 3 cents is not a receipt for this
+   invoice (the cut-off is the invoice's own tolerance, here 5.45).
+2. Something is wrong with the PO in PR/PO: it is on Hold or awaiting
+   approval, it belongs to another supplier ID (the USU / Voxai case),
+   to another company, is in another currency, or is not in the PO
+   list at all (deleted?). Claude's choice, as built: no GR call;
+   the row is **Unclear** and goes to For You with the reason, rather
+   than a plain No that nobody looks at.
+3. Moves. Today the program writes a batch file and a person runs it,
+   so that nothing moves without someone starting it. Should the
+   program move the files itself after Arko has approved the review
+   sheet? Claude's choice: keep batch files through the sandbox
+   backtest, then switch once the moves have been right for a full
+   cycle.
+4. Over-invoiced PO, asked again more clearly: SAP shows more invoiced
+   than delivered on the PO (say delivered 1,000, invoiced 1,200), so
+   no GR is open at all. Claude's choice, as built: **No**, with a
+   note "PO over-invoiced by 200.00". When some GR is open but the PO
+   has no funds left for the whole invoice, the program already flags
+   "new PO needed": Partial when the GR covers part, and Unclear (not
+   Yes) when the GR alone would cover it. Is Unclear right there, or
+   should it be Yes with the new-PO note?

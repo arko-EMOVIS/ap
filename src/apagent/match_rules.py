@@ -675,23 +675,18 @@ def _same_date_ties(
     own (its cell may be unreadable, its split unknown, its PO in doubt).
 
     The exception is ``exact``: an invoice that is for exactly the open GR is
-    not tied with the same-date rivals it was put ahead of. Those rivals stay
-    for review. An undated rival still ties it.
+    not tied with the same-date rivals it was put ahead of. Nothing is left
+    for those rivals: they are a plain No (Arko, Nov 14, 2026). An undated
+    rival still ties the exact invoice, and then its same-date rivals with it.
     """
     when = {k: getattr(plans[k]["invoice"], field) for k in ordered}
     call = {k: m.gr.gr for k in ordered if (m := parts[(k, po)][0]).gr is not None}
     for winner, rivals in exact.items():
         number = plans[winner]["invoice"].invoice_number
         for rival in rivals:
-            match, reasons = parts[(rival, po)]
-            reasons.append(
+            parts[(rival, po)][1].append(
                 f"Invoice {number} of the same date is for exactly the open GR of PO {po}, "
-                f"so the open GR is offered to it first; nothing is left for this "
-                f"invoice. To be checked by a person."
-            )
-            parts[(rival, po)] = (
-                match.model_copy(update={"problems": (*match.problems, "order_unknown")}),
-                reasons,
+                f"so the open GR is offered to it first; nothing is left for this invoice."
             )
     tied: dict[str, list[str]] = {}
     for yes in (k for k in ordered if call.get(k) == "Yes"):
@@ -701,6 +696,11 @@ def _same_date_ties(
             if when[yes] is None or when[short] is None or when[yes] == when[short]:
                 tied.setdefault(yes, []).append(short)
                 tied.setdefault(short, []).append(yes)
+    for winner, rivals in exact.items():
+        if winner in tied:  # the exact invoice is in doubt after all: so are its rivals
+            for rival in rivals:
+                tied[winner].append(rival)
+                tied.setdefault(rival, []).append(winner)
     for key, others in tied.items():
         match, reasons = parts[(key, po)]
         numbers = ", ".join(plans[o]["invoice"].invoice_number for o in dict.fromkeys(others))
