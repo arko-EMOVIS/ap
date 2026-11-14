@@ -1,0 +1,9 @@
+# Matching rules Arko may change. Amounts are written as text ("25.00") so
+# they are read as exact decimals, never as floating-point numbers.
+
+# GR tolerance (plan §12.1 #5): GR counts as covered when the open GR
+# (Delivered - Invoiced) falls short of the invoice's net amount by no more
+# than percent_of_net % of the net amount, and never by more than cap.
+[gr_tolerance]
+percent_of_net = "0.5"
+cap = "25.00"
