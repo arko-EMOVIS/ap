@@ -1,0 +1,19 @@
+# Copy to config/local.toml (git-ignored) and adjust for this machine.
+# Use single quotes so backslashes are taken literally.
+
+[paths]
+# The only data folder the program may write to during Stage A.
+# Everything above and beside it is live AP data.
+sandbox_root = 'C:\Users\Arko Saha\Emovis Operations Ireland\Finance NA - General\1391 - Emovis US, Inc\Accounts Payable\Claude Automation\AP Folders'
+
+# Sub-folders, relative to sandbox_root. Change them if the sandbox is laid
+# out differently from the plan (§6.2).
+inbox = '00 Inbox'
+sap_exports = 'SAP Exports'
+reference = 'Reference'
+agent_state = '_agent'
+review_workbook = 'AP Review.xlsx'
+
+[run]
+# "sandbox" for Stage A. "live" is not allowed until Stage B is approved.
+mode = "sandbox"
