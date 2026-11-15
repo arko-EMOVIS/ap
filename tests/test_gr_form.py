@@ -534,3 +534,123 @@ def test_property_what_goes_in_comes_out():
             assert got.amount == _value(put.amount, spec.eu)
             assert got.description == " ".join(put.desc.split("\n"))
         assert f.total == sum((ln.amount for ln in f.lines), D(0))
+
+
+# ---- review findings: wrong values that used to read -------------------------------------------
+
+
+@pytest.mark.parametrize("digit", ["\u00b2", "\u2461", "\uff12", "\u2082", "\u0662"])
+@pytest.mark.parametrize(
+    "where", ["qty", "price", "amount", "total", "po", "receipt", "supplier", "date"]
+)
+def test_look_alike_digits_are_refused(digit, where):
+    s = Spec(rows=[Row(qty="1.00", price="10.00", amount="10.00")])
+    if where == "qty":
+        s.rows[0].qty = f"1{digit}.00"
+    elif where == "price":
+        s.rows[0].price = f"1{digit}.00"
+    elif where == "amount":
+        s.rows[0].amount = f"1{digit}.00"
+    elif where == "total":
+        s.total = f"1{digit}.00"
+    elif where == "po":
+        s.po = f"450011111{digit}"
+    elif where == "receipt":
+        s.receipt = f"500200000{digit}"
+    elif where == "supplier":
+        s.supplier = f"12345{digit}"
+    else:
+        s.date = f"2{digit}.10.2026"
+    res = read(pages(s))
+    assert res.state == "not_read" and res.form is None
+
+
+def test_look_alike_currency_letters_and_unit_are_refused():
+    assert read(pages(Spec(currency="US\uff24"))).state == "not_read"
+    assert read(pages(Spec(rows=[Row(unit="S\uff34")]))).state == "not_read"
+
+
+def test_swallowed_row_is_refused():
+    p1 = page1(Spec())
+    s = Spec(
+        rows=[
+            Row("A", "1.00", "ST", "0.00", "0.00", "10"),
+            Row("B", "1.00", "ST", "70.00", "70.00", "20"),
+        ]
+    )
+    ok = read([p1, page2(s)])
+    assert ok.state == "read" and ok.form is not None and len(ok.form.lines) == 2
+    text = page2(s).replace("  4500111111/20\n", "")
+    res = read([p1, text])
+    assert res.state == "not_read", res
+    s3 = Spec(
+        rows=[
+            Row("A", "1.00", "ST", "50.00", "50.00", "10"),
+            Row("B", "1.00", "ST", "-50.00", "-50.00", "20"),
+            Row("C", "1.00", "ST", "70.00", "70.00", "30"),
+        ]
+    )
+    text = page2(s3).replace("  4500111111/20\n", "").replace("  4500111111/30\n", "")
+    assert read([p1, text]).state == "not_read"
+
+
+@pytest.mark.parametrize("line", ["70.00 USD", "70,00 USD", "1.00 ST", "1,00 EA", "3.482,83 USD"])
+def test_description_line_that_looks_like_a_quantity_or_amount_is_refused(line):
+    res = read(pages(Spec(rows=[Row(desc=f"Service\n{line}")])))
+    assert res.state == "not_read"
+    assert any("description" in p for p in res.problems), res.problems
+
+
+@pytest.mark.parametrize("bare", ["12.00", "12,00", "1,234.56"])
+def test_description_ending_in_a_bare_number_is_refused(bare):
+    res = read(pages(Spec(rows=[Row(desc=f"Service\n{bare}")])))
+    assert res.state == "not_read"
+    assert any("description" in p for p in res.problems), res.problems
+
+
+def test_description_with_numbers_inside_text_is_fine():
+    res = read(pages(Spec(rows=[Row(desc="Dell 24in 1.00 ST kit\nModel 12.00 rev")])))
+    assert res.state == "read", res.problems
+
+
+def test_vendor_name_needs_the_company_email_line_right_after_telephone():
+    p1, p2 = pages()
+    lines = p1.split("\n")
+    # email line missing: the vendor's own lines follow Telephone
+    no_email = p1.replace(
+        "AP@EMOVIS.COM\nACME TESTING LLC\n", "Fax 555-1234\nACME TESTING LLC\n", 1
+    )
+    res = read([no_email, p2])
+    assert res.state == "not_read" and any("vendor" in p for p in res.problems)
+    assert lines  # keep the original untouched
+    spaced = p1.replace("AP@EMOVIS.COM\nACME", "AP @EMOVIS.COM\nACME", 1)
+    res = read([spaced, p2])
+    assert res.state == "not_read" and any("vendor" in p for p in res.problems)
+    dropped = p1.replace("AP@EMOVIS.COM\nACME TESTING LLC\n", "ACME TESTING LLC\n", 1)
+    res = read([dropped, p2])
+    assert res.state == "not_read" and any("vendor" in p for p in res.problems)
+
+
+def test_vendor_name_without_letters_is_refused():
+    p1, p2 = pages()
+    no_name = p1.replace("ACME TESTING LLC\n", "", 1)  # the tax ID would be taken as the name
+    res = read([no_name, p2])
+    assert res.state == "not_read" and any("vendor name" in p for p in res.problems)
+
+
+def test_negative_zero_is_stored_as_zero():
+    s = Spec(
+        rows=[
+            Row("A", "1.00", "ST", "-0.00", "-0.00", "10"),
+            Row("B", "1.00", "ST", "5.00", "5.00", "20"),
+        ]
+    )
+    res = read(pages(s))
+    assert res.state == "read" and res.form is not None
+    assert str(res.form.lines[0].amount) == "0.00" and str(res.form.lines[0].unit_price) == "0.00"
+    assert res.form.total == D("5.00")
+    one = read(
+        pages(Spec(rows=[Row("A", "1,00", "ST", "0,00", "-0,00", "10")], currency="USD", eu=True))
+    )
+    assert one.state == "read" and one.form is not None
+    assert str(one.form.total) == "0.00" and str(one.form.lines[0].amount) == "0.00"

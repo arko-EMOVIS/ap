@@ -40,6 +40,7 @@ from apagent.rules import GoodsReceiptFormRules
 _CENT = Decimal("0.01")
 _DATE = re.compile(r"([0-9]{2})([^0-9a-zA-Z\s])([0-9]{2})\2([0-9]{4})")
 _ITEM = r"[0-9]{1,6}"
+_EMAIL = re.compile(r"[^\s@]+@[^\s@]+\.[^\s@]+")
 
 
 class FormLine(BaseModel):
@@ -98,8 +99,11 @@ class _Line:
     __slots__ = ("norm", "raw")
 
     def __init__(self, text: str) -> None:
-        self.raw = " ".join(unicodedata.normalize("NFKC", text).split())
-        self.norm = self.raw.casefold()
+        # Values are kept as printed (only white space is tidied): NFKC would turn a
+        # superscript, circled or full-width digit into an ordinary one. Only labels
+        # are compared in normalised form.
+        self.raw = " ".join(text.split())
+        self.norm = _norm(self.raw)
 
 
 def _lines(text: str) -> list[_Line]:
@@ -132,7 +136,8 @@ class _Numbers:
             return None
         style = self._styles[hits[0]]
         self.used.add(hits[0])
-        return Decimal(text.replace(style.thousands, "").replace(style.decimal, "."))
+        value = Decimal(text.replace(style.thousands, "").replace(style.decimal, "."))
+        return value.copy_abs() if value.is_zero() else value  # "-0.00" is 0.00
 
 
 def _index_all(lines: list[_Line], norm_text: str) -> list[int]:
@@ -241,12 +246,17 @@ def _read_names(
     if not tel or not delivery:
         problems.append("first page: the vendor block is not found")
         return None
-    after = [
-        i for i in range(tel[0] + 1, delivery[0]) if "@" in lines[i].raw and " " not in lines[i].raw
-    ]
-    vendor = lines[after[0] + 1].raw if after and after[0] + 1 < delivery[0] else ""
-    if not vendor or "@" in vendor:
-        problems.append("first page: the vendor name is not found")
+    # Strict anchor: the company's email address is the line right after
+    # "Telephone:", and the vendor's name is the line after that.
+    e = tel[0] + 1
+    if e + 1 >= delivery[0] or not _EMAIL.fullmatch(lines[e].raw):
+        problems.append(
+            "first page: the vendor name is not found (no email line right after the telephone)"
+        )
+        return None
+    vendor = lines[e + 1].raw
+    if not any(c.isalpha() for c in vendor) or _EMAIL.fullmatch(vendor):
+        problems.append("first page: the vendor name is not found (the line has no letters)")
         return None
     # Our company name is printed again under "Invoice delivery address": both
     # must agree, or the first line is not the company name.
@@ -325,6 +335,13 @@ def _read_lines(
                 f"{where}: currency {amt_m.group(2)} differs from the total's {currency}"
             )
             return None
+        for d in chunk[2:-2]:
+            if re.fullmatch(rf"{nums.src}( ({cur}|[A-Za-z]{{1,3}}))?", d.raw):
+                problems.append(
+                    f"{where}: the description line {d.raw!r} looks like a number, quantity or "
+                    "amount (a line of the table may be missing)"
+                )
+                return None
         rows.append(
             FormLine(
                 po_number=ref.group(1),
