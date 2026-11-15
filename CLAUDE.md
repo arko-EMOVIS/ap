@@ -93,7 +93,9 @@ email); `apagent collect --keep` also keeps each email
 record and PDF in `_agent`. `apagent triage` and `apagent read` write question
 files into `_agent` and check the answer files. `apagent posted` lists the
 tracker rows that SAP's Vendor Items export already shows as posted
-(read-only).
+(read-only). `apagent checks` checks what was read from each invoice
+(company, vendor, sign, duplicates and so on; `--list` adds one line per
+invoice) and prints the flags; it writes nothing of its own.
 
 ## Code conventions
 
