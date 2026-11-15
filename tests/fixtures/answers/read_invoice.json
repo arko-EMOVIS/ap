@@ -9,6 +9,7 @@
   "gst": {"value": "50.00", "confidence": "high", "page": 2},
   "qst": {"value": "99.75", "confidence": "high", "page": 2},
   "billed_entity": {"value": "Example Tolling Quebec Inc.", "confidence": "high", "page": 1},
+  "account_number": {"value": null, "confidence": "high"},
   "po_numbers": [{"value": "4500000001", "confidence": "high", "page": 1}],
   "service_period": {"value": "July 2026", "confidence": "low", "page": 1},
   "remit_to": {"value": "Northwind Supplies Ltd, 1 Example Street, Montreal", "confidence": "high", "page": 2},

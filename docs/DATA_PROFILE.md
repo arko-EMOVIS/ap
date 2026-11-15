@@ -293,10 +293,140 @@ sheet holds employee email addresses: it never goes into git.
     # of Follow-Up Attempts and holds back a requestor emailed in the
     last 2 days. Needs classic desktop Outlook.
 
+## Inbox emails (November 15, 2026)
+
+Profiled read-only by a subagent: all 351 `.msg` files in
+`Automation\00 Inbox`, each opened with extract-msg and every PDF with
+PyMuPDF, nothing written to the sandbox. The classes below are from
+keyword rules, corrected by reading all subjects and about 60 emails;
+they are estimates (right on roughly 85 to 90%), not the program's
+triage. Senders are given by domain only.
+
+- **Files:** 351, all `.msg`, all open cleanly; no cloud placeholders,
+  no locked or empty files. 60 KB to 17.9 MB, median 179 KB. Reading
+  all of them takes about 3 minutes. File names are the subject with
+  characters replaced and often an Outlook `(n)` suffix: not a key.
+- **Dates:** October 18 to November 13, 2026, about 90 emails a week,
+  13 to 25 a working day. Every email has a date with a US Eastern
+  offset.
+- **Identity:** every email has an internet Message-ID. One pair shares
+  one (the same email saved twice); no two files are identical.
+- **Senders:** 137 internal (emovis.com 111, emovis.ca 14, emovis-pr.com
+  7, abertis-ams.com 5) and 214 external from 82 domains. Vendors often
+  send through a billing platform (Intuit, Billtrust, Xero, FreshBooks,
+  Sidetrade), so the sender's domain is often not the vendor's. `ap@`
+  is in To on 263 emails and in CC on 88. 41 are forwards, 80 replies;
+  on every forward the original sender is in the quoted `From:` line
+  (19 times the SAP notification sender at abertis.com).
+- **Bodies:** plain text on 350 (one is empty). Median 1,800
+  characters; 10 are over 20,000 (long reply threads, the new message
+  on top).
+- **Attachments** (counted by `apagent collect`; the subagent's first
+  count was higher and did not add up): 1,146 files and 13 attached
+  emails. 740 files are inline signature images. Outlook's `hidden`
+  flag tells them apart; size and content-id do not (42 logos are over
+  50 KB, and many PDFs carry a content-id). The 406 real ones: 383
+  PDFs (12 of them inside attached emails), 12 spreadsheets (11 xlsx,
+  1 csv), 11 photos. PDFs per email: none 139, one 142, two 40, three
+  or more 30.
+  The same name twice in one email: 57 emails (`image001.png`), 4 among
+  real attachments. 13 short (8.3) names have a clipped extension, so
+  the long name is the one to use. No zip, no `.eml`, no S/MIME, no
+  `winmail.dat` left over.
+- **Attached emails:** 13 in 12 emails, all without a file name. 11 are
+  the original SAP goods-receipt mail, each holding the receipt PDF.
+- **PDFs:** 383 (371 loose, 12 inside attached emails), 345 different
+  files. 1 page 171, 2 pages 128, 3 to 5 pages 53, 6 or more 19 (up to
+  60). None encrypted or damaged. Of the 345 different files, **17
+  have no text on any page and 36 have some pages without text** (a
+  scanned timesheet behind an invoice): whole invoices of one regular
+  vendor are image-only. No PDF holds several invoices; long
+  ones (AWS, telecom) are one invoice with detail pages.
+- **Emails with several PDFs (46):** the team's own chase mails with
+  many different invoices (30 in one, 14 in another); goods-receipt
+  forwards with one to three invoices; an invoice plus supporting files
+  (timesheets, hotel and meal receipts, a brochure, a W-9); a statement
+  plus its invoices; travel receipts.
+- **The same PDF in two emails:** 37 PDFs, 34 emails. 23 times a
+  goods-receipt forward and a chase mail, 9 times two invoice emails
+  (the vendor's and an internal forward), 5 times two chase mails. A
+  reminder series re-sends the same PDF each time (7 and 8 reminders
+  from two vendors).
+- **What the emails are** (estimate):
+
+  | Kind | Emails |
+  |---|---|
+  | Vendor invoice | 100 |
+  | Vendor reminder / past due, usually with the invoice copy | 40 |
+  | Forwarded SAP goods receipt | 35 |
+  | Marketing, account notices, verification codes | 30 |
+  | Internal conversation | 30 |
+  | Receipts, expenses, travel | 24 |
+  | Statement | 22 |
+  | The AP team's own chase mails ("Invoices Awaiting GR / PO") | 17 |
+  | PO / PR / vendor-setup mail | 15 |
+  | "Your bill is ready" with a link, no PDF | 14 |
+  | Remittance / payment notice | 12 |
+  | Vendor conversation | 9 |
+  | Credit memo | 1, plus 2 under an "invoice" subject |
+  | Bank-detail change | 0 |
+  | Not mail (mailbox warm-up items) | 2 |
+
+- **Confusing cases found:** a credit memo under "Your Invoice Is
+  Attached"; a statement email whose PDFs are invoices; a past-due
+  notice whose PDF is the notice, next to reminders whose PDF is the
+  invoice; "your payment was processed, invoice attached" (already
+  paid); a receipt that exists only as a photo.
+- **Forwarded SAP goods receipts (Decisions 17).** The form is always a
+  2-page PDF, nearly always named `Data for Invoicing.PDF`; 40 found
+  by their text (one is named after its receipt number). Page 1: our
+  company, the vendor, and a row "Goods receipt: Date | Nº Order |
+  Vendor code" (receipt number and date, PO, supplier ID). Page 2: a
+  line table "PO./Pos. | Quantity | Description | Unit price | Amount"
+  and "Total amount to be invoiced" with the currency. **It never
+  holds the invoice number.** The invoice is attached beside it in 32
+  of the 35 emails; 14 forwards start with a short Vendor / GR# / PO# /
+  INV# note. Subjects: mostly "Goods Receipt 2026/50026…", but the
+  Puerto Rico forwards keep the vendor's subject. The Quebec team
+  forwards the SAP mail as an attached email. Dates are written two
+  ways (dd.mm.yyyy and mm/dd/yyyy).
+- **Company and currency on the page** (344 PDFs): 1391's name on 118,
+  1279 on 56, 1320 on 31, 1280 on 6, two names on 4, no full name on
+  129. 249 show only `$`: USD or CAD has to come from the company and
+  the vendor. 28 PDFs are in French, about 5 in Spanish.
+- **AWS:** four invoice emails from aws.com, one PDF each, one invoice
+  per PDF (2 to 50 pages), for two different accounts. The account
+  number is in the subject and at the top of page 1, the invoice
+  number equals the file name, and one of the four is a credit memo.
+  Also three "no remittance" collection mails, a credit-memo summary,
+  and internal mails re-attaching the same 50-page invoice under two
+  project charge names.
+- **Sensitive items in the mailbox:** a vendor's ACH / wire
+  instructions as a PDF, one-time verification codes, a W-9 and an
+  insurance certificate.
+- **No text addressed to an AI** was found in any email or PDF.
+- **Limits:** four weeks of mail. Credit memos, bank-detail changes
+  and PDFs with several invoices are barely or not in it; that does
+  not mean they do not happen.
+
 ## Plan vs. data
 
 Where the real files differ from `AP_Automation_Plan.md`. One line each,
 with what was decided.
+
+- **The inbox is not only vendor mail** (§4.1 #2 has seven email types).
+  39% is internal: goods-receipt forwards, the team's own chase mails,
+  conversations. Decided (November 15): three more types (goods
+  receipt, reminder, the AP team's own outgoing mail), and an invoice
+  to read can come with a statement, a reminder or a goods receipt.
+- **An email is not the unit for duplicates** (§4.1 #4). The same
+  invoice PDF arrives in forwards, chase mails and reminder series, so
+  duplicates are found per PDF (identical file) and per invoice
+  (vendor and normalised number), and the email only by its Message-ID.
+- **About one PDF in six has pages without text**, so "the invoice
+  number appears in the PDF text" (§4.1 #4) cannot run on them. Claude
+  reads the page image; the check is skipped with a flag and lower
+  confidence, never passed silently.
 
 - **Amount to invoice is not always Delivered minus Invoiced.** On 1,526
   of our 2,197 PO lines the two agree; on 660 Amount to invoice is higher
