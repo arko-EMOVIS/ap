@@ -429,6 +429,104 @@ def _posted(config_path: Path, show_all: bool) -> int:
     return 0
 
 
+def _checks(config_path: Path, show_list: bool) -> int:
+    """Check what Claude read from each invoice document. Writes nothing itself.
+
+    Like ``read`` it first makes sure the triage and read question files exist (the only
+    thing written); the checks themselves are pure.
+    """
+    from collections import Counter
+
+    from apagent.check_run import run_checks
+    from apagent.io.export_files import load_vendor_items
+    from apagent.io.files import LocalFileStore
+    from apagent.io.pdf import read_pdf
+    from apagent.io.tracker import read_aws_map, read_tracker
+    from apagent.ledger import Ledger
+    from apagent.questions import QuestionDesk
+    from apagent.read import _load_pages, run_read
+    from apagent.rules import (
+        load_checks,
+        load_export_rules,
+        load_intake,
+        load_read_rules_text,
+        load_triage_rules_text,
+    )
+    from apagent.triage import run_triage
+
+    cfg = load_config(config_path)
+    store = LocalFileStore(cfg.agent_state_dir)
+    ledger = Ledger(store)
+    desk = QuestionDesk(store, ledger)
+    rules = load_intake()
+    companies = load_companies()
+    triage_report = run_triage(store, ledger, desk, read_pdf, rules, load_triage_rules_text())
+    try:
+        tracker_rows = read_tracker(cfg.tracker_path, companies).rows
+    except Exception as exc:
+        tracker_rows = ()
+        print(f"The tracker could not be read, so no history is used "
+              f"({type(exc).__name__}: {str(exc)[:100]}).")
+    report = run_read(store, desk, read_pdf, rules, load_read_rules_text(), triage_report,
+                      tracker_rows)
+    records = {r.record_id: r for r in triage_report.records}
+    answered = report.with_outcome("answered")
+    pages: dict[str, tuple[str, ...] | None] = {}
+    for i in answered:
+        try:
+            pages[i.sha256] = _load_pages(store, read_pdf, i.sha256)
+        except Exception:
+            pages[i.sha256] = None
+    try:
+        aws_map = read_aws_map(cfg.tracker_path)
+    except Exception as exc:
+        aws_map = None
+        print(f"The AWS account map could not be read ({type(exc).__name__}); AWS invoices "
+              f"will be stopped.")
+    try:
+        vendor_items = load_vendor_items(cfg.sap_exports_dir, load_export_rules(), companies)
+    except Exception as exc:
+        vendor_items = None
+        print(f"Vendor Items could not be read ({type(exc).__name__}); no 'already posted' "
+              f"check.")
+    if vendor_items is not None and not vendor_items.files:
+        vendor_items = None
+
+    result = run_checks(report, records, pages, tracker_rows, load_checks(), companies,
+                        aws_map, vendor_items)
+    items = result.items
+    print(f"Documents checked: {len(items)} (of {len(report.items)} distinct documents; only "
+          f"answered ones are checked)")
+    print("  by status: " + ", ".join(
+        f"{s} {n}" for s, n in sorted(Counter(i.status for i in items).items())))
+    print("  by confidence: " + ", ".join(
+        f"{c} {n}" for c, n in sorted(Counter(i.confidence.value for i in items).items())))
+
+    order = {"stop": 0, "flag": 1, "note": 2}
+    codes: Counter[tuple[str, str]] = Counter(
+        (f.severity, f.code) for i in items for f in i.flags)
+    print("\nFlags by code (stops first):")
+    for (severity, code), n in sorted(codes.items(), key=lambda kv: (order[kv[0][0]],
+                                                                    -kv[1], kv[0][1])):
+        print(f"  {severity:5s} {code}: {n}")
+    stops = [(i, f) for i in items for f in i.flags if f.severity == "stop"]
+    print(f"\nStops: {len(stops)}")
+    for i, f in stops:
+        print(f"  {i.sha256[:12]}  {(i.vendor_name or '(no vendor)')[:30]}  "
+              f"{i.invoice_number or '(no number)'}  {f.text}")
+
+    if show_list:
+        print("\nOne line per document (status, company, vendor, number, date, amount, "
+              "currency, confidence, flags):")
+        for i in items:
+            amount = "" if i.amount is None else f"{i.amount:,.2f}"
+            print(f"  {i.status:6s} {i.company or '----'}  {(i.vendor_name or '')[:28]:28s}  "
+                  f"{i.invoice_number or ''}  {i.invoice_date or ''}  {amount} "
+                  f"{i.currency or ''}  {i.confidence.value}  "
+                  f"{','.join(f.code for f in i.flags)}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="apagent", description="AP Agent (Local Phase, Stage A)")
     parser.add_argument("--version", action="version", version=__version__)
@@ -476,7 +574,16 @@ def main(argv: list[str] | None = None) -> int:
     )
     posted.add_argument("--all", action="store_true",
                         help="also list the recorded rows found only as probable")
+    checks = sub.add_parser(
+        "checks",
+        help="check what Claude read from each invoice document: vendor, company, totals, "
+        "dates, duplicates, bank wording, AWS (it runs triage and read first, which write "
+        "question files; the checks themselves write nothing)",
+    )
+    checks.add_argument("--list", action="store_true", help="also list one line per document")
     args = parser.parse_args(argv)
+    if args.command == "checks":
+        return _checks(args.config, args.list)
     if args.command == "posted":
         return _posted(args.config, args.all)
     if args.command == "read":

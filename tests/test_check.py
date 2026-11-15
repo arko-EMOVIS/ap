@@ -1,0 +1,673 @@
+"""The checks on Claude's read answers, one at a time (everything is made up)."""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal as D
+
+import pytest
+
+from apagent.answers import Confidence, ReadAnswer
+from apagent.check import (
+    Flag,
+    Prior,
+    answer_pages,
+    check_aws,
+    check_bank_wording,
+    check_company,
+    check_confidence,
+    check_currency,
+    check_dates,
+    check_document_duplicates,
+    check_pdf_text,
+    check_posted,
+    check_remit_to,
+    check_sender,
+    check_status,
+    check_totals,
+    check_tracker_duplicates,
+    check_vendor,
+    fold,
+    lowest_read_confidence,
+)
+from apagent.io.tracker import TrackerRow
+from apagent.rules import load_checks
+from apagent.vendor_items import VendorItem
+from apagent.vendors import vendor_master
+from test_aws_map import A1, A2, MAP, make_map
+
+RULES = load_checks()
+
+
+def codes(flags) -> list[str]:
+    return [f.code for f in flags]
+
+
+def sev(flags, code: str) -> str:
+    return next(f.severity for f in flags if f.code == code)
+
+
+# --- building answers --------------------------------------------------------------------------
+
+
+def rd(value=None, page=1, conf="high"):
+    return {"value": value, "confidence": conf, "page": page if value is not None else None}
+
+
+def answer(**over) -> ReadAnswer:
+    data = {
+        "document_type": "invoice",
+        "vendor_name": rd("Acme Parts Ltd"),
+        "invoice_number": rd("INV-1001"),
+        "invoice_date": rd("2026-03-01"),
+        "currency": rd("USD"),
+        "total": rd("100.00"),
+        "tax": rd(),
+        "gst": rd(),
+        "qst": rd(),
+        "billed_entity": rd("Emovis US Inc"),
+        "account_number": rd(),
+        "service_period": rd(),
+        "remit_to": rd("Acme Parts, PO Box 1, Anytown"),
+        "suggested_description": "Parts",
+    }
+    data.update(over)
+    return ReadAnswer.model_validate(data)
+
+
+def row(n: int, **over) -> TrackerRow:
+    data = {
+        "row": n, "company": "1391", "vendor_id": "100", "vendor_name": "Acme Parts Ltd",
+        "invoice_number": "INV-0001", "invoice_date": date(2026, 1, 10), "currency": "USD",
+        "amount": D("100.00"), "status": "Paid",
+    }
+    data.update(over)
+    return TrackerRow(**data)
+
+
+# --- 1. vendor ---------------------------------------------------------------------------------
+
+
+def test_vendor_from_text_name_both_and_neither():
+    master = vendor_master([row(1), row(2, vendor_id="200", vendor_name="Other Corp")])
+    assert check_vendor("100", None, master) == ("100", ())
+    assert check_vendor(None, "ACME parts, ltd.", master) == ("100", ())
+    assert check_vendor("100", "Acme Parts Ltd", master) == ("100", ())
+    assert check_vendor("0100", None, master)[0] == "100"  # leading zeros do not matter
+    supplier, flags = check_vendor(None, "Brand New Co", master)
+    assert supplier is None and codes(flags) == ["vendor_new"]
+    assert sev(flags, "vendor_new") == "flag"
+
+
+def test_vendor_conflict_and_ambiguous_name():
+    master = vendor_master([row(1), row(2, vendor_id="200", vendor_name="Other Corp")])
+    supplier, flags = check_vendor("200", "Acme Parts Ltd", master)
+    assert supplier is None and sev(flags, "vendor_conflict") == "stop"
+    shared = vendor_master([row(1), row(2, vendor_id="200")])  # one name, two IDs
+    assert check_vendor(None, "Acme Parts Ltd", shared)[0] is None
+    assert check_vendor("200", "Acme Parts Ltd", shared) == ("200", ())  # text hit alone stands
+
+
+# --- 2. company --------------------------------------------------------------------------------
+
+
+def company(bill_to, history=()):
+    return check_company(bill_to, set(history), RULES.bill_to)
+
+
+@pytest.mark.parametrize(
+    ("bill_to", "expected"),
+    [
+        ("Emovis US Inc.", "1391"),
+        ("EMOVIS US", "1391"),
+        ("Emovis Technologies US, LLC", "1279"),
+        ("Émovis Technologies Québec Inc", "1320"),
+        ("Technologie Emovis Quebec", "1320"),
+        ("Emovis Operations Inc", "1280"),
+    ],
+)
+def test_company_names_without_history(bill_to, expected):
+    got, flags = company(bill_to)
+    assert got == expected
+    assert codes(flags) == ["company_from_bill_to_only"]
+    assert sev(flags, "company_from_bill_to_only") == "flag"
+
+
+def test_company_prefix_needs_a_word_boundary_and_longest_wins():
+    got, flags = company("Emovis USA Corp")  # "emovis us" is not a prefix of "emovis usa"
+    assert got is None and "bill_to_not_recognised" in codes(flags)
+    got, _ = company("Emovis Technologies US Inc")  # not 1391 although it starts with "emovis"
+    assert got == "1279"
+
+
+def test_company_other_group_stops_even_with_history():
+    got, flags = company("Emovis SAS", ["1391"])
+    assert got is None and codes(flags) == ["bill_to_other_group"]
+    assert sev(flags, "bill_to_other_group") == "stop"
+    assert company("Abertis Mobility Services Inc")[0] is None
+
+
+def test_company_history_one_company():
+    assert company("Emovis US", ["1391"]) == ("1391", ())
+    got, flags = company("Emovis Operations", ["1391"])
+    assert got == "1391" and codes(flags) == ["company_bill_to_differs"]
+    assert sev(flags, "company_bill_to_differs") == "flag"
+    got, flags = company("Emovis", ["1391"])  # ambiguous name
+    assert got == "1391" and codes(flags) == ["company_from_vendor_history"]
+    assert sev(flags, "company_from_vendor_history") == "note"
+    got, flags = company(None, ["1320"])
+    assert got == "1320" and codes(flags) == ["company_from_vendor_history"]
+    got, flags = company("Some Stranger Inc", ["1391"])
+    assert got == "1391"
+    assert codes(flags) == ["bill_to_not_recognised", "company_from_vendor_history"]
+
+
+def test_company_history_several_companies():
+    got, flags = company("Emovis Operations", ["1280", "1391"])
+    assert got == "1280" and codes(flags) == ["company_vendor_in_several"]
+    assert sev(flags, "company_vendor_in_several") == "flag"
+    assert "1280" in flags[0].text and "1391" in flags[0].text
+    got, flags = company("Emovis US", ["1280", "1320"])  # named company not in the history
+    assert got is None and codes(flags) == ["company_unclear"]
+    assert sev(flags, "company_unclear") == "stop"
+    got, flags = company("Emovis", ["1280", "1391"])
+    assert got is None and codes(flags) == ["company_unclear"]
+
+
+def test_company_no_history_and_no_name():
+    got, flags = company("Emovis")
+    assert got is None and codes(flags) == ["company_unclear"]
+    got, flags = company(None)
+    assert got is None and codes(flags) == ["company_unclear"]
+    got, flags = company("Mystery Ltd")
+    assert got is None and codes(flags) == ["bill_to_not_recognised", "company_unclear"]
+    assert sev(flags, "bill_to_not_recognised") == "flag"
+
+
+def test_fold_removes_accents():
+    assert fold("Québec, Inc.") == "quebec inc"
+
+
+# --- 3. sign and totals ------------------------------------------------------------------------
+
+
+def totals(doc="invoice", total="100.00", tax=None, gst=None, qst=None, charges=()):
+    def d(x):
+        return None if x is None else D(x)
+
+    return check_totals(doc, d(total), d(tax), d(gst), d(qst), [D(c) for c in charges],
+                        RULES.totals)
+
+
+def test_plain_invoice():
+    t = totals()
+    assert t.amount == D("100.00") and t.flags == ()
+
+
+def test_total_missing_is_a_stop():
+    t = totals(total=None, tax="5.00")
+    assert t.amount is None and t.tax is None and codes(t.flags) == ["total_missing"]
+    assert sev(t.flags, "total_missing") == "stop"
+
+
+def test_credit_memo_printed_positive_and_negative():
+    pos = totals("credit_memo", total="100.00", tax="5.00", gst="3.00", qst="6.00")
+    assert pos.amount == D("-100.00")
+    assert (pos.tax, pos.gst, pos.qst) == (D("-5.00"), D("-3.00"), D("-6.00"))
+    assert codes(pos.flags) == ["credit_sign_applied"]
+    assert sev(pos.flags, "credit_sign_applied") == "note"
+    neg = totals("credit_memo", total="-100.00", gst="-3.00")
+    assert neg.amount == D("-100.00") and neg.gst == D("-3.00")
+    assert "credit_sign_applied" not in codes(neg.flags)
+    # a credit memo with a negative total and positive taxes: taxes follow the amount
+    mixed = totals("credit_memo", total="-100.00", gst="3.00")
+    assert mixed.gst == D("-3.00")
+
+
+def test_negative_and_zero_invoice():
+    assert sev(totals(total="-5.00").flags, "negative_invoice") == "stop"
+    t = totals(total="0.00")
+    assert t.amount == D("0.00") and codes(t.flags) == ["zero_total"]
+    assert sev(t.flags, "zero_total") == "flag"
+    z = totals("credit_memo", total="0.00")  # no negative zero
+    assert str(z.amount) == "0.00" and "zero_total" in codes(z.flags)
+
+
+def test_taxes_exceed_total():
+    t = totals(total="100.00", gst="60.00", qst="50.00")
+    assert "taxes_exceed_total" in codes(t.flags) and sev(t.flags, "taxes_exceed_total") == "stop"
+    assert "taxes_exceed_total" not in codes(totals(total="100.00", gst="5.00", qst="9.98").flags)
+    # equal is allowed, one cent over is not
+    assert "taxes_exceed_total" not in codes(totals(total="100.00", tax="100.00").flags)
+    assert "taxes_exceed_total" in codes(totals(total="100.00", tax="100.01").flags)
+
+
+def test_tax_twice():
+    t = totals(total="200.00", tax="5.00", gst="5.00")
+    assert "tax_twice" in codes(t.flags) and sev(t.flags, "tax_twice") == "flag"
+    assert "tax_twice" in codes(totals(total="200.00", gst="5.00", qst="5.00").flags)
+    assert "tax_twice" not in codes(totals(total="200.00", tax="0.00", gst="0.00").flags)
+    assert "tax_twice" not in codes(totals(total="200.00", tax="5.00", gst="6.00").flags)
+
+
+def test_gst_qst_ratio():
+    assert "gst_qst_ratio" not in codes(totals(total="200.00", gst="5.00", qst="10.00").flags)
+    exact_low = totals(total="200.00", gst="5.00", qst="9.75")  # ratio 1.95
+    exact_high = totals(total="200.00", gst="5.00", qst="10.25")  # ratio 2.05
+    assert "gst_qst_ratio" not in codes(exact_low.flags + exact_high.flags)
+    bad = totals(total="200.00", gst="5.00", qst="9.74")
+    assert sev(bad.flags, "gst_qst_ratio") == "flag"
+    assert "gst_qst_ratio" in codes(totals(total="200.00", gst="5.00", qst="10.26").flags)
+    assert "gst_qst_ratio" not in codes(totals(total="200.00", gst="5.00", qst="0.00").flags)
+
+
+def test_gst_too_high():
+    ok = totals(total="105.05", gst="5.05")  # net 100.00, limit 5.05
+    assert "gst_too_high" not in codes(ok.flags)
+    high = totals(total="105.10", gst="5.10")  # net 100.00
+    assert sev(high.flags, "gst_too_high") == "flag"
+    assert "gst_too_high" not in codes(totals(total="100.00").flags)
+    # the net takes tax and QST off as well
+    t = totals(total="100.00", gst="5.00", qst="10.00", tax="85.00")
+    assert "gst_too_high" in codes(t.flags)
+    # the same on a credit memo printed positive
+    assert "gst_too_high" in codes(totals("credit_memo", total="105.10", gst="5.10").flags)
+
+
+def test_account_charges_sum_exactly():
+    assert totals(total="100.00", charges=["60.00", "40.00"]).flags == ()
+    off = totals(total="100.00", charges=["60.00", "40.01"])
+    assert sev(off.flags, "account_charges_sum") == "stop"
+    assert "account_charges_sum" not in codes(totals(total="100.00").flags)
+
+
+def test_totals_refuse_floats():
+    with pytest.raises(TypeError):
+        check_totals("invoice", 100.0, None, None, None, [], RULES.totals)  # type: ignore[arg-type]
+    with pytest.raises(TypeError):
+        check_totals("invoice", D("100.00"), None, 5.0, None, [], RULES.totals)  # type: ignore[arg-type]
+    with pytest.raises(TypeError):
+        check_totals("invoice", D("100.00"), None, None, None, [60.0], RULES.totals)  # type: ignore[list-item]
+
+
+def test_decimal_exactness_no_float_rounding():
+    # 0.1 + 0.2 style: three charges that add to the total exactly in Decimal
+    assert totals(total="0.30", charges=["0.10", "0.20"]).flags == ()
+    assert isinstance(totals(total="0.30").amount, D)
+
+
+# --- 4. dates ----------------------------------------------------------------------------------
+
+
+def test_dates():
+    e = date(2026, 3, 10)
+    assert check_dates(date(2026, 3, 1), e, RULES.dates) == ()
+    assert codes(check_dates(None, e, RULES.dates)) == ["date_missing"]
+    assert sev(check_dates(None, e, RULES.dates), "date_missing") == "stop"
+    assert check_dates(date(2026, 3, 17), e, RULES.dates) == ()  # 7 days after: allowed
+    late = check_dates(date(2026, 3, 18), e, RULES.dates)
+    assert codes(late) == ["date_after_email"] and sev(late, "date_after_email") == "flag"
+    assert check_dates(date(2025, 3, 10), e, RULES.dates) == ()  # exactly 365 days before
+    old = check_dates(date(2025, 3, 9), e, RULES.dates)
+    assert codes(old) == ["date_old"] and sev(old, "date_old") == "flag"
+    unknown = check_dates(date(2026, 3, 1), None, RULES.dates)
+    assert codes(unknown) == ["email_date_unknown"] and sev(unknown, "email_date_unknown") == "note"
+
+
+# --- 5. the PDF's text -------------------------------------------------------------------------
+
+
+def pdf(number="INV-1001", npage=1, total="100.00", tpage=1, cited=None, pages=()):
+    return check_pdf_text(number, npage, None if total is None else D(total), tpage,
+                          cited or {}, None if pages is None else list(pages))
+
+
+def test_pdf_unavailable():
+    f = pdf(pages=None)
+    assert codes(f) == ["pdf_unavailable"] and sev(f, "pdf_unavailable") == "flag"
+
+
+def test_number_and_total_found():
+    assert pdf(pages=["Invoice no. INV 1001\nTotal 100.00"]) == ()
+    # letters and digits only, any case
+    assert pdf(pages=["invoice inv/1001 total $100.00"]) == ()
+
+
+def test_number_leading_zero_is_not_dropped():
+    assert pdf(number="0042", total=None, pages=["Invoice 0042"]) == ()
+    f = pdf(number="0042", total=None, pages=["Invoice 42"])
+    assert codes(f) == ["number_not_in_text"] and sev(f, "number_not_in_text") == "stop"
+
+
+def test_number_on_other_page_and_missing():
+    f = pdf(npage=1, total=None, pages=["cover letter", "Invoice INV-1001"])
+    assert codes(f) == ["number_on_other_page"] and sev(f, "number_on_other_page") == "note"
+    f = pdf(total=None, pages=["something else entirely"])
+    assert codes(f) == ["number_not_in_text"]
+
+
+def test_scanned_page():
+    f = pdf(pages=["", "  \n "])
+    assert codes(f) == ["number_not_verifiable", "total_not_verifiable"]
+    assert sev(f, "number_not_verifiable") == "flag" and sev(f, "total_not_verifiable") == "note"
+    # found on another page: the other-page note wins over "not verifiable"
+    f = pdf(total=None, pages=["", "Invoice INV-1001"])
+    assert codes(f) == ["number_on_other_page"]
+    # the cited page has text without the number: a stop, not "not verifiable"
+    f = pdf(total=None, pages=["words only"])
+    assert codes(f) == ["number_not_in_text"]
+
+
+def test_total_digits_and_other_page():
+    assert pdf(total="13428.00", number=None, pages=["Amount due 13,428.00 USD"]) == ()
+    assert pdf(total="13428.00", number=None, pages=["x", "Amount due 13 428.00"], tpage=1) == ()
+    f = pdf(total="13428.00", number=None, pages=["Amount due 13,428.10"])
+    assert codes(f) == ["total_not_in_text"] and sev(f, "total_not_in_text") == "flag"
+    # a credit memo's total is compared by its absolute value
+    assert pdf(total="-250.50", number=None, pages=["Credit 250.50"]) == ()
+    assert pdf(total="7.5", number=None, pages=["Total 7.50"]) == ()
+
+
+def test_page_out_of_range_once_naming_fields():
+    f = pdf(npage=3, tpage=4, cited={"invoice_number": 3, "total": 4, "remit_to": 1},
+            pages=["Invoice INV-1001 100.00"])
+    out = [x for x in f if x.code == "page_out_of_range"]
+    assert len(out) == 1 and out[0].severity == "stop"
+    assert "invoice_number" in out[0].text and "total" in out[0].text
+    assert "remit_to" not in out[0].text
+
+
+def test_answer_pages_lists_cited_pages():
+    a = answer(total=rd("100.00", page=2), po_numbers=[rd("4500000001", page=3)],
+               account_charges=[{"account": "111111111111", "amount": "100.00", "page": 5}])
+    pages = answer_pages(a)
+    assert pages["total"] == 2 and pages["po_numbers[1]"] == 3
+    assert pages["account_charges[1]"] == 5 and pages["vendor_name"] == 1
+    assert "gst" not in pages
+
+
+# --- 6. currency -------------------------------------------------------------------------------
+
+
+def test_currency():
+    assert check_currency("USD", set()) == ("USD", "printed", ())
+    assert check_currency("USD", {"USD"}) == ("USD", "printed", ())
+    assert check_currency("USD", {"USD", "CAD"}) == ("USD", "printed", ())
+    cur, src, flags = check_currency("USD", {"CAD"})
+    assert (cur, src) == ("USD", "printed") and codes(flags) == ["currency_differs_from_history"]
+    assert sev(flags, "currency_differs_from_history") == "flag"
+    cur, src, flags = check_currency(None, {"CAD"})
+    assert (cur, src) == ("CAD", "vendor history") and codes(flags) == ["currency_from_history"]
+    assert sev(flags, "currency_from_history") == "note"
+    cur, src, flags = check_currency(None, {"CAD", "USD"})
+    assert (cur, src) == (None, None) and codes(flags) == ["currency_unknown"]
+    assert codes(check_currency(None, set())[2]) == ["currency_unknown"]
+
+
+# --- 7. duplicates -----------------------------------------------------------------------------
+
+
+def trk(number="INV-1001", amount="100.00", day=date(2026, 3, 1), rows=(), near=7):
+    return check_tracker_duplicates("100", number, None if amount is None else D(amount), day,
+                                    list(rows), near)
+
+
+def test_tracker_same_number():
+    flags, found = trk(rows=[row(7, invoice_number="inv 1001", status="Paid")])
+    assert found == 7 and codes(flags) == ["duplicate_tracker"]
+    assert sev(flags, "duplicate_tracker") == "stop"
+    assert "row 7" in flags[0].text and "Paid" in flags[0].text
+
+
+def test_tracker_names_at_most_three_rows():
+    rows = [row(n, invoice_number="INV-1001") for n in range(10, 16)]
+    flags, found = trk(rows=rows)
+    assert found == 10
+    assert "row 10" in flags[0].text and "row 12" in flags[0].text
+    assert "row 13" not in flags[0].text and "3 more" in flags[0].text
+
+
+def test_tracker_other_supplier_and_unknown_supplier():
+    flags, found = trk(rows=[row(7, vendor_id="999", invoice_number="INV-1001")])
+    assert flags == () and found is None
+    assert check_tracker_duplicates(None, "INV-1001", D("100.00"), None,
+                                    [row(7, invoice_number="INV-1001")], 7) == ((), None)
+
+
+def test_tracker_probable_number():
+    flags, found = trk(number="2026-INV-1001", rows=[row(8, invoice_number="INV-1001")])
+    # "INV1001" vs "2026INV1001": the shorter one is the tail of the longer
+    assert found is None and codes(flags) == ["duplicate_tracker_probable"]
+    assert sev(flags, "duplicate_tracker_probable") == "flag"
+
+
+def test_tracker_same_amount_dates():
+    other = row(9, invoice_number="INV-5555", amount="-100.00")  # absolute amounts compare
+    flags, found = trk(rows=[other.model_copy(update={"invoice_date": date(2026, 3, 1)})])
+    assert found is None and codes(flags) == ["same_amount_same_date"]
+    assert sev(flags, "same_amount_same_date") == "flag"
+    flags, _ = trk(rows=[other.model_copy(update={"invoice_date": date(2026, 3, 8)})])
+    assert codes(flags) == ["same_amount_near_date"]
+    assert sev(flags, "same_amount_near_date") == "note"
+    flags, _ = trk(rows=[other.model_copy(update={"invoice_date": date(2026, 3, 9)})])
+    assert flags == ()  # 8 days apart
+    flags, _ = trk(rows=[other.model_copy(update={"amount": D("100.01"),
+                                                  "invoice_date": date(2026, 3, 1)})])
+    assert flags == ()
+
+
+def prior(sha, number="INV-1001", total="100.00", day=date(2026, 3, 1), key="100", **over):
+    data = {
+        "sha256": sha, "vendor_key": key, "supplier_id": key, "invoice_number": number,
+        "abs_total": D(total), "invoice_date": day, "remit_to": None,
+        "sender_domains": frozenset(), "repeat_of": None,
+    }
+    data.update(over)
+    return Prior(**data)
+
+
+def docs(number="INV-1001", amount="100.00", day=date(2026, 3, 1), priors=(), key="100"):
+    return check_document_duplicates(key, number, None if amount is None else D(amount), day,
+                                     list(priors), 7)
+
+
+def test_document_repeat():
+    flags, root = docs(priors=[prior("a" * 64)])
+    assert root == "a" * 64 and codes(flags) == ["duplicate_document"]
+    assert sev(flags, "duplicate_document") == "note"
+    # a credit memo and an invoice with the same number: absolute totals are compared
+    flags, root = docs(amount="-100.00", priors=[prior("a" * 64)])
+    assert root == "a" * 64
+
+
+def test_repeat_chain_points_to_the_first_document():
+    a = prior("a" * 64)
+    b = prior("b" * 64, repeat_of="a" * 64)
+    flags, root = docs(priors=[a, b])
+    assert root == "a" * 64
+    # when only a repeat is left in the list, it still points at its own first document
+    flags, root = docs(priors=[b])
+    assert root == "a" * 64 and codes(flags) == ["duplicate_document"]
+
+
+def test_document_same_number_other_amount():
+    flags, root = docs(amount="120.00", priors=[prior("a" * 64)])
+    assert root is None and codes(flags) == ["same_number_other_amount"]
+    assert sev(flags, "same_number_other_amount") == "stop"
+    assert "corrected" in flags[0].text
+    flags, root = docs(amount=None, priors=[prior("a" * 64)])
+    assert codes(flags) == ["same_number_other_amount"]
+
+
+def test_document_probable_and_near_amount():
+    flags, root = docs(number="2026-INV-1001", priors=[prior("a" * 64)])
+    assert root is None and codes(flags) == ["duplicate_document_probable"]
+    assert sev(flags, "duplicate_document_probable") == "flag"
+    flags, _ = docs(number="INV-7777", priors=[prior("a" * 64)])
+    assert codes(flags) == ["same_amount_same_date"]
+    flags, _ = docs(number="INV-7777", day=date(2026, 3, 5), priors=[prior("a" * 64)])
+    assert codes(flags) == ["same_amount_near_date"]
+    flags, _ = docs(number="INV-7777", day=date(2026, 4, 5), priors=[prior("a" * 64)])
+    assert flags == ()
+
+
+def test_document_other_vendor_is_ignored():
+    assert docs(priors=[prior("a" * 64, key="999")]) == ((), None)
+    assert check_document_duplicates(None, "INV-1001", D("1.00"), None, [prior("a" * 64)], 7) == (
+        (), None)
+
+
+def item(**over) -> VendorItem:
+    data = {
+        "company": "1391", "supplier_id": "100", "document_number": "5500000001",
+        "document_type": "RE", "reference": "INV-1001", "posting_date": date(2026, 3, 2),
+        "amount": D("-100.00"), "currency": "USD",
+    }
+    data.update(over)
+    return VendorItem(**data)
+
+
+def test_posted_strong_and_probable_and_none():
+    f = check_posted("1391", "100", "INV-1001", D("100.00"), "USD", [item()])
+    assert codes(f) == ["posted_in_sap"] and sev(f, "posted_in_sap") == "stop"
+    assert "5500000001" in f[0].text and "2026-03-02" in f[0].text
+    f = check_posted("1391", "100", "INV-1001", D("99.00"), "USD", [item()])
+    assert codes(f) == ["posted_in_sap_probable"] and sev(f, "posted_in_sap_probable") == "flag"
+    assert check_posted("1391", "100", "INV-9999", D("1.00"), "USD", [item()]) == ()
+    assert check_posted("1391", "100", None, D("100.00"), "USD", [item()]) == ()
+    assert check_posted(None, "100", "INV-1001", D("100.00"), "USD", [item()]) == ()
+    # a credit memo is below zero in the tracker and above zero in SAP
+    f = check_posted("1391", "100", "INV-1001", D("-100.00"), "USD", [item(amount=D("100.00"))])
+    assert codes(f) == ["posted_in_sap"]
+
+
+# --- 8. remit-to and bank wording --------------------------------------------------------------
+
+
+def test_remit_to():
+    assert codes(check_remit_to(None, "100", [])) == ["remit_to_missing"]
+    assert sev(check_remit_to(None, "100", []), "remit_to_missing") == "note"
+    assert codes(check_remit_to("Box 1", None, [prior("a" * 64, remit_to="Box 1")])) == [
+        "remit_to_first"]
+    assert codes(check_remit_to("Box 1", "100", [])) == ["remit_to_first"]
+    p = [prior("a" * 64, remit_to="Acme Parts, PO Box 1, Québec")]
+    assert check_remit_to("ACME PARTS PO BOX 1 QUEBEC", "100", p) == ()
+    assert check_remit_to("PO Box 1", "100", p) == ()  # one contains the other
+    f = check_remit_to("Other Street 9", "100", p)
+    assert codes(f) == ["remit_to_changed"] and sev(f, "remit_to_changed") == "flag"
+    assert "INV-1001" in f[0].text and "Other Street" not in f[0].text
+    assert "Box 1" not in f[0].text
+
+
+def test_remit_to_compares_with_the_nearest_earlier_document():
+    p = [prior("a" * 64, remit_to="Old Address 1"), prior("b" * 64, number="INV-2",
+                                                          remit_to="New Address 2")]
+    assert check_remit_to("New Address 2", "100", p) == ()
+    assert codes(check_remit_to("Old Address 1", "100", p)) == ["remit_to_changed"]
+    # an earlier document without a remit-to is skipped
+    p = [prior("a" * 64, remit_to="Old Address 1"), prior("b" * 64, remit_to=None)]
+    assert check_remit_to("Old Address 1", "100", p) == ()
+
+
+def test_bank_wording():
+    f = check_bank_wording(["Please note our UPDATED banking details."], RULES.bank)
+    assert codes(f) == ["bank_change_wording"] and sev(f, "bank_change_wording") == "flag"
+    assert "phone" in f[0].text
+    assert codes(check_bank_wording([None, "Remit: New Bank, acct 1"], RULES.bank))
+    assert codes(check_bank_wording(["x", None, "our bank details have changed!"], RULES.bank))
+    assert check_bank_wording(["normal invoice text", None], RULES.bank) == ()
+    assert "acct" not in f[0].text
+
+
+# --- 9. sender domain --------------------------------------------------------------------------
+
+
+def test_sender():
+    f = check_sender("x.com", True, "100", [])
+    assert codes(f) == ["sender_internal"] and sev(f, "sender_internal") == "note"
+    assert codes(check_sender("acme.com", False, "100", [])) == ["sender_domain_first"]
+    assert codes(check_sender("acme.com", False, None, [prior("a" * 64,
+            sender_domains=frozenset({"acme.com"}))])) == ["sender_domain_first"]
+    p = [prior("a" * 64, sender_domains=frozenset({"acme.com", "billing.acme.com"}))]
+    assert check_sender("ACME.com", False, "100", p) == ()
+    f = check_sender("evil.example", False, "100", p)
+    assert codes(f) == ["sender_domain_new"] and sev(f, "sender_domain_new") == "flag"
+    assert codes(check_sender(None, None, "100", [])) == ["sender_unknown"]
+
+
+# --- 10. AWS -----------------------------------------------------------------------------------
+
+
+def aws(names=("Acme",), charges=(), account=None, total="100.00", amap=MAP):
+    return check_aws(list(names), [(a, D(m)) for a, m in charges], account,
+                     None if total is None else D(total), RULES.aws, amap)
+
+
+def test_not_aws():
+    r = aws()
+    assert not r.is_aws and r.flags == () and r.pr_po is None
+
+
+def test_aws_by_name_single_account():
+    r = aws(names=("Amazon Web Services, Inc.",), account=A1)
+    assert r.is_aws and r.flags == () and r.pr_po == "4500000001" and r.aws is not None
+    r = aws(names=("x", "AMAZON WEB SERVICES EMEA"), account="1111-1111-1111")
+    assert r.pr_po == "4500000001"
+
+
+def test_aws_with_charges_joins_pos_in_order():
+    r = aws(charges=[(A1, "60.00"), (A2, "40.00")])
+    assert r.is_aws and r.pr_po == "4500000001 / 4500000002" and r.flags == ()
+
+
+def test_aws_unavailable_no_account_unclear():
+    r = aws(names=("Amazon Web Services",), account=A1, amap=None)
+    assert codes(r.flags) == ["aws_map_unavailable"] and r.flags[0].severity == "stop"
+    r = aws(names=("Amazon Web Services",))
+    assert codes(r.flags) == ["aws_no_account"] and r.flags[0].severity == "stop"
+    r = aws(charges=[(A1, "60.00"), (A2, "40.01")])  # one cent over
+    assert codes(r.flags) == ["aws_unclear"] and r.pr_po is None and r.aws is not None
+    assert r.aws.state == "unclear" and "add up" in r.flags[0].text
+    r = aws(names=("Amazon Web Services",), account="999999999999")
+    assert codes(r.flags) == ["aws_unclear"] and r.flags[0].severity == "stop"
+
+
+def test_aws_notes_become_flags():
+    amap = make_map((A1, "4500000001", None))
+    r = aws(charges=[(A1, "100.00"), (A2, "0.00")], amap=amap)
+    assert r.pr_po == "4500000001"
+    assert codes(r.flags) == ["aws_note"] and r.flags[0].severity == "note"
+
+
+# --- 11. status, 12. confidence ----------------------------------------------------------------
+
+
+def test_status_precedence():
+    assert check_status(5, "a" * 64, ["amount"]) == ("known", ())
+    assert check_status(None, "a" * 64, ["amount"]) == ("repeat", ())
+    status, flags = check_status(None, None, ["company", "amount"])
+    assert status == "hold" and codes(flags) == ["cannot_be_filed"]
+    assert flags[0].severity == "stop" and "company, amount" in flags[0].text
+    assert check_status(None, None, []) == ("new", ())
+
+
+def test_confidence_rule():
+    note = Flag(code="n", severity="note", text="t")
+    flag = Flag(code="f", severity="flag", text="t")
+    stop = Flag(code="s", severity="stop", text="t")
+    H, M, L = Confidence.HIGH, Confidence.MEDIUM, Confidence.LOW
+    assert check_confidence(H, []) is H
+    assert check_confidence(H, [note]) is H
+    assert check_confidence(H, [flag]) is M
+    assert check_confidence(L, [flag]) is L
+    assert check_confidence(M, [note, flag]) is M
+    assert check_confidence(H, [flag, stop]) is L
+    assert check_confidence(H, [stop]) is L
+
+
+def test_lowest_read_confidence_uses_four_fields():
+    a = answer(vendor_name=rd("Acme", conf="medium"), total=rd("1.00", conf="low"))
+    assert lowest_read_confidence(a) is Confidence.LOW
+    a = answer(vendor_name=rd("Acme", conf="medium"), currency=rd("USD", conf="low"))
+    assert lowest_read_confidence(a) is Confidence.MEDIUM  # currency is not one of the four
+    assert lowest_read_confidence(answer()) is Confidence.HIGH
