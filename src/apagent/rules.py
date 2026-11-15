@@ -275,13 +275,31 @@ class GoodsReceiptFormRules(BaseModel):
         return self
 
 
+class TriageRules(BaseModel):
+    """What a triage question holds (rules/intake.toml, [triage])."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    # The first page's text is cut after this many characters.
+    first_page_chars: int = Field(default=1500, gt=0)
+    # At most this many scanned documents are attached to one question.
+    max_attached_pdfs: int = Field(default=6, gt=0)
+
+
 class IntakeRules(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     collect: CollectRules
     goods_receipt_form: GoodsReceiptFormRules
+    # Older rule files without a [triage] section get the defaults above.
+    triage: TriageRules = TriageRules()
 
 
 def load_intake(path: Path | None = None) -> IntakeRules:
     with (path or RULES_DIR / "intake.toml").open("rb") as fh:
         return IntakeRules.model_validate(tomllib.load(fh))
+
+
+def load_triage_rules_text(path: Path | None = None) -> str:
+    """The rules text that goes into every triage question (rules/triage.md)."""
+    return (path or RULES_DIR / "triage.md").read_text(encoding="utf-8")
