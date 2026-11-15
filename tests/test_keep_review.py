@@ -119,3 +119,26 @@ def test_an_email_that_cannot_be_collected_is_unread_not_a_crash(env):
     report = env.run(source_of(odd, mail("b.msg")))
     assert [u.source_id for u in report.unread] == ["odd.msg"]
     assert [k.status for k in report.kept] == ["kept"]
+
+
+class LockedRead:
+    """A store in which one existing file cannot be read just now."""
+
+    def __init__(self, inner, path):
+        self._inner, self._path = inner, path
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
+
+    def read_bytes(self, path):
+        if path == self._path:
+            raise FileBusyError(path)
+        return self._inner.read_bytes(path)
+
+
+def test_a_locked_document_on_a_rerun_is_busy_not_blocked(env):
+    env.run(source_of(mail("a.msg")))
+    locked = LockedRead(env.store, document_path(sha(PDF1)))
+    report = env.run(source_of(mail("a.msg")), store=locked)
+    assert [k.status for k in report.kept] == ["busy"]
+    assert [k.status for k in env.run(source_of(mail("a.msg"))).kept] == ["known"]
