@@ -169,6 +169,23 @@ def _record_state(store: FileStore, path: str, record_id: str) -> State:
     return PRESENT if record.record_id == record_id else UNCLEAR
 
 
+def _locked(store: FileStore, path: str) -> bool:
+    if not store.exists(path):
+        return False
+    try:
+        store.read_bytes(path)
+    except FileBusyError:
+        return True
+    return False
+
+
+_GONE = (
+    "the ledger says {path} was kept, but it is not there or not right. If it has not "
+    "synced yet, the next run will find it; if it was removed or damaged, a person has "
+    "to put it back"
+)
+
+
 def keep_email(email: CollectedEmail, store: FileStore, ledger: Ledger) -> Kept:
     record = make_record(email)
     record_id = record.record_id
@@ -209,10 +226,10 @@ def keep_email(email: CollectedEmail, store: FileStore, ledger: Ledger) -> Kept:
             # The ledger skips a finished action without looking. The folder is
             # synced, so the ledger can be there without the file: look anyway.
             if outcome.status == "skipped" and _document_state(store, path, sha) != PRESENT:
-                blocked.append(
-                    f"the ledger says {path} was kept, but it is not there or not "
-                    "right (not synced yet?)"
-                )
+                if _locked(store, path):
+                    busy.append(f"{path} is locked")
+                else:
+                    blocked.append(_GONE.format(path=path))
             elif outcome.status == "done":
                 new += 1
             else:
@@ -261,10 +278,9 @@ def keep_email(email: CollectedEmail, store: FileStore, ledger: Ledger) -> Kept:
     except OSError as exc:
         return result("blocked", f"{path} could not be written ({exc!r})")
     if outcome.status == "skipped" and _record_state(store, path, record_id) != PRESENT:
-        return result(
-            "blocked",
-            f"the ledger says {path} was kept, but it is not there or not right (not synced yet?)",
-        )
+        if _locked(store, path):
+            return result("busy", f"{path} is locked")
+        return result("blocked", _GONE.format(path=path))
     return result("kept" if outcome.status == "done" else "known")
 
 
@@ -300,7 +316,7 @@ def keep_all(
                     key=item.key,
                     source_id=item.source_id,
                     status="blocked",
-                    detail=f"unexpected error, nothing recorded for this email: {exc!r}",
+                    detail=f"unexpected error, this email is not recorded as kept: {exc!r}",
                 )
             first = seen.setdefault(outcome.record_id or outcome.source_id, outcome.source_id)
             if outcome.status == "known" and first != outcome.source_id:
