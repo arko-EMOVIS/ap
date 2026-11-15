@@ -59,9 +59,18 @@ same_date_exact_amount = true
 # before the credit memo's invoice date (an older receipt may belong to an
 # earlier credit memo); otherwise a person checks it. false = dates are not
 # looked at.
+#
+# net_with_invoice (Arko, November 14, 2026): an invoice and its credit memo
+# can share one goods receipt for the total of the two. Claude's reading, not
+# confirmed: only when the receipt is the difference within the tolerance and
+# only one pairing is possible. false = this is never looked for.
+#
+# Credit memos already recorded in SAP use their cancellation receipts first:
+# such a receipt is not there for an open credit memo (Claude's reading).
 [credit_memo]
 cancellation_movement_types = ["102"]
 receipt_not_before_credit_memo = true
+net_with_invoice = true
 
 # The exception shortlist (plan §4.1 #8): at most this many candidate POs.
 [shortlist]

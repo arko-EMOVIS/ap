@@ -3,7 +3,7 @@
 from datetime import date, datetime
 from decimal import Decimal as D
 
-from apagent.exports import ExportSet, FileReport, PoLine, PrConversion
+from apagent.exports import ExportSet, FileReport, GrLine, PoLine, PrConversion
 from apagent.io.tracker import TrackerRow
 from apagent.match_run import run_match
 from apagent.rules import load_companies, load_matching
@@ -23,14 +23,15 @@ def row(n, gr, pr_po=PO1, amount="1000.00", status="Pending", **over):
     return TrackerRow.model_validate(base | over)
 
 
-def exports(lines, conversions=(), saved=TODAY, problems=()):
+def exports(lines, conversions=(), saved=TODAY, problems=(), gr_lines=()):
     files = tuple(
         FileReport(kind=k, file_name=f"{k}.xlsx", modified=datetime(saved.year, saved.month,
                    saved.day, 9), rows_read=0, other_companies=0, duplicates_dropped=0,
                    rows_kept=0, rejected=())
         for k in ("po_list", "material_documents", "requisitions", "minor_purchasing")
     )
-    return ExportSet(po_lines=tuple(lines), gr_lines=(), conversions=tuple(conversions),
+    return ExportSet(po_lines=tuple(lines), gr_lines=tuple(gr_lines),
+                     conversions=tuple(conversions),
                      files=files, problems=tuple(problems), as_of=saved)
 
 
@@ -99,6 +100,59 @@ def test_a_row_with_no_po_gets_a_question_when_the_vendor_has_open_pos():
     assert by_row[4].has_question is False  # this vendor has none
     out, by_row = run([row(5, "Yes")], [po()])
     assert by_row[5].has_question is False  # matched: nothing to ask
+
+
+def test_closed_credit_memo_rows_and_only_those_are_passed_as_recorded(monkeypatch):
+    import apagent.match_run as match_run
+
+    seen = {}
+    real = match_run.match_invoices
+
+    def spy(*args, **kwargs):
+        seen["recorded"] = kwargs["recorded_credits"]
+        seen["open"] = args[0]
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(match_run, "match_invoices", spy)
+    rows = [
+        row(3, "No", amount="-250.00"),  # open credit memo
+        row(4, "Yes", amount="-250.00", status="Recorded"),  # recorded credit memo
+        row(5, "Yes", amount="-10.00", status="Paid"),  # recorded credit memo
+        row(6, "Yes", amount="300.00", status="Paid"),  # recorded invoice: not a credit
+        row(7, "Yes", amount="0.00", status="Paid"),  # nothing to cover: not a credit
+        row(8, "Yes", amount=None, status="Paid"),  # no amount
+        row(9, "Yes", amount="-5.00", status="Paid", company=None),  # no company
+        row(10, "Yes", amount="-50.00", status="Paid", company="1320", gst="-10.00",
+            qst=None),  # -40.00 without GST: still a credit
+    ]
+    run(rows, [po()])
+    assert sorted(i.key for i in seen["recorded"]) == ["row10", "row4", "row5"]
+    assert [i.key for i in seen["open"]] == ["row3"]
+    run(rows, [po()], saved=date(2026, 11, 13))
+    assert seen["recorded"] == ()
+
+
+def test_a_recorded_credit_memo_takes_the_receipt_from_an_open_one():
+    line = GrLine(company="1391", po=PO1, movement_type="102", amount=D("-250.00"),
+                  posting_date=date(2026, 11, 28), currency="USD")
+    rows = [row(3, "No", amount="-250.00"), row(4, "Yes", amount="-250.00", status="Paid")]
+    _, by_row = run(rows, [po(delivered="9750.00", invoiced="10000.00")], gr_lines=[line])
+    result = by_row[3].result
+    assert result.gr == "No"
+    assert any("recorded credit memo INV-4" in s for s in result.reasons)
+
+
+def test_recorded_rows_of_another_company_or_with_a_blank_or_other_status_count():
+    line = GrLine(company="1391", po=PO1, movement_type="102", amount=D("-250.00"),
+                  posting_date=date(2026, 11, 28), currency="USD")
+    lines = [po(delivered="9750.00", invoiced="10000.00")]
+    for over in ({"company": "1280", "status": "Paid"}, {"status": ""}, {"status": None},
+                 {"status": "Cancelled"}):
+        rows = [row(3, "No", amount="-250.00"), row(4, "Yes", amount="-250.00", **over)]
+        _, by_row = run(rows, lines, gr_lines=[line])
+        result = by_row[3].result
+        assert result.gr == "No", over
+        assert any("recorded credit memo INV-4" in s for s in result.reasons), over
 
 
 def test_requisition_that_became_a_po_is_matched():
