@@ -252,7 +252,10 @@ _AWS_ITEM = "Item"
 _AWS_PO = "PO"
 _AWS_OWNER = "Owner"
 _AWS_ACCOUNT_IN_ITEM = re.compile(r"\(([0-9][0-9 \-]*)\)\s*$")
-_PO_NUMBER = re.compile(r"[0-9]+")
+_ACCOUNT_GROUP = re.compile(r"\(\s*[0-9][0-9 \-]*\)")
+# The program's usual PO form: 10 digits starting with 45. 4.5e9 typed into a
+# cell reads as 4500000000.0, which is not taken as a PO.
+_PO_NUMBER = re.compile(r"45(?!0{8}$)[0-9]{8}")
 _PR_NUMBER = re.compile(r"PR\s*([0-9]+)", re.IGNORECASE)
 
 
@@ -319,6 +322,9 @@ def _aws_read(path: Path, sheet: str) -> tuple[list[AwsMapRow], list[int]]:
         if item is None and owner is None and po_raw is None:
             continue
         match = _AWS_ACCOUNT_IN_ITEM.search(item or "")
+        if match is not None and len(_ACCOUNT_GROUP.findall(item or "")) > 1:
+            unreadable.append(i + 1)  # more than one account number: which one?
+            continue
         if match is None:
             # The "Total" row has no account and is skipped; any other row
             # with content but no account number is reported.

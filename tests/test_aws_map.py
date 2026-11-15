@@ -150,9 +150,9 @@ def test_lookup_pr_only_and_blank():
     assert lookup(A2, m).status == "no_po"
 
 
-def test_lookup_pr_row_plus_po_row_uses_po():
+def test_lookup_pr_row_plus_po_row_is_ambiguous():
     m = make_map((A1, None, "1000000001"), (A1, "4500000001", None))
-    assert lookup(A1, m).po == "4500000001"
+    assert lookup(A1, m).status == "ambiguous"
 
 
 # --- split ------------------------------------------------------------------
@@ -194,7 +194,7 @@ def test_ambiguous_zero_is_noted_nonzero_is_unclear():
     ok = split_invoice([(A1, D("10.00")), (A2, D("0.00"))], D("10.00"), m)
     assert ok.state == "ok" and any(A2 in n for n in ok.notes)
     bad = split_invoice([(A1, D("10.00")), (A2, D("1.00"))], D("11.00"), m)
-    assert bad.state == "unclear" and any("more than one PO" in r for r in bad.reasons)
+    assert bad.state == "unclear" and any("more than one possible PO" in r for r in bad.reasons)
 
 
 def test_malformed_account_is_unclear_even_when_zero():
@@ -239,3 +239,64 @@ def test_amounts_must_be_whole_cents_decimals():
         split_invoice([(A1, D("10.001"))], D("10.00"), MAP)
     with pytest.raises(TypeError):
         split_invoice([(A1, 10.0)], D("10.00"), MAP)  # type: ignore[list-item]
+
+
+# --- review fixes -------------------------------------------------------------
+
+@pytest.mark.parametrize("cell", [45, 1000000009, 4.5e9, "4500000", "45000000012", "TBD"])
+def test_po_cell_not_in_usual_form_is_a_problem(tmp_path, cell):
+    p = book(tmp_path / "t.xlsx", [["x (111111111111)", "o", cell]])
+    row = read_aws_map(p).rows[0]
+    assert row.po is None and row.problems
+    s = single_account(A1, D("10.00"), read_aws_map(p))
+    assert s.state == "unclear"
+
+
+def test_po_float_cell_with_zero_decimal_reads(tmp_path):
+    p = book(tmp_path / "t.xlsx", [["x (111111111111)", "o", 4500000002.0]])
+    assert read_aws_map(p).rows[0].po == "4500000002"
+
+
+def test_pr_with_number_still_a_pr(tmp_path):
+    p = book(tmp_path / "t.xlsx", [["x (111111111111)", "o", "PR 1000000009"]])
+    row = read_aws_map(p).rows[0]
+    assert row.pr == "1000000009" and row.po is None and not row.problems
+
+
+def test_second_row_unreadable_makes_account_ambiguous(tmp_path):
+    p = book(tmp_path / "t.xlsx", [
+        ["x (111111111111)", "o", 4500000001],
+        ["y (111111111111)", "o", "4500000001 / 4500000002"],
+    ])
+    m = read_aws_map(p)
+    assert lookup(A1, m).status == "ambiguous"
+    assert single_account(A1, D("10.00"), m).state == "unclear"
+
+
+def test_second_row_with_pr_makes_account_ambiguous():
+    m = make_map((A1, "4500000001", None), (A1, None, "1000000001"))
+    assert lookup(A1, m).status == "ambiguous"
+
+
+def test_second_row_blank_or_same_po_adds_nothing():
+    m = make_map((A1, "4500000001", None), (A1, None, None), (A1, "4500000001", None))
+    assert lookup(A1, m).po == "4500000001"
+
+
+def test_item_with_two_account_numbers_is_unreadable(tmp_path):
+    p = book(tmp_path / "t.xlsx", [["x (111111111111) (222222222222)", "o", 4500000001]])
+    m = read_aws_map(p)
+    assert m.rows == () and m.unreadable_rows == (3,)
+
+
+@pytest.mark.parametrize("raw", ["１１１１１１１１１１１１", "١١١١١١١١١١١١", "11111111111²"])
+def test_unicode_digits_are_a_bad_account(raw):
+    assert normalize_account(raw) is None
+    assert lookup(raw, MAP).status == "bad_account"
+
+
+def test_zero_charge_on_found_account_is_not_in_per_po():
+    s = split_invoice([(A1, D("10.00")), (A2, D("0.00"))], D("10.00"), MAP)
+    assert s.state == "ok"
+    assert [p.po for p in s.per_po] == ["4500000001"]
+    assert [ln.account for ln in s.per_account] == [A1, A2]

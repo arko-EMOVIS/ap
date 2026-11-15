@@ -20,6 +20,7 @@ from apagent.money import require_money
 
 ACCOUNT_DIGITS = 12
 _NON_DIGIT = re.compile(r"[\s\-]")
+_ACCOUNT = re.compile(r"[0-9]{12}")  # ASCII digits only
 
 LookupStatus = Literal["found", "not_in_map", "no_po", "pr_only", "ambiguous", "bad_account"]
 
@@ -28,9 +29,7 @@ def normalize_account(raw: str) -> str | None:
     """12 digits, or None. Dashes and spaces are dropped; short numbers are
     not padded (the sheet holds its accounts as 12-digit text)."""
     digits = _NON_DIGIT.sub("", raw.strip())
-    if len(digits) == ACCOUNT_DIGITS and digits.isdigit():
-        return digits
-    return None
+    return digits if _ACCOUNT.fullmatch(digits) else None
 
 
 class LookupResult(BaseModel):
@@ -48,8 +47,8 @@ def lookup(account: str, amap: AwsMapRead) -> LookupResult:
 
     The sheet has no year or validity column, so nothing tells two rows of
     one account apart: the same PO twice is that PO, two different POs are
-    ``ambiguous``. A row with no PO adds nothing. An unreadable PO entry
-    makes the account ambiguous-free but unusable (``no_po``).
+    ``ambiguous``. A row with a blank PO cell adds nothing; a row with a PR
+    or an unreadable PO next to a PO makes the account ``ambiguous``.
     """
     norm = normalize_account(account)
     if norm is None:
@@ -60,11 +59,13 @@ def lookup(account: str, amap: AwsMapRead) -> LookupResult:
     rows = [r for r in amap.rows if normalize_account(r.account) == norm]
     if not rows:
         return LookupResult(status="not_in_map", account=norm, reason="not in the AWS map")
-    pos = sorted({r.po for r in rows if r.po is not None and not r.problems})
-    if len(pos) > 1:
+    pos = sorted({r.po for r in rows if r.po is not None})
+    # An extra row that is unreadable or holds a PR may name another PO.
+    doubtful = any(r.po is None and (r.pr is not None or r.problems) for r in rows)
+    if len(pos) > 1 or (pos and doubtful):
         return LookupResult(
             status="ambiguous", account=norm, candidates=tuple(pos),
-            reason="more than one PO in the AWS map",
+            reason="more than one possible PO in the AWS map",
         )
     if len(pos) == 1:
         return LookupResult(status="found", account=norm, po=pos[0])
@@ -159,7 +160,7 @@ def split_invoice(
     sums: dict[str, Decimal] = {}
     accounts: dict[str, list[str]] = {}
     for ln in lines:
-        if ln.po is None:  # a zero charge without PO: nothing to assign
+        if ln.po is None or ln.amount == 0:  # nothing to assign
             continue
         sums[ln.po] = sums.get(ln.po, Decimal("0.00")) + ln.amount
         accounts.setdefault(ln.po, []).append(ln.account)
