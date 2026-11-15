@@ -9,6 +9,7 @@ None with a note in the row's ``problems``; it never stops the read.
 
 from __future__ import annotations
 
+import re
 import time
 from collections.abc import Callable
 from datetime import date, datetime
@@ -234,6 +235,142 @@ def read_tracker(
             return TrackerRead(
                 rows=tuple(rows),
                 missing_columns=tuple(missing),
+                modified=datetime.fromtimestamp(stat.st_mtime),
+            )
+        except PermissionError:
+            if attempt + 1 < attempts:
+                sleep(0.5 * (attempt + 1))
+    raise FileBusyError(str(path))
+
+
+# ---------------------------------------------------------------------------
+# The AWS PO Tracker sheet: the team's map from AWS account to PO.
+# ---------------------------------------------------------------------------
+
+AWS_SHEET = "AWS PO Tracker"
+_AWS_ITEM = "Item"
+_AWS_PO = "PO"
+_AWS_OWNER = "Owner"
+_AWS_ACCOUNT_IN_ITEM = re.compile(r"\(([0-9][0-9 \-]*)\)\s*$")
+_PO_NUMBER = re.compile(r"[0-9]+")
+_PR_NUMBER = re.compile(r"PR\s*([0-9]+)", re.IGNORECASE)
+
+
+class AwsMapUnavailableError(TrackerError):
+    """The AWS map cannot be read (no sheet, or a needed column is missing)."""
+
+
+class AwsMapRow(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    row: int  # Excel row number
+    account: str  # the digits inside the parentheses of Item, as typed (not yet validated)
+    item: str  # the account's name as typed
+    owner: str | None = None
+    po: str | None = None  # a purchase order number
+    pr: str | None = None  # the cell held "PR <number>": a requisition, not a PO yet
+    problems: tuple[str, ...] = ()  # names the column, never the value
+
+
+class AwsMapRead(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    rows: tuple[AwsMapRow, ...]
+    unreadable_rows: tuple[int, ...]  # data rows with content but no account number
+    modified: datetime
+
+
+def _aws_header(rows: list[tuple[Any, ...]]) -> tuple[int, dict[str, int]]:
+    for i, cells in enumerate(rows):
+        names = [str(c).strip().casefold() if c is not None else "" for c in cells]
+        if "item" in names and "po" in names:
+            found: dict[str, int] = {}
+            for col, name in enumerate(names):
+                for header in (_AWS_ITEM, _AWS_PO, _AWS_OWNER):
+                    if name == header.casefold():
+                        if header in found:
+                            raise AwsMapUnavailableError(f"the header {header!r} appears twice")
+                        found[header] = col
+            return i, found
+    raise AwsMapUnavailableError("no header row found (looking for 'Item' and 'PO')")
+
+
+def _aws_read(path: Path, sheet: str) -> tuple[list[AwsMapRow], list[int]]:
+    wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
+    try:
+        if sheet not in wb.sheetnames:
+            raise AwsMapUnavailableError(f"no sheet named {sheet!r}")
+        all_rows = [tuple(r) for r in wb[sheet].iter_rows(values_only=True)]
+    finally:
+        wb.close()
+    head, cols = _aws_header(all_rows[:HEADER_SCAN_ROWS])
+
+    def cell(cells: tuple[Any, ...], header: str) -> Any:
+        col = cols.get(header)
+        return cells[col] if col is not None and col < len(cells) else None
+
+    rows: list[AwsMapRow] = []
+    unreadable: list[int] = []
+    for i in range(head + 1, len(all_rows)):
+        cells = all_rows[i]
+        item = _text(cell(cells, _AWS_ITEM))
+        owner = _text(cell(cells, _AWS_OWNER))
+        po_raw = _text(cell(cells, _AWS_PO))
+        if item is None and owner is None and po_raw is None:
+            continue
+        match = _AWS_ACCOUNT_IN_ITEM.search(item or "")
+        if match is None:
+            # The "Total" row has no account and is skipped; any other row
+            # with content but no account number is reported.
+            if (item or "").casefold() != "total" or owner is not None or po_raw is not None:
+                unreadable.append(i + 1)
+            continue
+        po = pr = None
+        problems: list[str] = []
+        if po_raw is not None:
+            pr_match = _PR_NUMBER.fullmatch(po_raw)
+            if _PO_NUMBER.fullmatch(po_raw):
+                po = po_raw
+            elif pr_match:
+                pr = pr_match.group(1)
+            else:
+                problems.append(f"{_AWS_PO}: neither a PO number nor 'PR <number>'")
+        rows.append(
+            AwsMapRow(
+                row=i + 1,
+                account=match.group(1).strip(),
+                item=(item or "")[: match.start()].strip(),
+                owner=owner,
+                po=po,
+                pr=pr,
+                problems=tuple(problems),
+            )
+        )
+    return rows, unreadable
+
+
+def read_aws_map(
+    path: Path,
+    *,
+    sheet: str = AWS_SHEET,
+    retries: int = 3,
+    sleep: Callable[[float], None] = time.sleep,
+) -> AwsMapRead:
+    """Read the AWS account to PO map. Only reads; the file is never changed.
+
+    A missing sheet or column raises ``AwsMapUnavailableError``: the caller
+    then treats every AWS row as Unclear.
+    """
+    attempts = max(retries, 1)
+    for attempt in range(attempts):
+        try:
+            stat = path.stat()
+            if stat.st_size == 0:
+                raise FileBusyError(f"empty file (not synced yet?): {path}")
+            rows, unreadable = _aws_read(path, sheet)
+            return AwsMapRead(
+                rows=tuple(rows),
+                unreadable_rows=tuple(unreadable),
                 modified=datetime.fromtimestamp(stat.st_mtime),
             )
         except PermissionError:
