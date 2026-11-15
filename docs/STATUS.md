@@ -18,12 +18,13 @@ in `DATA_PROFILE.md`.
   0. Done (PRs 26, 27): credit memos against cancellation goods
      receipts, and one receipt for an invoice and its credit memo
      (Decisions 20, 21). Nothing else is open in M2.
-  1. M3 intake (November 15): pieces 1 to 5b are built, reviewed and on
-     `main`, and run on the sandbox inbox through triage (see "M3: where
-     it stands" below), and the invoices are read. **Next, each in a
-     fresh session:** piece 5c, the checks (§4.1 #4), then piece 6,
-     name and file. The read answers are in `_agent\answers`; a rerun
-     of `apagent read` asks nothing again.
+  1. M3 intake (November 15): pieces 1 to 5c are built, reviewed and on
+     `main`, and run on the sandbox inbox (see "M3: where it stands"
+     below). **Next, in a fresh session:** piece 6, name and file. It
+     builds on `CheckedInvoice` (`check.py`): only status "new" is
+     filed; "known" and "repeat" give no second file; "hold" goes to a
+     person. The read answers are in `_agent\answers`; a rerun of
+     `apagent read` or `apagent checks` asks nothing again.
   2. M4 pieces that need no new input (review spreadsheet, vendor folder
      directory, moves, sweep); fill GL and Cost Center / WBS from the PO.
      Stamping can start too: Arko said OK to reading his two "apply
@@ -34,7 +35,7 @@ in `DATA_PROFILE.md`.
      plus what the requestor has to do (Decisions 18).
 - **How to work from here:** `CLAUDE.md`, "Keep usage down": one piece
   per session, one review pass per piece, builders on Sonnet.
-- **State of the repo:** everything is on `main` (PRs 1-37), 1,145
+- **State of the repo:** everything is on `main` (PRs 1-38), 1,246
   tests and ruff pass, nothing is in progress on any branch. The merged
   `m2-*` and `m3-*` branches on GitHub can be deleted by Arko.
 
@@ -86,7 +87,7 @@ after the §6.6 criteria are met.
 | M0 | Foundations | Done |
 | M1 | Contracts and the safe core | Done (synthetic data only; see below) |
 | M2 | Exports and matching | Built; run on the sandbox; seen by Arko |
-| M3 | Intake | Pieces 1-5b built and run on the sandbox: 350 emails kept, 348 triaged, 174 invoices read; checks (5c) and filing (6) to build |
+| M3 | Intake | Pieces 1-5c built and run on the sandbox: 350 emails kept, 348 triaged, 174 invoices read and checked; filing (6) to build |
 | M4 | Review spreadsheet, stamps, moves | Most pieces can start now; stamping needs Arko's OK to read his skills |
 | M5 | Reminders and the run loop | Chase list can start; the run loop comes last |
 | M6 | Backtest | Blocked on input 7 |
@@ -292,8 +293,79 @@ triage`, `apagent read`; and, on its own, `apagent posted`.
 | 4 Read | built (PR 35) | 174 questions, all answered by Sonnet, none rejected (below) |
 | 5a Already posted | built (PR 34, command PR 36) | 1 open row is posted in SAP (row 79); 1,429 of 1,505 closed rows found, 62 probable, 14 not found |
 | 5b AWS map | built (PR 32) | 18 accounts: 11 with a PO, 2 with a requisition only, 5 with nothing |
-| 5c Checks | not built | |
+| 5c Checks | built (PR 38) | 174 checked: 84 new, 67 already in the tracker, 3 the same invoice in another PDF, 20 held for a person (below) |
 | 6 Name and file | not built | |
+
+**Piece 5c, the checks: built (November 15, PR 38).** `check.py` (one
+pure function per check), `check_run.py`, `rules/checks.toml`, command
+`apagent checks` (`--list`). It reads only; nothing is written.
+
+- **What comes out, per invoice document** (`CheckedInvoice`): company,
+  supplier ID, the tracker's spelling of the vendor, number, date,
+  currency, signed amount and taxes, the AWS POs when the map gives
+  them, a list of flags, a confidence and a status: **new**, **known**
+  (its number is already in the tracker; no second row), **repeat**
+  (the same invoice in another PDF of this run), **hold** (company,
+  vendor, number, date or amount is missing: it cannot be named).
+- **Flags have three weights.** A *note* says where a value came from
+  and lowers nothing. A *flag* lowers the confidence to medium at most.
+  A *stop* makes it low. Every weight and every word list is in
+  `rules/checks.toml`.
+- **History "as of the email"** (the sandbox default): the tracker and
+  SAP already hold these invoices, so only tracker rows received
+  before the email's date and SAP items posted before it count as
+  history. Otherwise every invoice would be its own duplicate. In
+  production the switch is off (`as_of_email=False`).
+- **Result on the sandbox** (174 documents): confidence high 18,
+  medium 60, low 96 (67 of the low are simply "already in the
+  tracker"). Company agrees with the invoice's own tracker row for 131
+  of 138 that have one; the 7 that differ are all flagged (A-LIGN and
+  CDW Direct billed to the 1279 name but booked in 1391; Computacenter
+  booked in 1280).
+  - Stops: already in the tracker 67 (9 of them also posted in SAP
+    before the email); company cannot be told 19; AWS accounts without
+    a PO in the map 7 (all the AWS invoices that are not repeats);
+    another vendor's name found in the PDF 5 (Checkr / Rippling, SICK /
+    Lumin8, IBM España / AMS x3); billed to a group company that is
+    not ours 4 (IBM España x3, Solarwinds).
+  - Flags: vendor not known 34 (29 printed names have no tracker
+    spelling at all: an alias list is needed, Open questions); vendor
+    in several companies 23; currency not printed and not in the
+    history 16; scans whose number cannot be checked 16; same amount
+    and date under another number 11 (AceApplications' weekly batch,
+    IBM's three of 198,056.01); bank-change wording 5 (all Motion
+    Recruitment); remit-to differs from the vendor's last 4.
+  - The invoice number was found in the PDF text of every text PDF;
+    one total was not (TEAMFlorida 10962, 2,500.00).
+- **Independent review** (one pass, made-up data): no arithmetic fault
+  and no crash. Found and fixed, each with a test: an AWS credit memo
+  printed without a minus got plus amounts per PO; a credit memo with
+  an invoice's number and amount counted as a copy; a bill-to that
+  only starts like one of our names was taken as ours ("Emovis
+  Operations Ireland"); the same invoice under another vendor spelling
+  raised nothing; the "number is in the PDF" test passed by accident
+  on short numbers and on pieces of other numbers; legal-form words
+  were dropped anywhere in a vendor name; free text from the invoice
+  could reach a flag text.
+- **Known limits.**
+  - The as-of date is the date in the email's own timestamp (the
+    sandbox emails carry local time). In production Graph gives UTC:
+    convert to local time first, or an evening email is dated a day
+    late.
+  - "Totals add up" can only compare the taxes with the total: the
+    read answer has no subtotal and no lines.
+  - Remit-to and sender domain have no history but the program's own
+    earlier documents, so the first invoice of each vendor is only a
+    note ("first seen").
+  - A vendor whose printed name has no spelling in the tracker is "not
+    known", even when the tracker has the vendor under a short name
+    (AWS, A.S.N.). Then the company falls back on the bill-to name.
+  - When the tracker's short name is only part of the printed name
+    ("A-LIGN" in "A-LIGN Compliance and Security, Inc.") the vendor is
+    taken with a flag (34 documents): safe, but it keeps those at
+    medium confidence.
+  - The GST test fires wrongly if Tax also holds the GST (an extra
+    flag only). QST without GST is not tested.
 
 **Triage result** (Haiku, rules text `rules/triage.md`; 254 high, 89
 medium, 5 low confidence): invoice 99, other 104, goods receipt 38,
@@ -377,10 +449,8 @@ by the builders with a test for each.
 
 **Known limits, for the next pieces.**
 
-- For the checks (5c): charges per account may be negative or zero
-  and must add up to the total; the page number is not checked against
-  the page count yet; an invoice PDF that is encrypted or damaged is
-  flagged by read, not by triage.
+- An invoice PDF that is encrypted or damaged is flagged by read, not
+  by triage.
 - The read question changes (and is asked again) if the vendor's
   earlier tracker rows are edited later.
 - `collect --keep` reads every `.msg` on every run (about 3 minutes
@@ -879,7 +949,58 @@ Answers from Arko to questions raised during the build, with the date.
       screen and recommended deciding on a GUI after he has used the
       workbook on real data (M4).
 
+25. (Nov 15, 2026) **The checks (piece 5c): Claude's readings, not
+    confirmed** (each is the cautious one; all in `rules/checks.toml`).
+    - **Company.** The vendor's earlier rows decide, not the bill-to
+      name: one company in the history = that company (a bill-to
+      naming another of ours is a flag). A vendor in several companies:
+      the bill-to's company if it is one of them, with a flag. A new
+      vendor: the bill-to's company, with a flag. "Emovis" alone names
+      no company. Only legal-form words may follow one of our names.
+      Not ours: Emovis SAS, Abertis Mobility Services, Emovis
+      Operations Ireland.
+    - **Vendor.** The printed name must match a tracker spelling
+      (exactly, or after dropping "Inc", "LLC" and the like at the end
+      and the spaces), or the tracker name must be part of it. A known
+      vendor's name merely appearing somewhere in the PDF is a stop.
+    - **Sign.** A credit memo is negative whatever is printed; taxes
+      follow. An invoice printed negative is a stop.
+    - **Currency.** Not printed: the vendor's single earlier currency,
+      as a note; no history: left empty with a flag. No company
+      default (USD or CAD) is assumed.
+    - **Dates.** A flag when the invoice is dated more than 7 days
+      after its email or more than 365 days before it.
+    - **Duplicates.** Same vendor and number in the tracker = known.
+      Same vendor, number and amount in another PDF = repeat. Same
+      number with another amount, or as invoice and credit memo = stop.
+      Same amount under another number: a flag on the same date, a
+      note within 7 days.
+    - **GST / QST.** A flag when QST is not about twice the GST (1.95
+      to 2.05) or the GST is above 5.05% of the net.
+    - **Bank wording.** Phrases such as "new bank" or "updated
+      banking" anywhere on the invoice = a flag to call the vendor.
+      The remit-to text itself is never printed or logged.
+
 ## Open questions for Arko
+
+2. **Company for a vendor booked in two companies** (A-LIGN, CDW
+   Direct, CJS, Konica Minolta, Gravitz: 1279 and 1391). A-LIGN
+   SIN104789 is billed to "Emovis Technologies US" and booked in 1391.
+   What decides: the project, the PO's company, the requestor? Today
+   the program takes the bill-to's company and flags it.
+3. **A list of the group's other companies** whose invoices reach ap@
+   but are not ours (so far: Emovis SAS, Abertis Mobility Services,
+   Emovis Operations Ireland). What should happen with them: forward,
+   or only list on For You?
+4. **Vendor aliases.** 29 printed vendor names match no tracker
+   spelling (Amazon Web Services, Inc.; A.S.N. INC.; Microsoft Canada
+   Inc.; SICK Ltd.; Computacenter United States Inc. and others).
+   Claude can propose "printed name = supplier ID" pairs from the
+   backtest rows for Arko to confirm once (the plan's Vendor Master,
+   §8.3 #4).
+5. **AWS map.** All AWS invoices stop because 5 accounts have no PO, 2
+   have only a requisition and 3 (007909108941, 728714999024,
+   862378791933) are not in the *AWS PO Tracker* sheet at all.
 
 1. **Tracker row 79** (1320, CASI-11995, 1,746.61): SAP shows it posted
    October 29 and paid November 10; the tracker says Pending. To

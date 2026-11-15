@@ -425,3 +425,71 @@ def load_triage_rules_text(path: Path | None = None) -> str:
 def load_read_rules_text(path: Path | None = None) -> str:
     """The rules text that goes into every read question (rules/read.md)."""
     return (path or RULES_DIR / "read.md").read_text(encoding="utf-8")
+
+
+# --- the checks (plan §4.1 #4, rules/checks.toml) ----------------------------
+
+
+class BillToRules(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    # company code -> the (lower case, no accents) names that mean that company
+    company: dict[str, tuple[str, ...]]
+    ambiguous: tuple[str, ...] = ()
+    other_group: tuple[str, ...] = ()
+
+
+class VendorRules(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    legal_words: tuple[str, ...]
+
+
+class TotalsRules(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    qst_per_gst_min: ExactDecimal
+    qst_per_gst_max: ExactDecimal
+    gst_max_rate: ExactDecimal
+
+
+class DateRules(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    max_days_after_email: int = Field(ge=0)
+    max_days_before_email: int = Field(ge=0)
+
+
+class DuplicateRules(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    near_days: int = Field(ge=0)
+
+
+class BankRules(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    bank_change_phrases: tuple[str, ...]
+
+
+class AwsRules(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    vendor_names: tuple[str, ...]
+
+
+class CheckRules(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    vendor: VendorRules
+    bill_to: BillToRules
+    totals: TotalsRules
+    dates: DateRules
+    duplicates: DuplicateRules
+    bank: BankRules
+    aws: AwsRules
+
+
+def load_checks(path: Path | None = None) -> CheckRules:
+    with (path or RULES_DIR / "checks.toml").open("rb") as fh:
+        return CheckRules.model_validate(tomllib.load(fh))
