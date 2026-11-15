@@ -55,10 +55,10 @@ def gl(amount, number=PO1, movement_type="102", day=2, **over):
     return GrLine.model_validate(base | over)
 
 
-def run(invoices, lines, conversions=(), fresh=True, gr_lines=()):
+def run(invoices, lines, conversions=(), fresh=True, gr_lines=(), recorded=(), rules=None):
     return match_invoices(
-        invoices, summarize_pos(lines), conversions, COMPANIES, RULES, exports_fresh=fresh,
-        gr_lines=gr_lines,
+        invoices, summarize_pos(lines), conversions, COMPANIES, rules or RULES,
+        exports_fresh=fresh, gr_lines=gr_lines, recorded_credits=recorded,
     )
 
 
@@ -611,18 +611,27 @@ def test_open_gr_uses_the_lower_of_sap_s_two_views():
 
 def test_freshness_must_be_stated():
     with pytest.raises(TypeError):
-        match_invoices([inv()], summarize_pos([po()]), (), COMPANIES, RULES, gr_lines=())
+        match_invoices([inv()], summarize_pos([po()]), (), COMPANIES, RULES, gr_lines=(),
+                       recorded_credits=())
 
 
 def test_goods_receipt_lines_must_be_given():
     with pytest.raises(TypeError):
-        match_invoices([inv()], summarize_pos([po()]), (), COMPANIES, RULES, exports_fresh=True)
+        match_invoices([inv()], summarize_pos([po()]), (), COMPANIES, RULES, exports_fresh=True,
+                       recorded_credits=())
+
+
+def test_recorded_credit_memos_must_be_given():
+    with pytest.raises(TypeError):
+        match_invoices([inv()], summarize_pos([po()]), (), COMPANIES, RULES, exports_fresh=True,
+                       gr_lines=())
 
 
 def test_summary_filed_under_another_po_number_is_refused():
     wrong = {PO1: summarize_pos([po(PO2)])[PO2]}
     with pytest.raises(ValueError):
-        match_invoices([inv()], wrong, (), COMPANIES, RULES, exports_fresh=True, gr_lines=())
+        match_invoices([inv()], wrong, (), COMPANIES, RULES, exports_fresh=True, gr_lines=(),
+                       recorded_credits=())
 
 
 # --- Found on the sandbox data (November 14, 2026) -------------------------------------
@@ -669,6 +678,15 @@ def test_exact_amount_also_wins_when_the_usual_order_gives_nobody_a_yes():
     same = [inv("a", amount="500.00"), inv("b", amount="400.00"), inv("c", amount="300.00")]
     out = run(same, [po(delivered="300.00")])
     assert [out[k].gr for k in "abc"] == ["No", "No", "Yes"]
+
+
+def test_exact_amount_on_one_po_does_not_break_the_next_po():
+    # Found on the sandbox: after the exact-amount rule fired on one PO, the
+    # next PO in the run crashed.
+    same = [inv("a", amount="500.00"), inv("b", amount="400.00"), inv("c", amount="300.00")]
+    other = inv("d", amount="100.00", pr_po=PO2)
+    out = run([*same, other], [po(delivered="300.00"), po(PO2, delivered="100.00")])
+    assert [out[k].gr for k in "abcd"] == ["No", "No", "Yes", "Yes"]
 
 
 def test_exact_amount_is_measured_after_older_invoices_took_theirs():
@@ -827,7 +845,8 @@ def test_the_exact_amount_rule_can_be_switched_off_in_the_rule_file():
     rules = RULES.model_copy(update={"sharing": sharing})
     same = [inv("a", amount="455.00"), inv("b", amount="2765.00"), inv("c", amount="2502.50")]
     lines = summarize_pos([po(delivered="2502.50", to_invoice="9000.00")])
-    out = match_invoices(same, lines, (), COMPANIES, rules, exports_fresh=True, gr_lines=())
+    out = match_invoices(same, lines, (), COMPANIES, rules, exports_fresh=True, gr_lines=(),
+                         recorded_credits=())
     assert [out[k].gr for k in "abc"] == ["Unclear", "Unclear", "Unclear"]
 
 
@@ -1063,8 +1082,7 @@ def test_movement_types_come_from_the_rule_file():
     assert RULES.credit_memo.cancellation_movement_types == ("102",)
     cm = RULES.credit_memo.model_copy(update={"cancellation_movement_types": ("122",)})
     rules = RULES.model_copy(update={"credit_memo": cm})
-    out = match_invoices([credit()], summarize_pos([cpo()]), (), COMPANIES, rules,
-                         exports_fresh=True, gr_lines=[gl("-250.00")])
+    out = run([credit()], [cpo()], gr_lines=[gl("-250.00")], rules=rules)
     assert out["c"].gr == "No"
 
 
@@ -1224,15 +1242,13 @@ def test_the_date_guard_can_be_switched_off_in_the_rule_file():
     rules = RULES.model_copy(update={"credit_memo": cm})
 
     def go(memo, grs):
-        return match_invoices([memo], summarize_pos([cpo()]), (), COMPANIES, rules,
-                              exports_fresh=True, gr_lines=grs)[memo.key]
+        return run([memo], [cpo()], gr_lines=grs, rules=rules)[memo.key]
 
     assert go(credit(invoice_date=date(2026, 11, 10)), [gl("-250.00", day=1)]).gr == "Yes"
     assert go(credit(), [gl("-250.00", day=None)]).gr == "Yes"
     assert go(credit(invoice_date=None), [gl("-250.00")]).gr == "Yes"
     # The currency doubt does not depend on the switch.
-    nocur = match_invoices([credit()], summarize_pos([cpo(currency=None)]), (), COMPANIES,
-                           rules, exports_fresh=True, gr_lines=[gl("-250.00")])["c"]
+    nocur = run([credit()], [cpo(currency=None)], gr_lines=[gl("-250.00")], rules=rules)["c"]
     assert nocur.gr == "Unclear"
 
 

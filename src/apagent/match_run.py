@@ -17,7 +17,7 @@ from pydantic import BaseModel, ConfigDict
 from apagent.exports import ExportSet, summarize_pos
 from apagent.io.tracker import TrackerRow
 from apagent.match_exceptions import exception_question, shortlist
-from apagent.match_rules import MatchResult, match_invoices, parse_pr_po
+from apagent.match_rules import Invoice, MatchResult, gr_amount, match_invoices, parse_pr_po
 from apagent.rules import CompanyRules, MatchingRules
 from apagent.vendors import past_pos, to_invoice
 
@@ -67,6 +67,26 @@ def _verdict(team: str, result: MatchResult) -> Verdict:
     return "differs"
 
 
+def _recorded_credits(rows: Sequence[TrackerRow], companies: CompanyRules) -> list[Invoice]:
+    """Credit memos already recorded in SAP: rows not in the open statuses whose
+    amount to cover is below zero. A row of a company not in the rules is left out
+    (its POs are not in the exports either)."""
+    out = []
+    for row in rows:
+        if (row.status or "").strip().casefold() in OPEN_STATUSES:
+            continue
+        invoice = to_invoice(row)
+        if invoice is None:
+            continue
+        try:
+            company = companies.by_code(invoice.company)
+        except KeyError:
+            continue
+        if gr_amount(company, invoice.amount, invoice.gst, invoice.qst) < 0:
+            out.append(invoice)
+    return out
+
+
 def run_match(
     rows: Sequence[TrackerRow],
     exports: ExportSet,
@@ -89,6 +109,7 @@ def run_match(
     results = match_invoices(
         [inv for _, inv in invoices.values()], pos, exports.conversions, companies, rules,
         exports_fresh=fresh, gr_lines=exports.gr_lines if fresh else (),
+        recorded_credits=_recorded_credits(rows, companies) if fresh else (),
     )
 
     def po_numbers(cell: str | None) -> list[str]:

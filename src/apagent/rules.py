@@ -145,6 +145,9 @@ class CreditMemoRules(BaseModel):
     # A receipt supports a Yes only when it has a posting date not before the
     # credit memo's invoice date (Claude's reading, not confirmed by Arko).
     receipt_not_before_credit_memo: bool
+    # An invoice and its credit memo on one PO may share one goods receipt for
+    # the difference of the two (Arko, Nov 14, 2026; details Claude's reading).
+    net_with_invoice: bool
 
     @model_validator(mode="after")
     def _check(self) -> CreditMemoRules:
