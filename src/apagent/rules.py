@@ -286,6 +286,19 @@ class TriageRules(BaseModel):
     max_attached_pdfs: int = Field(default=6, gt=0)
 
 
+class ReadRules(BaseModel):
+    """What a read question holds (rules/intake.toml, [read])."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    # The email's text in the question is cut after this many characters.
+    email_body_chars: int = Field(default=2000, gt=0)
+    # At most this many earlier tracker rows of the recognised vendor are shown.
+    max_examples: int = Field(default=3, ge=0)
+    # Vendor names shorter than this (after normalising) are not looked for in the PDF.
+    min_vendor_name_chars: int = Field(default=5, gt=0)
+
+
 class IntakeRules(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -293,6 +306,8 @@ class IntakeRules(BaseModel):
     goods_receipt_form: GoodsReceiptFormRules
     # Older rule files without a [triage] section get the defaults above.
     triage: TriageRules = TriageRules()
+    # Likewise for [read].
+    read: ReadRules = ReadRules()
 
 
 def load_intake(path: Path | None = None) -> IntakeRules:
@@ -303,3 +318,8 @@ def load_intake(path: Path | None = None) -> IntakeRules:
 def load_triage_rules_text(path: Path | None = None) -> str:
     """The rules text that goes into every triage question (rules/triage.md)."""
     return (path or RULES_DIR / "triage.md").read_text(encoding="utf-8")
+
+
+def load_read_rules_text(path: Path | None = None) -> str:
+    """The rules text that goes into every read question (rules/read.md)."""
+    return (path or RULES_DIR / "read.md").read_text(encoding="utf-8")

@@ -38,3 +38,13 @@ phrases = ["Goods receipt", "Total amount to be invoiced"]
 [triage]
 first_page_chars = 1500
 max_attached_pdfs = 6
+
+# What a read question holds (apagent read). The email's text is cut after
+# this many characters; at most this many earlier tracker rows of the vendor
+# found in the PDF are shown as examples of how the team words the vendor
+# name and the description; vendor names shorter than this are not looked
+# for in the PDF's text (too many false matches).
+[read]
+email_body_chars = 2000
+max_examples = 3
+min_vendor_name_chars = 5
