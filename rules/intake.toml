@@ -31,3 +31,36 @@ spreadsheet = [".xlsx", ".xlsm", ".xls", ".csv"]
 # ("Data for Invoicing.PDF") is not relied on.
 [goods_receipt_form]
 phrases = ["Goods receipt", "Total amount to be invoiced"]
+
+# What the form reader relies on (labels as the PDF text prints them; case,
+# spacing and "Nº" versus "No" do not matter). Found on all 40 forms.
+receipt_label = "Goods receipt:"
+date_label = "Date:"
+po_label = "Nº Order:"
+supplier_label = "Vendor code:"
+delivery_label = "Invoice delivery address:"
+telephone_label = "Telephone:"
+table_headers = ["PO./Pos.", "Quantity", "Description", "Unit price", "Amount"]
+total_label = "Total amount to be invoiced"
+# Patterns for the printed values (the whole text of the line must match).
+receipt_pattern = "[0-9]{10}"
+po_pattern = "45[0-9]{8}"
+supplier_pattern = "[0-9]{1,10}"
+currency_pattern = "[A-Z]{3}"
+
+# The order of the parts of a date by its separator: 23.10.2026 is day
+# first, 10/23/2026 is month first (checked against the SAP posting dates).
+[goods_receipt_form.date_styles]
+"." = "dmy"
+"/" = "mdy"
+
+# Numbers are printed with exactly two decimals, in one of two styles
+# (US "1,234.56", Quebec "3.482,83"); a form uses one style throughout.
+# Anything else ("1.234", "1,234") could be read two ways and is refused.
+[[goods_receipt_form.number_styles]]
+thousands = ","
+decimal = "."
+
+[[goods_receipt_form.number_styles]]
+thousands = "."
+decimal = ","
