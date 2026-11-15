@@ -562,13 +562,21 @@ Answers from Arko to questions raised during the build, with the date.
     M4), and once as an answer key for the backtest. Nothing reads
     them yet. Found: tracker row 79 (CASI-11995, 1320) is Pending but
     posted October 29 and paid November 10.
+    (Nov 15) Arko re-exported them with the columns Claude asked for
+    (Vendor Items: Reference; GL: Document Type, document-currency
+    amount, Company Code). The invoice number is now a real column,
+    but the tracker join stays at about 96%: the misses are numbers
+    written differently in SAP and the tracker. So the "already
+    posted" check compares normalised numbers plus the amount, treats
+    a hit as a flag for a person, and a miss as no information.
 
 ## Open questions for Arko
 
-1. **Can these columns be added to the new exports?** Vendor Items:
-   Reference (the vendor's invoice number; today it is only inside the
-   Text, which cannot be read on about 18% of invoice rows). GL:
-   Document Type, the amount in document currency, Company Code.
+1. **Two things the vendor subledger shows, for Arko to look at.**
+   Tracker row 79 (1320, CASI-11995, 1,746.61) is Pending but posted
+   October 29 and paid November 10. 1391 vendor 187170, reference
+   vcgemv2025100: two postings of 3,750.00 (documents 5500000007 and
+   5500000008) with no reversal: a duplicate, or two real invoices?
 2. **Credit memos the receipts do not show** (the AWS credit of 69.87:
    no cancellation, no netted receipt, the team has Yes). Today the
    program says No. Is Yes there a judgment call for small amounts, or
