@@ -88,7 +88,7 @@ def run_match(
     pos = summarize_pos(exports.po_lines) if fresh else {}
     results = match_invoices(
         [inv for _, inv in invoices.values()], pos, exports.conversions, companies, rules,
-        exports_fresh=fresh,
+        exports_fresh=fresh, gr_lines=exports.gr_lines if fresh else (),
     )
 
     def po_numbers(cell: str | None) -> list[str]:

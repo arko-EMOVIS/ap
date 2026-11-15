@@ -4,13 +4,14 @@ Made-up data only. These tests define the behaviour; see the decisions in
 docs/STATUS.md (10-12) and rules/matching.toml.
 """
 
+import random
 from datetime import date
 from decimal import Decimal as D
 from itertools import permutations
 
 import pytest
 
-from apagent.exports import PoLine, PrConversion, summarize_pos
+from apagent.exports import GrLine, PoLine, PrConversion, summarize_pos
 from apagent.match_rules import Invoice, PrPoRef, match_invoices, parse_pr_po
 from apagent.rules import load_companies, load_matching
 
@@ -41,9 +42,23 @@ def inv(key="a", amount="1000.00", pr_po=PO1, day=1, **over):
     return Invoice.model_validate(base | over)
 
 
-def run(invoices, lines, conversions=(), fresh=True):
+def gl(amount, number=PO1, movement_type="102", day=2, **over):
+    """One Material Documents line; a 102 of a negative amount is a cancellation receipt.
+
+    Posted in November 2026 like the invoices: by default on the 2nd, after a
+    credit memo of the 1st (a receipt posted before the credit memo is in doubt).
+    """
+    base = {
+        "company": "1391", "po": number, "movement_type": movement_type, "amount": amount,
+        "posting_date": None if day is None else date(2026, 11, day), "currency": "USD",
+    }
+    return GrLine.model_validate(base | over)
+
+
+def run(invoices, lines, conversions=(), fresh=True, gr_lines=()):
     return match_invoices(
-        invoices, summarize_pos(lines), conversions, COMPANIES, RULES, exports_fresh=fresh
+        invoices, summarize_pos(lines), conversions, COMPANIES, RULES, exports_fresh=fresh,
+        gr_lines=gr_lines,
     )
 
 
@@ -161,12 +176,13 @@ def test_unreadable_cell_is_unclear():
     assert "unrecognised_pr_po" in r.problems
 
 
-def test_credit_memo_is_unclear_and_takes_no_gr():
+def test_credit_memo_without_a_cancellation_receipt_is_no_and_takes_no_gr():
+    # Was "credit memo -> Unclear" before the cancellation-receipt rule.
     credit = inv("a", amount="-200.00", day=1)
     later = inv("b", amount="1000.00", day=2)
     out = run([credit, later], [po()])
-    assert out["a"].gr == "Unclear" and "credit_memo" in out["a"].problems
-    assert out["a"].needs_review is True
+    assert out["a"].gr == "No" and "credit_memo" not in out["a"].problems
+    assert out["a"].needs_review is False
     assert out["b"].gr == "Yes"
 
 
@@ -595,13 +611,18 @@ def test_open_gr_uses_the_lower_of_sap_s_two_views():
 
 def test_freshness_must_be_stated():
     with pytest.raises(TypeError):
-        match_invoices([inv()], summarize_pos([po()]), (), COMPANIES, RULES)
+        match_invoices([inv()], summarize_pos([po()]), (), COMPANIES, RULES, gr_lines=())
+
+
+def test_goods_receipt_lines_must_be_given():
+    with pytest.raises(TypeError):
+        match_invoices([inv()], summarize_pos([po()]), (), COMPANIES, RULES, exports_fresh=True)
 
 
 def test_summary_filed_under_another_po_number_is_refused():
     wrong = {PO1: summarize_pos([po(PO2)])[PO2]}
     with pytest.raises(ValueError):
-        match_invoices([inv()], wrong, (), COMPANIES, RULES, exports_fresh=True)
+        match_invoices([inv()], wrong, (), COMPANIES, RULES, exports_fresh=True, gr_lines=())
 
 
 # --- Found on the sandbox data (November 14, 2026) -------------------------------------
@@ -676,7 +697,7 @@ def test_exact_amount_changes_nothing_when_the_usual_order_serves_everyone():
     assert not any(out[k].pos[0].exact_gr_match for k in "ac")
     # A credit memo of the same day takes nothing and is no rival.
     out = run([inv("a", amount="-50.00"), inv("c", amount="300.00")], [po(delivered="300.00")])
-    assert (out["a"].gr, out["c"].gr) == ("Unclear", "Yes")
+    assert (out["a"].gr, out["c"].gr) == ("No", "Yes")  # no cancellation receipt: No
 
 
 def test_exact_amount_does_not_count_across_different_dates():
@@ -806,7 +827,7 @@ def test_the_exact_amount_rule_can_be_switched_off_in_the_rule_file():
     rules = RULES.model_copy(update={"sharing": sharing})
     same = [inv("a", amount="455.00"), inv("b", amount="2765.00"), inv("c", amount="2502.50")]
     lines = summarize_pos([po(delivered="2502.50", to_invoice="9000.00")])
-    out = match_invoices(same, lines, (), COMPANIES, rules, exports_fresh=True)
+    out = match_invoices(same, lines, (), COMPANIES, rules, exports_fresh=True, gr_lines=())
     assert [out[k].gr for k in "abc"] == ["Unclear", "Unclear", "Unclear"]
 
 
@@ -831,7 +852,11 @@ def test_same_date_invoices_with_nothing_open_stay_no():
 
 def test_credit_memo_is_never_flagged_for_a_new_po():
     r = one(inv(amount="-250.00"), [po(delivered="0.00", to_invoice="0.00")])
-    assert (r.gr, r.new_po_needed) == ("Unclear", False)
+    assert (r.gr, r.new_po_needed) == ("No", False)  # no cancellation receipt
+    assert "new_po_needed" not in r.problems
+    r = one(inv(amount="-250.00"), [po(delivered="-250.00", to_invoice="0.00", currency="USD")],
+            gr_lines=[gl("-250.00")])
+    assert (r.gr, r.new_po_needed) == ("Yes", False)
     assert "new_po_needed" not in r.problems
 
 
@@ -883,3 +908,446 @@ def test_a_same_date_rival_that_got_its_full_share_is_no_tie():
     lines = [po(PO1), po(PO2)]
     out = run([inv("a", amount="400.00", pr_po=f"{PO1}/{PO2}"), inv("b", amount="600.00")], lines)
     assert out["b"].gr == "Yes" and "order_unknown" not in out["b"].problems
+
+
+# --- Credit memos need a cancellation goods receipt (Arko, November 14, 2026) -----------
+#
+# A credit memo (amount to cover below zero) is Yes only when a 102 line of a
+# negative amount on its PO fits the credit, and the PO list still shows that
+# much delivered below invoiced. No cancellation receipt is No.
+
+
+def cpo(delivered="9750.00", invoiced="10000.00", **over):
+    """A PO in USD delivered 250.00 below invoiced: a cancellation of 250.00 is still open."""
+    over = {"to_invoice": None, "currency": "USD"} | over
+    return po(delivered=delivered, invoiced=invoiced, **over)
+
+
+def credit(key="c", amount="-250.00", **over):
+    return inv(key, amount=amount, **over)
+
+
+def test_credit_memo_with_no_cancellation_receipt_is_no():
+    r = one(credit(), [cpo()], gr_lines=[gl("500.00", movement_type="101")])
+    assert (r.gr, r.variance, r.needs_review, r.problems) == ("No", None, False, ())
+    assert any("no cancellation goods receipt" in s and "$250.00" in s and PO1 in s
+               for s in r.reasons)
+
+
+def test_credit_memo_whose_cancellation_receipts_do_not_fit_is_no_and_says_how_many():
+    r = one(credit(), [cpo()], gr_lines=[gl("-100.00")])
+    assert (r.gr, r.needs_review, r.problems) == ("No", False, ())
+    assert any("1 cancellation receipt" in s and "$250.00" in s for s in r.reasons)
+    r = one(credit(), [cpo()], gr_lines=[gl("-100.00"), gl("-90.00", day=3), gl("-7.00", day=4)])
+    assert r.gr == "No"
+    assert any("3 cancellation receipts" in s for s in r.reasons)
+
+
+def test_credit_memo_with_a_fitting_cancellation_receipt_that_is_open_is_yes():
+    r = one(credit(), [cpo()], gr_lines=[gl("-250.00", day=2)])
+    assert (r.gr, r.variance, r.needs_review, r.problems, r.new_po_needed) == (
+        "Yes", None, False, (), False
+    )
+    assert any("2026-11-02" in s and "$250.00" in s for s in r.reasons)
+    assert r.pos[0].gr is not None and r.pos[0].gr.gr == "Yes"
+
+
+@pytest.mark.parametrize(("delivered", "invoiced"), [("10000.00", "10000.00"),
+                                                     ("10100.00", "10000.00")])
+def test_fitting_receipt_but_nothing_delivered_below_invoiced_is_unclear(delivered, invoiced):
+    r = one(credit(), [cpo(delivered=delivered, invoiced=invoiced)], gr_lines=[gl("-250.00")])
+    assert (r.gr, r.variance, r.needs_review) == ("Unclear", None, True)
+    assert "credit_memo" in r.problems
+    assert any("$250.00" in s and "2026-11-02" in s and "person" in s for s in r.reasons)
+
+
+def test_open_cancellation_takes_the_higher_of_sap_s_two_views():
+    # Delivered - Invoiced says 250.00 below; to invoice - to deliver says 0.00.
+    line = cpo(to_invoice="100.00", to_deliver="100.00")
+    assert summarize_pos([line])[PO1].open_cancellation == D("0")
+    assert one(credit(), [line], gr_lines=[gl("-250.00")]).gr == "Unclear"
+    line = cpo(to_invoice="0.00", to_deliver="250.00")
+    assert summarize_pos([line])[PO1].open_cancellation == D("250.00")
+    assert one(credit(), [line], gr_lines=[gl("-250.00")]).gr == "Yes"
+
+
+FIVE = ["-300.00", "-200.00", "-150.00", "-100.00", "-67.23"]  # 817.23 in all
+
+
+def test_several_cancellation_lines_of_one_day_fit_together():
+    lines = [cpo(delivered="9182.77")]  # 817.23 below invoiced
+    r = one(credit(amount="-815.98"), lines, gr_lines=[gl(a, day=7) for a in FIVE])
+    assert (r.gr, r.variance, r.needs_review) == ("Yes", None, False)
+    # The same lines over two days are not one cancellation.
+    spread = [gl(a, day=7 if i < 3 else 8) for i, a in enumerate(FIVE)]
+    r = one(credit(amount="-815.98"), lines, gr_lines=spread)
+    assert (r.gr, r.needs_review) == ("No", False)
+    assert any("5 cancellation receipts" in s for s in r.reasons)
+    # A line with no posting date is never part of a group.
+    undated = [gl(a, day=None if i == 0 else 7) for i, a in enumerate(FIVE)]
+    assert one(credit(amount="-815.98"), lines, gr_lines=undated).gr == "No"
+
+
+def test_a_group_outside_the_tolerance_is_no_fit():
+    group = [gl("-500.00", day=7), gl("-350.00", day=7)]  # 850.00 against 815.98
+    r = one(credit(amount="-815.98"), [cpo(delivered="9150.00")], gr_lines=group)
+    assert r.gr == "No"
+
+
+def test_open_cancellation_may_be_short_by_the_tolerance():
+    # 0.5% of 250.00 is 1.25.
+    r = one(credit(), [cpo(delivered="9751.00")], gr_lines=[gl("-250.00")])
+    assert (r.gr, r.variance, r.needs_review) == ("Yes", D("-1.00"), False)
+    assert r.pos[0].gr.within_tolerance is True
+    r = one(credit(), [cpo(delivered="9752.00")], gr_lines=[gl("-250.00")])
+    assert (r.gr, r.variance, r.needs_review) == ("Unclear", None, True)
+    assert "credit_memo" in r.problems
+
+
+def test_tolerance_edges_and_the_cap_on_a_credit_memo():
+    # 1,000.00: 0.5% is 5.00. A group (here of one line) may miss by 5.00, not 5.01.
+    lines = [cpo(delivered="9000.00")]  # 1,000.00 below invoiced
+    r = one(credit(amount="-1000.00"), lines, gr_lines=[gl("-995.00")])
+    assert (r.gr, r.variance) == ("Yes", D("-5.00"))
+    assert one(credit(amount="-1000.00"), lines, gr_lines=[gl("-994.99")]).gr == "No"
+    assert one(credit(amount="-1000.00"), lines, gr_lines=[gl("-1005.00")]).gr == "Yes"
+    assert one(credit(amount="-1000.00"), lines, gr_lines=[gl("-1005.01")]).gr == "No"
+    # An exact receipt, with the open cancellation short by 5.00 and by 5.01.
+    r = one(credit(amount="-1000.00"), [cpo(delivered="9005.00")], gr_lines=[gl("-1000.00")])
+    assert (r.gr, r.variance) == ("Yes", D("-5.00"))
+    r = one(credit(amount="-1000.00"), [cpo(delivered="9005.01")], gr_lines=[gl("-1000.00")])
+    assert r.gr == "Unclear"
+    # 10,000.00: 0.5% would be 50.00, the cap is 25.00.
+    big = [cpo(delivered="0.00", invoiced="10000.00")]
+    r = one(credit(amount="-10000.00"), big, gr_lines=[gl("-9975.00")])
+    assert (r.gr, r.variance) == ("Yes", D("-25.00"))
+    assert one(credit(amount="-10000.00"), big, gr_lines=[gl("-9974.99")]).gr == "No"
+    short = [cpo(delivered="25.01", invoiced="10000.00")]
+    assert one(credit(amount="-10000.00"), short, gr_lines=[gl("-10000.00")]).gr == "Unclear"
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        {"amount": "-250.00", "movement_type": "101"},  # wrong movement type
+        {"amount": "250.00"},  # a 102 of a positive amount
+        {"amount": "-250.00", "number": PO2},  # another PO
+        {"amount": "-250.00", "company": "1279"},  # another company
+        {"amount": "-250.00", "currency": "CAD"},  # another currency
+    ],
+)
+def test_lines_that_are_not_cancellation_receipts_of_this_po_never_fit(line):
+    lines = [cpo(currency="USD"), po(PO2, currency="USD")]
+    r = one(credit(), lines, gr_lines=[gl(**line)])
+    assert (r.gr, r.needs_review) == ("No", False)
+
+
+def test_a_cancellation_line_without_a_currency_or_in_other_capitals_fits():
+    lines = [cpo(currency="USD")]
+    assert one(credit(), lines, gr_lines=[gl("-250.00", currency=None)]).gr == "Yes"
+    assert one(credit(), lines, gr_lines=[gl("-250.00", currency="usd")]).gr == "Yes"
+    # A PO list without a currency: a line without one fits; a line with one
+    # cannot be checked, so a person looks (never Yes, never No).
+    lines = [cpo(currency=None)]
+    assert one(credit(), lines, gr_lines=[gl("-250.00", currency=None)]).gr == "Yes"
+    r = one(credit(), lines, gr_lines=[gl("-250.00")])
+    assert (r.gr, r.needs_review, r.variance) == ("Unclear", True, None)
+    assert "credit_memo" in r.problems and r.pos[0].gr.gr == "Unclear"
+    assert any("no currency" in s for s in r.reasons)
+    # Preferred: a fit without a currency over one with a currency.
+    both = [gl("-250.00", day=5), gl("-250.00", day=3, currency=None)]
+    assert one(credit(), lines, gr_lines=both).gr == "Yes"
+
+
+def test_movement_types_come_from_the_rule_file():
+    assert RULES.credit_memo.cancellation_movement_types == ("102",)
+    cm = RULES.credit_memo.model_copy(update={"cancellation_movement_types": ("122",)})
+    rules = RULES.model_copy(update={"credit_memo": cm})
+    out = match_invoices([credit()], summarize_pos([cpo()]), (), COMPANIES, rules,
+                         exports_fresh=True, gr_lines=[gl("-250.00")])
+    assert out["c"].gr == "No"
+
+
+def test_two_credit_memos_on_one_po_need_a_receipt_each_and_enough_open():
+    memos = [credit("c1", amount="-45.99", day=1), credit("c2", amount="-45.99", day=2)]
+    two = [gl("-45.99", day=3), gl("-45.99", day=4)]
+    out = run(memos, [cpo(delivered="9908.02")], gr_lines=two)  # 91.98 open
+    assert [out[k].gr for k in ("c1", "c2")] == ["Yes", "Yes"]
+    # Only one receipt: it can serve one of them, not knowing which.
+    out = run(memos, [cpo(delivered="9908.02")], gr_lines=two[:1])
+    for k in ("c1", "c2"):
+        assert (out[k].gr, out[k].needs_review) == ("Unclear", True)
+        assert "credit_memo" in out[k].problems
+    assert any("INV-c2" in s for s in out["c1"].reasons)
+    # Two receipts, but the PO list shows only one of them still open.
+    out = run(memos, [cpo(delivered="9954.01")], gr_lines=two)  # 45.99 open
+    assert [out[k].gr for k in ("c1", "c2")] == ["Unclear", "Unclear"]
+    # c1 alone would be covered; inside an Unclear result its PO part says so too.
+    for k in ("c1", "c2"):
+        part = out[k].pos[0].gr
+        assert part is not None and part.gr == "Unclear" and part.variance is None
+
+
+def test_a_credit_memo_with_no_fit_on_a_shared_po_is_still_no():
+    memos = [credit("c1", amount="-45.99", day=1), credit("c2", amount="-80.00", day=2)]
+    out = run(memos, [cpo(delivered="9954.01")], gr_lines=[gl("-45.99")])
+    assert (out["c1"].gr, out["c2"].gr) == ("Yes", "No")
+
+
+def test_a_credit_memo_the_rule_cannot_check_makes_the_others_on_the_po_unclear():
+    memos = [credit("c1"), credit("c2", amount="-100.00", vendor_id="999999")]
+    out = run(memos, [cpo()], gr_lines=[gl("-250.00")])
+    assert (out["c1"].gr, out["c1"].needs_review) == ("Unclear", True)
+    assert "credit_memo" in out["c1"].problems and any("INV-c2" in s for s in out["c1"].reasons)
+    assert out["c2"].gr == "Unclear" and "other_supplier" in out["c2"].problems
+    # A credit memo over several POs counts too.
+    memos = [credit("c1"), credit("c2", amount="-100.00", pr_po=f"{PO1}/{PO2}")]
+    out = run(memos, [cpo(), po(PO2)], gr_lines=[gl("-250.00")])
+    assert out["c1"].gr == "Unclear" and out["c2"].gr == "Unclear"
+
+
+def test_credit_memos_outside_the_rule_behave_as_before():
+    fit = [gl("-250.00"), gl("-250.00", number=PO2)]
+    lines = [cpo(), cpo(number=PO2)]
+    several = one(credit(pr_po=f"{PO1}/{PO2}"), lines, gr_lines=fit)
+    assert several.gr == "Unclear" and "credit_memo" in several.problems
+    zero = one(credit(amount="0.00"), lines, gr_lines=fit)
+    assert (zero.gr, zero.needs_review) == ("Unclear", True) and "credit_memo" in zero.problems
+    for over, problem in (({"vendor_id": "999999"}, "other_supplier"),
+                          ({"pr_po": PO3}, "po_not_in_exports")):
+        r = one(credit(**over), lines, gr_lines=fit)
+        assert (r.gr, r.needs_review) == ("Unclear", True)
+        assert {"credit_memo", problem} <= set(r.problems)
+    r = one(credit(), [cpo(status="Hold")], gr_lines=fit)
+    assert r.gr == "Unclear" and {"credit_memo", "po_not_approved"} <= set(r.problems)
+    stale = one(credit(), lines, gr_lines=fit, fresh=False)
+    assert (stale.gr, stale.problems) == ("Unclear", ("stale_exports",))
+    assert one(credit(pr_po="No"), lines, gr_lines=fit).gr == "No"
+    assert one(credit(pr_po="N/A"), lines, gr_lines=fit).gr == "N/A"
+    unread = one(credit(pr_po=f"{PO1}/TBD"), lines, gr_lines=fit)
+    assert unread.gr == "Unclear" and "credit_memo" in unread.problems
+
+
+def test_1320_credit_memo_is_fitted_without_gst_and_qst():
+    line = cpo(company="1320", currency="CAD", delivered="9000.00")  # 1,000.00 below
+    memo = credit(company="1320", currency="CAD", amount="-1149.75", gst="-50.00",
+                  qst="-99.75")
+    r = one(memo, [line], gr_lines=[gl("-1000.00", company="1320", currency="CAD")])
+    assert (r.gr, r.net_amount) == ("Yes", D("-1000.00"))
+    r = one(memo, [line], gr_lines=[gl("-1149.75", company="1320", currency="CAD")])
+    assert r.gr == "No"
+
+
+@pytest.mark.parametrize("delivered", ["0.00", "400.00", "9750.00", "10000.00", "12000.00"])
+@pytest.mark.parametrize("receipts", [(), ("-250.00",), ("-100.00", "-150.00")])
+@pytest.mark.parametrize("day", [1, 5, 9])
+def test_a_credit_memo_never_changes_a_positive_invoice_on_the_same_po(delivered, receipts, day):
+    lines = [po(delivered=delivered, invoiced="0.00" if delivered == "0.00" else "1000.00")]
+    grs = [gl(a, day=4) for a in receipts]
+    positive = [inv("p", amount="300.00", day=5), inv("q", amount="300.00", day=5)]
+    alone = run(positive, lines, gr_lines=grs)
+    together = run([*positive, credit(day=day)], lines, gr_lines=grs)
+    for k in ("p", "q"):
+        assert together[k] == alone[k], (delivered, receipts, day)
+
+
+def test_input_order_never_changes_a_credit_memo_answer():
+    memos = [credit("c1", amount="-45.99", day=1), credit("c2", amount="-45.99", day=2),
+             credit("c3", amount="-80.00", day=1), inv("p", amount="100.00", day=1)]
+    grs = [gl("-45.99", day=3), gl("-45.99", day=4), gl("-80.00", day=3)]
+    lines = [cpo(delivered="9828.02")]
+    first = run(memos, lines, gr_lines=grs)
+    for order in permutations(memos):
+        assert run(list(order), lines, gr_lines=list(reversed(grs))) == first
+
+
+def test_input_order_never_changes_reasons_that_name_other_credit_memos():
+    # Two credits the rule cannot check block the clean ones; every reason that
+    # lists them must read the same whatever the input order.
+    memos = [credit("c1", amount="-45.99", day=1), credit("c2", amount="-45.99", day=2),
+             credit("b1", amount="-10.00", day=3, vendor_id="999999"),
+             credit("b2", amount="-20.00", day=1, pr_po=f"{PO1}/{PO2}")]
+    grs = [gl("-45.99", day=3), gl("-45.99", day=4)]
+    lines = [cpo(delivered="9908.02"), po(PO2)]
+    first = run(memos, lines, gr_lines=grs)
+    assert first["c1"].gr == "Unclear"
+    assert any("INV-b2, INV-b1" in s for s in first["c1"].reasons)  # oldest first
+    for order in permutations(memos):
+        assert run(list(order), lines, gr_lines=list(reversed(grs))) == first
+    # Without the blockers: two clean credit memos and one receipt; same answer
+    # in every order, the other credit memo named in the reason.
+    clean = memos[:2]
+    first = run(clean, lines, gr_lines=grs[:1])
+    for order in permutations(clean):
+        assert run(list(order), lines, gr_lines=grs[:1]) == first
+
+
+# --- The receipt's date (Claude's reading, not confirmed by Arko) -----------------------
+
+
+def test_a_receipt_posted_before_the_credit_memo_is_unclear_never_yes_or_no():
+    memo = credit(invoice_date=date(2026, 11, 10))
+    r = one(memo, [cpo()], gr_lines=[gl("-250.00", day=1)])
+    assert (r.gr, r.needs_review, r.variance) == ("Unclear", True, None)
+    assert "credit_memo" in r.problems and r.pos[0].gr.gr == "Unclear"
+    assert any("posted 2026-11-01" in s and "2026-11-10" in s and "earlier credit memo" in s
+               for s in r.reasons)
+    # Posted on the credit memo's own date or later: fine.
+    assert one(memo, [cpo()], gr_lines=[gl("-250.00", day=10)]).gr == "Yes"
+    # A group of one day after the credit memo's date is fine too.
+    group = [gl("-150.00", day=12), gl("-100.00", day=12)]
+    assert one(memo, [cpo()], gr_lines=group).gr == "Yes"
+
+
+def test_an_undated_receipt_or_an_undated_credit_memo_is_unclear():
+    r = one(credit(), [cpo()], gr_lines=[gl("-250.00", day=None)])
+    assert (r.gr, r.needs_review) == ("Unclear", True) and "credit_memo" in r.problems
+    assert any("posting date" in s for s in r.reasons)
+    r = one(credit(invoice_date=None), [cpo()], gr_lines=[gl("-250.00", day=5)])
+    assert (r.gr, r.needs_review) == ("Unclear", True)
+    assert any("no invoice date" in s for s in r.reasons)
+
+
+def test_a_fit_that_passes_the_date_guard_is_preferred():
+    memo = credit(invoice_date=date(2026, 11, 10))
+    # The exact line is posted before the credit memo; a line of 249.00 (within
+    # the 1.25 tolerance) after it. The one that passes the guard is taken.
+    grs = [gl("-250.00", day=1), gl("-249.00", day=20)]
+    r = one(memo, [cpo()], gr_lines=grs)
+    assert (r.gr, r.variance) == ("Yes", D("-1.00"))
+    assert any("2026-11-20" in s for s in r.reasons)
+
+
+def test_the_date_guard_can_be_switched_off_in_the_rule_file():
+    assert RULES.credit_memo.receipt_not_before_credit_memo is True
+    cm = RULES.credit_memo.model_copy(update={"receipt_not_before_credit_memo": False})
+    rules = RULES.model_copy(update={"credit_memo": cm})
+
+    def go(memo, grs):
+        return match_invoices([memo], summarize_pos([cpo()]), (), COMPANIES, rules,
+                              exports_fresh=True, gr_lines=grs)[memo.key]
+
+    assert go(credit(invoice_date=date(2026, 11, 10)), [gl("-250.00", day=1)]).gr == "Yes"
+    assert go(credit(), [gl("-250.00", day=None)]).gr == "Yes"
+    assert go(credit(invoice_date=None), [gl("-250.00")]).gr == "Yes"
+    # The currency doubt does not depend on the switch.
+    nocur = match_invoices([credit()], summarize_pos([cpo(currency=None)]), (), COMPANIES,
+                           rules, exports_fresh=True, gr_lines=[gl("-250.00")])["c"]
+    assert nocur.gr == "Unclear"
+
+
+def test_a_doubtful_fit_still_uses_up_its_lines():
+    # Both receipts are posted before c1's date: c1 is in doubt, but still takes
+    # one of them; c2 shares the PO's receipts with it: both Unclear, none Yes.
+    memos = [credit("c1", amount="-45.99", day=10), credit("c2", amount="-45.99", day=1)]
+    out = run(memos, [cpo(delivered="9908.02")],
+              gr_lines=[gl("-45.99", day=5), gl("-45.99", day=4)])
+    assert [out[k].gr for k in ("c1", "c2")] == ["Unclear", "Unclear"]
+    assert any("INV-c1" in s and "in doubt" in s for s in out["c2"].reasons)
+    assert all(out[k].pos[0].gr.gr != "Yes" for k in ("c1", "c2"))
+
+
+# --- More shapes of the several-credit-memo logic ----------------------------------------
+
+
+def test_a_zero_amount_invoice_on_the_po_blocks_a_clean_credit_memo():
+    out = run([credit("c"), inv("z", amount="0.00", day=1)], [cpo()], gr_lines=[gl("-250.00")])
+    assert (out["c"].gr, out["c"].needs_review) == ("Unclear", True)
+    assert any("INV-z" in s for s in out["c"].reasons)
+    assert out["z"].gr == "Unclear"
+
+
+def test_a_negative_part_of_a_split_invoice_blocks_a_clean_credit_memo():
+    split = inv("s", amount="100.00", pr_po=f"{PO1}/{PO2}", day=1,
+                split=((PO1, "-150.00"), (PO2, "250.00")))
+    out = run([credit("c"), split], [cpo(), po(PO2, currency="USD")], gr_lines=[gl("-250.00")])
+    assert out["c"].gr == "Unclear" and any("INV-s" in s for s in out["c"].reasons)
+
+
+def test_backtracking_finds_a_receipt_for_each_credit_memo():
+    # c2 (250.50) fits a line of 250.00 only within its tolerance (0.50 of 1.25).
+    memos = [credit("c1", amount="-250.00", day=1), credit("c2", amount="-250.50", day=2)]
+    grs = [gl("-250.00", day=3), gl("-250.00", day=4)]
+    out = run(memos, [cpo(delivered="9499.50")], gr_lines=grs)  # 500.50 below invoiced
+    assert (out["c1"].gr, out["c1"].variance) == ("Yes", None)
+    assert (out["c2"].gr, out["c2"].variance) == ("Yes", D("-0.50"))
+    # Here c1 (older, served first) would take the exact 250.00 line it prefers,
+    # the only one c2 fits; c1 has to fall back to the 249.00 line.
+    grs = [gl("-250.00", day=4), gl("-249.00", day=3)]
+    out = run(memos, [cpo(delivered="9499.50")], gr_lines=grs)
+    assert (out["c1"].gr, out["c1"].variance) == ("Yes", D("-1.00"))
+    assert (out["c2"].gr, out["c2"].variance) == ("Yes", D("-0.50"))
+    assert any("$249.00" in s for s in out["c1"].reasons)
+    # Only one receipt: it cannot go round.
+    out = run(memos, [cpo(delivered="9499.50")], gr_lines=grs[:1])
+    assert [out[k].gr for k in ("c1", "c2")] == ["Unclear", "Unclear"]
+
+
+def test_the_search_for_receipts_gives_up_and_nobody_gets_a_yes():
+    memos = [credit(f"c{i:02}", amount="-10.00", day=1) for i in range(12)]
+    grs = [gl("-10.00", day=2) for _ in range(11)]
+    out = run(memos, [cpo(delivered="0.00", invoiced="1000.00")], gr_lines=grs)
+    assert all(out[m.key].gr == "Unclear" and out[m.key].needs_review for m in memos)
+
+
+def test_two_identical_lines_count_as_two_receipts():
+    memos = [credit("c1", amount="-45.99", day=1), credit("c2", amount="-45.99", day=1)]
+    grs = [gl("-45.99", day=3), gl("-45.99", day=3)]
+    # On one day the two lines also form a group of 91.98, which fits neither.
+    out = run(memos, [cpo(delivered="9908.02")], gr_lines=grs)
+    assert [out[k].gr for k in ("c1", "c2")] == ["Yes", "Yes"]
+
+
+def test_only_one_of_to_invoice_and_to_deliver_known_uses_delivered_minus_invoiced():
+    for over in ({"to_invoice": "0.00"}, {"to_deliver": "500.00"}):
+        line = cpo(**over)
+        assert summarize_pos([line])[PO1].open_cancellation == D("250.00")
+        assert one(credit(), [line], gr_lines=[gl("-250.00")]).gr == "Yes"
+
+
+def _cents(c: int) -> str:
+    """Whole cents as amount text: -12345 -> "-123.45"."""
+    return f"{'-' if c < 0 else ''}{abs(c) // 100}.{abs(c) % 100:02d}"
+
+
+def test_a_credit_memo_yes_always_has_a_dated_fit_and_enough_below_invoiced():
+    """Sweep over match_invoices: one credit memo per run, made-up receipts and PO
+    figures. Every Yes is checked again in whole cents, independently."""
+    rng = random.Random(1114)
+    yes = 0
+    for _ in range(3000):
+        credit_c = rng.choice([100, 4599, 25000, 81598, 1_000_000, rng.randint(1, 2_000_000)])
+        memo_day = rng.choice([None, 5, 10, 15])
+        receipts = []  # (cents, day or None, movement type)
+        for _ in range(rng.randint(0, 5)):
+            cents = rng.choice([-credit_c, -credit_c + rng.randint(-600, 600),
+                                -rng.randint(1, credit_c + 1), rng.randint(1, 5000)])
+            receipts.append((cents, rng.choice([None, 3, 10, 12, 20]), rng.choice(["102", "101"])))
+        below_c = rng.choice([0, credit_c, credit_c - rng.randint(0, 600), rng.randint(-500, 3000)])
+        invoiced_c = 5_000_000
+        lines = [cpo(delivered=_cents(invoiced_c - below_c), invoiced=_cents(invoiced_c))]
+        grs = [gl(_cents(c), day=d, movement_type=t) for c, d, t in receipts]
+        memo = credit(amount=_cents(-credit_c),
+                      invoice_date=None if memo_day is None else date(2026, 11, memo_day))
+        r = one(memo, lines, gr_lines=grs)
+        assert r.gr in ("Yes", "No", "Unclear")
+        if r.gr != "Yes":
+            continue
+        yes += 1
+
+        def ok(short_c, credit_c=credit_c):
+            return short_c * 1000 <= credit_c * 5 and short_c <= 2500
+
+        cancels = [(c, d) for c, d, t in receipts if t == "102" and c < 0]
+        fits = [(-c, [d]) for c, d in cancels if -c == credit_c]
+        for day in {d for _, d in cancels if d is not None}:
+            total = -sum(c for c, d in cancels if d == day)
+            if ok(abs(total - credit_c)):
+                fits.append((total, [day]))
+        good = [
+            f for f, days in fits
+            if memo_day is not None and all(d is not None and d >= memo_day for d in days)
+            and below_c > 0 and ok(max(credit_c - min(f, below_c), 0))
+        ]
+        assert good, (credit_c, memo_day, receipts, below_c)
+    assert yes > 100

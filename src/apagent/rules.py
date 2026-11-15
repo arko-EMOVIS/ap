@@ -136,6 +136,23 @@ class ShortlistRules(BaseModel):
     max_candidates: int = Field(ge=1, le=50)
 
 
+class CreditMemoRules(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    # Material Documents movement types that count as a cancellation goods
+    # receipt for a credit memo (with an amount below zero).
+    cancellation_movement_types: tuple[str, ...] = Field(default=("102",), min_length=1)
+    # A receipt supports a Yes only when it has a posting date not before the
+    # credit memo's invoice date (Claude's reading, not confirmed by Arko).
+    receipt_not_before_credit_memo: bool
+
+    @model_validator(mode="after")
+    def _check(self) -> CreditMemoRules:
+        if any(not t.strip() for t in self.cancellation_movement_types):
+            raise ValueError("a movement type is empty")
+        return self
+
+
 class MatchingRules(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -144,6 +161,7 @@ class MatchingRules(BaseModel):
     sharing: SharingRules
     po_status: PoStatusRules
     shortlist: ShortlistRules
+    credit_memo: CreditMemoRules
 
 
 def load_naming(path: Path | None = None) -> NamingRules:
