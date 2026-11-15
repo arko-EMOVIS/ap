@@ -7,7 +7,7 @@ comes from a ``MailSource`` and a PDF is read by a function passed in.
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from typing import Literal
 
@@ -241,9 +241,15 @@ def _files(email: CollectedEmail) -> list[str]:
     return sorted(a.sha256 for a in email.attachments)
 
 
-def collect_all(
+def iter_collected(
     source: MailSource, rules: IntakeRules, read_pdf: Callable[[bytes], PdfFacts]
-) -> Collection:
+) -> Iterator[CollectedEmail | Unread]:
+    """One result per source id, in ``list_ids()`` order, one email at a time.
+
+    No sorting and no duplicate marking, so a caller that keeps each email
+    as it goes never holds all the PDFs in memory. (Only the page facts of
+    each distinct PDF are cached, not its bytes.)
+    """
     cache: dict[str, PdfFacts] = {}
 
     def read_once(data: bytes) -> PdfFacts:
@@ -252,18 +258,33 @@ def collect_all(
             cache[sha] = read_pdf(data)
         return cache[sha]
 
-    found: list[CollectedEmail] = []
-    unread: list[Unread] = []
     for source_id in source.list_ids():
         try:
             raw = source.read(source_id)
         except FileBusyError as exc:
-            unread.append(Unread(source_id=source_id, reason="busy", detail=str(exc)))
+            yield Unread(source_id=source_id, reason="busy", detail=str(exc))
             continue
         except MailUnreadableError as exc:
-            unread.append(Unread(source_id=source_id, reason="unreadable", detail=str(exc)))
+            yield Unread(source_id=source_id, reason="unreadable", detail=str(exc))
             continue
-        found.append(collect_email(raw, rules, read_once))
+        try:
+            email = collect_email(raw, rules, read_once)
+        except Exception as exc:  # one odd email must not stop the others
+            yield Unread(source_id=source_id, reason="unreadable", detail=repr(exc))
+            continue
+        yield email
+
+
+def collect_all(
+    source: MailSource, rules: IntakeRules, read_pdf: Callable[[bytes], PdfFacts]
+) -> Collection:
+    found: list[CollectedEmail] = []
+    unread: list[Unread] = []
+    for item in iter_collected(source, rules, read_pdf):
+        if isinstance(item, Unread):
+            unread.append(item)
+        else:
+            found.append(item)
 
     found.sort(key=lambda e: (e.sent or _FAR_FUTURE, e.source_id))
     # The same email saved twice has the same Message-ID AND the same files.
