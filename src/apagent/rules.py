@@ -439,6 +439,12 @@ class BillToRules(BaseModel):
     other_group: tuple[str, ...] = ()
 
 
+class VendorRules(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    legal_words: tuple[str, ...]
+
+
 class TotalsRules(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -475,6 +481,7 @@ class AwsRules(BaseModel):
 class CheckRules(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
+    vendor: VendorRules
     bill_to: BillToRules
     totals: TotalsRules
     dates: DateRules

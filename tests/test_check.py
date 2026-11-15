@@ -11,6 +11,7 @@ from apagent.answers import Confidence, ReadAnswer
 from apagent.check import (
     Flag,
     Prior,
+    account_digits,
     answer_pages,
     check_aws,
     check_bank_wording,
@@ -88,24 +89,79 @@ def row(n: int, **over) -> TrackerRow:
 # --- 1. vendor ---------------------------------------------------------------------------------
 
 
+def vendor(read_id, name, master):
+    return check_vendor(read_id, name, master, RULES.vendor)
+
+
 def test_vendor_from_text_name_both_and_neither():
     master = vendor_master([row(1), row(2, vendor_id="200", vendor_name="Other Corp")])
-    assert check_vendor("100", None, master) == ("100", ())
-    assert check_vendor(None, "ACME parts, ltd.", master) == ("100", ())
-    assert check_vendor("100", "Acme Parts Ltd", master) == ("100", ())
-    assert check_vendor("0100", None, master)[0] == "100"  # leading zeros do not matter
-    supplier, flags = check_vendor(None, "Brand New Co", master)
+    assert vendor(None, "ACME parts ltd", master) == ("100", ())  # exact after normalise
+    assert vendor("100", "Acme Parts Ltd", master) == ("100", ())
+    assert vendor("0100", "Acme Parts", master)[0] == "100"  # leading zeros do not matter
+    supplier, flags = vendor(None, "Brand New Co", master)
     assert supplier is None and codes(flags) == ["vendor_new"]
     assert sev(flags, "vendor_new") == "flag"
+    assert vendor(None, None, master)[0] is None
 
 
 def test_vendor_conflict_and_ambiguous_name():
     master = vendor_master([row(1), row(2, vendor_id="200", vendor_name="Other Corp")])
-    supplier, flags = check_vendor("200", "Acme Parts Ltd", master)
-    assert supplier is None and sev(flags, "vendor_conflict") == "stop"
+    supplier, flags = vendor("200", "Acme Parts Ltd", master)  # name says 100, text says 200
+    assert supplier is None and codes(flags) == ["vendor_conflict"]
+    assert sev(flags, "vendor_conflict") == "stop"
     shared = vendor_master([row(1), row(2, vendor_id="200")])  # one name, two IDs
-    assert check_vendor(None, "Acme Parts Ltd", shared)[0] is None
-    assert check_vendor("200", "Acme Parts Ltd", shared) == ("200", ())  # text hit alone stands
+    assert vendor(None, "Acme Parts Ltd", shared)[0] is None
+    assert vendor("200", "Acme Parts Ltd", shared) == ("200", ())  # text hit, name is close
+
+
+def test_vendor_close_name_candidate():
+    master = vendor_master([row(1, vendor_name="CNP Agro")])
+    supplier, flags = vendor(None, "CNPAgro, Corp.", master)
+    assert supplier == "100" and codes(flags) == ["vendor_close_name"]
+    assert sev(flags, "vendor_close_name") == "note"
+    # the exact hit wins and says nothing extra
+    assert vendor(None, "cnp agro", master) == ("100", ())
+    # the text candidate agrees with the close hit
+    assert vendor("100", "CNPAgro Inc", master)[1][0].code == "vendor_close_name"
+    # accents and legal words go; legal words alone are not a name
+    acc = vendor_master([row(1, vendor_name="Société Québec Limitée")])
+    assert vendor(None, "SOCIETE QUEBEC LTD", acc)[0] == "100"
+    # fewer than 4 characters left: no close hit
+    tiny = vendor_master([row(1, vendor_name="ABC Inc")])
+    assert vendor(None, "A B C Corp", tiny)[0] is None
+    # several IDs share the close form: no hit
+    two = vendor_master([row(1, vendor_name="CNP Agro"),
+                         row(2, vendor_id="200", vendor_name="C N P Agro Ltd")])
+    assert vendor(None, "CNPAGRO", two)[0] is None
+    # close hit and the text candidate point to different vendors: conflict
+    other = vendor_master([row(1, vendor_name="CNP Agro"),
+                           row(2, vendor_id="200", vendor_name="Zeta Works")])
+    supplier, flags = vendor("200", "CNPAgro Corp", other)
+    assert supplier is None and codes(flags) == ["vendor_conflict"]
+
+
+def test_vendor_text_candidate_alone_needs_a_close_printed_name():
+    master = vendor_master([row(1, vendor_name="Acme Parts Ltd"),
+                            row(2, vendor_id="200", vendor_name="Zeta Works")])
+    # close forms equal (two IDs share the close form, so the name alone decides nothing)
+    twins = vendor_master([row(2, vendor_id="200", vendor_name="Zeta Works"),
+                           row(3, vendor_id="300", vendor_name="Zeta Works Ltd")])
+    assert vendor("200", "Zeta Works Inc.", twins) == ("200", ())
+    # one contains the other, the shorter at least 5 characters
+    assert vendor("100", "Acme Parts Ltd - Quebec Division", master) == ("100", ())
+    assert vendor("100", "Acme", master)[0] is None  # "acme" is only 4 characters
+    # a different vendor printed: refused, naming both, as a stop
+    supplier, flags = vendor("200", "Someone Else Inc", master)
+    assert supplier is None and codes(flags) == ["vendor_name_differs"]
+    assert sev(flags, "vendor_name_differs") == "stop"
+    assert "Zeta Works" in flags[0].text and "Someone Else Inc" in flags[0].text
+    # printed name missing: keep the text candidate, flag it
+    supplier, flags = vendor("200", None, master)
+    assert supplier == "200" and codes(flags) == ["vendor_from_text_only"]
+    assert sev(flags, "vendor_from_text_only") == "flag"
+    # a text ID with no as-of rows cannot be compared: kept, flagged
+    supplier, flags = vendor("999", "Whoever Ltd", master)
+    assert supplier == "999" and codes(flags) == ["vendor_from_text_only"]
 
 
 # --- 2. company --------------------------------------------------------------------------------
@@ -630,6 +686,36 @@ def test_aws_unavailable_no_account_unclear():
     assert r.aws.state == "unclear" and "add up" in r.flags[0].text
     r = aws(names=("Amazon Web Services",), account="999999999999")
     assert codes(r.flags) == ["aws_unclear"] and r.flags[0].severity == "stop"
+
+
+def test_aws_account_written_with_its_name():
+    r = aws(names=("Amazon Web Services",), account=f"ctio_dev ({A1})")
+    assert r.flags == () and r.pr_po == "4500000001"
+    r = aws(charges=[(f"dev ({A1})", "60.00"), (f"prod account: {A2}.", "40.00")])
+    assert r.flags == () and r.pr_po == "4500000001 / 4500000002"
+    # a longer digit run is not 12 digits: unchanged, so refused
+    r = aws(names=("Amazon Web Services",), account=f"x ({A1}3)")
+    assert codes(r.flags) == ["aws_unclear"]
+    # two 12-digit runs: unchanged, refused
+    r = aws(names=("Amazon Web Services",), account=f"{A1} and {A2}")
+    assert codes(r.flags) == ["aws_unclear"]
+    # no digits at all: unchanged, refused
+    r = aws(names=("Amazon Web Services",), account="ctio_dev")
+    assert codes(r.flags) == ["aws_unclear"]
+
+
+def test_account_digits():
+    assert account_digits("ctio_dev (738232691632)") == "738232691632"
+    assert account_digits("738232691632") == "738232691632"
+    assert account_digits("1234567890123") == "1234567890123"  # 13 digits
+    assert account_digits("123456789012 / 210987654321") == "123456789012 / 210987654321"
+    assert account_digits("1111-1111-1111") == "1111-1111-1111"  # lookup handles dashes
+
+
+def test_aws_two_texts_for_one_account_are_a_duplicate_not_a_sum():
+    r = aws(charges=[(f"dev ({A1})", "60.00"), (f"{A1}", "40.00")])
+    assert codes(r.flags) == ["aws_unclear"] and r.pr_po is None
+    assert "twice" in r.flags[0].text
 
 
 def test_aws_notes_become_flags():

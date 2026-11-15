@@ -1,6 +1,13 @@
 # Checks on what Claude read from an invoice (plan §4.1 #4). Data, not code,
 # so Arko can change it. Amounts and rates are text so they are exact.
 
+# Vendor names. When the program compares two spellings of a vendor "closely",
+# these legal-form words are dropped and the spaces removed ("CNPAgro, Corp."
+# is "CNP Agro"). At least 4 characters must be left to count.
+[vendor]
+legal_words = ["inc", "llc", "corp", "corporation", "ltd", "limited", "limitee", "co",
+               "company", "pc", "sa", "sau", "dac", "lp", "llp", "plc", "gmbh"]
+
 # Which company is billed. The bill-to name is compared after capitals,
 # punctuation and accents are ignored. A name matches a company when it is
 # exactly one of that company's names or starts with it followed by a space

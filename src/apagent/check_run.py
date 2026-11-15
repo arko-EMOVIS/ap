@@ -109,7 +109,9 @@ def _check_one(
     total = answer.total.value
 
     # 1. vendor
-    supplier_id, found = check_vendor(item.supplier_id, printed_name, hist.master)
+    supplier_id, found = check_vendor(
+        item.supplier_id, printed_name, hist.master, rules.vendor
+    )
     flags += found
     rows = [r for r in hist.rows if supplier_id and r.vendor_id
             and _supplier_key(r.vendor_id) == supplier_id]

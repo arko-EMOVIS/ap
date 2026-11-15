@@ -16,6 +16,7 @@ or anything that looks like bank details.
 
 from __future__ import annotations
 
+import re
 import unicodedata
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -32,7 +33,14 @@ from apagent.io.tracker import AwsMapRead, TrackerRow
 from apagent.money import Money, require_decimal
 from apagent.posted import find_posted
 from apagent.read import name_index, normalise
-from apagent.rules import AwsRules, BankRules, BillToRules, DateRules, TotalsRules
+from apagent.rules import (
+    AwsRules,
+    BankRules,
+    BillToRules,
+    DateRules,
+    TotalsRules,
+    VendorRules,
+)
 from apagent.triage import Carrier
 from apagent.vendor_items import VendorItem
 from apagent.vendors import Vendor, _supplier_key
@@ -150,33 +158,103 @@ def _join_names(names: Sequence[str]) -> str:
 # --- 1. vendor -> supplier ID ------------------------------------------------------------------
 
 
+def close_form(text: str, legal_words: Sequence[str]) -> str:
+    """A name for close comparison: accents and punctuation gone, legal-form words
+    dropped, spaces removed ("CNPAgro, Corp." and "CNP Agro" both give "cnpagro")."""
+    drop = {fold(w) for w in legal_words}
+    return "".join(w for w in fold(text).split() if w not in drop)
+
+
+MIN_CLOSE_CHARS = 4  # a close form shorter than this proves nothing
+MIN_CONTAINED_CHARS = 5  # the shorter name, when one close form contains the other
+
+
+def _names_close(a: str, b: str) -> bool:
+    if not a or not b:
+        return False
+    if a == b:
+        return True
+    short, long = sorted((a, b), key=len)
+    return len(short) >= MIN_CONTAINED_CHARS and short in long
+
+
 def check_vendor(
     read_supplier_id: str | None,
     vendor_name: str | None,
     master: Mapping[str, Vendor],
+    rules: VendorRules,
 ) -> tuple[str | None, tuple[Flag, ...]]:
     """The supplier ID from the PDF's text and/or the printed name.
 
     ``master`` is the vendor master as of the email. A name that fits several
-    supplier IDs counts as no hit.
+    supplier IDs counts as no hit. The name candidate is the exact-name hit (b),
+    else the close-name hit (c). An ID found only in the PDF's text (a) is
+    accepted only when the printed name is close to one of that vendor's names.
     """
     from_text = _supplier_key(read_supplier_id) if read_supplier_id else None
-    from_name = None
+    exact = close = None
     if vendor_name:
         ids = name_index(dict(master), 1).get(normalise(vendor_name), frozenset())
         if len(ids) == 1:
-            from_name = next(iter(ids))
-    if from_text and from_name and from_text != from_name:
+            exact = next(iter(ids))
+        wanted = close_form(vendor_name, rules.legal_words)
+        if len(wanted) >= MIN_CLOSE_CHARS:
+            hits = {
+                sid
+                for sid, v in master.items()
+                for n in v.names
+                if len(close_form(n, rules.legal_words)) >= MIN_CLOSE_CHARS
+                and close_form(n, rules.legal_words) == wanted
+            }
+            if len(hits) == 1:
+                close = next(iter(hits))
+    by_name = exact or close
+    if by_name:
+        if from_text and from_text != by_name:
+            return None, (
+                _stop(
+                    "vendor_conflict",
+                    "The vendor's name in the PDF text and the vendor name Claude read point "
+                    "to two different supplier IDs; a person must decide which vendor it is.",
+                ),
+            )
+        if exact is None:
+            return by_name, (
+                _note(
+                    "vendor_close_name",
+                    "The vendor was recognised by a close spelling of its name "
+                    "(spacing, punctuation or a legal ending differs).",
+                ),
+            )
+        return by_name, ()
+    if from_text:
+        known = master.get(from_text)
+        if not vendor_name:
+            return from_text, (
+                _flag(
+                    "vendor_from_text_only",
+                    "The vendor comes only from its name in the PDF's text; no vendor "
+                    "name was read from the invoice.",
+                ),
+            )
+        if known is None:
+            return from_text, (
+                _flag(
+                    "vendor_from_text_only",
+                    "The vendor comes only from its name in the PDF's text, and it has no "
+                    "earlier invoices to compare the printed name with.",
+                ),
+            )
+        printed = close_form(vendor_name, rules.legal_words)
+        if any(_names_close(printed, close_form(n, rules.legal_words)) for n in known.names):
+            return from_text, ()
         return None, (
             _stop(
-                "vendor_conflict",
-                "The vendor's name in the PDF text and the vendor name Claude read point to "
-                "two different supplier IDs; a person must decide which vendor it is.",
+                "vendor_name_differs",
+                f"The program found {known.names[0]} in the PDF's text, but the invoice "
+                f"names {vendor_name}.",
             ),
         )
-    found = from_text or from_name
-    if found:
-        return found, ()
     return None, (
         _flag(
             "vendor_new",
@@ -858,6 +936,16 @@ class AwsResult:
     flags: tuple[Flag, ...]
 
 
+_TWELVE = re.compile(r"(?<![0-9])[0-9]{12}(?![0-9])")
+
+
+def account_digits(text: str) -> str:
+    """"ctio_dev (738232691632)" -> "738232691632": the one run of exactly 12 digits.
+    Any other text (none, or several such runs) is passed on unchanged."""
+    runs = _TWELVE.findall(text)
+    return runs[0] if len(runs) == 1 else text
+
+
 def check_aws(
     vendor_names: Sequence[str | None],
     charges: Sequence[tuple[str, Decimal]],
@@ -882,9 +970,11 @@ def check_aws(
             (_stop("aws_unclear", "The AWS invoice has no total, so it cannot be split."),),
         )
     if charges:
-        split = split_invoice(list(charges), total, aws_map)
+        # Two texts that give the same 12 digits stay two charges for the same
+        # account: split_invoice reports that as a duplicate (unclear), never sums them.
+        split = split_invoice([(account_digits(a), m) for a, m in charges], total, aws_map)
     elif account_number:
-        split = single_account(account_number, total, aws_map)
+        split = single_account(account_digits(account_number), total, aws_map)
     else:
         return AwsResult(
             True, None, None,
@@ -944,6 +1034,6 @@ __all__ = [
     "Severity", "Status", "Totals", "check_aws", "check_bank_wording", "check_company",
     "check_confidence", "check_currency", "check_dates", "check_document_duplicates",
     "check_pdf_text", "check_posted", "check_remit_to", "check_sender", "check_status",
-    "check_totals", "check_tracker_duplicates", "check_vendor", "fold",
+    "check_totals", "check_tracker_duplicates", "check_vendor", "close_form", "fold",
     "lowest_read_confidence", "answer_pages",
 ]

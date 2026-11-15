@@ -429,6 +429,43 @@ def _posted(config_path: Path, show_all: bool) -> int:
     return 0
 
 
+def _print_stops(items) -> None:
+    """The stops grouped by flag code. A tracker duplicate is one line per tracker row
+    (with the number of documents), not one per document."""
+    import re
+    from collections import defaultdict
+
+    by_code: dict[str, list] = defaultdict(list)
+    for i in items:
+        for f in i.flags:
+            if f.severity == "stop":
+                by_code[f.code].append((i, f))
+    print(f"\nStops: {sum(len(v) for v in by_code.values())}")
+    for code, found in sorted(by_code.items(), key=lambda kv: (-len(kv[1]), kv[0])):
+        print(f"\n{code} ({len(found)})")
+        if code == "duplicate_tracker":
+            rows: dict[int | None, list] = defaultdict(list)
+            status: dict[int | None, str] = {}
+            for i, f in found:
+                m = re.search(r"row (\d+) \(status: ([^)]*)\)", f.text)
+                key = i.tracker_row if i.tracker_row is not None else (
+                    int(m.group(1)) if m else None)
+                rows[key].append(i)
+                if m and int(m.group(1)) == key:
+                    status[key] = m.group(2)
+            for key, docs in sorted(rows.items(), key=lambda kv: (kv[0] is None, kv[0] or 0)):
+                first = docs[0]
+                n = len({d.sha256 for d in docs})
+                print(f"  row {key} ({status.get(key, '?')}): "
+                      f"{(first.vendor_name or '(no vendor)')[:30]} "
+                      f"{first.invoice_number or '(no number)'}, "
+                      f"{n} document{'s' if n != 1 else ''}")
+            continue
+        for i, f in found:
+            print(f"  {i.sha256[:12]}  {(i.vendor_name or '(no vendor)')[:30]}  "
+                  f"{i.invoice_number or '(no number)'}  {f.text}")
+
+
 def _checks(config_path: Path, show_list: bool) -> int:
     """Check what Claude read from each invoice document. Writes nothing itself.
 
@@ -509,11 +546,7 @@ def _checks(config_path: Path, show_list: bool) -> int:
     for (severity, code), n in sorted(codes.items(), key=lambda kv: (order[kv[0][0]],
                                                                     -kv[1], kv[0][1])):
         print(f"  {severity:5s} {code}: {n}")
-    stops = [(i, f) for i in items for f in i.flags if f.severity == "stop"]
-    print(f"\nStops: {len(stops)}")
-    for i, f in stops:
-        print(f"  {i.sha256[:12]}  {(i.vendor_name or '(no vendor)')[:30]}  "
-              f"{i.invoice_number or '(no number)'}  {f.text}")
+    _print_stops(items)
 
     if show_list:
         print("\nOne line per document (status, company, vendor, number, date, amount, "

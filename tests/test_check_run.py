@@ -224,6 +224,35 @@ def test_checked_invoice_refuses_float_amounts():
     assert CheckedInvoice.model_validate(data).amount == D("100.00")
 
 
+def test_a_wrong_vendor_from_the_text_is_stopped():
+    a = SHA["a"]
+    ans = inv(vendor_name=rd("Someone Else Inc"))
+    (c,) = run([read_item(a, "r1", 10, ans)], [record("r1", 10, a)], HISTORY,
+               pages={a: (TEXT.replace("100.00", "100.00"),)}).items
+    # the PDF's text names Acme (read-item supplier) but the invoice is Someone Else's
+    item_ = read_item(a, "r1", 10, ans).model_copy(update={"supplier_id": "100"})
+    (c,) = run([item_], [record("r1", 10, a)], HISTORY, pages={a: (TEXT,)}).items
+    assert c.supplier_id is None and "vendor_name_differs" in codes(c.flags)
+    assert c.confidence is Confidence.LOW
+
+
+def test_stops_are_grouped_by_code_and_tracker_duplicates_by_row(capsys):
+    from apagent.__main__ import _print_stops
+
+    docs = [SHA["a"], SHA["b"], SHA["c"]]
+    items = [read_item(d, f"r{n}", 10 + n, inv()) for n, d in enumerate(docs)]
+    recs = [record(f"r{n}", 10 + n, d) for n, d in enumerate(docs)]
+    known = row(110, date_received=date(2026, 3, 1), invoice_number="INV-2001",
+                invoice_date=date(2026, 3, 1), status="Ready")
+    rep = run(items, recs, HISTORY + [known])
+    _print_stops(rep.items)
+    out = capsys.readouterr().out
+    assert "Stops: 3" in out
+    assert "duplicate_tracker (3)" in out
+    assert "  row 110 (Ready): Acme Parts Ltd INV-2001, 3 documents" in out
+    assert out.count("row 110") == 1
+
+
 # --- the command -----------------------------------------------------------------
 
 
