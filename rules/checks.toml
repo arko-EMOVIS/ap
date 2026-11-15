@@ -1,0 +1,55 @@
+# Checks on what Claude read from an invoice (plan §4.1 #4). Data, not code,
+# so Arko can change it. Amounts and rates are text so they are exact.
+
+# Which company is billed. The bill-to name is compared after capitals,
+# punctuation and accents are ignored. A name matches a company when it is
+# exactly one of that company's names or starts with it followed by a space
+# ("Emovis US Inc" matches "emovis us"); the longest match wins.
+#   ambiguous    names that fit more than one company: never decide on these
+#   other_group  Emovis group companies that are not ours: the invoice is
+#                billed to the wrong company
+[bill_to]
+ambiguous = ["emovis"]
+other_group = ["emovis sas", "abertis mobility services"]
+
+[bill_to.company]
+"1391" = ["emovis us"]
+"1279" = ["emovis technologies us"]
+"1320" = ["emovis technologies quebec", "technologie emovis quebec", "technologies emovis quebec"]
+"1280" = ["emovis operations"]
+
+# Totals and taxes.
+#   qst_per_gst_min / max  Quebec's QST is about twice the GST; when both are
+#                          on an invoice, QST divided by GST must lie between these
+#   gst_max_rate           GST is never more than this share of the net amount
+#                          (5% plus a little room for rounding)
+[totals]
+qst_per_gst_min = "1.95"
+qst_per_gst_max = "2.05"
+gst_max_rate = "0.0505"
+
+# Dates, in days from the day the email was sent.
+#   max_days_after_email   an invoice dated later than this after the email is odd
+#   max_days_before_email  an invoice dated earlier than this before the email is old
+[dates]
+max_days_after_email = 7
+max_days_before_email = 365
+
+# Duplicates: the same amount on another invoice number counts as close when
+# the invoice dates are at most this many days apart.
+[duplicates]
+near_days = 7
+
+# Wording that may mean the vendor changed its bank details. Found in the PDF,
+# the remit-to or the notes (capitals and punctuation ignored): the clerk must
+# phone the vendor before paying.
+[bank]
+bank_change_phrases = [
+  "updated banking", "updated bank", "new bank", "new banking", "change of bank",
+  "bank details have changed", "banking information has changed", "new remit",
+]
+
+# Vendors whose invoices are AWS invoices (matched inside the vendor name,
+# capitals and punctuation ignored): the PO comes from the AWS account map.
+[aws]
+vendor_names = ["amazon web services"]

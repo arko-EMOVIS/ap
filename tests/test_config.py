@@ -64,6 +64,37 @@ def test_live_mode_is_refused(tmp_path):
         )
 
 
+def test_check_rules_load_with_exact_decimals():
+    from decimal import Decimal
+
+    from apagent.rules import load_checks
+
+    rules = load_checks()
+    assert rules.totals.qst_per_gst_min == Decimal("1.95")
+    assert rules.totals.gst_max_rate == Decimal("0.0505")
+    assert rules.dates.max_days_after_email == 7 and rules.duplicates.near_days == 7
+    assert rules.bill_to.company["1391"] == ("emovis us",)
+    assert rules.bill_to.ambiguous == ("emovis",)
+    assert "emovis sas" in rules.bill_to.other_group
+    assert "new bank" in rules.bank.bank_change_phrases
+    assert rules.aws.vendor_names == ("amazon web services",)
+    assert set(rules.bill_to.company) == {c.code for c in load_companies().company}
+
+
+def test_check_rules_refuse_floats_and_unknown_keys(tmp_path):
+    from apagent.rules import load_checks
+
+    text = (REPO_ROOT / "rules" / "checks.toml").read_text(encoding="utf-8")
+    bad = tmp_path / "bad.toml"
+    bad.write_text(text.replace('gst_max_rate = "0.0505"', "gst_max_rate = 0.0505"),
+                   encoding="utf-8")
+    with pytest.raises(ValueError):
+        load_checks(bad)
+    bad.write_text(text + "\n[extra]\nx = 1\n", encoding="utf-8")
+    with pytest.raises(ValueError):
+        load_checks(bad)
+
+
 def test_company_rules():
     rules = load_companies()
     assert [c.code for c in rules.company] == ["1279", "1280", "1320", "1391"]
