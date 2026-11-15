@@ -216,6 +216,77 @@ def _collect(config_path: Path, show_list: bool, keep: bool = False) -> int:
     return 0
 
 
+def _triage(config_path: Path, show_list: bool) -> int:
+    """Write a question file for each kept email that has none, and read the answers."""
+    from collections import Counter
+
+    from apagent.io.files import LocalFileStore
+    from apagent.io.pdf import read_pdf
+    from apagent.ledger import Ledger
+    from apagent.questions import QuestionDesk
+    from apagent.rules import load_intake, load_triage_rules_text
+    from apagent.triage import distinct_documents, documents_to_read, invoice_flags, run_triage
+
+    cfg = load_config(config_path)
+    store = LocalFileStore(cfg.agent_state_dir)
+    ledger = Ledger(store)
+    desk = QuestionDesk(store, ledger)
+    report = run_triage(
+        store, ledger, desk, read_pdf, load_intake(), load_triage_rules_text()
+    )
+    state = cfg.agent_state_dir.name
+    out = report.items
+    answered = report.with_outcome("answered")
+    waiting = report.needs_answer
+    rejected = report.with_outcome("rejected")
+    unavailable = report.with_outcome("unavailable")
+
+    print(f"Emails kept: {len(out)}")
+    not_mail = len(report.with_outcome("not_mail"))
+    print(f"  not mail (settled by the program, no question): {not_mail}")
+    print(f"  answered: {len(answered)}")
+    for label, counter in (
+        ("type", Counter(i.answer.email_type.value for i in answered if i.answer)),
+        ("confidence", Counter(i.answer.confidence.value for i in answered if i.answer)),
+    ):
+        for name, n in sorted(counter.items()):
+            print(f"    by {label} {name}: {n}")
+    print(f"  waiting for an answer: {len(waiting)} "
+          f"({len(report.with_outcome('asked'))} questions written now)")
+    if waiting:
+        print(f"    question files are in {state}/questions, answers go in {state}/answers")
+    for i in waiting:
+        print(f"    {i.question_id}  {i.question_file}")
+    print(f"  rejected answers: {len(rejected)}")
+    for i in rejected:
+        print(f"    {i.question_id}: {'; '.join(i.problems)[:300]}")
+        print(f"      write a corrected answer as {i.retry_file}")
+    print(f"  unavailable: {len(unavailable)}")
+    for i in unavailable:
+        print(f"    {i.record_id[:60]}: {i.reason}")
+
+    to_read = documents_to_read(report, report.records)
+    docs = distinct_documents(report, report.records)
+    print(f"\nInvoice attachments to read: {len(to_read)} "
+          f"({len(docs)} distinct documents)")
+    flags = invoice_flags(report, report.records)
+    print(f"Flags, a person must look: {len(flags)}")
+    for f in flags:
+        print(f"    {f.record_id[:60]}: '{f.label[:60]}' {f.reason}")
+
+    if show_list:
+        print("\nOne line per email (sent, type, confidence, invoices, subject):")
+        for i in out:
+            sent = i.sent[:10] if i.sent else "no date  "
+            if i.answer:
+                kind = f"{i.answer.email_type.value:19s} {i.answer.confidence.value:6s} "
+                kind += f"invoices {len(i.answer.invoice_attachments)}"
+            else:
+                kind = f"{i.outcome:19s}"
+            print(f"  {sent}  {kind}  {i.subject[:60]}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="apagent", description="AP Agent (Local Phase, Stage A)")
     parser.add_argument("--version", action="version", version=__version__)
@@ -242,9 +313,17 @@ def main(argv: list[str] | None = None) -> int:
         help="WRITES into _agent: keep each distinct PDF and a record of each email there "
         "(never overwrites; a rerun adds only what is new; the inbox is only read)",
     )
+    triage = sub.add_parser(
+        "triage",
+        help="WRITES question files into _agent for each kept email that has none (never "
+        "overwrites) and reads the answer files; nothing else is written",
+    )
+    triage.add_argument("--list", action="store_true", help="also list one line per email")
     args = parser.parse_args(argv)
     if args.command == "collect":
         return _collect(args.config, args.list, args.keep)
+    if args.command == "triage":
+        return _triage(args.config, args.list)
     if args.command == "check":
         return _check(args.config)
     if args.command == "match":
