@@ -142,6 +142,19 @@ def test_a_recorded_credit_memo_takes_the_receipt_from_an_open_one():
     assert any("recorded credit memo INV-4" in s for s in result.reasons)
 
 
+def test_recorded_rows_of_another_company_or_with_a_blank_or_other_status_count():
+    line = GrLine(company="1391", po=PO1, movement_type="102", amount=D("-250.00"),
+                  posting_date=date(2026, 11, 28), currency="USD")
+    lines = [po(delivered="9750.00", invoiced="10000.00")]
+    for over in ({"company": "1280", "status": "Paid"}, {"status": ""}, {"status": None},
+                 {"status": "Cancelled"}):
+        rows = [row(3, "No", amount="-250.00"), row(4, "Yes", amount="-250.00", **over)]
+        _, by_row = run(rows, lines, gr_lines=[line])
+        result = by_row[3].result
+        assert result.gr == "No", over
+        assert any("recorded credit memo INV-4" in s for s in result.reasons), over
+
+
 def test_requisition_that_became_a_po_is_matched():
     conv = [PrConversion(company="1391", pr="2000000001", po=PO1, status="Approved")]
     _, by_row = run([row(3, "No", pr_po="PR 2000000001")], [po()], conversions=conv)

@@ -163,6 +163,69 @@ Purchasing*. The column names the loader uses are in `rules/exports.toml`.
   the POs that requisitions became are in the PO list; the rest are
   missing from it (saved filter, as §2.3 says).
 
+## GL and vendor subledger exports (November 14, 2026)
+
+Profiled read-only by a subagent. Eight files in `Automation\SAP Exports`,
+one sheet `Data` each: `<company> GL 11-14-2026.xlsx` and `Vendor Items`
+per company. The export loader picks files by words in the name and
+ignores them; `apagent match` is unchanged. No code reads them yet.
+
+- **Window:** the last 12 months only (posting dates 2025-11-14 to
+  2026-11-13), not the whole ledger. Rows: GL 19,984 / 10,432 / 4,108 /
+  25,620 (1279 / 1280 / 1320 / 1391); Vendor Items 1,243 / 978 / 383 /
+  2,125.
+- **GL columns (20):** G/L Account, Short Text, Clearing Document,
+  Document Number, Posting Date, Amount in Local Currency, Text,
+  Reference, Profit Center, Cost Center, WBS Element, Trading Partner
+  No., Document Header Text, Assignment, Posting Period, Fiscal Year,
+  Entry Date, Time of Entry, User Name, and an empty Cleared/Open
+  symbol. **Missing:** company, document type, document-currency
+  amount, vendor, Material Document number, clearing date.
+- **Vendor Items columns (17):** Company Code, Supplier, Vendor
+  Description, Posting Date, Document Number, Document Type, Document
+  Date, Text, Amount in Doc. Curr., Document Currency, Amount in Local
+  Currency, Local Currency, Clearing Date, Clearing Document, Payment
+  Date (the due date on invoices), Entry Date, User Name. **Missing:**
+  the vendor's invoice number (Reference) and the PO. The invoice
+  number is only inside Text ("<vendor> Inv. <number>, <amount>") and
+  cannot be parsed on about 18% of invoice rows. Types: RE invoice, KZ
+  payment, FF / FM manual invoice, PN expense, AB clearing. Invoices
+  are negative, credit memos positive.
+- **Account 40810010** (GR/IR clearing, 5,651 rows, 99% cleared; 57
+  open, the oldest of 2026-08-05). By document number: 5000… goods
+  receipt (negative; a cancellation is positive, often with reference
+  "CANCEL GR"), 5500… invoice (positive; a credit memo negative), 6000…
+  clearing document, 1000… manual journal.
+- **Assignment:** 15 digits = PO (10) + line (5, `00010` = Pos. 1) on
+  94% of 1279 and 1391 rows, 90% of 1320, but only 2% of 1280 (free
+  text there). 99% of the parsed POs are in the PO list.
+- **Goods receipt to invoice:** the two share a clearing document.
+  Same assignment + same clearing document + equal amount finds a
+  receipt for 87% of invoice rows, exactly one for 72%. 35% of clearing
+  documents hold several receipts and invoices of one PO line. The
+  invoice row's Reference is the vendor's invoice number (always
+  filled); on 61% the same number is also typed on the receipt.
+- **To Material Documents:** no shared key; PO + Pos. + posting date +
+  amount matches 81% of GL receipt rows.
+- **Open GR, GL against PO list:** of 33 POs open in the GL, 31 agree
+  with Delivered − Invoiced to the cent. Of 124 POs the PO list shows
+  as not zero, only 31 agree: about half have receipts older than the
+  window, and some the GL shows fully cleared (not explained: PO
+  4500950649, 12,960.00 open in the PO list, cleared in the GL). The
+  GL is in local currency only, so 1320's USD POs cannot be compared.
+- **Vendor Items against the tracker** (company + vendor ID + invoice
+  number from Text): 96% of the Paid rows are found, 99% of those with
+  the same amount. One open row is already posted and paid (row 79,
+  CASI-11995). No unreversed duplicate invoice.
+- **Examples.** The rent credit (PO 4500937585): the invoice of
+  24,405.25 was posted as 13,363.64 on line 1 (against the receipt of
+  13,363.64) and 11,041.61 on line 2, where the credit memo reverses
+  it. The telecom credit of 706.72 clears with its cancellation receipt
+  in one large clearing document. The AWS credit of 69.87 is still open
+  on 40810010 with that PO line's receipt and invoice part.
+- **Offsetting accounts of receipts,** by count: 60434000, 60435000,
+  61328000, 61520000, 62110000.
+
 ## AP Reminder Emails workbook (November 14, 2026)
 
 Profiled read-only by a subagent (sheet layout and the macro's source;

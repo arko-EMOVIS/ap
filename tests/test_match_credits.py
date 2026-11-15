@@ -320,6 +320,96 @@ def test_input_order_never_changes_a_netted_answer():
         assert run(list(order), lines) == first
 
 
+# --- Review fixes: where netting would be too sure (all keep the switch-off calls) -------
+
+
+def same_calls(out, off):
+    """Every GR call, variance and PO part as with the switch off."""
+    for k in off:
+        assert (out[k].gr, out[k].variance, out[k].pos, out[k].problems) == (
+            off[k].gr, off[k].variance, off[k].pos, off[k].problems), k
+
+
+def flagged(result, *words):
+    return result.needs_review and any(
+        all(w in s for w in words) and "person" in s for s in result.reasons)
+
+
+def test_an_invoice_part_with_older_invoice_first_is_not_netted():
+    invoices = [inv("old", "250.00", day=1), inv("i", "1000.00", day=5),
+                inv("c", "-250.00", day=5)]
+    lines = [po(delivered="1000.00")]
+    out, off = run(invoices, lines), run(invoices, lines, rules=OFF)
+    same_calls(out, off)
+    assert (out["old"].gr, out["i"].gr, out["c"].gr) == ("Yes", "Partial", "No")
+    assert "older_invoice_first" in out["i"].problems
+    assert flagged(out["c"], "INV-i") and flagged(out["i"], "INV-c")
+    assert out["old"] == off["old"]
+
+
+@pytest.mark.parametrize("blocker", [{"vendor_id": "999999"}, {"pr_po": f"{PO1}/{PO2}"}])
+def test_a_credit_the_cancellation_rule_cannot_check_blocks_netting_on_the_po(blocker):
+    invoices = [inv("i", "1000.00", day=1), inv("c", "-250.00", day=2),
+                inv("b", "-250.00", day=3, **blocker)]
+    lines = [po(delivered="750.00"), po(PO2)]
+    out, off = run(invoices, lines), run(invoices, lines, rules=OFF)
+    same_calls(out, off)
+    assert out["i"].gr == "Partial" and out["c"].gr == "No"
+    assert flagged(out["c"], "INV-b") and flagged(out["i"], "INV-b")
+
+
+def test_a_credit_memo_whose_receipt_went_to_a_recorded_one_is_not_netted():
+    invoices = [inv("i", "1000.00", day=1), inv("c", "-250.00", day=2)]
+    lines = [po(delivered="750.00")]
+    args = {"gr_lines": [gl("-250.00", day=3)], "recorded": [inv("r", "-250.00")]}
+    out, off = run(invoices, lines, **args), run(invoices, lines, rules=OFF, **args)
+    same_calls(out, off)
+    assert out["c"].gr == "No"
+    assert any("belongs to the recorded credit memo INV-r" in s for s in out["c"].reasons)
+    assert flagged(out["c"], "INV-i") and flagged(out["i"], "INV-c")
+
+
+def test_a_leftover_is_not_a_receipt_for_the_pair():
+    invoices = [inv("i", "1000.00", day=1), inv("c", "-997.00", day=2)]
+    lines = [po(delivered="3.00")]
+    out, off = run(invoices, lines), run(invoices, lines, rules=OFF)
+    same_calls(out, off)
+    assert out["i"].gr == "No"
+    assert flagged(out["c"], "INV-i") and flagged(out["i"], "INV-c")
+
+
+def test_netted_check_refuses_a_leftover_of_the_invoice():
+    # 3.00 open is no more than the 5.00 tolerance of the 1,000.00 invoice.
+    assert netted_check(D("1000.00"), D("997.00"), D("3.00"), TOL) is None
+    assert netted_check(D("1000.00"), D("995.00"), D("5.00"), TOL) is None
+    assert netted_check(D("1000.00"), D("994.99"), D("5.01"), TOL) is not None
+    # The cap: a 20,000.00 invoice's tolerance is 25.00, not 100.00.
+    assert netted_check(D("20000.00"), D("19974.00"), D("26.00"), TOL) is not None
+    assert netted_check(D("20000.00"), D("19975.00"), D("25.00"), TOL) is None
+
+
+def test_another_invoice_that_explains_the_receipt_as_well_stops_netting():
+    invoices = [inv("i", "1000.00", day=1), inv("c", "-250.00", day=2),
+                inv("j", "750.00", day=2)]
+    lines = [po(delivered="750.00")]
+    out, off = run(invoices, lines), run(invoices, lines, rules=OFF)
+    same_calls(out, off)
+    assert flagged(out["i"], "INV-j") and flagged(out["c"], "INV-j")
+    assert flagged(out["j"], "INV-i", "INV-c")
+
+
+def test_order_independence_with_a_blocked_pair_and_a_netted_one():
+    invoices = [inv("i", "1000.00", day=1), inv("c", "-250.00", day=2),
+                inv("j", "750.00", day=2),
+                inv("k", "20000.00", pr_po=PO2, day=1), inv("d", "-8500.00", pr_po=PO2, day=2)]
+    lines = [po(delivered="750.00"), po(PO2, delivered="11500.00")]
+    first = run(invoices, lines)
+    assert (first["k"].gr, first["d"].gr) == ("Yes", "Yes")
+    assert first["i"].gr == "Partial" and first["c"].gr == "No"
+    for order in permutations(invoices):
+        assert run(list(order), lines) == first
+
+
 # --- netted_check: the only place that says Yes for a pair -------------------------------
 
 
@@ -371,29 +461,49 @@ def _within(short_c: int, net_c: int) -> bool:
 def test_netting_sweep_in_whole_cents():
     rng = random.Random(14112026)
     netted = 0
-    for _ in range(2500):
-        invoices, amounts, credits = [], {}, {}
-        for n in range(rng.randint(1, 2)):
-            c = rng.choice([rng.randint(100, 3_000_000), 2_000_000, 100_000])
-            amounts[f"i{n}"] = c
+    blocked = {"older": 0, "leftover": 0, "rival": 0}
+    for _ in range(3000):
+        shape = rng.choice(["free", "free", "rival", "leftover", "older"])
+        x = rng.randint(10_000, 3_000_000)
+        jiggle = rng.choice([0, 0, rng.randint(-3000, 3000)])
+        if shape == "free":
+            amounts = [rng.choice([x, 2_000_000, 100_000]) for _ in range(rng.randint(1, 2))]
+            credits_c = [rng.choice([rng.randint(100, 2_000_000), 850_000])
+                         for _ in range(rng.randint(0, 2))]
+            delivered = rng.choice([amounts[0] - (credits_c or [0])[0] + jiggle,
+                                    rng.randint(0, 3_000_000), amounts[0], 0])
+        elif shape == "rival":  # a later invoice is for the receipt as well
+            delivered = rng.randint(100, x - 1)
+            amounts = [x, delivered + rng.choice([0, 1, -1, 3000])]
+            credits_c = [x - delivered + jiggle]
+        elif shape == "leftover":  # the receipt is a few cents for the pair
+            delivered = rng.randint(1, 3000)
+            amounts = [x]
+            credits_c = [x - delivered + rng.choice([0, 1, -1])]
+        else:  # an older invoice took part; the receipt alone covers the younger
+            small = rng.randint(100, x // 2)
+            delivered = x + rng.choice([0, small])
+            amounts = [small, x]
+            credits_c = [x - (delivered - small) + jiggle]
+        invoices, amounts_d, credits = [], {}, {}
+        for n, c in enumerate(amounts):
+            amounts_d[f"i{n}"] = c
             invoices.append(inv(f"i{n}", _cents(c), day=1 + 2 * n))
-        for n in range(rng.randint(0, 2)):
-            c = rng.choice([rng.randint(100, 2_000_000), 850_000])
-            credits[f"c{n}"] = c
-            invoices.append(inv(f"c{n}", _cents(-c), day=2 + 2 * n))
-        first = amounts["i0"]
-        delivered = rng.choice([
-            first - next(iter(credits.values()), 0) + rng.randint(-3000, 3000),
-            rng.randint(0, 3_000_000), first, 0,
-        ])
+        for n, c in enumerate(credits_c):
+            if c > 0:
+                credits[f"c{n}"] = c
+                invoices.append(inv(f"c{n}", _cents(-c), day=2 + 2 * n))
+        amounts = amounts_d
         lines = [po(delivered=_cents(max(delivered, 0)))]
         on, off = run(invoices, lines), run(invoices, lines, rules=OFF)
         alone = run([i for i in invoices if i.key in amounts], lines, rules=OFF)
         # (a) with the switch off, credit memos without receipts change no invoice.
         for k in amounts:
             assert off[k] == alone[k]
-        # The pairs, worked out independently from the switch-off run.
-        edges = set()
+        # The pairs, worked out independently from the switch-off run, in cents.
+        open_c = max(delivered, 0)
+        raw, clean = set(), set()  # would-pair edges; and those no rule blocks
+        explainers = set()  # invoices that explain a receipt as well (rule 5)
         for k, amount_c in amounts.items():
             part = off[k].pos[0]
             if part.gr is None or part.gr.gr not in ("Partial", "No"):
@@ -401,25 +511,41 @@ def test_netting_sweep_in_whole_cents():
             if "order_unknown" in part.problems:
                 continue
             left_c = int((max(part.open_gr, D(0)) - part.taken_by_older) * 100)
+            if left_c <= 0:
+                continue
+            older_first = "older_invoice_first" in part.problems  # rule 1
+            leftover = left_c * 1000 <= amount_c * 5 and left_c <= 2500  # rule 4
+            rivals = [j for j, a in amounts.items() if j != k and (
+                _within(abs(a - left_c), a) or _within(abs(a - open_c), a))]  # rule 5
             for ck, credit_c in credits.items():
                 net_c = amount_c - credit_c
-                if off[ck].gr == "No" and left_c > 0 and net_c > 0 and _within(
-                        abs(left_c - net_c), net_c):
-                    edges.add((k, ck))
-        deg_i = {k: sum(1 for i, _ in edges if i == k) for k in amounts}
-        deg_c = {k: sum(1 for _, c in edges if c == k) for k in credits}
+                if off[ck].gr == "No" and net_c > 0 and _within(abs(left_c - net_c), net_c):
+                    raw.add((k, ck))
+                    if not (older_first or leftover or rivals):
+                        clean.add((k, ck))
+                    explainers.update(rivals)
+                    blocked["older"] += older_first
+                    blocked["leftover"] += leftover
+                    blocked["rival"] += bool(rivals)
+        deg_i = {k: sum(1 for i, _ in clean if i == k) for k in amounts}
+        deg_c = {k: sum(1 for _, c in clean if c == k) for k in credits}
+        pairs = {e for e in clean if deg_i[e[0]] == 1 and deg_c[e[1]] == 1}
+        in_pair = {k for e in pairs for k in e}
         for k in [*amounts, *credits]:
-            deg = deg_i.get(k, deg_c.get(k, 0))
-            pairs = [e for e in edges if k in e]
-            if deg == 0:
-                assert on[k] == off[k]  # (c) untouched
-            elif deg == 1 and deg_i.get(pairs[0][0]) == 1 and deg_c.get(pairs[0][1]) == 1:
+            if k in in_pair:
                 assert on[k].gr == "Yes", (k, amounts, credits, delivered)  # (b)
+                assert on[k].pos[0].gr.gr == "Yes"
                 netted += 1
+                continue
+            # (c) outside a netted pair: as with the switch off, but for added
+            # reasons and the review flag.
+            same = on[k].model_copy(update={"reasons": off[k].reasons,
+                                            "needs_review": off[k].needs_review})
+            assert same == off[k], (k, amounts, credits, delivered)
+            assert on[k].reasons[:len(off[k].reasons)] == off[k].reasons
+            if any(k in e for e in raw) or k in explainers:
+                assert on[k].needs_review, (k, amounts, credits, delivered)
             else:
-                assert on[k].gr == off[k].gr and on[k].needs_review
-                assert on[k].pos == off[k].pos
-        for k in [*amounts, *credits]:
-            if on[k].gr == "Yes" and off[k].gr != "Yes":
-                assert any(k in e for e in edges)
+                assert on[k] == off[k]
     assert netted > 100
+    assert all(n > 50 for n in blocked.values()), blocked
