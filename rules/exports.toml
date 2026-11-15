@@ -49,6 +49,27 @@ status = "Status of document"
 plant = "Plant"
 company = "Company Code"
 
+# Optional: one file per company ("1391 Vendor Items ...xlsx"). Only for the
+# "already posted" check; not part of the freshness test. Document types:
+# RE invoice, FF and FM manual invoice, PN expense; the others (KZ, DZ payment,
+# AB clearing, DM) are not vendor invoices. In SAP an invoice is below zero and
+# a credit memo above zero.
+[vendor_items]
+words = "Vendor Items"
+invoice_document_types = ["RE", "FF", "FM", "PN"]
+[vendor_items.columns]
+company = "Company Code"
+supplier_id = "Supplier"
+document_number = "Document Number"
+document_type = "Document Type"
+reference = "Reference"
+text = "Text"
+document_date = "Document Date"
+posting_date = "Posting Date"
+clearing_date = "Clearing Date"
+amount = "Amount in Doc. Curr."
+currency = "Document Currency"
+
 [minor_purchasing]
 words = "Minor Purchasing"
 sheet = "SAPUI5 Export"

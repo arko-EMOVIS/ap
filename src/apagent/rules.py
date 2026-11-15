@@ -208,9 +208,41 @@ class ExportFile(BaseModel):
         return self
 
 
+VENDOR_ITEM_FIELDS = frozenset(
+    "company supplier_id document_number document_type reference text document_date "
+    "posting_date clearing_date amount currency".split()
+)
+
+
+class VendorItemsFile(BaseModel):
+    """The Vendor Items export: optional, one file per company, not part of the
+    "exports are fresh" test (Decisions 22)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    words: str = Field(min_length=1)  # the file name contains these, any capitals
+    sheet: str | None = None  # None = the first sheet
+    columns: dict[str, str]  # field -> column header
+    # Document types that are vendor invoices or credit memos (the rest are
+    # payments, clearings and so on). In SAP an invoice is below zero and a
+    # credit memo above zero.
+    invoice_document_types: tuple[str, ...] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _check(self) -> VendorItemsFile:
+        if set(self.columns) != VENDOR_ITEM_FIELDS:
+            diff = sorted(set(self.columns) ^ VENDOR_ITEM_FIELDS)
+            raise ValueError(f"vendor_items: columns missing or unknown: {diff}")
+        if any(not t.strip() for t in self.invoice_document_types):
+            raise ValueError("a document type is empty")
+        return self
+
+
 class ExportRules(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
+    # Optional kind, deliberately not in ``kinds``: see VendorItemsFile.
+    vendor_items: VendorItemsFile | None = None
     po_list: ExportFile
     material_documents: ExportFile
     requisitions: ExportFile
