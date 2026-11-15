@@ -20,12 +20,10 @@ in `DATA_PROFILE.md`.
      (Decisions 20, 21). Nothing else is open in M2.
   1. M3 intake (November 15): pieces 1 to 5b are built, reviewed and on
      `main`, and run on the sandbox inbox through triage (see "M3: where
-     it stands" below). **Next, each in a fresh session:**
-     a. Answer the 174 read questions that are waiting in
-        `_agent\questions` (Sonnet subagents, about 8 documents each;
-        `apagent read` then checks the answers). How: "Answering
-        question files" below.
-     b. Piece 5c, the checks (§4.1 #4), then piece 6, name and file.
+     it stands" below), and the invoices are read. **Next, each in a
+     fresh session:** piece 5c, the checks (§4.1 #4), then piece 6,
+     name and file. The read answers are in `_agent\answers`; a rerun
+     of `apagent read` asks nothing again.
   2. M4 pieces that need no new input (review spreadsheet, vendor folder
      directory, moves, sweep); fill GL and Cost Center / WBS from the PO.
      Stamping can start too: Arko said OK to reading his two "apply
@@ -36,7 +34,7 @@ in `DATA_PROFILE.md`.
      plus what the requestor has to do (Decisions 18).
 - **How to work from here:** `CLAUDE.md`, "Keep usage down": one piece
   per session, one review pass per piece, builders on Sonnet.
-- **State of the repo:** everything is on `main` (PRs 1-36), 1,145
+- **State of the repo:** everything is on `main` (PRs 1-37), 1,145
   tests and ruff pass, nothing is in progress on any branch. The merged
   `m2-*` and `m3-*` branches on GitHub can be deleted by Arko.
 
@@ -88,7 +86,7 @@ after the §6.6 criteria are met.
 | M0 | Foundations | Done |
 | M1 | Contracts and the safe core | Done (synthetic data only; see below) |
 | M2 | Exports and matching | Built; run on the sandbox; seen by Arko |
-| M3 | Intake | Pieces 1-5b built and run on the sandbox through triage; read questions written; checks (5c) and filing (6) to build |
+| M3 | Intake | Pieces 1-5b built and run on the sandbox: 350 emails kept, 348 triaged, 174 invoices read; checks (5c) and filing (6) to build |
 | M4 | Review spreadsheet, stamps, moves | Most pieces can start now; stamping needs Arko's OK to read his skills |
 | M5 | Reminders and the run loop | Chase list can start; the run loop comes last |
 | M6 | Backtest | Blocked on input 7 |
@@ -291,7 +289,7 @@ triage`, `apagent read`; and, on its own, `apagent posted`.
 | 2a Keep | built (PR 31) | 350 email records and 345 PDFs in `_agent`; 1 email was saved twice; nothing blocked |
 | 2b Goods-receipt form | built (PR 33) | 40 of 40 forms read; all agree with Material Documents on PO, date and amount |
 | 3 Triage | built (PR 31) | 348 questions, all answered by Haiku, none rejected (below) |
-| 4 Read | built (PR 35) | 174 questions written, **not answered yet** |
+| 4 Read | built (PR 35) | 174 questions, all answered by Sonnet, none rejected (below) |
 | 5a Already posted | built (PR 34, command PR 36) | 1 open row is posted in SAP (row 79); 1,429 of 1,505 closed rows found, 62 probable, 14 not found |
 | 5b AWS map | built (PR 32) | 18 accounts: 11 with a PO, 2 with a requisition only, 5 with nothing |
 | 5c Checks | not built | |
@@ -303,6 +301,26 @@ reminder 38, statement 19, AP's own mail 17, portal link 16, remittance
 15, credit memo 2; 2 not mail. 182 invoice attachments, 174 different
 PDFs. One flag: a photo of a breakfast receipt named as an invoice.
 Not yet compared with the tracker (that is the backtest, M6).
+
+**Read result** (Sonnet, rules text `rules/read.md`): 2 credit memos,
+the rest invoices; on vendor, number, date, total and currency 142
+documents have high confidence throughout, 31 have a medium, none a
+low. A first look against the tracker by a scratch script, not the
+scorecard (173 answers): **157 have a tracker row with the same
+invoice number, amount and invoice date**; 3 the same number and
+amount with another date; 2 the same number with another amount; 11
+have no row under that number (an invoice for a group company abroad,
+invoices of November 9 and 10 not entered yet, a PDF that holds
+several invoices, and others to look at in the backtest).
+Seen by the readers, for the checks to catch: the same AWS invoice in
+two different PDFs; one PDF with two invoices and one that is a
+summary of 14; an invoice billed to a group company that is not one of
+our four; "updated banking info" printed on a recruiter's invoices
+(remit-to check); a receipt number used as the invoice number.
+When a reminder or chase mail is the first email that carries a PDF,
+the invoice's own tracker row can be among the vendor examples (it was
+received before that email): harmless in production, but the backtest
+must not count those as read unaided.
 
 **What changed against the contracts above.**
 
