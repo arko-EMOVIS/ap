@@ -251,7 +251,9 @@ one PDF in six has pages without text.
   same amount in document currency = a flag on For You with the SAP
   document number, posting date and clearing date. Same number with
   another amount, or a probable number match with the same amount = a
-  weaker flag. No match = nothing is said.
+  weaker flag. No match = nothing is said. SAP's Reference is cut at
+  16 characters, so the number in the Text column is compared too,
+  and a cut-off Reference is only a probable match (Decisions 24).
 - **PDFs without text:** Claude reads the page image when it answers
   the read question (no OCR step in the program). The check "the
   invoice number appears in the PDF text" cannot run on such a page:
@@ -709,9 +711,9 @@ Answers from Arko to questions raised during the build, with the date.
     written differently in SAP and the tracker. So the "already
     posted" check compares normalised numbers plus the amount, treats
     a hit as a flag for a person, and a miss as no information.
-23. (Nov 15, 2026) **M3 intake: Claude's readings, not confirmed**
-    (each is the cautious one; questions 3 to 6 below ask about the
-    ones that change what Arko sees).
+23. (Nov 15, 2026) **M3 intake: Claude's readings** (each is the
+    cautious one). Arko confirmed the first, third and sixth, and the
+    reminder case, in Decisions 24; the rest are not confirmed.
     - The AP team's own outgoing mails are not read for invoices.
     - Whichever email brings a PDF first (the vendor's, a forward, a
       reminder, a goods receipt), the invoice in it is new unless it is
@@ -730,40 +732,45 @@ Answers from Arko to questions raised during the build, with the date.
       characters. Vendor bank details and one-time codes found in
       emails are never copied into logs, notes or git.
 
+24. (Nov 15, 2026) **Arko's answers to the M3 questions.**
+    - **The team's own chase mails are not read for invoices.**
+      Confirmed. It is possible that one carries an invoice AP has not
+      seen, "but that's on us": the procedure will be that anything the
+      team receives on its own is emailed to ap@.
+    - **A vendor's reminder** for an invoice already in the tracker
+      gives no new row and one line on For You (who is chasing, which
+      invoice, how many reminders, its status and GR). Not in the
+      tracker: a new invoice with the note "arrived as a reminder".
+      Confirmed.
+    - **Supporting files:** only the invoice PDF is filed. Confirmed.
+    - **AWS:** one tracker row per invoice, the POs of its accounts in
+      PR/PO, the amounts per account in Agent Notes, the GR checked
+      per PO, Unclear when an account has no PO in the *AWS PO Tracker*
+      sheet. Confirmed.
+    - **Credit memos the receipts do not show** (the AWS credit of
+      69.87): a special case. The team asked for one goods receipt for
+      several invoices and had the credit memo factored into its
+      amount. Where there is doubt the program says Unclear or No; it
+      stays as built (No). No rule for small credits.
+    - **The two 3,750.00 postings of 1391 vendor 187170** (Verity
+      Consulting Group) are not a duplicate. They are invoices
+      VCG-EMV-2025-1008 (October 31, 2025) and VCG-EMV-2025-1009
+      (November 7, 2025), both paid on January 20, 2026. SAP's
+      Reference field holds 16 characters, so both read
+      "VCG-EMV-2025-100". **For the "already posted" check (piece
+      5a):** a Reference of 16 characters may be the cut-off start of
+      a longer number, so the invoice number in the Text column is
+      compared too, and a cut-off match is only ever a probable one.
+    - **Tracker row 79** (1320, CASI-11995, 1,746.61, Pending in the
+      tracker, posted October 29 and paid November 10 in SAP): Arko
+      thinks he forgot to update the tracker; he checks it.
+    - **No GUI for now** (as in Decisions 18): Arko asked how he will
+      use the program; Claude explained that *AP Review.xlsx* is the
+      screen and recommended deciding on a GUI after he has used the
+      workbook on real data (M4).
+
 ## Open questions for Arko
 
-1. **Two things the vendor subledger shows, for Arko to look at.**
-   Tracker row 79 (1320, CASI-11995, 1,746.61) is Pending but posted
-   October 29 and paid November 10. 1391 vendor 187170, reference
-   vcgemv2025100: two postings of 3,750.00 (documents 5500000007 and
-   5500000008) with no reversal: a duplicate, or two real invoices?
-2. **Credit memos the receipts do not show** (the AWS credit of 69.87:
-   no cancellation, no netted receipt, the team has Yes). Today the
-   program says No. Is Yes there a judgment call for small amounts, or
-   is there a rule the program should follow?
-3. **The team's own chase mails** (17 in the month, such as "Invoices
-   Awaiting GR" with 30 invoices of one vendor attached). Today's
-   reading: the program does not read them for invoices, because
-   every invoice in them was received before. The alternative: read
-   all of them and let the duplicate check drop the known ones (30
-   more PDFs read for that one email). Claude would not read them. Is
-   it right that such a mail never carries an invoice AP has not seen?
-4. **A vendor's reminder with the invoice attached** (one vendor sent
-   7 reminders in the month, each with the same PDF). Claude would:
-   read the PDF once; if the invoice is in the tracker, add no row and
-   put one line on For You ("vendor is chasing invoice X, 7 reminders,
-   status Pending, GR No"); if it is not in the tracker, treat it as a
-   new invoice with the note "arrived as a reminder". Or should
-   reminders for known invoices stay out of For You?
-5. **Supporting files** (example: one email with an invoice, a
-   timesheet and four hotel and meal receipts as six PDFs). Claude
-   would file only the invoice PDF under the house name and list the
-   others in Agent Notes. What does the team do today: file only the
-   invoice, or combine them into one PDF?
-6. **AWS.** The payer invoice lists the charges per account, and the
-   *AWS PO Tracker* sheet gives each account's PO. Example with
-   made-up amounts: total 10,000.00 = account A 6,000.00 (PO in the
-   sheet), account B 3,500.00 (PO in the sheet), account C 500.00 (no
-   PO in the sheet). Claude would write both POs into PR/PO with their
-   amounts in Agent Notes, check the GR per PO, and mark the row
-   Unclear because of account C. Or one tracker row per account?
+1. **Tracker row 79** (1320, CASI-11995, 1,746.61): SAP shows it posted
+   October 29 and paid November 10; the tracker says Pending. To
+   update in the tracker if SAP is right.
