@@ -224,6 +224,38 @@ def test_checked_invoice_refuses_float_amounts():
     assert CheckedInvoice.model_validate(data).amount == D("100.00")
 
 
+def test_aws_credit_memo_through_the_run_has_negative_per_po_amounts():
+    a = SHA["a"]
+    ans = answer(
+        document_type="credit_memo", vendor_name=rd("Amazon Web Services"),
+        invoice_number=rd("AWS-9"), total=rd("100.00"), account_number=rd(A1),
+    )
+    (c,) = run([read_item(a, "r1", 10, ans)], [record("r1", 10, a)], HISTORY,
+               pages={a: ("Amazon Web Services AWS-9 100.00",)}, aws_map=MAP).items
+    assert c.amount == D("-100.00") and c.pr_po == "4500000001"
+    assert [p.amount for p in c.aws.per_po] == [D("-100.00")]
+
+
+def test_invoice_and_credit_memo_with_one_number_are_not_a_repeat_and_other_vendor_flagged():
+    a, b, c = SHA["a"], SHA["b"], SHA["c"]
+    credit = answer(document_type="credit_memo", invoice_number=rd("INV-2001"),
+                    total=rd("100.00"))
+    third = inv(vendor_name=rd("Quite Another Supplier"))
+    pages = {a: (TEXT,), b: ("Acme Parts Ltd Credit INV-2001 100.00",),
+             c: ("Quite Another Supplier INV-2001 100.00",)}
+    rep = run(
+        [read_item(a, "r1", 10, inv()), read_item(b, "r2", 11, credit),
+         read_item(c, "r3", 12, third)],
+        [record("r1", 10, a), record("r2", 11, b), record("r3", 12, c)], HISTORY, pages=pages)
+    first, second, third_c = rep.items
+    assert second.status == "new" and "same_number_other_type" in codes(second.flags)
+    assert second.confidence is Confidence.LOW
+    assert "same_number_other_vendor" in codes(third_c.flags)
+    assert third_c.status != "repeat"
+    other = next(f for f in third_c.flags if f.code == "same_number_other_vendor")
+    assert "Acme Parts Ltd" in other.text and a[:12] in other.text
+
+
 def test_a_wrong_vendor_from_the_text_is_stopped():
     a = SHA["a"]
     ans = inv(vendor_name=rd("Someone Else Inc"))

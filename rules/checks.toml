@@ -10,20 +10,21 @@ legal_words = ["inc", "llc", "corp", "corporation", "ltd", "limited", "limitee",
 
 # Which company is billed. The bill-to name is compared after capitals,
 # punctuation and accents are ignored. A name matches a company when it is
-# exactly one of that company's names or starts with it followed by a space
-# ("Emovis US Inc" matches "emovis us"); the longest match wins.
+# exactly one of that company's names or the name followed only by legal-form
+# words from [vendor] legal_words ("Emovis US Inc" matches "emovis us"; "Emovis
+# US Holdings" does not); the longest match wins. other_group is looked at first.
 #   ambiguous    names that fit more than one company: never decide on these
 #   other_group  Emovis group companies that are not ours: the invoice is
 #                billed to the wrong company
 [bill_to]
 ambiguous = ["emovis"]
-other_group = ["emovis sas", "abertis mobility services"]
+other_group = ["emovis sas", "abertis mobility services", "emovis operations ireland"]
 
 [bill_to.company]
 "1391" = ["emovis us"]
 "1279" = ["emovis technologies us"]
 "1320" = ["emovis technologies quebec", "technologie emovis quebec", "technologies emovis quebec"]
-"1280" = ["emovis operations"]
+"1280" = ["emovis operations na", "emovis operations north america", "emovis operations puerto rico"]
 
 # Totals and taxes.
 #   qst_per_gst_min / max  Quebec's QST is about twice the GST; when both are

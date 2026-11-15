@@ -124,6 +124,7 @@ def _check_one(
         answer.billed_entity.value,
         {r.company for r in rows if r.company},
         rules.bill_to,
+        rules.vendor.legal_words,
     )
     flags += found
 
@@ -155,11 +156,13 @@ def _check_one(
     # 7. duplicates
     vendor_key = supplier_id or (normalise(printed_name) if printed_name else None) or None
     found, tracker_row = check_tracker_duplicates(
-        supplier_id, number, totals.amount, inv_date, rows, rules.duplicates.near_days
+        supplier_id, number, totals.amount, inv_date, hist.rows,
+        rules.duplicates.near_days,
     )
     flags += found
     found, repeat_root = check_document_duplicates(
-        vendor_key, number, totals.amount, inv_date, priors, rules.duplicates.near_days
+        vendor_key, number, totals.amount, inv_date, priors, rules.duplicates.near_days,
+        answer.document_type,
     )
     flags += found
     flags += check_posted(company, supplier_id, number, totals.amount, currency, hist.items)
@@ -191,6 +194,7 @@ def _check_one(
         total,
         rules.aws,
         aws_map,
+        answer.document_type,
     )
     flags += aws.flags
 
@@ -249,6 +253,8 @@ def _check_one(
         remit_to=remit_to,
         sender_domains=_domains(carriers, records),
         repeat_of=repeat_root,
+        document_type=answer.document_type,
+        printed_vendor=printed_name,
     )
     return checked, prior
 

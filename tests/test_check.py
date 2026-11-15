@@ -28,6 +28,7 @@ from apagent.check import (
     check_totals,
     check_tracker_duplicates,
     check_vendor,
+    close_form,
     fold,
     lowest_read_confidence,
 )
@@ -140,6 +141,21 @@ def test_vendor_close_name_candidate():
     assert supplier is None and codes(flags) == ["vendor_conflict"]
 
 
+def test_close_form_drops_legal_words_only_from_the_end():
+    words = RULES.vendor.legal_words
+    assert close_form("CNPAgro, Corp.", words) == "cnpagro"
+    assert close_form("Acme Parts Co Ltd", words) == "acmeparts"  # repeatedly, at the end
+    assert close_form("Co Parts Ltd", words) == "coparts"  # the leading "Co" stays
+    assert close_form("Inc Works", words) == "incworks"
+    assert close_form("Société Québec Limitée", words) == "societequebec"
+    assert close_form("Ltd Inc", words) == ""
+
+
+def test_close_name_does_not_match_when_a_legal_word_is_inside():
+    master = vendor_master([row(1, vendor_name="Parts Works")])
+    assert vendor(None, "Parts Co Works", master)[0] is None  # not "partsworks"
+
+
 def test_vendor_text_candidate_alone_needs_a_close_printed_name():
     master = vendor_master([row(1, vendor_name="Acme Parts Ltd"),
                             row(2, vendor_id="200", vendor_name="Zeta Works")])
@@ -148,7 +164,11 @@ def test_vendor_text_candidate_alone_needs_a_close_printed_name():
                            row(3, vendor_id="300", vendor_name="Zeta Works Ltd")])
     assert vendor("200", "Zeta Works Inc.", twins) == ("200", ())
     # one contains the other, the shorter at least 5 characters
-    assert vendor("100", "Acme Parts Ltd - Quebec Division", master) == ("100", ())
+    supplier, flags = vendor("100", "Acme Parts Ltd - " + "Q" * 70, master)
+    assert supplier == "100" and codes(flags) == ["vendor_name_partly"]
+    assert sev(flags, "vendor_name_partly") == "flag"
+    assert "Acme Parts Ltd" in flags[0].text and "Q" * 43 in flags[0].text
+    assert "Q" * 44 not in flags[0].text  # the printed name is cut to 60 characters
     assert vendor("100", "Acme", master)[0] is None  # "acme" is only 4 characters
     # a different vendor printed: refused, naming both, as a stop
     supplier, flags = vendor("200", "Someone Else Inc", master)
@@ -168,7 +188,7 @@ def test_vendor_text_candidate_alone_needs_a_close_printed_name():
 
 
 def company(bill_to, history=()):
-    return check_company(bill_to, set(history), RULES.bill_to)
+    return check_company(bill_to, set(history), RULES.bill_to, RULES.vendor.legal_words)
 
 
 @pytest.mark.parametrize(
@@ -179,7 +199,9 @@ def company(bill_to, history=()):
         ("Emovis Technologies US, LLC", "1279"),
         ("Émovis Technologies Québec Inc", "1320"),
         ("Technologie Emovis Quebec", "1320"),
-        ("Emovis Operations Inc", "1280"),
+        ("Emovis Operations NA Inc", "1280"),
+        ("emovis operations north america", "1280"),
+        ("Emovis Operations Puerto Rico LLC", "1280"),
     ],
 )
 def test_company_names_without_history(bill_to, expected):
@@ -203,9 +225,34 @@ def test_company_other_group_stops_even_with_history():
     assert company("Abertis Mobility Services Inc")[0] is None
 
 
+def test_company_only_legal_words_may_follow_the_name():
+    for name in ("Emovis US Holdings", "Emovis US Services Inc", "Emovis Operations NA Ltd Branch",
+                 "Emovis Operations", "Emovis Operations Canada"):
+        got, flags = company(name)
+        assert got is None, name
+        assert codes(flags) == ["bill_to_not_recognised", "company_unclear"], name
+        assert sev(flags, "bill_to_not_recognised") == "flag"
+    # with history the company comes from it, and the unrecognised name is still flagged
+    got, flags = company("Emovis US Holdings", ["1391"])
+    assert got == "1391" and codes(flags)[0] == "bill_to_not_recognised"
+    # legal words may follow, several, in any case
+    assert company("EMOVIS US Inc. LLC")[0] == "1391"
+
+
+def test_company_other_group_is_checked_first_and_follows_the_same_rule():
+    for name in ("Emovis Operations Ireland", "emovis operations ireland ltd", "Emovis SAS Inc"):
+        got, flags = company(name, ["1280"])
+        assert got is None and codes(flags) == ["bill_to_other_group"], name
+    # not followed by legal words only: not the other group, not recognised
+    got, flags = company("Emovis SAS Branch Office")
+    assert got is None and codes(flags) == ["bill_to_not_recognised", "company_unclear"]
+    # "emovis operations" + something that is not in the company list is not 1280
+    assert company("Emovis Operations Ireland Inc")[0] is None
+
+
 def test_company_history_one_company():
     assert company("Emovis US", ["1391"]) == ("1391", ())
-    got, flags = company("Emovis Operations", ["1391"])
+    got, flags = company("Emovis Operations NA", ["1391"])
     assert got == "1391" and codes(flags) == ["company_bill_to_differs"]
     assert sev(flags, "company_bill_to_differs") == "flag"
     got, flags = company("Emovis", ["1391"])  # ambiguous name
@@ -219,7 +266,7 @@ def test_company_history_one_company():
 
 
 def test_company_history_several_companies():
-    got, flags = company("Emovis Operations", ["1280", "1391"])
+    got, flags = company("Emovis Operations NA", ["1280", "1391"])
     assert got == "1280" and codes(flags) == ["company_vendor_in_several"]
     assert sev(flags, "company_vendor_in_several") == "flag"
     assert "1280" in flags[0].text and "1391" in flags[0].text
@@ -287,6 +334,15 @@ def test_negative_and_zero_invoice():
     assert sev(t.flags, "zero_total") == "flag"
     z = totals("credit_memo", total="0.00")  # no negative zero
     assert str(z.amount) == "0.00" and "zero_total" in codes(z.flags)
+
+
+def test_minus_zero_becomes_zero():
+    for doc in ("invoice", "credit_memo"):
+        t = totals(doc, total="-0.00", tax="-0.00", gst="-0.00", qst="-0.00")
+        for value in (t.amount, t.tax, t.gst, t.qst):
+            assert str(value) == "0.00" and not value.is_signed(), doc
+    t = totals("credit_memo", total="10.00", tax="-0.00")
+    assert str(t.tax) == "0.00" and t.amount == D("-10.00")
 
 
 def test_taxes_exceed_total():
@@ -424,6 +480,60 @@ def test_total_digits_and_other_page():
     assert pdf(total="7.5", number=None, pages=["Total 7.50"]) == ()
 
 
+def test_number_must_be_whole_runs_in_a_row():
+    ok = pdf(number="INV-2025-142", total=None, pages=["Invoice INV 2025 142 date"])
+    assert ok == ()
+    # the same letters and digits, but not as the same runs: only "in pieces"
+    f = pdf(number="INV-2025-142", total=None, pages=["Invoice INV2025142"])
+    assert codes(f) == ["number_loosely_in_text"] and sev(f, "number_loosely_in_text") == "flag"
+    f = pdf(number="20260115", total=None, pages=["Date 2026 01 15"])
+    assert codes(f) == ["number_loosely_in_text"]
+    # the runs are there but not in a row
+    f = pdf(number="INV-2025-142", total=None, pages=["INV 2025 and also 142"])
+    assert codes(f) == ["number_not_in_text"]
+    # a run that is part of a longer run is not the number (it is at most "in pieces")
+    f = pdf(number="1001-77", total=None, pages=["ref 21001 77"])
+    assert codes(f) == ["number_loosely_in_text"]
+    f = pdf(number="1001-77", total=None, pages=["ref 21001 78"])
+    assert codes(f) == ["number_not_in_text"]
+
+
+def test_number_found_on_another_page_needs_whole_runs_too():
+    f = pdf(number="INV-2025-142", total=None, pages=["cover", "Invoice INV 2025 142"])
+    assert codes(f) == ["number_on_other_page"]
+    f = pdf(number="INV-2025-142", total=None, pages=["cover", "Invoice INV2025142"])
+    assert codes(f) == ["number_not_in_text"]  # only in pieces, and not on the cited page
+
+
+def test_number_too_short_is_flagged_without_a_text_test():
+    f = pdf(number="A1", total=None, pages=["nothing like it"])
+    assert codes(f) == ["number_too_short"] and sev(f, "number_too_short") == "flag"
+    f = pdf(number="A1", total=None, pages=["A1"])
+    assert codes(f) == ["number_too_short"]
+    assert pdf(number="A12", total=None, pages=["Invoice A12"]) == ()  # 3 characters is enough
+
+
+def test_total_must_be_a_whole_amount_token():
+    # 1,000.00 and 5,100.00 are not 100.00
+    for text in ("Total 1,000.00", "Total 5,100.00", "Total 100.001", "Total 1100.00",
+                 "Total 100.0", "Total 2100.00 and 100"):
+        f = pdf(number=None, pages=[text])
+        assert codes(f) == ["total_not_in_text"], text
+    for text in ("Total 100.00", "Total: 100,00 EUR", "Sum 1 100.00 and 100.00", "USD100.00",
+                 "(100.00)"):
+        assert pdf(number=None, pages=[text]) == (), text
+    # thousands separators of every kind, comma, dot, space, apostrophe, no-break space
+    for text in ("13,428.00", "13.428,00", "13 428.00", "13'428.00", "13 428,00",
+                 "13 428.00"):
+        assert pdf(number=None, total="13428.00", pages=[f"Amount {text} due"]) == (), text
+    assert pdf(number=None, total="13428.00", pages=["Amount 13,428.01"])[0].code == (
+        "total_not_in_text")
+
+
+def test_zero_total_has_no_text_test():
+    assert pdf(number=None, total="0.00", pages=["nothing at all"]) == ()
+
+
 def test_page_out_of_range_once_naming_fields():
     f = pdf(npage=3, tpage=4, cited={"invoice_number": 3, "total": 4, "remit_to": 1},
             pages=["Invoice INV-1001 100.00"])
@@ -484,10 +594,28 @@ def test_tracker_names_at_most_three_rows():
 
 
 def test_tracker_other_supplier_and_unknown_supplier():
-    flags, found = trk(rows=[row(7, vendor_id="999", invoice_number="INV-1001")])
-    assert flags == () and found is None
+    flags, found = trk(rows=[row(7, vendor_id="999", invoice_number="INV-1001",
+                                 amount="55.00")])
+    assert flags == () and found is None  # another supplier, another amount: nothing
     assert check_tracker_duplicates(None, "INV-1001", D("100.00"), None,
-                                    [row(7, invoice_number="INV-1001")], 7) == ((), None)
+                                    [row(7, invoice_number="INV-1001", amount=D("55.00"))],
+                                    7) == ((), None)
+
+
+def test_tracker_same_number_and_amount_under_another_vendor():
+    other = row(7, vendor_id="999", invoice_number="inv 1001", amount=D("-100.00"))
+    flags, found = trk(rows=[other])
+    assert found is None and codes(flags) == ["tracker_same_number_other_vendor"]
+    assert sev(flags, "tracker_same_number_other_vendor") == "flag" and "row 7" in flags[0].text
+    # a row without any supplier ID counts as another vendor
+    flags, _ = trk(rows=[other.model_copy(update={"vendor_id": None})])
+    assert codes(flags) == ["tracker_same_number_other_vendor"]
+    # supplier unknown: every row is "another vendor"
+    flags, found = check_tracker_duplicates(None, "INV-1001", D("100.00"), None, [other], 7)
+    assert found is None and codes(flags) == ["tracker_same_number_other_vendor"]
+    # another amount: nothing; and the status-making duplicate_tracker is not triggered
+    assert trk(rows=[other.model_copy(update={"amount": D("100.01")})])[0] == ()
+    assert trk(rows=[other, row(8, invoice_number="INV-1001")])[1] == 8
 
 
 def test_tracker_probable_number():
@@ -567,10 +695,33 @@ def test_document_probable_and_near_amount():
     assert flags == ()
 
 
-def test_document_other_vendor_is_ignored():
-    assert docs(priors=[prior("a" * 64, key="999")]) == ((), None)
+def test_document_other_vendor_other_number_is_ignored():
+    assert docs(priors=[prior("a" * 64, key="999", number="INV-5")], day=date(2026, 5, 1)) == (
+        (), None)
     assert check_document_duplicates(None, "INV-1001", D("1.00"), None, [prior("a" * 64)], 7) == (
         (), None)
+
+
+def test_document_same_number_and_total_under_another_vendor():
+    p = prior("a" * 64, key="999", printed_vendor="V" * 80)
+    flags, root = docs(priors=[p])
+    assert root is None and codes(flags) == ["same_number_other_vendor"]
+    assert sev(flags, "same_number_other_vendor") == "flag"
+    assert "V" * 60 in flags[0].text and "V" * 61 not in flags[0].text
+    assert ("a" * 12) in flags[0].text
+    assert docs(amount="100.01", priors=[p])[0] == ()  # another total: nothing
+
+
+def test_document_same_number_other_document_type_is_never_a_repeat():
+    p = prior("a" * 64, document_type="credit_memo")
+    flags, root = check_document_duplicates(
+        "100", "INV-1001", D("100.00"), date(2026, 3, 1), [p], 7, "invoice")
+    assert root is None and codes(flags) == ["same_number_other_type"]
+    assert sev(flags, "same_number_other_type") == "stop"
+    # the same type is still a repeat
+    flags, root = check_document_duplicates(
+        "100", "INV-1001", D("-100.00"), date(2026, 3, 1), [p], 7, "credit_memo")
+    assert root == "a" * 64 and codes(flags) == ["duplicate_document"]
 
 
 def item(**over) -> VendorItem:
@@ -654,9 +805,11 @@ def test_sender():
 # --- 10. AWS -----------------------------------------------------------------------------------
 
 
-def aws(names=("Acme",), charges=(), account=None, total="100.00", amap=MAP):
+def aws(names=None, charges=(), account=None, total="100.00", amap=MAP, doc="invoice"):
+    if names is None:  # charges alone make it an AWS invoice; give a vendor that is one
+        names = ("Amazon Web Services",) if charges else ("Acme",)
     return check_aws(list(names), [(a, D(m)) for a, m in charges], account,
-                     None if total is None else D(total), RULES.aws, amap)
+                     None if total is None else D(total), RULES.aws, amap, doc)
 
 
 def test_not_aws():
@@ -716,6 +869,55 @@ def test_aws_two_texts_for_one_account_are_a_duplicate_not_a_sum():
     r = aws(charges=[(f"dev ({A1})", "60.00"), (f"{A1}", "40.00")])
     assert codes(r.flags) == ["aws_unclear"] and r.pr_po is None
     assert "twice" in r.flags[0].text
+
+
+def test_aws_credit_memo_printed_positive_splits_with_the_amounts_sign():
+    r = aws(charges=[(A1, "60.00"), (A2, "40.00")], doc="credit_memo")
+    assert r.flags == ()
+    assert [p.amount for p in r.aws.per_po] == [D("-60.00"), D("-40.00")]
+    assert sum(p.amount for p in r.aws.per_po) == D("-100.00")
+    assert [ln.amount for ln in r.aws.per_account] == [D("-60.00"), D("-40.00")]
+    r = aws(names=("Amazon Web Services",), account=A1, doc="credit_memo")
+    assert [p.amount for p in r.aws.per_po] == [D("-100.00")]
+
+
+def test_aws_credit_memo_printed_negative_and_invoice_are_as_printed():
+    r = aws(charges=[(A1, "-60.00"), (A2, "-40.00")], total="-100.00", doc="credit_memo")
+    assert r.flags == ()
+    assert [p.amount for p in r.aws.per_po] == [D("-60.00"), D("-40.00")]
+    r = aws(charges=[(A1, "60.00"), (A2, "40.00")])
+    assert [p.amount for p in r.aws.per_po] == [D("60.00"), D("40.00")]
+    # a positive charge that does not add up still fails after the sign is applied
+    r = aws(charges=[(A1, "60.00"), (A2, "40.01")], doc="credit_memo")
+    assert codes(r.flags) == ["aws_unclear"]
+
+
+def test_aws_flag_texts_never_quote_an_account_text_that_is_not_12_digits():
+    secret = "IBAN GB29 NWBK 6016 1331 9268 19"
+    r = aws(names=("Amazon Web Services",), account=secret)
+    assert codes(r.flags) == ["aws_unclear"]
+    assert secret not in r.flags[0].text and "NWBK" not in r.flags[0].text
+    assert "an account whose number is not 12 digits" in r.flags[0].text
+    # in a charge list, a zero charge note is cleaned too
+    amap = make_map((A1, "4500000001", None))
+    r = aws(charges=[(A1, "100.00"), (secret, "0.00")], amap=amap)
+    assert "NWBK" not in " ".join(f.text for f in r.flags)
+    r = aws(charges=[(A1, "60.00"), (secret, "40.00")], amap=amap)
+    assert codes(r.flags) == ["aws_unclear"] and "NWBK" not in r.flags[0].text
+    # a valid 12-digit account is still named
+    r = aws(charges=[(A1, "60.00"), (A2, "40.00")], amap=amap)
+    assert "account " + A2 in r.flags[0].text
+
+
+def test_account_charges_from_a_vendor_that_is_not_aws_are_flagged():
+    r = aws(names=("Acme",), charges=[(A1, "60.00"), (A2, "40.00")])
+    assert r.is_aws and r.pr_po == "4500000001 / 4500000002"
+    assert codes(r.flags) == ["account_charges_not_aws"]
+    assert sev(r.flags, "account_charges_not_aws") == "flag"
+    r = aws(names=("x", "Amazon Web Services EMEA"), charges=[(A1, "100.00")])
+    assert r.flags == ()
+    r = aws(names=("Acme",), charges=[(A1, "100.00")], amap=None)
+    assert codes(r.flags) == ["account_charges_not_aws", "aws_map_unavailable"]
 
 
 def test_aws_notes_become_flags():

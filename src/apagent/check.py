@@ -27,7 +27,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict
 
 from apagent.answers import Confidence, ReadAnswer
-from apagent.aws_map import Split, single_account, split_invoice
+from apagent.aws_map import Split, normalize_account, single_account, split_invoice
 from apagent.invoice_number import compare
 from apagent.io.tracker import AwsMapRead, TrackerRow
 from apagent.money import Money, require_decimal
@@ -121,6 +121,8 @@ class Prior:
     remit_to: str | None
     sender_domains: frozenset[str]  # external domains of ALL its carriers
     repeat_of: str | None  # the first document of its group, if it is a repeat
+    document_type: str = "invoice"
+    printed_vendor: str | None = None  # the vendor name as printed
 
 
 # --- helpers -----------------------------------------------------------------------------------
@@ -134,8 +136,13 @@ def fold(text: str) -> str:
     return normalise(plain)
 
 
+def _clean(value: Decimal) -> Decimal:
+    """Zero is never negative: -0.00 becomes 0.00."""
+    return abs(value) if value == 0 else value
+
+
 def _neg_abs(value: Decimal) -> Decimal:
-    return value if value == 0 else -abs(value)
+    return _clean(value) if value == 0 else -abs(value)
 
 
 def _alnum(text: str) -> str:
@@ -147,6 +154,33 @@ _DIGITS = frozenset("0123456789")
 
 def _digits(text: str) -> str:
     return "".join(ch for ch in text if ch in _DIGITS)
+
+
+MIN_NUMBER_CHARS = 3  # an invoice number shorter than this proves nothing in a text
+
+_RUN = re.compile(r"[^\W_]+")
+_SEP = r"[,.   ']"
+# An amount: digits with optional thousands separators, then exactly two decimals
+# after a dot or comma, with no further digit (or separator and digit) either side.
+_AMOUNT = re.compile(
+    rf"(?<![0-9])(?<![0-9]{_SEP})([0-9]{{1,3}}(?:{_SEP}[0-9]{{3}})+|[0-9]+)[.,]([0-9]{{2}})(?![0-9])"
+)
+
+
+def _runs(text: str) -> list[str]:
+    """The runs of letters and digits, upper case: "INV-2025 142" -> INV, 2025, 142."""
+    return _RUN.findall(text.upper())
+
+
+def _consecutive(needle: Sequence[str], haystack: Sequence[str]) -> bool:
+    n = len(needle)
+    return n > 0 and any(list(haystack[i:i + n]) == list(needle)
+                         for i in range(len(haystack) - n + 1))
+
+
+def _amount_digits(text: str) -> set[str]:
+    """The digits (decimals included) of every amount-shaped token of the text."""
+    return {_digits(m.group(1)) + m.group(2) for m in _AMOUNT.finditer(text)}
 
 
 def _join_names(names: Sequence[str]) -> str:
@@ -162,7 +196,17 @@ def close_form(text: str, legal_words: Sequence[str]) -> str:
     """A name for close comparison: accents and punctuation gone, legal-form words
     dropped, spaces removed ("CNPAgro, Corp." and "CNP Agro" both give "cnpagro")."""
     drop = {fold(w) for w in legal_words}
-    return "".join(w for w in fold(text).split() if w not in drop)
+    words = fold(text).split()
+    while words and words[-1] in drop:  # only at the end: "Co Parts Ltd" keeps its "Co"
+        words.pop()
+    return "".join(words)
+
+
+NAME_CUT = 60  # a printed name quoted in a flag text is cut to this many characters
+
+
+def _cut(text: str) -> str:
+    return text if len(text) <= NAME_CUT else text[:NAME_CUT]
 
 
 MIN_CLOSE_CHARS = 4  # a close form shorter than this proves nothing
@@ -246,13 +290,26 @@ def check_vendor(
                 ),
             )
         printed = close_form(vendor_name, rules.legal_words)
-        if any(_names_close(printed, close_form(n, rules.legal_words)) for n in known.names):
-            return from_text, ()
+        partly: str | None = None
+        for n in known.names:
+            theirs = close_form(n, rules.legal_words)
+            if printed and printed == theirs:
+                return from_text, ()
+            if partly is None and _names_close(printed, theirs):
+                partly = n
+        if partly is not None:
+            return from_text, (
+                _flag(
+                    "vendor_name_partly",
+                    f"The invoice names {_cut(vendor_name)}, the tracker has {_cut(partly)}: "
+                    "the names only partly agree.",
+                ),
+            )
         return None, (
             _stop(
                 "vendor_name_differs",
-                f"The program found {known.names[0]} in the PDF's text, but the invoice "
-                f"names {vendor_name}.",
+                f"The program found {_cut(known.names[0])} in the PDF's text, but the "
+                f"invoice names {_cut(vendor_name)}.",
             ),
         )
     return None, (
@@ -267,26 +324,33 @@ def check_vendor(
 
 
 def _bill_to_match(
-    bill_to: str | None, rules: BillToRules
+    bill_to: str | None, rules: BillToRules, legal_words: Sequence[str] = ()
 ) -> tuple[Literal["company", "other_group", "ambiguous", "unrecognised", "missing"], str | None]:
     if bill_to is None or not fold(bill_to):
         return "missing", None
     name = fold(bill_to)
+    legal = {fold(w) for w in legal_words}
 
     def fits(prefix: str) -> bool:
+        """The name is the prefix, or the prefix followed only by legal-form words."""
         prefix = fold(prefix)
-        return bool(prefix) and (name == prefix or name.startswith(prefix + " "))
+        if not prefix:
+            return False
+        if name == prefix:
+            return True
+        if not name.startswith(prefix + " "):
+            return False
+        return all(w in legal for w in name[len(prefix):].split())
 
-    best: tuple[int, str, str | None] | None = None  # (length, kind, company)
+    if any(fits(p) for p in rules.other_group):  # checked first
+        return "other_group", None
+    best: tuple[int, str] | None = None  # (length, company)
     for code, prefixes in rules.company.items():
         for p in prefixes:
             if fits(p) and (best is None or len(fold(p)) > best[0]):
-                best = (len(fold(p)), "company", code)
-    for p in rules.other_group:
-        if fits(p) and (best is None or len(fold(p)) > best[0]):
-            best = (len(fold(p)), "other_group", None)
+                best = (len(fold(p)), code)
     if best is not None:
-        return best[1], best[2]  # type: ignore[return-value]
+        return "company", best[1]
     if any(name == fold(a) for a in rules.ambiguous):
         return "ambiguous", None
     return "unrecognised", None
@@ -296,9 +360,12 @@ def check_company(
     bill_to: str | None,
     history_companies: frozenset[str] | set[str],
     rules: BillToRules,
+    legal_words: Sequence[str] = (),
 ) -> tuple[str | None, tuple[Flag, ...]]:
-    """The company to file the invoice under, from the bill-to and the vendor's history."""
-    kind, named = _bill_to_match(bill_to, rules)
+    """The company to file the invoice under, from the bill-to and the vendor's history.
+
+    After a company's name only legal-form words (``legal_words``) may follow."""
+    kind, named = _bill_to_match(bill_to, rules, legal_words)
     if kind == "other_group":
         return None, (
             _stop(
@@ -401,6 +468,11 @@ def check_totals(
             require_decimal(value, name)
     for c in charges:
         require_decimal(c, "account charge")
+    # "-0.00" is 0.00
+    total = None if total is None else _clean(total)
+    tax = None if tax is None else _clean(tax)
+    gst = None if gst is None else _clean(gst)
+    qst = None if qst is None else _clean(qst)
     flags: list[Flag] = []
     if total is None:
         return Totals(None, None, None, None, (_stop("total_missing", "No total was read."),))
@@ -556,13 +628,30 @@ def check_pdf_text(
 
     if invoice_number is not None:
         wanted = _alnum(invoice_number)
+        wanted_runs = _runs(invoice_number)
         on_page = cited(number_page)
-        elsewhere = any(
-            wanted in _alnum(t) for i, t in enumerate(page_texts, start=1) if i != number_page
-        )
-        if wanted and on_page is not None and wanted in _alnum(on_page):
+
+        def whole(text: str) -> bool:
+            return _consecutive(wanted_runs, _runs(text))
+
+        if len(wanted) < MIN_NUMBER_CHARS:
+            flags.append(
+                _flag(
+                    "number_too_short",
+                    "The invoice number is too short to be checked against the PDF's text.",
+                )
+            )
+        elif on_page is not None and whole(on_page):
             pass
-        elif wanted and elsewhere:
+        elif on_page is not None and wanted in _alnum(on_page):
+            flags.append(
+                _flag(
+                    "number_loosely_in_text",
+                    "The invoice number is in the PDF's text only in pieces (spaces or "
+                    "punctuation differ): check it.",
+                )
+            )
+        elif any(whole(t) for i, t in enumerate(page_texts, start=1) if i != number_page):
             flags.append(
                 _note(
                     "number_on_other_page",
@@ -584,12 +673,12 @@ def check_pdf_text(
                     "The invoice number Claude read is not in the PDF's text.",
                 )
             )
-    if total is not None:
+    if total is not None and total != 0:
         wanted_digits = _digits(f"{abs(total):.2f}")
         on_page = cited(total_page)
-        if on_page is not None and wanted_digits in _digits(on_page):
+        if on_page is not None and wanted_digits in _amount_digits(on_page):
             pass
-        elif any(wanted_digits in _digits(t) for t in page_texts):
+        elif any(wanted_digits in _amount_digits(t) for t in page_texts):
             pass
         elif on_page is not None and not _alnum(on_page):
             flags.append(
@@ -681,13 +770,35 @@ def check_tracker_duplicates(
     rows: Sequence[TrackerRow],
     near_days: int,
 ) -> tuple[tuple[Flag, ...], int | None]:
-    """Compare with the supplier's tracker rows (already limited to those that count).
+    """Compare with the tracker rows that count (``rows``: all of them, as of the email).
 
-    Returns the flags and the tracker row number of the first row with the same number.
+    Returns the flags and the tracker row number of the first row of this supplier with
+    the same number. A row of another (or no) supplier with the same number and the same
+    absolute amount is only flagged: the invoice may sit under another vendor spelling.
     """
+    def is_mine(r: TrackerRow) -> bool:
+        return bool(supplier_id and r.vendor_id and _supplier_key(r.vendor_id) == supplier_id)
+
+    mine = [r for r in rows if is_mine(r)]
+    elsewhere = [
+        r
+        for r in sorted(rows, key=lambda r: r.row)
+        if not is_mine(r)
+        and amount is not None
+        and r.amount is not None
+        and abs(r.amount) == abs(amount)
+        and compare(invoice_number, r.invoice_number) == "same"
+    ]
+    other_vendor = (
+        _flag(
+            "tracker_same_number_other_vendor",
+            "The same invoice number and amount are in the tracker under another vendor: "
+            + _join_names([f"row {r.row}" for r in elsewhere])
+            + ".",
+        ),
+    ) if elsewhere else ()
     if supplier_id is None:
-        return (), None
-    mine = [r for r in rows if r.vendor_id and _supplier_key(r.vendor_id) == supplier_id]
+        return other_vendor, None
     same: list[TrackerRow] = []
     probable: list[TrackerRow] = []
     same_date: list[str] = []
@@ -729,7 +840,7 @@ def check_tracker_duplicates(
             )
         )
     flags += _same_amount_flags(same_date, other_date, "tracker")
-    return tuple(flags), (same[0].row if same else None)
+    return tuple(flags) + other_vendor, (same[0].row if same else None)
 
 
 def check_document_duplicates(
@@ -739,9 +850,11 @@ def check_document_duplicates(
     invoice_date: date | None,
     priors: Sequence[Prior],
     near_days: int,
+    document_type: str = "invoice",
 ) -> tuple[tuple[Flag, ...], str | None]:
     """Compare with the earlier documents of this run. Returns the flags and the
-    first document of the group when this one repeats an earlier one."""
+    first document of the group when this one repeats an earlier one (the same document
+    type: an invoice and a credit memo under one number are never a repeat)."""
     if vendor_key is None:
         return (), None
     total = None if amount is None else abs(amount)
@@ -751,12 +864,22 @@ def check_document_duplicates(
     probable: list[str] = []
     same_date: list[str] = []
     other_date: list[str] = []
+    other_type: list[str] = []
+    other_vendor: list[str] = []
     for p in priors:
-        if p.vendor_key != vendor_key:
-            continue
         label = f"document {p.sha256[:12]}"
+        if p.vendor_key != vendor_key:
+            if (
+                total is not None
+                and p.abs_total == total
+                and compare(invoice_number, p.invoice_number) == "same"
+            ):
+                other_vendor.append(f"{_cut(p.printed_vendor or '(no vendor name)')}, {label}")
+            continue
         match = compare(invoice_number, p.invoice_number)
-        if match == "same":
+        if match == "same" and p.document_type != document_type:
+            other_type.append(label)
+        elif match == "same":
             if total is not None and p.abs_total == total:
                 same_same.append(label)
                 if repeat_root is None:
@@ -770,6 +893,22 @@ def check_document_duplicates(
         ):
             (same_date if p.invoice_date == invoice_date else other_date).append(label)
     flags: list[Flag] = []
+    if other_type:
+        flags.append(
+            _stop(
+                "same_number_other_type",
+                "An invoice and a credit memo under one number: "
+                f"{_join_names(other_type)}.",
+            )
+        )
+    if other_vendor:
+        flags.append(
+            _flag(
+                "same_number_other_vendor",
+                "The same invoice number and total under another vendor name: "
+                f"{_join_names(other_vendor)}.",
+            )
+        )
     if same_same:
         flags.append(
             _note("duplicate_document", "The same invoice in another PDF: "
@@ -936,6 +1075,7 @@ class AwsResult:
     flags: tuple[Flag, ...]
 
 
+_NOT_12 = "an account whose number is not 12 digits"
 _TWELVE = re.compile(r"(?<![0-9])[0-9]{12}(?![0-9])")
 
 
@@ -953,43 +1093,72 @@ def check_aws(
     total: Decimal | None,
     rules: AwsRules,
     aws_map: AwsMapRead | None,
+    document_type: str = "invoice",
 ) -> AwsResult:
-    """An AWS invoice gets its PO(s) from the account map; nothing is guessed."""
+    """An AWS invoice gets its PO(s) from the account map; nothing is guessed.
+
+    A credit memo printed positive is split with its total and every charge negated, so
+    the per-PO amounts carry the sign of the amount. Flag texts never quote an account
+    text that is not a 12-digit number (it could be anything, even bank data)."""
     names = [fold(n) for n in vendor_names if n]
     aws_vendor = any(fold(v) and fold(v) in n for v in rules.vendor_names for n in names)
     if not (charges or aws_vendor):
         return AwsResult(False, None, None, ())
+    extra: list[Flag] = []
+    if charges and not aws_vendor:
+        extra.append(
+            _flag(
+                "account_charges_not_aws",
+                "The invoice lists charges per account but the vendor is not a known AWS "
+                "vendor; it was treated as an AWS invoice.",
+            )
+        )
     if aws_map is None:
         return AwsResult(
             True, None, None,
-            (_stop("aws_map_unavailable", "The AWS account map could not be read."),),
+            (*extra, _stop("aws_map_unavailable", "The AWS account map could not be read.")),
         )
     if total is None:
         return AwsResult(
             True, None, None,
-            (_stop("aws_unclear", "The AWS invoice has no total, so it cannot be split."),),
+            (*extra, _stop("aws_unclear", "The AWS invoice has no total, so it cannot be split.")),
         )
+    negate = document_type == "credit_memo" and total > 0
+    if negate:
+        total = -total
+    # Two texts that give the same 12 digits stay two charges for the same
+    # account: split_invoice reports that as a duplicate (unclear), never sums them.
+    accounts = [account_digits(a).strip() for a, _ in charges]
     if charges:
-        # Two texts that give the same 12 digits stay two charges for the same
-        # account: split_invoice reports that as a duplicate (unclear), never sums them.
-        split = split_invoice([(account_digits(a), m) for a, m in charges], total, aws_map)
+        split = split_invoice(
+            [(a, -m if negate else m) for a, (_, m) in zip(accounts, charges, strict=True)],
+            total, aws_map,
+        )
     elif account_number:
-        split = single_account(account_digits(account_number), total, aws_map)
+        accounts = [account_digits(account_number).strip()]
+        split = single_account(accounts[0], total, aws_map)
     else:
         return AwsResult(
             True, None, None,
-            (_stop("aws_no_account", "An AWS invoice with no account number and no charges "
-                   "per account."),),
+            (*extra, _stop("aws_no_account", "An AWS invoice with no account number and no "
+                           "charges per account.")),
         )
+
+    def clean(text: str) -> str:
+        for raw in sorted({a for a in accounts if a and normalize_account(a) is None},
+                          key=len, reverse=True):
+            text = text.replace(f"account {raw}", _NOT_12)  # that is how aws_map names it
+        return text
+
+    notes = tuple(_note("aws_note", clean(n)) for n in split.notes)
     if split.state == "unclear":
+        reasons = "; ".join(clean(r) for r in split.reasons)
         return AwsResult(
             True, split, None,
-            (_stop("aws_unclear", "The AWS split is unclear: " + "; ".join(split.reasons)),),
+            (*extra, _stop("aws_unclear", "The AWS split is unclear: " + reasons), *notes),
         )
     pr_po = " / ".join(p.po for p in split.per_po) or None
-    return AwsResult(
-        True, split, pr_po, tuple(_note("aws_note", n) for n in split.notes)
-    )
+    return AwsResult(True, split, pr_po, (*extra, *notes))
 
 
 # --- 11. status and 12. confidence -------------------------------------------------------------
