@@ -15,8 +15,9 @@ in `DATA_PROFILE.md`.
   14-15, 2026, with the backtest (M6) started as soon as its emails are
   in. See "Weekend plan" below.
 - **Next action, each in its own fresh session:**
-  0. Done (PR 26): credit memos against cancellation goods receipts
-     (Decisions 20). Nothing else is open in M2 except Open question 1.
+  0. Done (PRs 26, 27): credit memos against cancellation goods
+     receipts, and one receipt for an invoice and its credit memo
+     (Decisions 20, 21). Nothing else is open in M2.
   1. M3 intake: 351 emails are in `Automation\00 Inbox` (a month of ap@
      mail). Start by profiling them with a cheap subagent (types of
      attachment, senders, how many look like invoices), then build
@@ -32,7 +33,7 @@ in `DATA_PROFILE.md`.
      plus what the requestor has to do (Decisions 18).
 - **How to work from here:** `CLAUDE.md`, "Keep usage down": one piece
   per session, one review pass per piece, builders on Sonnet.
-- **State of the repo:** everything is on `main` (PRs 1-26), 593 tests
+- **State of the repo:** everything is on `main` (PRs 1-27), 661 tests
   and ruff pass, nothing is in progress on any branch. The `m2-*`
   branches on GitHub are merged and can be deleted by Arko.
 
@@ -500,7 +501,8 @@ Answers from Arko to questions raised during the build, with the date.
       (Delivered below Invoiced by the credit, within the tolerance)
       and the receipt is posted on or after the credit memo's date.
       Otherwise **Unclear**, on For You: the receipt may be a
-      correction or belong to an earlier credit memo (Open question 1).
+      correction or belong to an earlier credit memo (see Decisions
+      21 on the date).
     - Several open credit memos on one PO: each needs its own receipt
       line and the PO must be open for all of them together; if not,
       all that have a fit are Unclear.
@@ -512,13 +514,62 @@ Answers from Arko to questions raised during the build, with the date.
     and the date are what protect; one line of a larger same-day
     cancellation can fit on its own.
 
+21. (Nov 14, 2026, night) **Arko on credit memos, and what was built
+    from it (PR 27).**
+    - The posting date of a receipt is whatever the person typed, so do
+      not lean on it; look at the PO. And: when an invoice and a credit
+      memo are for one PO, the person may post one goods receipt for
+      the total of the two instead of a cancellation.
+    - In the data: all 12 past credit memos with a cancellation receipt
+      had it posted after the credit memo's date (days to nine months),
+      so the date check stays as a flag (it never says No). The rent
+      credit shows the second practice to the cent: invoice 24,405.25,
+      credit 11,041.61, receipt 13,363.64. The AWS credit of 69.87
+      shows in no receipt (the team has Yes; the program says No).
+    - **Built: used receipts.** A cancellation receipt that fits a
+      credit memo already recorded on the PO (a tracker row that is no
+      longer open) is not offered to an open one; that one is No with
+      a note naming the recorded credit memo.
+    - **Built: one receipt for an invoice and its credit memo.** When
+      what is open for the invoice equals the invoice less the credit
+      memo within the tolerance, both are Yes. Switch:
+      `rules/matching.toml`, `net_with_invoice`. **Claude's readings,
+      not confirmed** (each takes a Yes away and flags the rows
+      instead): only one pairing may be possible on the PO; not when
+      the receipt would cover the invoice on its own but for older
+      invoices; not when another open invoice on the PO is for what is
+      open; not when another credit memo on the PO cannot be checked;
+      not when the credit memo's cancellation receipt belongs to a
+      recorded one; not for a leftover within the invoice's tolerance;
+      only a credit memo that names this one PO. The credit memo is
+      Yes only if the invoice is.
+    - Review: 1.28 million made-up runs, no wrong Yes against the rule
+      as written; the cases where it was too sure are the list above,
+      fixed and checked in a short second pass. A crash the tests had
+      missed was found by running on the sandbox (the PO after an
+      exact-amount PO) and fixed with a test.
+    - Known limits: nothing ties an invoice to its credit memo but the
+      PO and the amounts (a credit memo of March can pair with an
+      invoice of November); a recorded credit memo takes the latest
+      receipt that fits, not necessarily the one it really used; a
+      closed row with a blank status counts as recorded.
+22. (Nov 14, 2026, night) **GL and vendor subledger exports** (Arko
+    added them; profile in `DATA_PROFILE.md`). Not meant as a daily
+    input. Claude's recommendation: the PO list stays the source of the
+    GR call; Vendor Items weekly for an "already posted / duplicate"
+    check (build with M3); the GL monthly for the receipt-to-invoice
+    link and the vendor's usual account and cost center (build with
+    M4), and once as an answer key for the backtest. Nothing reads
+    them yet. Found: tracker row 79 (CASI-11995, 1320) is Pending but
+    posted October 29 and paid November 10.
+
 ## Open questions for Arko
 
-1. **Is the cancellation goods receipt always posted on or after the
-   credit memo's date?** Example: a credit memo of $250.00 dated
-   November 10 on a PO with a cancellation receipt of $250.00 posted
-   October 1, and the PO shows $250.00 less delivered than invoiced.
-   Today: Unclear, on For You, because the receipt could belong to an
-   earlier credit memo. Alternative: Yes, whatever the receipt's date.
-   Claude would keep today's rule unless receipts are often posted
-   before the vendor sends the credit memo (goods returned first).
+1. **Can these columns be added to the new exports?** Vendor Items:
+   Reference (the vendor's invoice number; today it is only inside the
+   Text, which cannot be read on about 18% of invoice rows). GL:
+   Document Type, the amount in document currency, Company Code.
+2. **Credit memos the receipts do not show** (the AWS credit of 69.87:
+   no cancellation, no netted receipt, the team has Yes). Today the
+   program says No. Is Yes there a judgment call for small amounts, or
+   is there a rule the program should follow?
