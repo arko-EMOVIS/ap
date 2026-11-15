@@ -93,8 +93,53 @@ def _match(config_path: Path, today: date, show_all: bool) -> int:
     return 0
 
 
-def _collect(config_path: Path, show_list: bool) -> int:
-    """Read-only: read the emails in 00 Inbox and report what was found."""
+def _collect_keep(config_path: Path) -> int:
+    """Read the emails in 00 Inbox (read-only) and keep them in _agent."""
+    from apagent.io.files import LocalFileStore
+    from apagent.io.mail import MsgFolderSource
+    from apagent.io.pdf import read_pdf
+    from apagent.keep import keep_all
+    from apagent.ledger import Ledger
+    from apagent.rules import load_intake
+
+    cfg = load_config(config_path)
+    rules = load_intake()
+    source = MsgFolderSource(cfg.inbox_dir, max_embedded_depth=rules.collect.max_embedded_depth)
+    store = LocalFileStore(cfg.agent_state_dir)
+    ledger = Ledger(store)
+    total = len(source.list_ids())
+    print(f"Reading {total} emails from {cfg.inbox_dir.name} and keeping them in "
+          f"{cfg.agent_state_dir.name} (the inbox is only read)...")
+    report = keep_all(source, rules, read_pdf, store, ledger)
+
+    print(f"\nEmails found: {report.emails_found}")
+    print(f"  kept now: {report.emails_kept}")
+    print(f"  already kept: {report.emails_known}")
+    print(f"  the same email saved twice (among the already kept): {report.repeats}")
+    print(f"  blocked, a person needs to look: {report.emails_blocked}")
+    for k in report.kept:
+        if k.status == "blocked":
+            print(f"    {k.source_id[:60]}: {k.detail}")
+    print(f"  busy, will be tried on the next run: {report.emails_busy}")
+    for k in report.kept:
+        if k.status == "busy":
+            print(f"    {k.source_id[:60]}: {k.detail}")
+    print(f"  could not be read: {report.emails_unread}")
+    for u in report.unread:
+        print(f"    {u.source_id[:60]}: {u.reason} ({u.detail[:80]})")
+    print(f"Documents written now: {report.documents_written}")
+    print(f"Documents already there: {report.documents_already_there}")
+    others = source.other_entries()
+    print(f"Other entries in the inbox folder (not emails, not read): {len(others)}")
+    for name in others:
+        print(f"    {name[:80]}")
+    return 0
+
+
+def _collect(config_path: Path, show_list: bool, keep: bool = False) -> int:
+    """Read-only unless ``keep``: read the emails in 00 Inbox and report what was found."""
+    if keep:
+        return _collect_keep(config_path)
     from collections import Counter
 
     from apagent.collect import collect_all
@@ -187,12 +232,19 @@ def main(argv: list[str] | None = None) -> int:
     match.add_argument("--all", action="store_true", help="also list the rows that agree")
     collect = sub.add_parser(
         "collect",
-        help="read the emails in 00 Inbox and report what was found (read-only, writes nothing)",
+        help="read the emails in 00 Inbox and report what was found (read-only, writes "
+        "nothing unless --keep is given)",
     )
     collect.add_argument("--list", action="store_true", help="also list one line per email")
+    collect.add_argument(
+        "--keep",
+        action="store_true",
+        help="WRITES into _agent: keep each distinct PDF and a record of each email there "
+        "(never overwrites; a rerun adds only what is new; the inbox is only read)",
+    )
     args = parser.parse_args(argv)
     if args.command == "collect":
-        return _collect(args.config, args.list)
+        return _collect(args.config, args.list, args.keep)
     if args.command == "check":
         return _check(args.config)
     if args.command == "match":
