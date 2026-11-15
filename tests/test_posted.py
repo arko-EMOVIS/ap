@@ -155,9 +155,16 @@ def test_numbers_in_text():
     assert numbers_in_text("") == ()
 
 
-def test_number_found_in_text_when_reference_is_something_else():
-    got = find([item(reference="Expensya11/03/26", text="Acme Inv. INV-1001")])
+def test_number_found_in_text_when_reference_is_blank_is_posted():
+    got = find([item(reference="", text="Acme Inv. INV-1001")])
     assert [f.strength for f in got] == ["posted"]
+
+
+def test_text_hit_next_to_a_full_different_reference_is_only_probable():
+    got = find([item(reference="Expensya11/03/26", text="Acme Inv. INV-1001")])
+    assert [f.strength for f in got] == ["probable"]
+    got = find([item(reference="OTHER-77", text="Acme Inv. INV-1001")])
+    assert [f.strength for f in got] == ["probable"]
 
 
 def test_text_match_is_a_token_not_a_substring():
@@ -222,10 +229,101 @@ def test_cut_reference_equal_to_the_number_but_text_holds_a_longer_one():
     assert [f.strength for f in got] == ["probable"]
 
 
-def test_sixteen_characters_that_are_a_whole_number_is_posted():
+def test_sixteen_characters_equal_to_the_number_needs_the_text_to_confirm():
     ref = "ABCD-1234-EFGH-1"  # 16 characters, and the invoice number is just that
-    got = find([item(reference=ref, text="Acme")], number=ref)
-    assert [f.strength for f in got] == ["posted"]
+    assert len(ref) == 16
+    confirmed = find([item(reference=ref, text=f"Acme Inv. {ref}")], number=ref)
+    assert [f.strength for f in confirmed] == ["posted"]
+    for text in ("Acme", "", "Acme Inv. OTHER-9"):
+        got = find([item(reference=ref, text=text)], number=ref)
+        assert [f.strength for f in got] == ["probable"], text
+    longer = find([item(reference=ref, text=f"Acme Inv. {ref}7")], number=ref)
+    assert [f.strength for f in longer] == ["probable"]
+
+
+def test_cut_is_measured_before_trimming_spaces():
+    # SAP cut "VCG-EMV-2025-100 8" after 16 characters, on a space: 15 are left
+    cut = item(reference="VCG-EMV-2025-10", reference_length=16, text="Verity", amount="-3750.00")
+    got = find([cut], number="VCG-EMV-2025-1008", amount="3750.00")
+    assert [f.strength for f in got] == ["probable"]
+    confirmed = item(reference="VCG-EMV-2025-10", reference_length=16,
+                     text="Verity Inv. VCG-EMV-2025-1008", amount="-3750.00")
+    assert find([confirmed], number="VCG-EMV-2025-1008", amount="3750.00")[0].strength == "posted"
+    # without the length it is a plain 15-character reference: no cut rule, no match
+    plain = item(reference="VCG-EMV-2025-10", text="Verity", amount="-3750.00")
+    assert find([plain], number="VCG-EMV-2025-1008", amount="3750.00") == ()
+
+
+# --- a reversed invoice -------------------------------------------------------------------
+
+
+def test_reversed_invoice_is_only_probable():
+    original = item(reference="1001", text="", amount="-100.00")
+    reversal = item(reference="1001", text="", amount="100.00")
+    got = find([original, reversal], number="1001", amount="100.00")
+    assert [f.strength for f in got] == ["probable", "probable"]
+    assert all("reversed" in f.reason for f in got)
+    assert find([original], number="1001", amount="100.00")[0].strength == "posted"
+
+
+def test_reversal_must_be_the_exact_opposite_amount_and_the_same_number():
+    original = item(reference="1001", text="", amount="-100.00")
+    other_amount = item(reference="1001", text="", amount="40.00")
+    other_number = item(reference="1002", text="", amount="100.00")
+    got = find([original, other_amount, other_number], number="1001", amount="100.00")
+    assert got[0].strength == "posted" and "reversed" not in got[0].reason
+    other_supplier = item(reference="1001", text="", amount="100.00", supplier_id="999")
+    assert find([original, other_supplier], number="1001", amount="100.00")[0].strength == "posted"
+
+
+# --- text hits that are too generous --------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("number", "amount", "reference", "text"),
+    [
+        ("1001", "100.00", "1002", "Acme Inv. 1002 (replaces 1001)"),
+        ("10-2025", "100.00", "A77", "Acme rent 10/2025 Inv. A77"),
+        ("12", "100.00", "", "Service 12 months Inv. A77"),
+        ("12", "100.00", "A77", "Service 12 months Inv. A77"),
+        ("2025", "100.00", "", "Acme Oct 2025"),
+        ("2025", "100.00", "A77", "Acme Oct 2025"),
+        ("4500123456", "100.00", "", "Inv. A77 PO 4500123456"),
+        ("4500123456", "100.00", "A77", "Inv. A77 PO 4500123456"),
+        ("750.00", "750.00", "", "A77 3,750.00"),
+        ("750.00", "750.00", "A77", "A77 3,750.00"),
+        ("375000", "100.00", "", "Acme Inv. A77 3,750.00"),
+    ],
+)
+def test_loose_text_matches_are_never_posted(number, amount, reference, text):
+    got = find([item(reference=reference, text=text, amount=f"-{amount}")], number=number,
+               amount=amount)
+    assert all(f.strength == "probable" for f in got)
+
+
+def test_an_amount_is_not_split_at_its_comma():
+    assert numbers_in_text("Acme 3,750.00") == ()
+    assert numbers_in_text("A77 3,750.00") == ("A77",)
+    assert numbers_in_text("Acme Inv. 3,750.00") != ()  # after Inv. it is taken as written
+    assert find([item(reference="", text="Acme 3,750.00", amount="-750.00")],
+                number="750", amount="750.00") == ()
+
+
+def test_prefix_is_treated_the_same_in_reference_and_text():
+    # no prefix is stripped on one side only: INV-1001 is not 1001, in either place
+    assert find([item(reference="1001", text="")], number="INV-1001") == ()
+    assert find([item(reference="", text="Acme Inv. 1001")], number="INV-1001") == ()
+    assert find([item(reference="INV-1001", text="")], number="1001") == ()
+    assert find([item(reference="", text="Acme Inv. INV-1001")], number="1001") == ()
+
+
+# --- zero amounts ---------------------------------------------------------------------------
+
+
+def test_zero_amount_on_both_sides_is_at_most_probable():
+    got = find([item(amount="0.00")], amount="0.00")
+    assert [f.strength for f in got] == ["probable"]
+    assert "zero" in got[0].reason
 
 
 def test_reference_shorter_than_16_is_never_taken_as_cut():

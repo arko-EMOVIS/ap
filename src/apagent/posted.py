@@ -10,16 +10,26 @@ Rules:
 * Only items of the same company and supplier ID count. A blank supplier ID
   or invoice number gives no finding.
 * **posted** (strong): the invoice number is the same as the item's
-  Reference, or as a number found in its Text, and the amount in document
-  currency is the same to the cent (the currency too, where both are known).
-* **probable** (weak): the same number with another amount, or a probable
-  number match (one the tail of the other, ``invoice_number.compare``) with
-  the same amount.
-* SAP cuts Reference at 16 characters. A Reference of exactly 16 characters
-  may be the start of a longer number, so when the invoice number is longer
-  and starts with it, that is only ever *probable*, unless the Text holds
-  the full number and it is the same. Two real invoices of one vendor can
-  share one cut Reference and one amount: both come out as candidates.
+  Reference, or as the number after "Inv." in its Text, and the amount in
+  document currency is the same to the cent (the currency too, where both
+  are known).
+* **probable** (weak): the same number with another amount (not when the
+  number only matched in part), or a probable number match (one the tail of
+  the other, ``invoice_number.compare``) with the same amount.
+* A number found in the Text may make a strong match only when the
+  Reference is blank, is itself the same number, or is a 16-character cut
+  that the invoice number starts with. Next to a full, different Reference
+  a Text hit is at most probable. Only what follows "Inv." counts for a
+  strong match; a word elsewhere in the text is at most probable.
+* SAP cuts Reference at 16 characters. A Reference of 16 characters may be
+  the start of a longer number: when the invoice number is longer and starts
+  with it, that is only ever *probable*, unless the Text holds the full
+  number and it is the same. A Text that names another longer number
+  excludes the item. A 16-character number equal to a 16-character Reference
+  is strong only when the Text confirms it and shows no longer number.
+* An invoice that SAP also holds with the exactly opposite amount under the
+  same number may have been reversed: at most probable.
+* An amount of zero on both sides proves nothing: at most probable.
 
 Amounts are the tracker's way: an invoice above zero, a credit memo below.
 SAP has them the other way round, so an item's amount is turned around
@@ -45,8 +55,13 @@ REFERENCE_CUT = 16
 Strength = Literal["posted", "probable"]
 
 _RANK = {"different": 0, "probable": 1, "same": 2}
-_MARKER = re.compile(r"\binv(?:oice)?\b\.?\s*(?:no\.?|nr\.?|number|#)?\s*[:#-]?\s*(.+)$", re.I)
+_MARKER = re.compile(
+    r"\binv(?:oice)?\b\.?\s*(?:(?:no|nr)\b\.?|number\b|#)?\s*:?\s*(.+)$", re.I
+)
 _TOKEN_EDGES = ".,;:()[]{}\"'"
+# 3,750.00 / 750.00 / 1,200: an amount, not an invoice number.
+_AMOUNT_WORD = re.compile(r"^-?(?:\d{1,3}(?:,\d{3})+|\d+)?(?:\.\d{1,2})?$")
+_CUT_NOTE = f"the reference has {REFERENCE_CUT} characters, the length SAP cuts it at"
 
 
 class PostedFinding(BaseModel):
@@ -63,23 +78,36 @@ class PostedFinding(BaseModel):
     reference: str  # as in SAP
 
 
-def numbers_in_text(text: str | None) -> tuple[str, ...]:
-    """Invoice numbers that may sit in a free-text field, as written.
+def _text_numbers(text: str | None) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """(numbers after "Inv.", other words with a digit), as written.
 
-    What follows "Inv." (or "Invoice", "Invoice no."), and every word of the
-    text that holds a digit. A number is compared whole, never as a piece of
-    a longer one.
+    After the marker: what follows it as a whole and its first word. Without
+    a marker, every word that holds a digit and is not an amount (a word is
+    taken whole: an amount is never split at its comma).
     """
     text = (text or "").strip()
-    found: list[str] = []
     marker = _MARKER.search(text)
     if marker:
-        found.append(marker.group(1).strip())
-    for word in re.split(r"[\s,;]+", text):
+        rest = marker.group(1).strip().strip(_TOKEN_EDGES)
+        first = rest.split()[0].strip(_TOKEN_EDGES) if rest.split() else ""
+        marked = tuple(dict.fromkeys(c for c in (rest, first) if normalise(c)))
+        return marked, ()
+    loose = []
+    for word in text.split():
         word = word.strip(_TOKEN_EDGES)
-        if any(ch.isdigit() for ch in word):
-            found.append(word)
-    return tuple(dict.fromkeys(f for f in found if normalise(f)))
+        if (
+            any(ch.isdigit() for ch in word)
+            and not _AMOUNT_WORD.fullmatch(word.strip(_TOKEN_EDGES))
+            and normalise(word)
+        ):
+            loose.append(word)
+    return (), tuple(dict.fromkeys(loose))
+
+
+def numbers_in_text(text: str | None) -> tuple[str, ...]:
+    """Invoice numbers that may sit in a free-text field, as written."""
+    marked, loose = _text_numbers(text)
+    return marked + loose
 
 
 def _best(*matches: Match) -> Match:
@@ -91,37 +119,44 @@ def _extends(longer: str, shorter: str) -> bool:
 
 
 def _number_match(number: str, item: VendorItem) -> tuple[Match, str]:
-    """How the invoice number matches the item, with a plain-words note."""
+    """How the invoice number matches the item, with a plain-words note.
+
+    "same" is strong-capable; "probable" is weak. Everything that is not a
+    plain match of the Reference (or the number after "Inv." under the rules
+    in the module docstring) is "probable" at most.
+    """
     wanted = normalise(number)
-    ref = item.reference.strip()
-    ref_norm = normalise(ref)
-    candidates = numbers_in_text(item.text)
-    from_text: Match = _best("different", *(compare(number, c) for c in candidates))
-    from_ref = compare(number, ref)
-    note = ""
-    if len(ref) == REFERENCE_CUT and ref_norm:
-        # SAP may have cut the number short: the Text can hold the rest.
-        text_names_another = from_text != "same" and any(
-            _extends(normalise(c), ref_norm) for c in candidates
-        )
-        if from_ref != "same" and _extends(wanted, ref_norm):
-            # A full number in the text that is not ours says this item is
-            # another invoice of the same cut reference: nothing to flag.
-            from_ref = "different" if text_names_another else "probable"
-            note = f"the reference has {REFERENCE_CUT} characters, the length SAP cuts it at"
-        elif from_ref == "same" and text_names_another:
-            # The number equals the cut reference, but the text shows a longer one.
-            from_ref = "probable"
-            note = (
-                f"the reference has {REFERENCE_CUT} characters, the length SAP cuts it at, "
-                "and the text shows a longer number"
-            )
+    ref_norm = normalise(item.reference)
+    blank = not ref_norm
+    length = item.reference_length if item.reference_length is not None else len(item.reference)
+    cut = length == REFERENCE_CUT and not blank
+    marked, loose = _text_numbers(item.text)
+    from_marked: Match = _best("different", *(compare(number, c) for c in marked))
+    text_same = from_marked == "same"
+    loose_same = any(normalise(c) == wanted for c in loose)
+    longer_in_text = cut and any(_extends(normalise(c), ref_norm) for c in marked)
+    from_ref = compare(number, item.reference)
+
     if from_ref == "same":
-        return "same", "the number is the reference"
-    if from_text == "same":
-        return "same", "the number is in the text"
-    if from_ref == "probable" or from_text == "probable":
-        return "probable", note or "the numbers match in part"
+        if not cut:
+            return "same", "the number is the reference"
+        if text_same and not longer_in_text:
+            return "same", "the number is the reference and the text confirms it"
+        return "probable", f"{_CUT_NOTE}, and the text does not confirm the number"
+    if cut and _extends(wanted, ref_norm):
+        if text_same:
+            return "same", "the full number is in the text"
+        if longer_in_text:
+            return "different", ""  # the text names another invoice of this reference
+        return "probable", _CUT_NOTE
+    if text_same:
+        if blank:
+            return "same", "the number is in the text"
+        return "probable", "the number is in the text, but the reference is another number"
+    if loose_same:
+        return "probable", "the number is one word of the text"
+    if "probable" in (from_ref, from_marked):
+        return "probable", "the numbers match in part"
     return "different", ""
 
 
@@ -131,6 +166,10 @@ def _same_amount(amount: Decimal | None, currency: str | None, item: VendorItem)
     if currency and item.currency and currency.strip().upper() != item.currency:
         return False
     return tracker_amount(item) == amount
+
+
+def _currency_fits(a: VendorItem, b: VendorItem) -> bool:
+    return not (a.currency and b.currency and a.currency != b.currency)
 
 
 def find_posted(
@@ -151,20 +190,41 @@ def find_posted(
     if not company or not supplier or not normalise(invoice_number):
         return ()
     assert invoice_number is not None
-    found: list[PostedFinding] = []
+    matched: list[tuple[VendorItem, Match, str]] = []
     for item in items:
         if item.company != company or item.supplier_id.strip().lstrip("0") != supplier:
             continue
         match, note = _number_match(invoice_number, item)
-        if match == "different":
-            continue
+        if match != "different":
+            matched.append((item, match, note))
+    same = [m[0] for m in matched if m[1] == "same"]
+    found: list[PostedFinding] = []
+    for item, match, note in matched:
         same_amount = _same_amount(amount, currency, item)
+        reversed_too = match == "same" and any(
+            other is not item
+            and other.amount == -item.amount
+            and item.amount != 0
+            and _currency_fits(item, other)
+            for other in same
+        )
         if match == "same" and same_amount:
             strength: Strength = "posted"
             reason = f"same invoice number and amount ({note})"
+            if reversed_too:
+                strength = "probable"
+                reason = (
+                    f"same invoice number and amount ({note}), but SAP also holds the "
+                    "opposite amount under this number: it may have been reversed"
+                )
+            elif item.amount == 0:
+                strength = "probable"
+                reason = f"same invoice number ({note}), but the amount is zero"
         elif match == "same":
             strength = "probable"
             reason = f"same invoice number ({note}) but another amount or currency"
+            if reversed_too:
+                reason += "; SAP also holds the opposite amount: it may have been reversed"
         elif same_amount:
             strength = "probable"
             reason = f"same amount and a number that may be the same ({note})"

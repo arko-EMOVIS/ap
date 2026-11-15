@@ -33,6 +33,9 @@ class VendorItem(BaseModel):
     document_number: str = Field(min_length=1, max_length=40)
     document_type: str = ""
     reference: str = ""  # the vendor's invoice number as SAP holds it (cut at 16 characters)
+    # Length of the Reference before its spaces were trimmed: SAP's cut can end
+    # on a space. None = not known (the trimmed length is used).
+    reference_length: int | None = None
     text: str = ""  # free text, usually "<vendor> Inv. <number>"
     document_date: date | None = None
     posting_date: date | None = None
@@ -68,6 +71,10 @@ class VendorItems(BaseModel):
         return min((f.modified.date() for f in self.files), default=None)
 
 
+def _raw_length(raw: Any, trimmed: str) -> int:
+    return len(raw) if isinstance(raw, str) else len(trimmed)
+
+
 def build_vendor_items(
     tables: Mapping[str, Table], spec: VendorItemsFile, companies: CompanyRules
 ) -> VendorItems:
@@ -98,7 +105,6 @@ def build_vendor_items(
                 dupes += 1
             else:
                 seen.add(row)
-                kept += 1
                 try:
                     items.append(
                         _model(
@@ -108,6 +114,7 @@ def build_vendor_items(
                             document_number=c.text("document_number"),
                             document_type=c.text("document_type"),
                             reference=c.text("reference"),
+                            reference_length=_raw_length(c.raw("reference"), c.text("reference")),
                             text=c.text("text"),
                             document_date=c.day("document_date"),
                             posting_date=c.day("posting_date"),
@@ -116,6 +123,7 @@ def build_vendor_items(
                             currency=c.text("currency").upper() or None,
                         )
                     )
+                    kept += 1
                 except _Bad as exc:
                     rejected.append(f"row {n}: {exc}")
         reports.append(

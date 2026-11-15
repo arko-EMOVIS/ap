@@ -113,12 +113,19 @@ def test_load_reads_invoices_and_credit_memos_only(tmp_path):
     assert third.amount == D("-13409.60") and third.reference == ""
     (report,) = out.files
     assert (report.rows_read, report.other_companies, report.other_types) == (7, 1, 1)
-    assert report.rows_kept == 5
+    assert report.rows_kept == 3  # the two rejected rows are not counted
     assert len(report.rejected) == 2
     assert any("Amount in Doc. Curr." in r for r in report.rejected)
     assert any("document_number" in r for r in report.rejected)
     assert out.saved == date.today()
     assert out.problems == ()
+
+
+def test_reference_length_is_kept_before_trimming(tmp_path):
+    cut = "VCG-EMV-2025-10 "  # SAP's 16-character cut ended on a space
+    write_book(tmp_path / "1391 Vendor Items 1.xlsx", [{"Reference": cut}])
+    (item,) = load_vendor_items(tmp_path, RULES, COMPANIES).items
+    assert item.reference == "VCG-EMV-2025-10" and item.reference_length == 16
 
 
 def test_duplicate_rows_are_dropped(tmp_path):
