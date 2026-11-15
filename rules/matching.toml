@@ -53,8 +53,15 @@ same_date_exact_amount = true
 # to the cent, or all the lines of one posting date within the GR tolerance)
 # and still show as open in the PO list (Delivered below Invoiced); a receipt
 # that fits but is not open goes to a person.
+#
+# receipt_not_before_credit_memo (Claude's reading, not confirmed by Arko): a
+# receipt only supports a Yes when it has a posting date and was not posted
+# before the credit memo's invoice date (an older receipt may belong to an
+# earlier credit memo); otherwise a person checks it. false = dates are not
+# looked at.
 [credit_memo]
 cancellation_movement_types = ["102"]
+receipt_not_before_credit_memo = true
 
 # The exception shortlist (plan §4.1 #8): at most this many candidate POs.
 [shortlist]

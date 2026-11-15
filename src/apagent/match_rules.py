@@ -133,6 +133,8 @@ def credit_check(
     fit_amount: Decimal | None,
     open_cancellation: Decimal,
     tolerance: GrTolerance,
+    *,
+    receipt_in_order: bool,
 ) -> GrResult:
     """Does a cancellation goods receipt cover a credit memo?
 
@@ -154,6 +156,10 @@ def credit_check(
     Unclear  a receipt fits but the PO list does not show it as open (it may be
              a correction, or used by another credit memo); or the input is not
              a credit memo with a positive receipt. A person decides.
+
+    ``receipt_in_order`` is False when the receipt is in doubt (its posting
+    date, or a currency the PO list cannot check: see ``_doubt``). Then what
+    would be a Yes is Unclear: the caller must say, so it cannot forget.
 
     Never Yes without a positive receipt and a positive open cancellation,
     whatever the tolerance in the rule file says.
@@ -183,6 +189,8 @@ def credit_check(
     if left <= 0:
         return result("Unclear", credit, allowed, "nothing is delivered below invoiced on the PO")
     shortfall = max(credit - min(fit, left), Decimal(0))
+    if shortfall <= allowed and receipt_in_order is not True:
+        return result("Unclear", shortfall, allowed, "the cancellation receipt is in doubt")
     if shortfall <= allowed:
         return result("Yes", shortfall, allowed, "the cancellation receipt covers the credit")
     return result("Unclear", shortfall, allowed, "too little is delivered below invoiced")
@@ -821,14 +829,19 @@ _CreditCall = tuple[TrackerGr, GrResult | None, list[Problem], list[str]]
 def _cancellations(
     po: str, summary: PoSummary, gr_lines: Sequence[GrLine], rules: MatchingRules
 ) -> list[GrLine]:
-    """The PO's cancellation goods receipts, in a fixed order (input order never matters)."""
+    """The PO's cancellation goods receipts, in a fixed order (input order never matters).
+
+    A line in another currency than the PO's is left out. When the PO list
+    gives no currency, lines of any currency are kept, but a fit that uses
+    one with a currency is in doubt (``_doubt``): it can never give a Yes.
+    """
     types = {t.strip().casefold() for t in rules.credit_memo.cancellation_movement_types}
     ours = (summary.currency or "").strip().casefold()
     found = [
         g for g in gr_lines
         if g.po == po and g.company == summary.company
         and g.movement_type.strip().casefold() in types and g.amount < 0
-        and (g.currency or "").strip().casefold() in ("", ours)
+        and (not ours or (g.currency or "").strip().casefold() in ("", ours))
     ]
     return sorted(found, key=lambda g: (
         g.posting_date or date.min, g.material_document, g.item, g.pos or 0, g.amount,
@@ -901,6 +914,41 @@ def _receipt_text(fit: _Fit) -> str:
     return f"{fit.count} cancellation receipts of {_usd(fit.amount)} together ({when})"
 
 
+def _doubt(
+    fit: _Fit, lines: Sequence[GrLine], po: str, summary: PoSummary, invoice: Invoice,
+    rules: MatchingRules,
+) -> str | None:
+    """Why a fit cannot support a Yes, as a reason sentence; None when it can.
+
+    - The PO list gives no currency, and a line of the fit has one: there is
+      nothing to check the receipt's currency against.
+    - With ``receipt_not_before_credit_memo`` (Claude's reading, not confirmed
+      by Arko): a line has no posting date, the credit memo has no invoice
+      date, or a line was posted before the credit memo's date (it may belong
+      to an earlier credit memo).
+    """
+    used = [lines[i] for i in sorted(fit.lines)]
+    receipt = _receipt_text(fit)
+    if not (summary.currency or "").strip() and any((g.currency or "").strip() for g in used):
+        return (f"PO {po} has {receipt} that fits this credit memo, but the PO list gives no "
+                f"currency to check the receipt against. To be checked by a person.")
+    if not rules.credit_memo.receipt_not_before_credit_memo:
+        return None
+    if any(g.posting_date is None for g in used):
+        return (f"PO {po} has {receipt} that fits this credit memo, but without a posting "
+                f"date it cannot be told whether it came after this credit memo. To be checked "
+                f"by a person.")
+    if invoice.invoice_date is None:
+        return (f"PO {po} has {receipt} that fits this credit memo, but the credit memo has no "
+                f"invoice date to compare the receipt with. To be checked by a person.")
+    first = min(g.posting_date for g in used if g.posting_date is not None)
+    if first < invoice.invoice_date:
+        return (f"PO {po} has {receipt}, before this credit memo's date "
+                f"{invoice.invoice_date.isoformat()}: it may belong to an earlier credit memo. "
+                f"To be checked by a person.")
+    return None
+
+
 def _credit_memos(
     plans: Mapping[str, dict[str, Any]], pos: Mapping[str, PoSummary],
     parts: Mapping[tuple[str, str], tuple[PoMatch, list[str]]],
@@ -916,6 +964,11 @@ def _credit_memos(
     Positive invoices are not touched.
     """
     tol = rules.gr_tolerance
+    order = rules.sharing.oldest_first
+
+    def age(k: str) -> tuple[Any, ...]:
+        return _age(plans[k]["invoice"], order)
+
     out: dict[str, _CreditCall] = {}
     by_po: dict[str, list[str]] = {}
     for key, plan in plans.items():
@@ -934,16 +987,22 @@ def _credit_memos(
         if summary is None or not clean:
             continue
         # Other credits on the PO the rule cannot check may use the same receipt.
-        blockers = [
+        blockers = sorted((
             k for k, p in plans.items()
             if po in p["pos"] and k not in clean
             and (p["credit"] or ((a := p["amounts"][po]) is not None and a < 0))
-        ]
+        ), key=age)
         lines = _cancellations(po, summary, gr_lines, rules)
         options: dict[str, list[_Fit]] = {}
+        doubt: dict[tuple[str, _Fit], str | None] = {}
         for key in clean:
             credit = -plans[key]["net"]
-            options[key] = _fits(credit, min(credit * tol.percent_of_net / 100, tol.cap), lines)
+            found = _fits(credit, min(credit * tol.percent_of_net / 100, tol.cap), lines)
+            for fit in found:
+                doubt[(key, fit)] = _doubt(fit, lines, po, summary, plans[key]["invoice"], rules)
+            # A fit that can support a Yes is tried first; a doubtful one still
+            # takes its lines (sort is stable: best first within each).
+            options[key] = sorted(found, key=lambda f, k=key: doubt[(k, f)] is not None)
         open_total = summary.open_cancellation
         for key in clean:
             if options[key]:
@@ -956,19 +1015,23 @@ def _credit_memos(
             else:
                 reason = (f"PO {po} has no cancellation goods receipt for this credit memo "
                           f"of {_usd(-net)}.")
-            out[key] = ("No", credit_check(net, None, open_total, tol), [], [reason])
-        order = rules.sharing.oldest_first
-        fitting = sorted((k for k in clean if options[k]),
-                         key=lambda k: _age(plans[k]["invoice"], order))
+            check = credit_check(net, None, open_total, tol, receipt_in_order=False)
+            out[key] = ("No", check, [], [reason])
+        fitting = sorted((k for k in clean if options[k]), key=age)
         if not fitting:
             continue
         assigned = None if blockers else _assign(fitting, options)
         checks: dict[str, GrResult] = {}
+        doubtful: dict[str, str] = {}
         if assigned is not None:
             left = open_total
             for key in fitting:
                 net = plans[key]["net"]
-                checks[key] = credit_check(net, assigned[key].amount, left, tol)
+                why = doubt[(key, assigned[key])]
+                if why is not None:
+                    doubtful[key] = why
+                checks[key] = credit_check(net, assigned[key].amount, left, tol,
+                                           receipt_in_order=why is None)
                 left -= _take(-net, left)
         if assigned is not None and all(c.gr == "Yes" for c in checks.values()):
             for key in fitting:
@@ -993,6 +1056,14 @@ def _credit_memos(
                 reason = (f"This credit memo and credit memo(s) {', '.join(others)} on PO {po} "
                           f"need a cancellation receipt each, and the fitting receipts do not go "
                           f"round: which receipt is for which is not known. To be checked by a "
+                          f"person.")
+            elif key in doubtful:
+                reason = doubtful[key]
+            elif checks[key].gr == "Yes" and doubtful:
+                names = ", ".join(numbers[k] for k in fitting if k in doubtful)
+                reason = (f"PO {po} has {_receipt_text(best)} that fits this credit memo, but "
+                          f"the receipt of credit memo(s) {names} on the same PO is in doubt, "
+                          f"and they share the PO's cancellation receipts. To be checked by a "
                           f"person.")
             elif not others:
                 reason = (f"PO {po} has {_receipt_text(best)} that fits this credit memo, but "
@@ -1019,6 +1090,13 @@ def _credit_result(
     call, check, extra, why = outcome
     po = plan["pos"][0]
     match, po_reasons = parts[(invoice.key, po)]
+    if call != "Yes" and check is not None and check.gr == "Yes":
+        # Covered on its own, but in doubt next to other credit memos on the
+        # PO: the PO's part must not say Yes inside an Unclear result.
+        check = check.model_copy(update={
+            "gr": "Unclear", "variance": None, "within_tolerance": False,
+            "needs_review": True, "reason": "covered on its own, but shared with other credits",
+        })
     match = match.model_copy(update={"gr": check})
     problems: list[Problem] = [*plan["problems"], *extra]
     problems += [p for p in match.problems if p not in problems]
