@@ -89,7 +89,11 @@ rows to the SAP exports and compares with the team's GR column (read-only;
 `--all` lists the rows that agree, `--today YYYY-MM-DD` states which day the
 exports must be from). `apagent collect` reads the emails in `00 Inbox` and
 prints what is there (read-only, about 3 minutes; `--list` adds one line per
-email).
+email); `apagent collect --keep` also keeps each email
+record and PDF in `_agent`. `apagent triage` and `apagent read` write question
+files into `_agent` and check the answer files. `apagent posted` lists the
+tracker rows that SAP's Vendor Items export already shows as posted
+(read-only).
 
 ## Code conventions
 
