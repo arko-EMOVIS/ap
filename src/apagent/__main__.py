@@ -93,6 +93,84 @@ def _match(config_path: Path, today: date, show_all: bool) -> int:
     return 0
 
 
+def _collect(config_path: Path, show_list: bool) -> int:
+    """Read-only: read the emails in 00 Inbox and report what was found."""
+    from collections import Counter
+
+    from apagent.collect import collect_all
+    from apagent.io.mail import MsgFolderSource
+    from apagent.io.pdf import read_pdf
+    from apagent.rules import load_intake
+
+    cfg = load_config(config_path)
+    rules = load_intake()
+    source = MsgFolderSource(cfg.inbox_dir, max_embedded_depth=rules.collect.max_embedded_depth)
+    ids = source.list_ids()
+    print(f"Reading {len(ids)} emails from {cfg.inbox_dir.name} (this takes a few minutes)...")
+    result = collect_all(source, rules, read_pdf)
+    emails = result.emails
+
+    def status(s: str) -> int:
+        return sum(1 for e in emails if e.status == s)
+
+    print(f"\nEmails found: {len(ids)}")
+    print(f"  read: {len(emails)}")
+    print(f"  could not be read: {len(result.unread)}")
+    for u in result.unread:
+        print(f"    {u.source_id[:60]}: {u.reason} ({u.detail[:80]})")
+    print(f"  repeats of another email (same Message-ID): {status('duplicate')}")
+    print(f"  not mail (skipped): {status('not_mail')}")
+    mail = [e for e in emails if e.status != "not_mail"]
+    internal = sum(e.internal for e in mail)
+    print(f"  internal senders: {internal}, external senders: {len(mail) - internal}")
+
+    print("\nMost frequent sender domains:")
+    for domain, n in Counter(e.sender_domain or "(none)" for e in mail).most_common(15):
+        print(f"  {n:4d}  {domain}")
+
+    atts = [a for e in emails for a in e.attachments]
+    by_kind = Counter(a.kind for a in atts)
+    print(f"\nReal attachments: {len(atts)}")
+    for kind in ("pdf", "image", "spreadsheet", "other"):
+        print(f"  {kind}: {by_kind.get(kind, 0)}")
+    print(f"Inline images dropped: {sum(e.inline_images for e in emails)}")
+    print(f"Emails with an attached email: {sum(1 for e in emails if e.embedded)}")
+
+    pdfs = [a for a in atts if a.kind == "pdf" and a.pdf is not None]
+    distinct = {a.sha256: a for a in pdfs}
+    facts = [a.pdf for a in distinct.values() if a.pdf is not None]
+    print(f"\nPDFs: {len(pdfs)} in total, {len(distinct)} distinct")
+    print(f"  SAP goods-receipt forms: {sum(a.goods_receipt_form for a in pdfs)}")
+    print(f"  distinct PDFs with no text on any page: "
+          f"{sum(1 for f in facts if f.state == 'ok' and f.pages_without_text == f.pages)}")
+    print(f"  distinct PDFs with some pages without text: "
+          f"{sum(1 for f in facts if f.state == 'ok' and 0 < f.pages_without_text < f.pages)}")
+    print(f"  encrypted: {sum(1 for f in facts if f.state == 'encrypted')}")
+    print(f"  damaged: {sum(1 for f in facts if f.state == 'damaged')}")
+    emails_per_pdf: dict[str, set[str]] = {}
+    for e in emails:
+        for a in e.attachments:
+            if a.kind == "pdf":
+                emails_per_pdf.setdefault(a.sha256, set()).add(e.source_id)
+    print(f"  distinct PDFs that arrive in more than one email: "
+          f"{sum(1 for s in emails_per_pdf.values() if len(s) > 1)}")
+    per_email = Counter(min(sum(a.kind == 'pdf' for a in e.attachments), 3) for e in emails)
+    print("Emails by number of PDFs: "
+          + ", ".join(f"{label}: {per_email.get(n, 0)}"
+                      for n, label in ((0, "0"), (1, "1"), (2, "2"), (3, "3+"))))
+
+    if show_list:
+        print("\nOne line per email (sent, status, domain, PDFs, goods-receipt forms, file):")
+        for e in emails:
+            n_pdf = sum(a.kind == "pdf" for a in e.attachments)
+            n_form = sum(a.goods_receipt_form for a in e.attachments)
+            sent = f"{e.sent:%Y-%m-%d}" if e.sent else "no date  "
+            print(f"  {sent}  {e.status:9s} {'internal' if e.internal else 'external'}  "
+                  f"{e.sender_domain or '(none)'}  pdfs {n_pdf}  forms {n_form}  "
+                  f"{e.source_id[:60]}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="apagent", description="AP Agent (Local Phase, Stage A)")
     parser.add_argument("--version", action="version", version=__version__)
@@ -107,7 +185,14 @@ def main(argv: list[str] | None = None) -> int:
     match.add_argument("--today", type=date.fromisoformat, default=None,
                        help="the day the exports must be from, YYYY-MM-DD (default: today)")
     match.add_argument("--all", action="store_true", help="also list the rows that agree")
+    collect = sub.add_parser(
+        "collect",
+        help="read the emails in 00 Inbox and report what was found (read-only, writes nothing)",
+    )
+    collect.add_argument("--list", action="store_true", help="also list one line per email")
     args = parser.parse_args(argv)
+    if args.command == "collect":
+        return _collect(args.config, args.list)
     if args.command == "check":
         return _check(args.config)
     if args.command == "match":

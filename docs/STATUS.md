@@ -18,11 +18,12 @@ in `DATA_PROFILE.md`.
   0. Done (PRs 26, 27): credit memos against cancellation goods
      receipts, and one receipt for an invoice and its credit memo
      (Decisions 20, 21). Nothing else is open in M2.
-  1. M3 intake: 351 emails are in `Automation\00 Inbox` (a month of ap@
-     mail). Start by profiling them with a cheap subagent (types of
-     attachment, senders, how many look like invoices), then build
-     collect, triage, read, checks and filing. The forwarded SAP
-     goods-receipt emails (Decisions 17) are in there too.
+  1. M3 intake, begun November 15: the inbox is profiled
+     (`DATA_PROFILE.md`, "Inbox emails"), the contracts are settled and
+     the first piece, collect, is built (see "M3" below). **Next: piece
+     2 of the M3 build order** (keeping what was collected in `_agent`,
+     and reading the goods-receipt form), then 3 to 6, one fresh
+     session each.
   2. M4 pieces that need no new input (review spreadsheet, vendor folder
      directory, moves, sweep); fill GL and Cost Center / WBS from the PO.
      Stamping can start too: Arko said OK to reading his two "apply
@@ -33,7 +34,7 @@ in `DATA_PROFILE.md`.
      plus what the requestor has to do (Decisions 18).
 - **How to work from here:** `CLAUDE.md`, "Keep usage down": one piece
   per session, one review pass per piece, builders on Sonnet.
-- **State of the repo:** everything is on `main` (PRs 1-27), 661 tests
+- **State of the repo:** everything is on `main` (PRs 1-29), 744 tests
   and ruff pass, nothing is in progress on any branch. The `m2-*`
   branches on GitHub are merged and can be deleted by Arko.
 
@@ -85,7 +86,7 @@ after the §6.6 criteria are met.
 | M0 | Foundations | Done |
 | M1 | Contracts and the safe core | Done (synthetic data only; see below) |
 | M2 | Exports and matching | Built; run on the sandbox; seen by Arko |
-| M3 | Intake | Can start (emails are in) |
+| M3 | Intake | Started: inbox profiled, contracts settled, collect built (piece 1 of 6) |
 | M4 | Review spreadsheet, stamps, moves | Most pieces can start now; stamping needs Arko's OK to read his skills |
 | M5 | Reminders and the run loop | Chase list can start; the run loop comes last |
 | M6 | Backtest | Blocked on input 7 |
@@ -186,6 +187,145 @@ nothing). No real data is in git; the result below is from the sandbox.
   is not recognised as its own case, such a PO simply has no open GR;
   goods-receipt lines are loaded but the calculation uses the PO list.
 
+## M3: contracts and build order (November 15, 2026)
+
+What the inbox looks like is in `DATA_PROFILE.md`, "Inbox emails". In
+short: of 351 emails only about 100 are plain vendor invoices; 137 are
+internal (goods-receipt forwards, the team's own chase mails,
+conversations); the same invoice PDF often arrives in several emails;
+one PDF in six has pages without text.
+
+**Contracts (settled; later pieces build on them).**
+
+- **Mail interface** (`io/mail.py`): a `MailSource` lists emails and
+  reads one as a `RawMail` (sender, To, CC, time, subject, text,
+  attachments, attached emails). `MsgFolderSource` reads `.msg` files,
+  read-only; production supplies one over Graph.
+- **Collected email** (`collect.py`): the email's key is its internet
+  Message-ID (not the file name). Inline signature images are dropped
+  by Outlook's `hidden` flag. An attached email is opened and its
+  attachments listed with the email's own. Each attachment gets a
+  label that is unique in its email (names repeat), a kind (PDF, image,
+  spreadsheet, other), its fingerprint (sha256) and, for a PDF, the
+  page count, how many pages have no text, and whether it is the SAP
+  goods-receipt form.
+- **Three units, three keys.** An *email* is known by its Message-ID.
+  A *document* is one distinct PDF, known by its fingerprint: the same
+  PDF in five emails is one document. An *invoice* is known by company,
+  supplier ID and normalised invoice number.
+- **Normalised invoice number** (for duplicates and "already posted"):
+  upper case, letters and digits only, leading zeros dropped. Equal
+  after that = the same number. One being the tail of the other, six
+  characters or more (INV-2025-142844-555726 and 142844-555726) = a
+  probable match, only ever a flag.
+- **Triage answer** (`answers.py`): three new email types, *goods
+  receipt*, *reminder* and *AP's own outgoing mail*. An invoice to
+  read can come with an invoice, credit memo, statement, reminder or
+  goods-receipt email; never with AP's own mail. Attachments are named
+  by their label.
+- **Read answer** (`answers.py`): new fields *account number* (the
+  customer account printed on the invoice) and *charges per account*
+  (only when the invoice itself splits its total by account: the AWS
+  payer invoice). Claude reads them; the code looks up the PO in the
+  tracker's *AWS PO Tracker* sheet and checks the parts add up.
+- **Rules** (`rules/intake.toml`): the internal domains, the Outlook
+  items that are not mail, how deep attached emails are opened, where
+  the email text is cut for triage, attachment kinds, and the phrases
+  that identify the goods-receipt form. To come with their pieces:
+  `rules/triage.md`, `rules/read.md` (the rules text sent with each
+  question).
+- **State in `_agent`** (piece 2): `documents\<fingerprint>.pdf`, each
+  distinct PDF once, created and never overwritten; `emails\<key>.json`,
+  what was collected without the file contents; one ledger entry per
+  email, so an email is never taken twice. The inbox itself is only
+  read.
+- **Goods-receipt form** (Decisions 17): recognised by the code from
+  the PDF's text, and read by the code (receipt number and date, PO,
+  supplier ID, lines, total to invoice, currency): the layout is
+  fixed. It is evidence of which invoice a receipt is for (the invoice
+  travels in the same email in 32 of 35) and an early sign of a GR. It
+  never sets GR = Yes.
+- **"Already posted" check** (Decisions 22): a loader for the Vendor
+  Items exports (optional, not part of the "exports are fresh" test).
+  Same company, supplier ID and normalised invoice number with the
+  same amount in document currency = a flag on For You with the SAP
+  document number, posting date and clearing date. Same number with
+  another amount, or a probable number match with the same amount = a
+  weaker flag. No match = nothing is said.
+- **PDFs without text:** Claude reads the page image when it answers
+  the read question (no OCR step in the program). The check "the
+  invoice number appears in the PDF text" cannot run on such a page:
+  the row is flagged and its confidence lowered.
+
+**Build order.** Each piece is its own branch, tests and PR, in a
+fresh session. Pieces 2b, 5a and 5b touch files of their own and can
+be built beside the others.
+
+| | Piece | What it does | Review |
+|---|---|---|---|
+| 1 | Collect | Reads the emails and attachments, read-only; `apagent collect` prints what is there | built (below) |
+| 2a | Keep what was collected | Writes documents, email records and ledger entries into `_agent`; a rerun adds only what is new | file safety |
+| 2b | Goods-receipt form reader | PO, receipt number, lines and total from the form's text | arithmetic (lines add up to the total) |
+| 3 | Triage | Code settles what needs no question (not mail, the same email again); question files with `rules/triage.md`; answered by a Haiku subagent; run on all 351 | none (no arithmetic, no files moved) |
+| 4 | Read | One question per new document, with the email and the vendor's last three rows; `rules/read.md`; answered by a Sonnet subagent | none |
+| 5a | Vendor Items loader and "already posted" | as above | arithmetic |
+| 5b | AWS map reader | account to PO from the *AWS PO Tracker* sheet | none |
+| 5c | Checks (§4.1 #4) | totals add up, credit-memo sign, dates, billed entity to company, vendor to supplier ID, duplicates (file, number, vendor + amount + near date), remit-to against the vendor's last invoice, sender domain, AWS charges to POs | arithmetic |
+| 6 | Name and file | The house file name; the PDF is created in the company's *Not Recorded In SAP* in the sandbox, never overwriting, in the ledger | file safety |
+
+M3 is done when the 351 emails run end to end, every email is
+accounted for, and Arko has seen the result.
+
+**Piece 1, collect: built (November 15, PR 29).**
+
+- `apagent collect` (add `--list` for one line per email) reads the
+  inbox and prints counts; it writes nothing. `io/mail.py`, `io/pdf.py`,
+  `collect.py`, `rules/intake.toml`.
+- **Result on the sandbox inbox** (about 3 minutes): 351 emails
+  found, 351 read, none unreadable; 1 is the same email saved twice,
+  2 are not mail. 135 internal senders, 214 external. 406 real
+  attachments (383 PDFs, 12 spreadsheets, 11 photos); 740 signature
+  images dropped; 12 emails hold an attached email. The 383 PDFs are
+  345 different files: 40 SAP goods-receipt forms, 17 with no text on
+  any page, 36 with some pages without text, none encrypted or
+  damaged; 37 arrive in more than one email.
+- Fixed while checking the build: a file name with `..` in it (a
+  subject ending "...") would have stopped the run; an attached email
+  too deep to open is now listed as an empty attachment, not skipped.
+- **Independent review** (one pass, with made-up `.msg` files built
+  by the mail library's own writer): nothing in the code can write,
+  move or delete. Found and fixed: a sender whose display name has a
+  comma ("Last, First") lost its address and counted as external; a
+  PDF that Outlook marks hidden was dropped with the signature images
+  (now kept, with a note); a tiny text file named `.msg` made the
+  mail library open the file it named (now refused before the library
+  sees it); the same Message-ID with different attachments counted as
+  a repeat (now kept, with a note); attachment names with spaces
+  around them did not match answers. The real inbox gives the same
+  numbers after the fixes.
+- **Known limits, for the next pieces:**
+  - The tests feed made-up emails in the library's shape, not real
+    `.msg` files. The review showed the library can write `.msg`
+    files, so piece 2a should add a few made-up ones built that way.
+  - Which of two copies of one email is "the first" can change when a
+    new file arrives; the key does not. Piece 2a's ledger works by
+    key.
+  - Not opened: an attached `.eml`, a signed attached email (listed as
+    an attachment, with a note when it cannot be opened). None in the
+    inbox.
+  - One attachment the library cannot read at all makes its whole
+    email "could not be read" (it is listed, not lost).
+  - Files in the inbox that are not `.msg` (a loose PDF) and files in
+    subfolders are not listed. Piece 2a should report them.
+  - All PDFs of a run are held in memory (fine for 351 emails; piece
+    2a writes each as it goes).
+  - A PDF that merges an invoice with the goods-receipt form counts
+    as a form; "internal" rests on the From line and proves nothing
+    about where a mail came from.
+  - For the checks (5c): charges per account may be negative or
+    zero, and must add up to the total; the page number is not
+    checked against the page count yet.
+
 ## Inputs from Arko
 
 Numbers refer to the table in `HANDOFF.md`. Checked in the sandbox on
@@ -195,7 +335,7 @@ November 13, 2026.
 |---|---|---|
 | 1 | Tracker copy | Yes: `1391 - Emovis US, Inc\Accounts Payable\2026 Accounts Payable.xlsx`, plus the Beta tracker made from it (see below) |
 | 2 | SAP exports | Yes (November 14): four files, all with a currency column, in `Automation\SAP Exports`. The PO list of 15:07 has two new columns, both empty (a deleted PO just does not show: Decisions 18) |
-| 3 | Sample emails | Yes (November 14): 351 `.msg` files in `Automation\00 Inbox`, a month of ap@ mail; not opened yet |
+| 3 | Sample emails | Yes (November 14): 351 `.msg` files in `Automation\00 Inbox`, October 18 to November 13; profiled November 15 (`DATA_PROFILE.md`, "Inbox emails") |
 | 4 | AP folder copies | Yes: all four companies, three folders each, 1,576 files |
 | 5 | Stamping code, reminder macro and layout | Macro and paste layout: yes (November 14), `AP Reminder Emails.xlsm` next to the trackers in the sandbox, profiled in `DATA_PROFILE.md`. Stamping: the two "apply SAP number" skills are installed on this laptop, not read yet (needs Arko's OK) |
 | 6 | Entity map, AWS map, email directory | AWS map: the tracker's *AWS PO Tracker* sheet (Arko, November 14). Entity map: the four company names (Decisions 14); bill-to patterns to be found from history in M3. Email directory: yes, the reminder workbook's Directory sheet (stays out of git) |
@@ -569,6 +709,26 @@ Answers from Arko to questions raised during the build, with the date.
     written differently in SAP and the tracker. So the "already
     posted" check compares normalised numbers plus the amount, treats
     a hit as a flag for a person, and a miss as no information.
+23. (Nov 15, 2026) **M3 intake: Claude's readings, not confirmed**
+    (each is the cautious one; questions 3 to 6 below ask about the
+    ones that change what Arko sees).
+    - The AP team's own outgoing mails are not read for invoices.
+    - Whichever email brings a PDF first (the vendor's, a forward, a
+      reminder, a goods receipt), the invoice in it is new unless it is
+      already known by its file or its number. A known one gives no
+      second row.
+    - Only the invoice PDF is filed; supporting files (timesheets,
+      receipts) are named in Agent Notes and stay in the email.
+    - Receipts, travel and expense mails, marketing and account notices
+      are "other": counted in the run report, not filed.
+    - A goods-receipt form is evidence only (Decisions 17).
+    - For AWS the PO from the *AWS PO Tracker* sheet goes into PR/PO,
+      because the map is the team's own and the code applies it; an
+      account with no PO in the map makes the row Unclear. Claude's
+      suggestions still go only to Agent Suggestion.
+    - The email text sent with a triage question is cut at 6,000
+      characters. Vendor bank details and one-time codes found in
+      emails are never copied into logs, notes or git.
 
 ## Open questions for Arko
 
@@ -581,3 +741,29 @@ Answers from Arko to questions raised during the build, with the date.
    no cancellation, no netted receipt, the team has Yes). Today the
    program says No. Is Yes there a judgment call for small amounts, or
    is there a rule the program should follow?
+3. **The team's own chase mails** (17 in the month, such as "Invoices
+   Awaiting GR" with 30 invoices of one vendor attached). Today's
+   reading: the program does not read them for invoices, because
+   every invoice in them was received before. The alternative: read
+   all of them and let the duplicate check drop the known ones (30
+   more PDFs read for that one email). Claude would not read them. Is
+   it right that such a mail never carries an invoice AP has not seen?
+4. **A vendor's reminder with the invoice attached** (one vendor sent
+   7 reminders in the month, each with the same PDF). Claude would:
+   read the PDF once; if the invoice is in the tracker, add no row and
+   put one line on For You ("vendor is chasing invoice X, 7 reminders,
+   status Pending, GR No"); if it is not in the tracker, treat it as a
+   new invoice with the note "arrived as a reminder". Or should
+   reminders for known invoices stay out of For You?
+5. **Supporting files** (example: one email with an invoice, a
+   timesheet and four hotel and meal receipts as six PDFs). Claude
+   would file only the invoice PDF under the house name and list the
+   others in Agent Notes. What does the team do today: file only the
+   invoice, or combine them into one PDF?
+6. **AWS.** The payer invoice lists the charges per account, and the
+   *AWS PO Tracker* sheet gives each account's PO. Example with
+   made-up amounts: total 10,000.00 = account A 6,000.00 (PO in the
+   sheet), account B 3,500.00 (PO in the sheet), account C 500.00 (no
+   PO in the sheet). Claude would write both POs into PR/PO with their
+   amounts in Agent Notes, check the GR per PO, and mark the row
+   Unclear because of account C. Or one tracker row per account?

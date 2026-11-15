@@ -230,3 +230,58 @@ class ExportRules(BaseModel):
 def load_export_rules(path: Path | None = None) -> ExportRules:
     with (path or RULES_DIR / "exports.toml").open("rb") as fh:
         return ExportRules.model_validate(tomllib.load(fh))
+
+
+KIND_NAMES = ("pdf", "image", "spreadsheet")
+
+
+class CollectRules(BaseModel):
+    """How emails are collected (rules/intake.toml)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    # Mail from these domains (and their subdomains) is internal.
+    internal_domains: tuple[str, ...]
+    # Outlook items that are not mail; counted and skipped.
+    skip_message_classes: tuple[str, ...]
+    max_embedded_depth: int = Field(ge=0, le=5)
+    body_limit: int = Field(gt=0)
+    # Attachment kind -> file extensions (lower case, with the dot).
+    kinds: dict[str, tuple[str, ...]]
+
+    @model_validator(mode="after")
+    def _check(self) -> CollectRules:
+        for kind, extensions in self.kinds.items():
+            if kind not in KIND_NAMES:
+                raise ValueError(f"unknown attachment kind {kind!r}; use one of {KIND_NAMES}")
+            for ext in extensions:
+                if len(ext) < 2 or not ext.startswith(".") or ext != ext.lower():
+                    raise ValueError(f"extension must be lower case and start with a dot: {ext!r}")
+        if any(not d.strip() for d in self.internal_domains):
+            raise ValueError("an internal domain is empty")
+        return self
+
+
+class GoodsReceiptFormRules(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    # A PDF is the SAP goods-receipt form when its text holds every phrase.
+    phrases: tuple[str, ...] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _check(self) -> GoodsReceiptFormRules:
+        if any(not p.strip() for p in self.phrases):
+            raise ValueError("a phrase is empty")
+        return self
+
+
+class IntakeRules(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    collect: CollectRules
+    goods_receipt_form: GoodsReceiptFormRules
+
+
+def load_intake(path: Path | None = None) -> IntakeRules:
+    with (path or RULES_DIR / "intake.toml").open("rb") as fh:
+        return IntakeRules.model_validate(tomllib.load(fh))

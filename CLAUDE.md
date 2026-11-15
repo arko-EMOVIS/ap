@@ -87,7 +87,9 @@ Run `pytest` and `ruff` before every commit. `apagent check` shows, read-only,
 which sandbox folders are present. `apagent match` matches the tracker's open
 rows to the SAP exports and compares with the team's GR column (read-only;
 `--all` lists the rows that agree, `--today YYYY-MM-DD` states which day the
-exports must be from).
+exports must be from). `apagent collect` reads the emails in `00 Inbox` and
+prints what is there (read-only, about 3 minutes; `--list` adds one line per
+email).
 
 ## Code conventions
 

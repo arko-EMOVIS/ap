@@ -36,7 +36,7 @@ def test_triage_ok():
 @pytest.mark.parametrize(
     "kind",
     ["invoice", "credit_memo", "statement", "remittance", "portal_link", "bank_detail_change",
-     "other"],
+     "goods_receipt", "reminder", "ap_outgoing", "other"],
 )
 def test_triage_knows_every_email_type(kind):
     data = load("triage_invoice.json") | {"email_type": kind, "invoice_attachments": []}
@@ -49,7 +49,10 @@ def test_triage_rejects():
     bad(TriageAnswer, ok | {"confidence": "certain"}, "confidence")
     bad(TriageAnswer, ok | {"reason": "  "}, "reason")
     bad(TriageAnswer, ok | {"move_file_to": "Paid"}, "move_file_to")
-    bad(TriageAnswer, ok | {"email_type": "statement"}, "statement email")
+    bad(TriageAnswer, ok | {"email_type": "remittance"}, "remittance email")
+    bad(TriageAnswer, ok | {"email_type": "ap_outgoing"}, "ap_outgoing email")
+    for carrier in ("statement", "reminder", "goods_receipt"):
+        assert TriageAnswer.model_validate(ok | {"email_type": carrier}).invoice_attachments
     bad(TriageAnswer, ok, "not an attachment", context={"attachment_names": ["other.pdf"]})
     bad(TriageAnswer, ok | {"invoice_attachments": ["a.pdf", "a.pdf"]}, "twice")
 
@@ -94,6 +97,33 @@ def test_read_accepts_whole_and_negative_amounts():
         | {"document_type": "credit_memo"}
     )
     assert a.total.value == D("-125")
+
+
+def test_read_account_number_and_charges_per_account():
+    plain = ReadAnswer.model_validate(load("read_invoice.json"))
+    assert plain.account_number.value is None
+    assert plain.account_charges == ()
+
+    charges = [
+        {"account": "111122223333", "amount": "900.10", "page": 3},
+        {"account": "444455556666", "amount": "-20.00", "page": 7},
+    ]
+    a = ReadAnswer.model_validate(
+        read_with("account_number", {"value": "111122223333", "confidence": "high", "page": 1})
+        | {"account_charges": charges}
+    )
+    assert a.account_number.value == "111122223333"
+    assert [c.amount for c in a.account_charges] == [D("900.10"), D("-20.00")]
+
+    bad(ReadAnswer, read_with("account_charges", charges + charges[:1]), "listed twice")
+    bad(ReadAnswer, read_with("account_charges", [charges[0] | {"amount": 900.1}]), "exact amount")
+    bad(ReadAnswer, read_with("account_charges", [charges[0] | {"page": 0}]), "page")
+    bad(ReadAnswer, read_with("account_charges", [charges[0] | {"po": "4500000001"}]), "po")
+    bad(ReadAnswer, read_with("account_number", {"value": "", "confidence": "high", "page": 1}),
+        "empty text")
+    missing = load("read_invoice.json")
+    del missing["account_number"]
+    bad(ReadAnswer, missing, "account_number")
 
 
 def test_read_rejects():

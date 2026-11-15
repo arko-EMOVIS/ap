@@ -1,0 +1,33 @@
+# Intake (plan §4.1 #1-#5): how emails are collected. Data, not code, so
+# Arko can change it. Found in the inbox profile of November 15, 2026
+# (docs/DATA_PROFILE.md, "Inbox emails").
+
+[collect]
+# Mail from these domains is internal (the Emovis group and its parent).
+# An internal email is never a vendor's own invoice mail: it is a forward,
+# a goods receipt, a chase mail or a conversation.
+internal_domains = ["emovis.com", "emovis.ca", "emovis-pr.com", "emovis.us", "abertis-ams.com", "abertis.com"]
+
+# Outlook items that are not mail (the "your new group is ready" items).
+# They are counted and skipped.
+skip_message_classes = ["IPM.Note.GroupMailbox.WarmupEmail"]
+
+# An email attached to an email (the original SAP goods-receipt mail) is
+# opened, and one inside that one too; no deeper.
+max_embedded_depth = 2
+
+# The email text passed on to triage is cut after this many characters:
+# long reply threads have the new message at the top.
+body_limit = 6000
+
+# Attachment kinds by file extension (lower case). Anything else is "other".
+[collect.kinds]
+pdf = [".pdf"]
+image = [".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff", ".heic"]
+spreadsheet = [".xlsx", ".xlsm", ".xls", ".csv"]
+
+# The form SAP sends when a goods receipt is created (Decisions 17). Every
+# one found is a PDF with both of these phrases in its text; the file name
+# ("Data for Invoicing.PDF") is not relied on.
+[goods_receipt_form]
+phrases = ["Goods receipt", "Total amount to be invoiced"]
