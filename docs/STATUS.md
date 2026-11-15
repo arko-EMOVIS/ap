@@ -15,11 +15,8 @@ in `DATA_PROFILE.md`.
   14-15, 2026, with the backtest (M6) started as soon as its emails are
   in. See "Weekend plan" below.
 - **Next action, each in its own fresh session:**
-  0. Small M2 follow-ups from Decisions 18, one session, one review:
-     credit memos against cancellation goods receipts (movement 102 in
-     Material Documents). Nothing else is open in M2: where Decisions
-     9 and 13 still say "not confirmed", Arko's answers in Decisions
-     18 and 19 settle them.
+  0. Done (PR 26): credit memos against cancellation goods receipts
+     (Decisions 20). Nothing else is open in M2 except Open question 1.
   1. M3 intake: 351 emails are in `Automation\00 Inbox` (a month of ap@
      mail). Start by profiling them with a cheap subagent (types of
      attachment, senders, how many look like invoices), then build
@@ -35,7 +32,7 @@ in `DATA_PROFILE.md`.
      plus what the requestor has to do (Decisions 18).
 - **How to work from here:** `CLAUDE.md`, "Keep usage down": one piece
   per session, one review pass per piece, builders on Sonnet.
-- **State of the repo:** everything is on `main` (PRs 1-21), 460 tests
+- **State of the repo:** everything is on `main` (PRs 1-26), 593 tests
   and ruff pass, nothing is in progress on any branch. The `m2-*`
   branches on GitHub are merged and can be deleted by Arko.
 
@@ -178,6 +175,10 @@ nothing). No real data is in git; the result below is from the sandbox.
 - **Exact-amount rule** (PR 19, Decisions 16): of three invoices of
   November 5 on one PO with $2,502.50 open, the one for $2,502.50 now
   gets Yes and the other two No, as the team has them (PR 20).
+- **Credit memos** (PR 26, Decisions 20): checked against cancellation
+  goods receipts. On the sandbox the one open credit memo with a PO
+  (a credit of $250.00, no cancellation receipt on its PO) is now No,
+  as the team has it: 128 rows agree, 6 are for review, 1 new Yes.
 - **Not built in M2, on purpose:** the AWS split (needs the amount per
   account from the invoice: M3); writing question files and forward-only
   updates (run loop, M5); "a service PO without GR documents" (§4.1 #8)
@@ -423,8 +424,8 @@ Answers from Arko to questions raised during the build, with the date.
     - Credit memos need a **cancellation goods receipt**: a negative
       receipt that cancels part of a normal one; in the exports it is a
       normal receipt line with a negative amount (Material Documents,
-      movement 102). No cancellation receipt = GR **No**. Not built
-      yet: today a credit memo is Unclear (next action 0).
+      movement 102). No cancellation receipt = GR **No**. Built (PR
+      26, Decisions 20).
     - Confirmed as built: no PDF name when the vendor, invoice number,
       date or amount is blank (For You); a foreign vendor's tax on a
       1320 invoice sits in Tax; an older Partial invoice takes the GR
@@ -480,6 +481,44 @@ Answers from Arko to questions raised during the build, with the date.
       needed", on For You. Confirmed as built; such a PO never gives
       Yes.
 
+20. (Nov 14, 2026) **Credit memos and cancellation goods receipts**
+    (PR 26). Arko's rule: no cancellation receipt = No. What the data
+    shows: 476 lines of movement 102 on 243 POs against 23 credit memos
+    in the tracker, so most 102 lines are plain corrections; where the
+    team has Yes and a 102 exists, one line equals the credit to the
+    cent in 11 of 12 rows (the twelfth: five lines of one day, $1.25
+    off). The PO list's Delivered is net of the 102 lines.
+    **Claude's readings, not confirmed** (each the cautious one; the
+    switches are in `rules/matching.toml`, `[credit_memo]`):
+    - The rule is used only for a credit memo that names one PO and
+      whose PO is in order. Several POs, a PO in doubt or a zero amount
+      stay Unclear.
+    - A receipt *fits* when one 102 line is for exactly the credit, or
+      the 102 lines of one posting date add up to it within the
+      tolerance. No fit = **No**.
+    - A fit gives **Yes** only when the PO list still shows it as open
+      (Delivered below Invoiced by the credit, within the tolerance)
+      and the receipt is posted on or after the credit memo's date.
+      Otherwise **Unclear**, on For You: the receipt may be a
+      correction or belong to an earlier credit memo (Open question 1).
+    - Several open credit memos on one PO: each needs its own receipt
+      line and the PO must be open for all of them together; if not,
+      all that have a fit are Unclear.
+    - A PO without a currency in the PO list: Unclear, not No.
+    Review (one pass, 1.2 million made-up runs against the reviewer's
+    own calculation): no wrong Yes, no positive invoice changed. Known
+    limits, left as they are: a receipt is not tied to its credit memo
+    by a number (the Reference field is free text), so the PO balance
+    and the date are what protect; one line of a larger same-day
+    cancellation can fit on its own.
+
 ## Open questions for Arko
 
-None open (November 14, 2026, night).
+1. **Is the cancellation goods receipt always posted on or after the
+   credit memo's date?** Example: a credit memo of $250.00 dated
+   November 10 on a PO with a cancellation receipt of $250.00 posted
+   October 1, and the PO shows $250.00 less delivered than invoiced.
+   Today: Unclear, on For You, because the receipt could belong to an
+   earlier credit memo. Alternative: Yes, whatever the receipt's date.
+   Claude would keep today's rule unless receipts are often posted
+   before the vendor sends the credit memo (goods returned first).
