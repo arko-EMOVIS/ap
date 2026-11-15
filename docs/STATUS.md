@@ -18,12 +18,14 @@ in `DATA_PROFILE.md`.
   0. Done (PRs 26, 27): credit memos against cancellation goods
      receipts, and one receipt for an invoice and its credit memo
      (Decisions 20, 21). Nothing else is open in M2.
-  1. M3 intake, begun November 15: the inbox is profiled
-     (`DATA_PROFILE.md`, "Inbox emails"), the contracts are settled and
-     the first piece, collect, is built (see "M3" below). **Next: piece
-     2 of the M3 build order** (keeping what was collected in `_agent`,
-     and reading the goods-receipt form), then 3 to 6, one fresh
-     session each.
+  1. M3 intake (November 15): pieces 1 to 5b are built, reviewed and on
+     `main`, and run on the sandbox inbox through triage (see "M3: where
+     it stands" below). **Next, each in a fresh session:**
+     a. Answer the 174 read questions that are waiting in
+        `_agent\questions` (Sonnet subagents, about 8 documents each;
+        `apagent read` then checks the answers). How: "Answering
+        question files" below.
+     b. Piece 5c, the checks (§4.1 #4), then piece 6, name and file.
   2. M4 pieces that need no new input (review spreadsheet, vendor folder
      directory, moves, sweep); fill GL and Cost Center / WBS from the PO.
      Stamping can start too: Arko said OK to reading his two "apply
@@ -34,9 +36,9 @@ in `DATA_PROFILE.md`.
      plus what the requestor has to do (Decisions 18).
 - **How to work from here:** `CLAUDE.md`, "Keep usage down": one piece
   per session, one review pass per piece, builders on Sonnet.
-- **State of the repo:** everything is on `main` (PRs 1-29), 744 tests
-  and ruff pass, nothing is in progress on any branch. The `m2-*`
-  branches on GitHub are merged and can be deleted by Arko.
+- **State of the repo:** everything is on `main` (PRs 1-36), 1,145
+  tests and ruff pass, nothing is in progress on any branch. The merged
+  `m2-*` and `m3-*` branches on GitHub can be deleted by Arko.
 
 ## Weekend plan (November 14-15, 2026)
 
@@ -86,7 +88,7 @@ after the §6.6 criteria are met.
 | M0 | Foundations | Done |
 | M1 | Contracts and the safe core | Done (synthetic data only; see below) |
 | M2 | Exports and matching | Built; run on the sandbox; seen by Arko |
-| M3 | Intake | Started: inbox profiled, contracts settled, collect built (piece 1 of 6) |
+| M3 | Intake | Pieces 1-5b built and run on the sandbox through triage; read questions written; checks (5c) and filing (6) to build |
 | M4 | Review spreadsheet, stamps, moves | Most pieces can start now; stamping needs Arko's OK to read his skills |
 | M5 | Reminders and the run loop | Chase list can start; the run loop comes last |
 | M6 | Backtest | Blocked on input 7 |
@@ -277,6 +279,96 @@ be built beside the others.
 
 M3 is done when the 351 emails run end to end, every email is
 accounted for, and Arko has seen the result.
+
+## M3: where it stands (November 15, 2026, evening)
+
+Commands, in the order of a run: `apagent collect --keep`, `apagent
+triage`, `apagent read`; and, on its own, `apagent posted`.
+
+| Piece | State | Result on the sandbox |
+|---|---|---|
+| 1 Collect | built (PR 29) | 351 emails read |
+| 2a Keep | built (PR 31) | 350 email records and 345 PDFs in `_agent`; 1 email was saved twice; nothing blocked |
+| 2b Goods-receipt form | built (PR 33) | 40 of 40 forms read; all agree with Material Documents on PO, date and amount |
+| 3 Triage | built (PR 31) | 348 questions, all answered by Haiku, none rejected (below) |
+| 4 Read | built (PR 35) | 174 questions written, **not answered yet** |
+| 5a Already posted | built (PR 34, command PR 36) | 1 open row is posted in SAP (row 79); 1,429 of 1,505 closed rows found, 62 probable, 14 not found |
+| 5b AWS map | built (PR 32) | 18 accounts: 11 with a PO, 2 with a requisition only, 5 with nothing |
+| 5c Checks | not built | |
+| 6 Name and file | not built | |
+
+**Triage result** (Haiku, rules text `rules/triage.md`; 254 high, 89
+medium, 5 low confidence): invoice 99, other 104, goods receipt 38,
+reminder 38, statement 19, AP's own mail 17, portal link 16, remittance
+15, credit memo 2; 2 not mail. 182 invoice attachments, 174 different
+PDFs. One flag: a photo of a breakfast receipt named as an invoice.
+Not yet compared with the tracker (that is the backtest, M6).
+
+**What changed against the contracts above.**
+
+- An email record is `emails\<record id>.json`, where the record id is
+  the email's key plus a short fingerprint of its attachments (the same
+  Message-ID with other attachments is its own record).
+- The ledger saying "done" is not trusted on its own: each kept PDF and
+  record is looked at on every run. A file that is gone or damaged
+  blocks that email and is reported; the program does not put it back
+  (it never overwrites), a person does.
+- A triage question holds the email, each PDF's first-page text (1,500
+  characters) and attaches up to 6 scanned PDFs. A read question holds
+  the PDF, the earliest email that carried it, and up to 3 earlier
+  tracker rows of the vendor when exactly one known vendor name is in
+  the PDF's text (120 of 174). Only rows received before the email's
+  date are shown, so the invoice's own row is never its example.
+- "Already posted": a number that only appears in SAP's Text next to a
+  different Reference is "probable", not "posted" (40 closed rows:
+  mostly a PO number or a date typed into Reference). An invoice posted
+  and reversed is "probable". Claude's reading, not confirmed; both
+  kinds go to For You either way.
+- AWS map: a PO must be 10 digits starting 45; a zero charge on an
+  account that is not in the map is allowed with a note (Claude's
+  reading, not confirmed); a charge with money on such an account is
+  Unclear.
+- Goods-receipt form: numbers in US or Quebec style with exactly two
+  decimals; a quantity printed with three decimals would be refused
+  (none of the 40 has one).
+
+**Independent reviews.** Keep (file safety, two passes): found an email
+called kept while its PDF was not on disk, a ledger conflict that could
+stop every later run, one odd email stopping the run; fixed; the second
+pass (kill at each of 27 writes, 300 random sequences) found no
+violation. Form reader, posted check, AWS map (arithmetic, one pass):
+found two ways to a wrong "posted" (a reversed invoice; a number
+somewhere in another item's Text), look-alike digits and a swallowed
+row in the form reader, a PO cell of any length in the AWS map; fixed
+by the builders with a test for each.
+
+**Answering question files** (how this session did it; no code).
+
+- Split the unanswered `<task>-*.question.json` files into lists of
+  about 15 (triage) and hand each list to one subagent on the model
+  production will use (Haiku for triage, Sonnet for read), with Read
+  and Write only. The brief: follow only the question's `task`,
+  `notice`, `rules` and `answer_format`; write
+  `_agent\answers\<id>.answer.json` once; change nothing else.
+- Then run `apagent triage` / `apagent read`: it validates every
+  answer and names the retry file for a rejected one.
+- Seen: one answerer wrote an answer file twice with the same content,
+  one corrected its own file in place. The program cannot stop a
+  subagent's Write tool from doing that; in production the answer
+  comes from the API, not a file.
+
+**Known limits, for the next pieces.**
+
+- For the checks (5c): charges per account may be negative or zero
+  and must add up to the total; the page number is not checked against
+  the page count yet; an invoice PDF that is encrypted or damaged is
+  flagged by read, not by triage.
+- The read question changes (and is asked again) if the vendor's
+  earlier tracker rows are edited later.
+- `collect --keep` reads every `.msg` on every run (about 3 minutes
+  for 351); only the writing is skipped.
+- Not opened: an attached `.eml`, a signed attached email. None in the
+  inbox.
 
 **Piece 1, collect: built (November 15, PR 29).**
 

@@ -372,6 +372,63 @@ def _read(config_path: Path, show_list: bool) -> int:
     return 0
 
 
+def _posted(config_path: Path, show_all: bool) -> int:
+    """Read-only: which tracker rows SAP's Vendor Items export already shows as posted."""
+    from apagent.io.export_files import load_vendor_items
+    from apagent.io.tracker import read_tracker
+    from apagent.posted_run import run_posted
+    from apagent.rules import load_export_rules
+
+    cfg = load_config(config_path)
+    companies = load_companies()
+    items = load_vendor_items(cfg.sap_exports_dir, load_export_rules(), companies)
+    tracker = read_tracker(cfg.tracker_path, companies)
+    run = run_posted(tracker.rows, items)
+
+    print(f"Tracker: {cfg.tracker_path.name}, saved {tracker.modified:%Y-%m-%d %H:%M}, "
+          f"{len(tracker.rows)} rows")
+    for f in items.files:
+        print(f"Vendor Items: {f.file_name}, saved {f.modified:%Y-%m-%d %H:%M}: {f.rows_read} "
+              f"rows, {f.rows_kept} invoices and credit memos of our companies, "
+              f"{len(f.rejected)} rejected")
+    for problem in items.problems:
+        print(f"NOTE: {problem}")
+    if run.saved is None:
+        print("No Vendor Items export was found: nothing was checked (that says nothing "
+              "about any invoice).")
+        return 0
+
+    def line(name: str, c) -> str:
+        return (f"  {name}: {c.posted} posted in SAP, {c.probable} probably, "
+                f"{c.none} not found")
+
+    print(f"\n{run.checked} rows checked ({len(run.skipped)} without company, vendor ID or "
+          f"invoice number were skipped).")
+    print(line("open rows (not recorded according to the tracker)", run.open))
+    print(line("other rows (recorded, paid, ...)", run.closed))
+    print("A row that is not found says nothing: the export covers 12 months and numbers are "
+          "typed differently.")
+
+    def show(rows, title: str) -> None:
+        print(f"\n{title}: {len(rows)}")
+        for r in rows:
+            amount = "" if r.amount is None else f"{r.amount:,.2f}"
+            print(f"  row {r.row}  {r.company}  {(r.vendor_name or '')[:28]:28s}  "
+                  f"{r.invoice_number}  {amount} {r.currency or ''}  [{r.status}]")
+            for f in r.findings:
+                cleared = f"cleared {f.clearing_date}" if f.clearing_date else "not cleared"
+                print(f"      {f.strength}: SAP doc {f.document_number} ({f.document_type}), "
+                      f"posted {f.posting_date}, {cleared}. {f.reason}")
+
+    show([r for r in run.rows if r.is_open], "Open rows that SAP already shows")
+    probable = [r for r in run.rows if not r.is_open and r.strength == "probable"]
+    if show_all:
+        show(probable, "Recorded rows found only as probable")
+    else:
+        print(f"\nRecorded rows found only as probable: {len(probable)} (--all lists them)")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="apagent", description="AP Agent (Local Phase, Stage A)")
     parser.add_argument("--version", action="version", version=__version__)
@@ -412,7 +469,16 @@ def main(argv: list[str] | None = None) -> int:
     )
     read.add_argument("--list", action="store_true",
                       help="also list one line per answered document")
+    posted = sub.add_parser(
+        "posted",
+        help="compare the tracker's rows with SAP's Vendor Items export and list the open "
+        "rows SAP already shows as posted (read-only, writes nothing)",
+    )
+    posted.add_argument("--all", action="store_true",
+                        help="also list the recorded rows found only as probable")
     args = parser.parse_args(argv)
+    if args.command == "posted":
+        return _posted(args.config, args.all)
     if args.command == "read":
         return _read(args.config, args.list)
     if args.command == "collect":
