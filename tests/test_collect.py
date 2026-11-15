@@ -353,3 +353,27 @@ def test_pdf_marker_must_be_at_the_start_and_domain_ignores_a_trailing_dot():
 def test_message_class_with_padding_is_still_not_mail():
     padded = RULES.collect.skip_message_classes[0] + " \x00"
     assert collect(mail(message_class=padded)).status == "not_mail"
+
+
+def test_iter_collected_yields_in_list_order_without_sorting_or_marking():
+    from apagent.collect import Unread, iter_collected
+
+    late = mail("a.msg", sent=datetime(2026, 3, 1, tzinfo=UTC))
+    early = mail("b.msg", sent=datetime(2026, 1, 1, tzinfo=UTC))
+    again = mail("c.msg", sent=datetime(2026, 2, 1, tzinfo=UTC))  # same Message-ID
+    src = FakeSource({
+        "a.msg": late,
+        "x.msg": FileBusyError("locked"),
+        "b.msg": early,
+        "y.msg": MailUnreadableError("bad"),
+        "c.msg": again,
+    })
+    items = list(iter_collected(src, RULES, fake_read_pdf))
+    assert [i.source_id for i in items if not isinstance(i, Unread)] == ["a.msg", "b.msg", "c.msg"]
+    assert [i.reason for i in items if isinstance(i, Unread)] == ["busy", "unreadable"]
+    assert isinstance(items[1], Unread) and isinstance(items[3], Unread)
+    assert all(i.status == "new" for i in items if not isinstance(i, Unread))
+    # collect_all still sorts and marks.
+    result = collect_all(src, RULES, fake_read_pdf)
+    assert [e.source_id for e in result.emails] == ["b.msg", "c.msg", "a.msg"]
+    assert [e.status for e in result.emails] == ["new", "duplicate", "duplicate"]

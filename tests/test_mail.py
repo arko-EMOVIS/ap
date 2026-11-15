@@ -292,3 +292,12 @@ def test_a_file_that_is_not_an_outlook_item_never_reaches_the_parser(tmp_path, m
     for name in ("pointer.msg", "short.msg"):
         with pytest.raises(MailUnreadableError, match="not an Outlook item"):
             MsgFolderSource(inbox).read(name)
+
+
+def test_other_entries_lists_non_emails_and_subfolders_only(tmp_path):
+    for name in ("a.msg", "B.MSG", "loose.pdf", "notes.txt"):
+        (tmp_path / name).write_bytes(b"x")
+    (tmp_path / "sub").mkdir()
+    (tmp_path / "sub" / "inner.msg").write_bytes(b"x")
+    assert MsgFolderSource(tmp_path).other_entries() == ["loose.pdf", "notes.txt", "sub/"]
+    assert MsgFolderSource(tmp_path / "missing").other_entries() == []
