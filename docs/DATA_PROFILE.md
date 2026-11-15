@@ -250,7 +250,10 @@ names, same 12 months, same row counts).**
 - **Posted twice without a reversal** (RE rows): two. 1280 vendor
   185266 reference 30677 with two amounts (probably a rebooking); 1391
   vendor 187170 reference vcgemv2025100, two postings of 3,750.00
-  (documents 5500000007 and 5500000008): for Arko to look at.
+  (documents 5500000007 and 5500000008). Checked November 15: not a
+  duplicate. **The Reference field is cut at 16 characters**, so
+  invoices …-1008 and …-1009 both read "VCG-EMV-2025-100"; the Text
+  column has the full numbers.
 - **Open GR against the PO list:** unchanged with document-currency
   amounts (31 of 124), also for 1320. The gap is cleared POs and
   receipts older than the window, not currency.
