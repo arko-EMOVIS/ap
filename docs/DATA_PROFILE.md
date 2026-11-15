@@ -226,6 +226,38 @@ ignores them; `apagent match` is unchanged. No code reads them yet.
 - **Offsetting accounts of receipts,** by count: 60434000, 60435000,
   61328000, 61520000, 62110000.
 
+**Re-exported with more columns (November 14, 2026, 23:00; same file
+names, same 12 months, same row counts).**
+
+- **GL, new and always filled:** Company Code, Local Currency, Amount
+  in Doc. Curr., Document Currency, Document Type. On 40810010: WE
+  2,796 (goods receipt negative, cancellation positive), RE 2,535
+  (invoice positive, credit memo negative), AB 306 (clearing), SA 14
+  (manual). Tell a cancellation or credit memo by the sign; the
+  Reference says "CANCEL" or "-CR" on few of them.
+- **Vendor Items, new:** Reference, filled on every invoice row (RE,
+  FF, FM, PN), on 21% of payments. It equals the GL invoice row's
+  Reference on all 1,599 documents found in both.
+- **Tracker join with Reference** (company + vendor ID + invoice
+  number): 94.2% of Paid rows exact, 95.9% ignoring spaces, dashes and
+  leading zeros; 99.3% of those with the same amount. No better than
+  parsing Text, because the misses are differences in how the number is
+  written, not missing numbers: a prefix (INV-2025-142844-555726 in the
+  tracker, 142844-555726 in SAP), slashes for dashes (FAC/2024/00138),
+  a two-digit year (about 20 FPL rows), one posting for several tracker
+  rows. So the check needs a normalised comparison plus the amount, and
+  a miss proves nothing.
+- **Posted twice without a reversal** (RE rows): two. 1280 vendor
+  185266 reference 30677 with two amounts (probably a rebooking); 1391
+  vendor 187170 reference vcgemv2025100, two postings of 3,750.00
+  (documents 5500000007 and 5500000008): for Arko to look at.
+- **Open GR against the PO list:** unchanged with document-currency
+  amounts (31 of 124), also for 1320. The gap is cleared POs and
+  receipts older than the window, not currency.
+- **Still no key** from a GL receipt row to Material Documents; Vendor
+  Items has no PO, so the link to a PO line goes through the GL by
+  document number.
+
 ## AP Reminder Emails workbook (November 14, 2026)
 
 Profiled read-only by a subagent (sheet layout and the macro's source;
