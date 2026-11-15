@@ -64,3 +64,10 @@ decimal = "."
 [[goods_receipt_form.number_styles]]
 thousands = "."
 decimal = ","
+
+# What a triage question holds (apagent triage). The first page's text of
+# each PDF is cut after this many characters, and at most this many scanned
+# documents (first page without text) are attached for the answerer to look at.
+[triage]
+first_page_chars = 1500
+max_attached_pdfs = 6

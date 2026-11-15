@@ -218,6 +218,19 @@ class MsgFolderSource:
             if p.suffix.lower() == ".msg" and not p.name.startswith("~$") and p.is_file()
         )
 
+    def other_entries(self) -> list[str]:
+        """Names in the folder that are not emails: other files, and subfolders
+        (with a trailing "/"). Listed by name only; nothing is opened."""
+        if not self.folder.is_dir():
+            return []
+        out = []
+        for p in self.folder.iterdir():
+            if p.is_dir():
+                out.append(p.name + "/")
+            elif p.suffix.lower() != ".msg" or p.name.startswith("~$"):
+                out.append(p.name)  # not an email (a "~$" lock file is not one)
+        return sorted(out)
+
     def _read_bytes(self, full: Path) -> bytes:
         """Retry while the file is locked (OneDrive sync, a virus scanner)."""
         for attempt in range(self._retries):
