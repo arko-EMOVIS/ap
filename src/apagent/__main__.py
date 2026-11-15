@@ -129,11 +129,19 @@ def _collect_keep(config_path: Path) -> int:
         print(f"    {u.source_id[:60]}: {u.reason} ({u.detail[:80]})")
     print(f"Documents written now: {report.documents_written}")
     print(f"Documents already there: {report.documents_already_there}")
+    noted = [k for k in report.kept if k.notes]
+    print(f"Emails kept with a note (something in them could not be opened or is empty): "
+          f"{len(noted)}")
+    for k in noted:
+        print(f"    {k.source_id[:60]}: {'; '.join(k.notes)[:160]}")
     others = source.other_entries()
     print(f"Other entries in the inbox folder (not emails, not read): {len(others)}")
     for name in others:
         print(f"    {name[:80]}")
-    return 0
+    if report.stopped:
+        print(f"\nSTOPPED EARLY, the ledger could not be used: {report.stopped}")
+        print("The emails after that point were not looked at. Nothing was overwritten.")
+    return 1 if report.stopped or report.emails_blocked else 0
 
 
 def _collect(config_path: Path, show_list: bool, keep: bool = False) -> int:

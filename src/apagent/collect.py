@@ -267,7 +267,12 @@ def iter_collected(
         except MailUnreadableError as exc:
             yield Unread(source_id=source_id, reason="unreadable", detail=str(exc))
             continue
-        yield collect_email(raw, rules, read_once)
+        try:
+            email = collect_email(raw, rules, read_once)
+        except Exception as exc:  # one odd email must not stop the others
+            yield Unread(source_id=source_id, reason="unreadable", detail=repr(exc))
+            continue
+        yield email
 
 
 def collect_all(

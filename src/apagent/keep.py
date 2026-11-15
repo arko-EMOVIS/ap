@@ -31,6 +31,9 @@ from apagent.ledger import (
     ActionBlockedError,
     ActionNotVerifiedError,
     Ledger,
+    LedgerConflictError,
+    LedgerCorruptError,
+    LedgerUnavailableError,
     State,
 )
 from apagent.rules import IntakeRules
@@ -70,6 +73,9 @@ class Kept(BaseModel):
     documents_new: int = 0
     documents_known: int = 0
     detail: str = ""
+    # What collect noted about the email (an attached email that could not be
+    # opened, an empty attachment): kept, but a person may want to look.
+    notes: tuple[str, ...] = ()
 
 
 class KeepReport(BaseModel):
@@ -80,6 +86,9 @@ class KeepReport(BaseModel):
     # Emails already known whose record id was also seen under another file
     # name earlier in this run: the same email saved twice.
     repeats: int = 0
+    # Set when the ledger could not be used and the run stopped early: the
+    # emails after that point were not looked at.
+    stopped: str = ""
 
     def _count(self, status: KeptStatus) -> int:
         return sum(1 for k in self.kept if k.status == status)
@@ -194,15 +203,29 @@ def keep_email(email: CollectedEmail, store: FileStore, ledger: Ledger) -> Kept:
             blocked.append(f"{path} appeared while it was being written (not touched)")
         except FileBusyError:
             busy.append(f"{path} is locked")
+        except OSError as exc:
+            blocked.append(f"{path} could not be written ({exc!r})")
         else:
-            if outcome.status == "done":
+            # The ledger skips a finished action without looking. The folder is
+            # synced, so the ledger can be there without the file: look anyway.
+            if outcome.status == "skipped" and _document_state(store, path, sha) != PRESENT:
+                blocked.append(
+                    f"the ledger says {path} was kept, but it is not there or not "
+                    "right (not synced yet?)"
+                )
+            elif outcome.status == "done":
                 new += 1
             else:
                 known += 1
 
     def result(status: KeptStatus, detail: str = "") -> Kept:
         return Kept(
-            **base, status=status, documents_new=new, documents_known=known, detail=detail
+            **base,
+            status=status,
+            documents_new=new,
+            documents_known=known,
+            detail=detail,
+            notes=email.notes,
         )
 
     if blocked:
@@ -221,7 +244,9 @@ def keep_email(email: CollectedEmail, store: FileStore, ledger: Ledger) -> Kept:
         outcome = ledger.run(
             f"email-{record_id}",
             "keep_email",
-            {"record_id": record_id, "key": email.key, "documents": list(record.documents)},
+            # Only what the id is made of: the same id must always give the same
+            # params, or the ledger refuses the action.
+            {"record_id": record_id, "key": email.key},
             write_record,
             lambda: _record_state(store, path, record_id),
         )
@@ -233,6 +258,13 @@ def keep_email(email: CollectedEmail, store: FileStore, ledger: Ledger) -> Kept:
         return result("blocked", f"{path} appeared while it was being written (not touched)")
     except FileBusyError:
         return result("busy", f"{path} is locked")
+    except OSError as exc:
+        return result("blocked", f"{path} could not be written ({exc!r})")
+    if outcome.status == "skipped" and _record_state(store, path, record_id) != PRESENT:
+        return result(
+            "blocked",
+            f"the ledger says {path} was kept, but it is not there or not right (not synced yet?)",
+        )
     return result("kept" if outcome.status == "done" else "known")
 
 
@@ -249,17 +281,32 @@ def keep_all(
     seen: dict[str, str] = {}  # record_id -> source_id of the first email with it
     repeats = 0
     reported: Kept | Unread
+    stopped = ""
     for item in iter_collected(source, rules, read_pdf):
         if isinstance(item, Unread):
             unread.append(item)
             reported = item
         else:
-            outcome = keep_email(item, store, ledger)
-            first = seen.setdefault(outcome.record_id, outcome.source_id)
+            try:
+                outcome = keep_email(item, store, ledger)
+            except (LedgerUnavailableError, LedgerCorruptError, LedgerConflictError) as exc:
+                # Without the ledger nothing more may be done. Say what was
+                # done so far instead of losing it.
+                stopped = f"{type(exc).__name__}: {exc} (at {item.source_id})"
+                break
+            except Exception as exc:  # one odd email must not stop the others
+                outcome = Kept(
+                    record_id="",
+                    key=item.key,
+                    source_id=item.source_id,
+                    status="blocked",
+                    detail=f"unexpected error, nothing recorded for this email: {exc!r}",
+                )
+            first = seen.setdefault(outcome.record_id or outcome.source_id, outcome.source_id)
             if outcome.status == "known" and first != outcome.source_id:
                 repeats += 1
             kept.append(outcome)
             reported = outcome
         if progress is not None:
             progress(reported)
-    return KeepReport(kept=tuple(kept), unread=tuple(unread), repeats=repeats)
+    return KeepReport(kept=tuple(kept), unread=tuple(unread), repeats=repeats, stopped=stopped)
