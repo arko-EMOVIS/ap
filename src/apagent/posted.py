@@ -101,22 +101,25 @@ def _number_match(number: str, item: VendorItem) -> tuple[Match, str]:
     note = ""
     if len(ref) == REFERENCE_CUT and ref_norm:
         # SAP may have cut the number short: the Text can hold the rest.
-        if from_ref != "same" and _extends(wanted, ref_norm):
-            from_ref = "probable"
-            note = f"the reference has {REFERENCE_CUT} characters, the length SAP cuts it at"
-        elif from_ref == "same" and from_text != "same" and any(
+        text_names_another = from_text != "same" and any(
             _extends(normalise(c), ref_norm) for c in candidates
-        ):
+        )
+        if from_ref != "same" and _extends(wanted, ref_norm):
+            # A full number in the text that is not ours says this item is
+            # another invoice of the same cut reference: nothing to flag.
+            from_ref = "different" if text_names_another else "probable"
+            note = f"the reference has {REFERENCE_CUT} characters, the length SAP cuts it at"
+        elif from_ref == "same" and text_names_another:
             # The number equals the cut reference, but the text shows a longer one.
             from_ref = "probable"
             note = (
                 f"the reference has {REFERENCE_CUT} characters, the length SAP cuts it at, "
                 "and the text shows a longer number"
             )
-    if from_text == "same":
-        return "same", "the number is in the text"
     if from_ref == "same":
         return "same", "the number is the reference"
+    if from_text == "same":
+        return "same", "the number is in the text"
     if from_ref == "probable" or from_text == "probable":
         return "probable", note or "the numbers match in part"
     return "different", ""
@@ -180,5 +183,7 @@ def find_posted(
                 reference=item.reference,
             )
         )
-    found.sort(key=lambda f: (f.strength != "posted", f.posting_date or date.min, f.document_number))
+    found.sort(
+        key=lambda f: (f.strength != "posted", f.posting_date or date.min, f.document_number)
+    )
     return tuple(found)

@@ -204,9 +204,11 @@ def test_two_cut_postings_with_their_full_numbers_in_text():
     a = item(reference=CUT, text=f"Verity Inv. {FULL_A}", amount="-3750.00")
     b = item(reference=CUT, text=f"Verity Inv. {FULL_B}", amount="-3750.00")
     got = find([a, b], number=FULL_A, amount="3750.00")
-    # a is certain; b names another invoice but stays a candidate, after a
-    assert [f.strength for f in got] == ["posted", "probable"]
-    assert got[0].document_number == a.document_number
+    # a is certain; b's text names another invoice, so it is not flagged at all
+    assert [f.document_number for f in got] == [a.document_number]
+    assert got[0].strength == "posted"
+    got = find([a, b], number=FULL_B, amount="3750.00")
+    assert [f.document_number for f in got] == [b.document_number]
 
 
 def test_cut_reference_other_amount_is_nothing():
