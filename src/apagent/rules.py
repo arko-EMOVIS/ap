@@ -262,16 +262,86 @@ class CollectRules(BaseModel):
         return self
 
 
+class NumberStyle(BaseModel):
+    """How one printing of the form writes 1234.56: with which separators."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    thousands: str
+    decimal: str
+
+
 class GoodsReceiptFormRules(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     # A PDF is the SAP goods-receipt form when its text holds every phrase.
     phrases: tuple[str, ...] = Field(min_length=1)
 
+    # What the form reader (gr_form.py) relies on. The defaults are the labels
+    # of the real form (profile of November 15, 2026), so a rules file that
+    # lists only ``phrases`` still loads. Labels are compared after Unicode
+    # normalisation, spaces collapsed and case ignored ("Nº" is "No").
+    receipt_label: str = "Goods receipt:"
+    date_label: str = "Date:"
+    po_label: str = "Nº Order:"
+    supplier_label: str = "Vendor code:"
+    delivery_label: str = "Invoice delivery address:"  # marks the first page
+    telephone_label: str = "Telephone:"  # the vendor block starts after its email line
+    table_headers: tuple[str, ...] = ("PO./Pos.", "Quantity", "Description", "Unit price", "Amount")
+    total_label: str = "Total amount to be invoiced"
+    # Date separator -> the order of its parts: "dmy" or "mdy".
+    date_styles: dict[str, str] = {".": "dmy", "/": "mdy"}
+    # The forms print every number with exactly two decimals, in one of these
+    # styles ("1,234.56" or "3.482,83"). A form must use one style throughout.
+    number_styles: tuple[NumberStyle, ...] = (
+        NumberStyle(thousands=",", decimal="."),
+        NumberStyle(thousands=".", decimal=","),
+    )
+    receipt_pattern: str = r"[0-9]{10}"
+    po_pattern: str = r"45[0-9]{8}"
+    supplier_pattern: str = r"[0-9]{1,10}"
+    currency_pattern: str = r"[A-Z]{3}"
+
     @model_validator(mode="after")
     def _check(self) -> GoodsReceiptFormRules:
         if any(not p.strip() for p in self.phrases):
             raise ValueError("a phrase is empty")
+        labels = (
+            self.receipt_label,
+            self.date_label,
+            self.po_label,
+            self.supplier_label,
+            self.delivery_label,
+            self.telephone_label,
+            self.total_label,
+            *self.table_headers,
+        )
+        if any(not s.strip() for s in labels):
+            raise ValueError("a label of the goods-receipt form is empty")
+        if len(self.table_headers) < 2:
+            raise ValueError("table_headers needs at least two headers")
+        if not self.date_styles:
+            raise ValueError("date_styles is empty")
+        for sep, order in self.date_styles.items():
+            if len(sep) != 1 or sep.isalnum():
+                raise ValueError(f"date separator {sep!r} must be one punctuation character")
+            if order not in ("dmy", "mdy"):
+                raise ValueError(f"date order for {sep!r} must be 'dmy' or 'mdy', not {order!r}")
+        if not self.number_styles:
+            raise ValueError("number_styles is empty")
+        for style in self.number_styles:
+            marks = (style.thousands, style.decimal)
+            if any(len(m) != 1 or m.isalnum() or m.isspace() for m in marks):
+                raise ValueError(f"number separators {marks!r} must be one punctuation mark each")
+            if style.thousands == style.decimal:
+                raise ValueError("a number style needs two different separators")
+        if len({(s.thousands, s.decimal) for s in self.number_styles}) != len(self.number_styles):
+            raise ValueError("number_styles lists a style twice")
+        for name in ("receipt_pattern", "po_pattern", "supplier_pattern", "currency_pattern"):
+            try:
+                re.compile(getattr(self, name))
+            except re.error as exc:
+                raise ValueError(f"{name} is not a valid pattern: {exc}") from exc
         return self
 
 
