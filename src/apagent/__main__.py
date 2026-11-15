@@ -295,6 +295,83 @@ def _triage(config_path: Path, show_list: bool) -> int:
     return 0
 
 
+def _read(config_path: Path, show_list: bool) -> int:
+    """Write a question file for each invoice document that has none, and read the answers."""
+    from apagent.io.files import LocalFileStore
+    from apagent.io.pdf import read_pdf
+    from apagent.io.tracker import read_tracker
+    from apagent.ledger import Ledger
+    from apagent.questions import QuestionDesk
+    from apagent.read import answer_line, run_read
+    from apagent.rules import (
+        load_intake,
+        load_read_rules_text,
+        load_triage_rules_text,
+    )
+    from apagent.triage import run_triage
+
+    cfg = load_config(config_path)
+    store = LocalFileStore(cfg.agent_state_dir)
+    ledger = Ledger(store)
+    desk = QuestionDesk(store, ledger)
+    rules = load_intake()
+    # Triage first: its question files must exist and its answers are what say
+    # which attachments are invoices.
+    triage_report = run_triage(store, ledger, desk, read_pdf, rules, load_triage_rules_text())
+    waiting_triage = len(triage_report.needs_answer)
+    try:
+        tracker_rows = read_tracker(cfg.tracker_path, load_companies()).rows
+    except Exception as exc:  # no tracker means no examples, not a failed run
+        tracker_rows = ()
+        print(f"The tracker could not be read, so no vendor examples are given "
+              f"({type(exc).__name__}: {str(exc)[:100]}).")
+    report = run_read(store, desk, read_pdf, rules, load_read_rules_text(), triage_report,
+                      tracker_rows)
+    state = cfg.agent_state_dir.name
+
+    waiting = report.needs_answer
+    answered = report.with_outcome("answered")
+    rejected = report.with_outcome("rejected")
+    unavailable = report.with_outcome("unavailable")
+    flagged = report.with_outcome("flagged")
+
+    print(f"Triage: {len(triage_report.with_outcome('answered'))} of "
+          f"{len(triage_report.items)} emails answered, {waiting_triage} still waiting "
+          f"for a triage answer (those emails' invoices are not read yet).")
+    print(f"\nDistinct invoice documents: {len(report.items)}")
+    print(f"  answered: {len(answered)}")
+    print(f"  waiting for an answer: {len(waiting)} "
+          f"({len(report.with_outcome('asked'))} questions written now)")
+    if waiting:
+        print(f"    question files are in {state}/questions, answers go in {state}/answers")
+    for i in waiting:
+        print(f"    {i.question_id}  {i.question_file}")
+    print(f"  rejected answers: {len(rejected)}")
+    for i in rejected:
+        print(f"    {i.question_id}: {'; '.join(i.problems)[:300]}")
+        print(f"      write a corrected answer as {i.retry_file}")
+    print(f"  unavailable, will be tried again on the next run: {len(unavailable)}")
+    for i in unavailable:
+        print(f"    {i.sha256[:12]}: {i.reason}")
+    print(f"  not asked, a person must look: {len(flagged)}")
+    for i in flagged:
+        where = i.carriers[0].record_id[:50] if i.carriers else ""
+        print(f"    {i.sha256[:12]} ({where}): {i.reason}")
+    asked = [i for i in report.items if i.question_id is not None]
+    print(f"Vendor recognised in the PDF's text: {report.vendor_recognised} of {len(asked)} "
+          f"documents with a question")
+
+    if show_list and answered:
+        print("\nOne line per answered document (type, vendor, invoice no., date, total, "
+              "currency, lowest confidence):")
+        for i in answered:
+            line = answer_line(i)
+            print(f"  {line.document_type:11s} {line.vendor_name[:40]}  {line.invoice_number}  "
+                  f"{line.invoice_date}  {line.total} {line.currency}  "
+                  f"confidence {line.lowest_confidence}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="apagent", description="AP Agent (Local Phase, Stage A)")
     parser.add_argument("--version", action="version", version=__version__)
@@ -327,7 +404,17 @@ def main(argv: list[str] | None = None) -> int:
         "overwrites) and reads the answer files; nothing else is written",
     )
     triage.add_argument("--list", action="store_true", help="also list one line per email")
+    read = sub.add_parser(
+        "read",
+        help="WRITES question files into _agent for each invoice document that has none "
+        "(never overwrites; it runs triage first, which writes its own question files) and "
+        "reads the answer files; the tracker is only read",
+    )
+    read.add_argument("--list", action="store_true",
+                      help="also list one line per answered document")
     args = parser.parse_args(argv)
+    if args.command == "read":
+        return _read(args.config, args.list)
     if args.command == "collect":
         return _collect(args.config, args.list, args.keep)
     if args.command == "triage":
