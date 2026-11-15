@@ -167,7 +167,6 @@ def build_question(
         return cache[sha]
 
     attachments: list[dict[str, Any]] = []
-    top_text: str | None = None
     to_look_at: list[Attachment] = []
     for att in email["attachments"]:
         entry: dict[str, Any] = {
@@ -191,8 +190,6 @@ def build_question(
                     "pages_without_text": stored.get("pages_without_text", 0),
                     "first_page_text": text,
                 }
-                if top_text is None:
-                    top_text = text
                 if _blank_first_page(facts):
                     to_look_at.append(
                         Attachment(path=document_path(att["sha256"]), sha256=att["sha256"])
@@ -232,7 +229,6 @@ def build_question(
         ],
         "attachments": attachments,
         CTX_ATTACHMENT_NAMES: names,
-        "first_page_text": top_text or "",
     }
     return Question(
         task="triage",

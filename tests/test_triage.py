@@ -109,7 +109,7 @@ def test_question_data_has_exactly_the_fields_and_validates_an_answer(env):
     data = env.question_data(item)
     assert set(data) == {
         "record_id", "sender", "to", "cc", "sent", "subject", "body", "body_cut", "embedded",
-        "attachments", CTX_ATTACHMENT_NAMES, "first_page_text",
+        "attachments", CTX_ATTACHMENT_NAMES,
     }
     assert data["record_id"] == item.record_id
     assert data["sender"] == {
@@ -128,7 +128,6 @@ def test_question_data_has_exactly_the_fields_and_validates_an_answer(env):
     assert pdf_entry["first_page_text"] == "Invoice text"
     assert set(png_entry) == {"label", "kind", "size", "embedded_in"}
     assert data[CTX_ATTACHMENT_NAMES] == ["Inv 7.pdf", "photo.png"]
-    assert data["first_page_text"] == "Invoice text"
 
     env.answer(item, invoice_answer("Inv 7.pdf"))
     result = env.triage()
@@ -274,8 +273,7 @@ def test_first_page_text_is_collapsed_and_cut(env):
     item = by_subject(env.triage(rules=short), "Inv")
     d = env.question_data(item)
     assert d["attachments"][0]["first_page_text"] == "Invoice No. 42 total "[:20]
-    assert d["first_page_text"] == "Invoice No. 42 total x"[:20]
-    assert len(d["first_page_text"]) == 20
+    assert len(d["attachments"][0]["first_page_text"]) == 20
 
 
 def test_default_cut_is_the_rules_setting(env):
