@@ -87,7 +87,9 @@ def run(args: argparse.Namespace) -> int:
     print(f"Tracker: {tracker.modified:%Y-%m-%d %H:%M}, {len(tracker.rows)} rows")
     for c in companies.company:
         mine = [m for m in directory.matches if m.company == c.code]
-        counts = {h: sum(1 for m in mine if m.how == h) for h in ("exact", "history", "confirm", "none")}
+        counts = {
+            h: sum(1 for m in mine if m.how == h) for h in ("exact", "history", "confirm", "none")
+        }
         approved = sum(1 for m in mine if m.how == "confirm" and m.approved)
         print(f"{c.code}: {len(mine)} vendors: exact {counts['exact']}, history "
               f"{counts['history']}, confirm {counts['confirm']} (approved {approved}), "
