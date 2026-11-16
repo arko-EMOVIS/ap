@@ -604,9 +604,9 @@ def _file(config_path: Path, write: bool, show_list: bool) -> int:
 
 def _command_modules():
     """The M4 commands that live in their own module (``add_parser`` and ``run``)."""
-    from apagent import cli_folders, cli_moves, cli_sweep
+    from apagent import cli_folders, cli_moves, cli_review, cli_sweep
 
-    return (cli_folders, cli_sweep, cli_moves)
+    return (cli_folders, cli_sweep, cli_moves, cli_review)
 
 
 def main(argv: list[str] | None = None) -> int:
