@@ -609,11 +609,12 @@ def _command_modules():
         cli_folders,
         cli_moves,
         cli_review,
+        cli_run,
         cli_stamp,
         cli_sweep,
     )
 
-    return (cli_folders, cli_sweep, cli_stamp, cli_moves, cli_exceptions, cli_review)
+    return (cli_folders, cli_sweep, cli_stamp, cli_moves, cli_exceptions, cli_review, cli_run)
 
 
 def main(argv: list[str] | None = None) -> int:
