@@ -26,6 +26,7 @@ def add_parser(subparsers) -> argparse.ArgumentParser:
 def run(args: argparse.Namespace) -> int:
     from apagent.config import load_config
     from apagent.io.files import LocalFileStore
+    from apagent.io.run_lock import run_lock
     from apagent.run import default_steps, run_all
 
     cfg = load_config(args.config)
@@ -35,4 +36,5 @@ def run(args: argparse.Namespace) -> int:
         bool(args.write),
         default_steps(),
         LocalFileStore(cfg.agent_state_dir),
+        lock=lambda: run_lock(cfg.agent_state_dir),
     )
