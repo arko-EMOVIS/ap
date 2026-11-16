@@ -20,8 +20,9 @@ in `DATA_PROFILE.md`.
      (Decisions 20, 21). Nothing else is open in M2.
   1. M3 intake (November 15): all pieces (1 to 6) are built, reviewed,
      on `main` and run on the sandbox (see "M3: where it stands"
-     below). M3 is complete apart from Arko seeing the result; one
-     question for him is under Open questions (4).
+     below). M3 is complete; Arko has seen the filing result and
+     answered its questions (Decisions 28, 29). **Next, in a fresh
+     session:** the vendor short names (Decisions 29).
   2. M4 pieces that need no new input (review spreadsheet, vendor folder
      directory, moves, sweep); fill GL and Cost Center / WBS from the PO.
      Stamping can start too: Arko said OK to reading his two "apply
@@ -32,7 +33,7 @@ in `DATA_PROFILE.md`.
      plus what the requestor has to do (Decisions 18).
 - **How to work from here:** `CLAUDE.md`, "Keep usage down": one piece
   per session, one review pass per piece, builders on Sonnet.
-- **State of the repo:** everything is on `main` (PRs 1-41), 1,411
+- **State of the repo:** everything is on `main` (PRs 1-42), 1,411
   tests and ruff pass, nothing is in progress on any branch. The merged
   `m2-*` and `m3-*` branches on GitHub can be deleted by Arko.
 
@@ -1089,7 +1090,8 @@ Answers from Arko to questions raised during the build, with the date.
       number, date and amount; or same number, one of the two, and the
       same first word of the vendor; or a number that is the tail of
       the other with the same date and amount) means "probably there":
-      not copied, listed with the place. Asked: Open questions 4.
+      not copied, listed with the place. **Confirmed by Arko:
+      Decisions 29.**
     - `apagent file --write` refuses to copy anything when one of the
       twelve AP folders is missing or the PO list cannot be read.
     - A PDF is filed once. If its name would later be different (a
@@ -1113,22 +1115,39 @@ Answers from Arko to questions raised during the build, with the date.
       person takes it out. (Claude's note: a "paid by card" mark could
       be a later rule; not asked for.)
 
+29. (Nov 15, 2026, night) **Arko: "probably there" stays, and the
+    program should remember the team's short vendor names.** Asked
+    with the AWS example ("Amazon Web Services, Inc." 2884258973 in
+    the email, "AWS Inv. 2884258973 ..." in *Not Recorded*): no second
+    copy, listed, is right. And: "I want the app to be smart with
+    this. Usually we just shorten some vendor names like AWS, ideally
+    the app would just remember this after the first time."
+    - **To build (its own piece, not built):** a remembered list
+      "name as printed = the team's vendor" (the plan's Vendor Master,
+      §8.3 #4; Decisions 26 "vendor aliases", now wanted). Once the
+      program has seen a printed name together with the team's name
+      for the same invoice, it uses the team's name from then on: the
+      vendor is known (supplier ID, company from its history), the
+      file name is the team's ("AWS Inv. ..."), and the 34 "vendor not
+      known" flags and most of the 27 "probably there" go away.
+    - **Claude's reading, not confirmed:** Arko's "just remember"
+      replaces "Arko confirms each pair once" of Decisions 26. The
+      cautious way to do that: a pair is learned on its own only from
+      strong evidence (the same invoice number, date and amount under
+      the team's name in the tracker or the folders), every newly
+      learned pair is shown in the run's output so a wrong one can be
+      struck, and the list is a file a person can edit. It holds real
+      vendor names, so it lives in the sandbox, not in git.
+
 ## Open questions for Arko
-4. **"Probably there".** Example: the email brings "Amazon Web
-   Services, Inc." 2884258973 of November 1 for 26,758.45, and *Not
-   Recorded* holds the team's "AWS Inv. 2884258973 11-1-2026
-   $26,758.45.pdf". Today the program makes no second copy and lists
-   it. In production the program files first, so this only matters
-   when someone saved the invoice by hand before it. Is "no copy,
-   listed" right, and does the vendor alias list (question 2) settle
-   the spelling?
 
 2. **Vendor aliases, later** (Decisions 26). 29 printed vendor names
    match no tracker spelling (Amazon Web Services, Inc.; A.S.N. INC.;
    Microsoft Canada Inc.; SICK Ltd.; Computacenter United States Inc.
    and others). Claude proposes "printed name = supplier ID" pairs from
    the backtest rows for Arko to confirm once (the plan's Vendor
-   Master, §8.3 #4). Not asked for yet.
+   Master, §8.3 #4). Now wanted, and to be remembered by the program
+   itself: Decisions 29.
 
 1. **Tracker row 79** (1320, CASI-11995, 1,746.61): SAP shows it posted
    October 29 and paid November 10; the tracker says Pending. To
