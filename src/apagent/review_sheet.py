@@ -364,7 +364,9 @@ def _updates_sheet(run: MatchRun, rules: ReviewRules, companies: CompanyRules) -
                 row.row, _label(row.company, companies) or row.company_label,
                 row.vendor_name, row.invoice_number,
             )
-            evidence = "\n".join(res.reasons) or None
+            evidence = "\n".join(
+                [*res.reasons, *(f"PO {m.po}: {m.gr.reason}" for m in res.pos if m.gr)]
+            ) or None
             if res.gr == "Yes" and c.team_gr != "Yes":
                 rows.append((*base, "GR", c.team_gr or None, "Yes", evidence))
             if res.variance is not None and res.variance != row.gr_variance and (

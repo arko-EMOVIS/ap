@@ -159,3 +159,21 @@ def test_requisition_that_became_a_po_is_matched():
     conv = [PrConversion(company="1391", pr="2000000001", po=PO1, status="Approved")]
     _, by_row = run([row(3, "No", pr_po="PR 2000000001")], [po()], conversions=conv)
     assert by_row[3].result.gr == "Yes" and by_row[3].verdict == "new yes"
+
+
+def test_extra_invoices_share_the_open_gr_with_older_open_rows():
+    from apagent.match_rules import Invoice
+    extra = Invoice(key="new-1", company="1391", vendor_id="100200", invoice_number="N1",
+                    invoice_date=date(2026, 11, 20), date_received=date(2026, 11, 20),
+                    currency="USD", amount=D("1000.00"), pr_po=PO1)
+    older = row(3, "No")  # needs 1000.00 of the 1000.00 open
+    out = run_match([older], exports([po(delivered="1000.00")]), load_companies(),
+                    load_matching(), TODAY, "r", extra_invoices=[extra])
+    assert out.compared[0].result.gr == "Yes"
+    assert [r.key for r in out.extra] == ["new-1"]
+    assert out.extra[0].gr != "Yes"  # the older invoice took the open GR first
+
+
+def test_no_extra_invoices_changes_nothing():
+    out, by_row = run([row(3, "Yes")], [po()])
+    assert out.extra == () and by_row[3].result.gr == "Yes"

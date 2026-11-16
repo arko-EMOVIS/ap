@@ -244,3 +244,18 @@ def test_permission_error_then_success(tmp_path, monkeypatch):
     monkeypatch.setattr(tracker_mod.openpyxl, "load_workbook", flaky)
     result = read_tracker(path, COMPANIES, sleep=lambda s: None)
     assert result.rows[0].vendor_name == "Acme"
+
+
+def test_headers_are_kept_in_sheet_order(tmp_path):
+    header = ["Notes", *FULL_HEADER, "Age"]
+    path = make(tmp_path / "h.xlsx", header, [{"Vendor Name": "Acme", "Invoice #": "1"}])
+    result = read_tracker(path, COMPANIES)
+    assert result.headers == tuple(header)
+
+
+def test_headers_trim_and_stop_before_trailing_blanks(tmp_path):
+    header = [" Vendor Name ", "Invoice #", "Date Received", "Company", "Vendor ID",
+              "Invoice Date", "Currency", "Amount", "PR/PO", "GR", "Status"]
+    path = make(tmp_path / "h.xlsx", header, [])
+    result = read_tracker(path, COMPANIES)
+    assert result.headers[0] == "Vendor Name" and result.headers[-1] == "Status"
