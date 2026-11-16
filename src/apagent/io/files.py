@@ -48,6 +48,10 @@ class FileStore(Protocol):
 
     def list_names(self, folder: str, pattern: str) -> list[str]: ...
 
+    def list_dirs(self, folder: str) -> list[str]:
+        """The names of the folders directly inside ``folder`` (sorted; [] if it is
+        not a folder). Names only; links and junctions are left out."""
+
     def list_tree(self, folder: str) -> list[str]:
         """Every file under ``folder``, at any depth, as sorted paths relative to the
         store's root with "/" separators. Names only; no file is opened."""
@@ -137,6 +141,19 @@ class LocalFileStore:
         if not full.is_dir():
             return []
         return sorted(p.name for p in full.glob(pattern) if p.is_file())
+
+    def list_dirs(self, folder: str) -> list[str]:
+        full = self._full(folder)
+        if not full.is_dir():
+            return []
+        found: list[str] = []
+        try:
+            for p in full.iterdir():
+                if p.is_dir() and not os.path.islink(p) and not p.is_junction():
+                    found.append(p.name)
+        except PermissionError as exc:
+            raise FileBusyError(str(exc.filename or full)) from exc
+        return sorted(found)
 
     def list_tree(self, folder: str) -> list[str]:
         full = self._full(folder)

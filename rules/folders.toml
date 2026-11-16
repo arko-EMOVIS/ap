@@ -1,0 +1,13 @@
+# When is a vendor folder a "close" match for a vendor's name (plan §12.1 #6)?
+# A close match is only proposed; it is used for a move after Arko approves it.
+
+# Words at the end of a name that say what kind of company it is. They are
+# dropped before two names are compared (punctuation and capitals never count).
+legal_endings = [
+  "inc", "incorporated", "llc", "ltd", "limited", "corp", "corporation",
+  "co", "company", "plc", "lp", "llp", "ulc", "gmbh", "sa", "bv", "ag",
+]
+
+# One name inside the other as whole words counts as close when the shorter
+# one has at least this many words (Claude's reading, not confirmed).
+min_contained_words = 1
