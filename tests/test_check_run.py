@@ -11,6 +11,7 @@ from pydantic import ValidationError
 from apagent.answers import Confidence
 from apagent.check import CheckedInvoice
 from apagent.check_run import run_checks
+from apagent.exports import PoSummary
 from apagent.keep import EmailRecord
 from apagent.read import ReadItem, ReadReport
 from apagent.rules import load_checks, load_companies
@@ -154,6 +155,80 @@ def test_hold_when_company_cannot_be_told():
     assert c.status == "hold" and c.company is None
     assert {"vendor_new", "company_unclear", "cannot_be_filed"} <= set(codes(c.flags))
     assert c.confidence is Confidence.LOW and c.vendor_name == "Brand New Co"
+
+
+def run_po(ans, pos, pages=None):
+    a = SHA["a"]
+    return run_checks(
+        ReadReport(items=(read_item(a, "r1", 10, ans),)),
+        {"r1": record("r1", 10, a)},
+        {a: (TEXT,)} if pages is None else pages,
+        HISTORY, RULES, COMPANIES, None, None, True, pos=pos,
+    ).items[0]
+
+
+def po_sum(po, company, supplier_id="100"):
+    return PoSummary(company=company, po=po, supplier_id=supplier_id, currency="USD",
+                     delivered=D("0"), invoiced=D("0"), to_invoice=None, lines=())
+
+
+def test_po_none_or_empty_changes_nothing():
+    ans = inv(po_numbers=(rd("PO 4500012345"),))
+    plain = run_po(ans, None)
+    assert run_po(ans, {}) == plain
+    assert plain.company == "1391" and "company_from_po" not in codes(plain.flags)
+
+
+def test_po_in_same_company_replaces_the_company_note():
+    ans = inv(po_numbers=(rd("PO 4500012345"),), billed_entity=rd("Emovis"))
+    assert "company_from_vendor_history" in codes(run_po(ans, None).flags)
+    c = run_po(ans, {"4500012345": po_sum("4500012345", "1391")})
+    assert c.company == "1391"
+    assert "company_from_po" in codes(c.flags)
+    assert not [f for f in c.flags if f.code.startswith("company_") and f.code != "company_from_po"]
+
+
+def test_po_in_another_company_decides():
+    ans = inv(po_numbers=(rd("4500012345-10"),))  # billed to Emovis US, vendor history 1391
+    c = run_po(ans, {"4500012345": po_sum("4500012345", "1280")})
+    assert c.company == "1280" and c.status == "new"
+    assert "company_from_po" in codes(c.flags) and "company_po_overrides" in codes(c.flags)
+
+
+def test_po_settles_a_company_that_was_on_hold():
+    ans = inv(vendor_name=rd("Brand New Co"), billed_entity=rd("Emovis"),
+              po_numbers=(rd("4500012345"),))
+    pages = {SHA["a"]: ("Brand New Co Invoice INV-2001 100.00",)}
+    assert run_po(ans, None, pages).status == "hold"
+    c = run_po(ans, {"4500012345": po_sum("4500012345", "1320")}, pages)
+    assert c.company == "1320" and c.status == "new"
+    assert "company_unclear" not in codes(c.flags)
+
+
+def test_po_not_in_the_list_keeps_flags():
+    ans = inv(po_numbers=(rd("4500099999"),), billed_entity=rd("Emovis Operations NA"))
+    c = run_po(ans, {"4500012345": po_sum("4500012345", "1280")})
+    assert c.company == "1391" and "company_bill_to_differs" in codes(c.flags)
+    assert "company_from_po" not in codes(c.flags)
+
+
+def test_po_does_not_override_another_group_company():
+    ans = inv(po_numbers=(rd("4500012345"),), billed_entity=rd("Emovis SAS"))
+    c = run_po(ans, {"4500012345": po_sum("4500012345", "1391")})
+    assert c.company is None and c.status == "hold" and "bill_to_other_group" in codes(c.flags)
+
+
+def test_po_of_another_supplier_is_ignored_with_a_flag():
+    ans = inv(po_numbers=(rd("4500012345"),))
+    c = run_po(ans, {"4500012345": po_sum("4500012345", "1280", supplier_id="999")})
+    assert c.company == "1391" and "po_other_supplier" in codes(c.flags)
+
+
+def test_pos_in_two_companies_hold():
+    ans = inv(po_numbers=(rd("4500012345"), rd("4500067890")))
+    c = run_po(ans, {"4500012345": po_sum("4500012345", "1280"),
+                     "4500067890": po_sum("4500067890", "1320")})
+    assert c.company is None and c.status == "hold" and "po_companies_differ" in codes(c.flags)
 
 
 def test_posted_in_sap_uses_history_as_of_the_email():

@@ -11,6 +11,9 @@ from apagent.answers import Confidence, ReadAnswer
 from apagent.check import (
     Flag,
     Prior,
+    _flag,
+    _note,
+    _stop,
     account_digits,
     answer_pages,
     check_aws,
@@ -21,6 +24,7 @@ from apagent.check import (
     check_dates,
     check_document_duplicates,
     check_pdf_text,
+    check_po_company,
     check_posted,
     check_remit_to,
     check_sender,
@@ -32,6 +36,7 @@ from apagent.check import (
     fold,
     lowest_read_confidence,
 )
+from apagent.exports import PoSummary
 from apagent.io.tracker import TrackerRow
 from apagent.rules import load_checks
 from apagent.vendor_items import VendorItem
@@ -285,6 +290,144 @@ def test_company_no_history_and_no_name():
     got, flags = company("Mystery Ltd")
     assert got is None and codes(flags) == ["bill_to_not_recognised", "company_unclear"]
     assert sev(flags, "bill_to_not_recognised") == "flag"
+
+
+# --- 2b. the PO's company decides ---------------------------------------------------------------
+
+
+def po_sum(po: str, company: str = "1391", supplier_id: str = "100") -> PoSummary:
+    return PoSummary(
+        company=company, po=po, supplier_id=supplier_id, currency="USD",
+        delivered=D("0"), invoiced=D("0"), to_invoice=None, lines=(),
+    )
+
+
+def pos_of(*summaries: PoSummary) -> dict[str, PoSummary]:
+    return {s.po: s for s in summaries}
+
+
+OURS = {"1279", "1280", "1320", "1391"}
+
+
+def by_po(printed, pos, base=("1391", ()), supplier="100", ours=OURS):
+    company_, flags_ = base
+    return check_po_company(company_, flags_, printed, supplier, pos, ours)
+
+
+def test_po_company_no_pos_changes_nothing():
+    base = company("Emovis US", ["1391"])
+    flags = (_flag("company_bill_to_differs", "x"),)
+    assert check_po_company("1391", flags, ["4500012345"], "100", None) == ("1391", flags)
+    assert check_po_company("1391", flags, ["4500012345"], "100", {}) == ("1391", flags)
+    assert base == ("1391", ())
+
+
+def test_po_company_same_company_replaces_company_notes():
+    flags = (
+        _flag("bill_to_not_recognised", "x"),
+        _note("company_from_vendor_history", "y"),
+    )
+    got, out = by_po(["PO 4500012345"], pos_of(po_sum("4500012345", "1391")), ("1391", flags))
+    assert got == "1391"
+    assert codes(out) == ["bill_to_not_recognised", "company_from_po"]
+    assert sev(out, "company_from_po") == "note"
+    assert "1391" in out[1].text and "4500012345" in out[1].text
+
+
+def test_po_company_overrides_bill_to_and_history():
+    flags = (_flag("company_bill_to_differs", "x"),)
+    got, out = by_po(["4500012345"], pos_of(po_sum("4500012345", "1280")), ("1391", flags))
+    assert got == "1280"
+    assert codes(out) == ["company_from_po", "company_po_overrides"]
+    assert sev(out, "company_po_overrides") == "note"
+    assert "1391" in out[1].text and "1280" in out[1].text
+
+
+def test_po_company_settles_an_unclear_company():
+    flags = (_stop("company_unclear", "x"),)
+    got, out = by_po(["4500012345"], pos_of(po_sum("4500012345", "1320")), (None, flags))
+    assert got == "1320" and codes(out) == ["company_from_po"]  # no override note: no earlier
+
+
+def test_po_company_not_in_pos_keeps_everything():
+    flags = (_stop("company_unclear", "x"),)
+    got, out = by_po(["4500099999"], pos_of(po_sum("4500012345", "1320")), (None, flags))
+    assert got is None and out == flags
+
+
+def test_po_company_never_overrides_other_group():
+    flags = (_stop("bill_to_other_group", "x"),)
+    got, out = by_po(["4500012345"], pos_of(po_sum("4500012345", "1320")), (None, flags))
+    assert got is None and out == flags
+
+
+def test_po_company_other_suppliers_po_is_ignored_and_flagged():
+    flags = (_note("company_from_vendor_history", "y"),)
+    pos = pos_of(po_sum("4500012345", "1320", supplier_id="999"))
+    got, out = by_po(["4500012345"], pos, ("1391", flags))
+    assert got == "1391"
+    assert codes(out) == ["company_from_vendor_history", "po_other_supplier"]
+    assert sev(out, "po_other_supplier") == "flag" and "4500012345" in out[1].text
+    # leading zeros do not matter
+    pos = pos_of(po_sum("4500012345", "1320", supplier_id="0000100"))
+    got, out = by_po(["4500012345"], pos, ("1391", flags))
+    assert got == "1320" and codes(out) == ["company_from_po", "company_po_overrides"]
+
+
+def test_po_company_unknown_supplier_still_counts():
+    pos = pos_of(po_sum("4500012345", "1320", supplier_id="999"))
+    got, out = by_po(["4500012345"], pos, ("1391", ()), supplier=None)
+    assert got == "1320" and "po_other_supplier" not in codes(out)
+    assert "company_from_po_vendor_unknown" in codes(out)
+    assert sev(out, "company_from_po_vendor_unknown") == "flag"
+    assert "vendor is not known" in out[-1].text
+    # a known vendor gets no such flag
+    _, known = by_po(["4500012345"], pos_of(po_sum("4500012345", "1320", "100")), ("1391", ()))
+    assert "company_from_po_vendor_unknown" not in codes(known)
+
+
+def test_po_company_two_companies_is_a_stop():
+    pos = pos_of(po_sum("4500012345", "1320"), po_sum("4500067890", "1391"))
+    flags = (_note("company_from_vendor_history", "y"), _flag("bill_to_not_recognised", "z"))
+    got, out = by_po(["4500012345", "4500067890"], pos, ("1391", flags))
+    assert got is None
+    assert codes(out) == ["bill_to_not_recognised", "po_companies_differ"]
+    assert sev(out, "po_companies_differ") == "stop"
+    assert "1320" in out[1].text and "1391" in out[1].text
+
+
+def test_po_company_two_pos_in_one_company_name_both():
+    pos = pos_of(po_sum("4500012345", "1320"), po_sum("4500067890", "1320"))
+    got, out = by_po(["4500012345", "PO 4500067890", "4500012345"], pos)
+    assert got == "1320"
+    assert out[0].text.count("4500012345") == 1 and "4500067890" in out[0].text
+
+
+@pytest.mark.parametrize(
+    "printed, found",
+    [
+        ("PO 4500012345", True),
+        ("4500012345-10", True),
+        ("4500012345/10", True),
+        ("PO#4500012345.", True),
+        ("45000123456", False),  # 11 digits
+        ("14500012345", False),  # part of a longer run
+        ("4600012345", False),  # does not start with 45
+        ("450001234", False),  # 9 digits
+    ],
+)
+def test_po_company_text_forms(printed, found):
+    pos = pos_of(po_sum("4500012345", "1320"), po_sum("4600012345", "1320"),
+                 po_sum("45000123456", "1320"), po_sum("14500012345", "1320"))
+    got, _ = by_po([printed], pos)
+    assert got == ("1320" if found else "1391")
+
+
+def test_po_company_a_company_that_is_not_ours_is_ignored():
+    flags = (_note("company_from_vendor_history", "y"),)
+    pos = pos_of(po_sum("4500012345", "9999"))
+    got, out = by_po(["4500012345"], pos, ("1391", flags))
+    assert got == "1391" and out == flags
 
 
 def test_fold_removes_accents():

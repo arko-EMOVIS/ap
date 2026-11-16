@@ -37,6 +37,7 @@ at the very same moment are not protected against.
 
 from __future__ import annotations
 
+import copy
 import json
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -229,6 +230,14 @@ class Ledger:
     def status(self, action_id: str) -> Phase | None:
         action = self._actions.get(action_id)
         return action.phase if action else None
+
+    def action(self, action_id: str) -> Action | None:
+        """A copy of what the ledger holds for this id (nothing changes), or None."""
+        return copy.deepcopy(self._actions.get(action_id))
+
+    def actions(self, kind: str) -> list[Action]:
+        """Copies of every action of this kind, in the order the ledger first saw them."""
+        return [copy.deepcopy(a) for a in self._actions.values() if a.kind == kind]
 
     def unfinished(self) -> list[Action]:
         """Actions a stopped, failed or blocked run left open, oldest first."""

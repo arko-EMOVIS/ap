@@ -95,7 +95,10 @@ files into `_agent` and check the answer files. `apagent posted` lists the
 tracker rows that SAP's Vendor Items export already shows as posted
 (read-only). `apagent checks` checks what was read from each invoice
 (company, vendor, sign, duplicates and so on; `--list` adds one line per
-invoice) and prints the flags; it writes nothing of its own.
+invoice) and prints the flags; it writes nothing of its own. `apagent file` names each
+new invoice PDF and shows where it would be copied (a trial run);
+`apagent file --write` copies it into the company's *Not Recorded In SAP*
+folder in the sandbox, never overwriting.
 
 ## Code conventions
 

@@ -36,6 +36,8 @@ class FileBusyError(Exception):
 class FileStore(Protocol):
     def exists(self, path: str) -> bool: ...
 
+    def is_dir(self, path: str) -> bool: ...
+
     def read_bytes(self, path: str) -> bytes: ...
 
     def write_new(self, path: str, data: bytes) -> None:
@@ -46,6 +48,10 @@ class FileStore(Protocol):
 
     def list_names(self, folder: str, pattern: str) -> list[str]: ...
 
+    def list_tree(self, folder: str) -> list[str]:
+        """Every file under ``folder``, at any depth, as sorted paths relative to the
+        store's root with "/" separators. Names only; no file is opened."""
+
 
 class LocalFileStore:
     def __init__(
@@ -54,8 +60,12 @@ class LocalFileStore:
         *,
         retries: int = 3,
         sleep: Callable[[float], None] = time.sleep,
+        make_folders: bool = True,
     ) -> None:
         self.root = Path(os.path.realpath(root))
+        # False: a write into a folder that is not there fails (FileNotFoundError)
+        # instead of making the folder.
+        self._make_folders = make_folders
         self._retries = max(retries, 1)
         self._sleep = sleep
 
@@ -84,13 +94,17 @@ class LocalFileStore:
     def exists(self, path: str) -> bool:
         return self._full(path).exists()
 
+    def is_dir(self, path: str) -> bool:
+        return self._full(path).is_dir()
+
     def read_bytes(self, path: str) -> bytes:
         full = self._full(path)
         return self._retry(full, full.read_bytes)
 
     def write_new(self, path: str, data: bytes) -> None:
         full = self._full(path)
-        full.parent.mkdir(parents=True, exist_ok=True)
+        if self._make_folders:
+            full.parent.mkdir(parents=True, exist_ok=True)
 
         def create() -> None:
             # "x" fails if the file exists, so nothing is ever overwritten.
@@ -105,7 +119,8 @@ class LocalFileStore:
         full = self._full(path)
         if full.suffix.lower() not in APPENDABLE:
             raise NotALogError(f"only {', '.join(APPENDABLE)} files can be added to: {path}")
-        full.parent.mkdir(parents=True, exist_ok=True)
+        if self._make_folders:
+            full.parent.mkdir(parents=True, exist_ok=True)
 
         def add() -> None:
             with full.open("ab") as fh:
@@ -122,3 +137,32 @@ class LocalFileStore:
         if not full.is_dir():
             return []
         return sorted(p.name for p in full.glob(pattern) if p.is_file())
+
+    def list_tree(self, folder: str) -> list[str]:
+        full = self._full(folder)
+        if not full.is_dir():
+            return []
+        root = os.path.normcase(self.root)
+
+        def inside(path: Path) -> bool:
+            return Path(os.path.normcase(path)).is_relative_to(root)
+
+        def locked(exc: OSError) -> None:
+            # A folder that cannot be listed is not an empty folder.
+            raise FileBusyError(str(exc.filename or full)) from exc
+
+        found: list[str] = []
+        for here, dirs, files in os.walk(full, onerror=locked, followlinks=False):
+            # Skip links and junctions: they lead out of the root or back into it.
+            dirs[:] = [
+                d
+                for d in dirs
+                if os.path.normcase(os.path.realpath(os.path.join(here, d)))
+                == os.path.normcase(os.path.join(here, d))
+                and inside(Path(here, d))
+            ]
+            for name in files:
+                path = Path(here, name)
+                if not os.path.islink(path) and inside(path):
+                    found.append(path.relative_to(self.root).as_posix())
+        return sorted(found)

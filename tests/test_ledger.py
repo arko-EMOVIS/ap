@@ -460,3 +460,31 @@ def test_process_killed_halfway_is_finished_by_the_next_run(tmp_path, kill_at, s
     third = run_worker(tmp_path)
     assert third.stdout.strip() == "1=skipped 2=skipped 3=skipped 4=skipped"
     assert sorted((tmp_path / "writes.log").read_text().split()) == ["1", "2", "3", "4"]
+
+
+def test_action_returns_a_copy_of_what_the_ledger_holds(tmp_path):
+    ledger = open_ledger(tmp_path)
+    assert ledger.action("a") is None
+    fx = Effect()
+    ledger.run("a", "k", {"path": "x"}, lambda: {**fx.do(), "size": 3}, fx.check)
+    got = ledger.action("a")
+    assert (got.kind, got.params, got.phase, got.result, got.error) == (
+        "k", {"path": "x"}, "done", {"bytes": 5, "size": 3}, None
+    )
+    got.params["path"] = "changed"
+    got.phase = "failed"
+    again = ledger.action("a")
+    assert again.params == {"path": "x"} and again.phase == "done"
+    assert open_ledger(tmp_path).action("a").phase == "done"
+
+
+def test_actions_lists_copies_of_one_kind_in_ledger_order(tmp_path):
+    ledger = open_ledger(tmp_path)
+    for name, kind in (("b", "k"), ("a", "other"), ("c", "k")):
+        fx = Effect()
+        ledger.run(name, kind, {"n": name}, fx.do, fx.check)
+    got = ledger.actions("k")
+    assert [a.action_id for a in got] == ["b", "c"]
+    assert ledger.actions("none") == []
+    got[0].params["n"] = "changed"
+    assert ledger.actions("k")[0].params == {"n": "b"}
