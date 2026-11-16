@@ -1087,7 +1087,7 @@ def test_report_lines_in_plain_words(env):
 # --- review round: stops, invisible characters, missing folders, forgiving names ----------
 
 
-def test_a_stop_flag_stops_filing_and_is_listed(env):
+def test_a_stopped_invoice_is_filed_and_listed_for_review(env):
     data = pdf(1)
     env.keep(data)
     stop = Flag(code="bank_change", severity="stop", text="the bank details look changed")
@@ -1097,17 +1097,19 @@ def test_a_stop_flag_stops_filing_and_is_listed(env):
     fine = invoice(pdf(3), number="F-1", flags=(note, Flag(code="f", severity="flag", text="x")))
     env.keep(pdf(3))
     plan = env.plan([stopped, blank_and_stopped, fine])
-    assert [p.decision for p in plan] == ["stopped", "stopped", "file"]
-    assert plan[0].name is None and plan[0].target is None
+    assert [p.decision for p in plan] == ["file", "not_named", "file"]
+    assert plan[0].target == target_of(stopped)
     assert plan[0].stop_texts == ("the bank details look changed",)
+    assert plan[2].stop_texts == ()
     report = env.run([stopped, blank_and_stopped, fine])
-    assert outcomes(report) == ["stopped", "stopped", "filed"]
-    assert env.ap.writes == [target_of(fine)]
+    assert outcomes(report) == ["filed", "not_named", "filed"]
+    assert env.ap.writes == [target_of(stopped), target_of(fine)]
     text = "\n".join(report_lines(report, show_list=False))
-    assert "Not copied because a check stopped it (a person decides):" in text
+    assert "Stopped by a check, to review" in text
     assert "Stopped Vendor" in text and "S-1" in text and "the bank details look changed" in text
     assert "only a note" not in text
-    counted = [x for x in text.split("\n") if "check stopped" in x and x.strip().startswith("2")]
+    counted = [x for x in text.split("\n") if "stopped by a check" in x
+               and x.strip().startswith("2")]
     assert counted
 
 
