@@ -91,10 +91,13 @@ def build_report(
     out.append(f"  Updates proposed to existing rows: {_count(_fact(steps, 'updates'))}")
     out.append(f"  Tracker rows with Status Ready: {_count(_fact(steps, 'ready_rows'))}")
     out.append(f"  Chase list rows: {_count(_fact(steps, 'chase_rows'))}")
-    by_source: Counter[str] = Counter()
-    for s in steps:
-        for source, n in (s.facts.get("items_by_source") or {}).items():
-            by_source[source] += n
+    # The For You sheet's own count by source when the workbook was built; otherwise what the
+    # steps handed over.
+    by_source: Counter[str] = Counter(_fact(steps, "for_you_by_source") or {})
+    if not by_source:
+        for s in steps:
+            for source, n in (s.facts.get("items_by_source") or {}).items():
+                by_source[source] += n
     total_for_you = _fact(steps, "for_you_rows")
     out.append(f"  Items for you (For You sheet): {_count(total_for_you)}")
     for source, n in sorted(by_source.items()):
