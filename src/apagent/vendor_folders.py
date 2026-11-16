@@ -133,23 +133,19 @@ def load_approvals(agent_store: FileStore) -> tuple[tuple[Approval, ...], tuple[
 def _same_vendor(a: Approval, m: FolderMatch) -> bool:
     if a.company != m.company:
         return False
-    if a.supplier_id and m.supplier_id:
-        return _supplier_key(a.supplier_id) == _supplier_key(m.supplier_id)
-    return _name_key(a.vendor_name) == _name_key(m.vendor_name)
+    if m.supplier_id:
+        # A vendor with a supplier ID is only matched by an approval with the same ID.
+        return bool(a.supplier_id) and _supplier_key(a.supplier_id) == _supplier_key(m.supplier_id)
+    # A vendor without one is only matched by a name-only approval.
+    return not a.supplier_id and _name_key(a.vendor_name) == _name_key(m.vendor_name)
 
 
-def _approved(
-    match: FolderMatch, approvals: Sequence[Approval], folders: Sequence[str] | None
-) -> bool:
-    """An approval names this vendor and this folder; with ``folders`` given, the
-    folder must still be there."""
-    if match.folder is None:
-        return False
-    for a in approvals:
-        if _same_vendor(a, match) and _name_key(a.folder) == _name_key(match.folder):
-            if folders is None or any(_name_key(f) == _name_key(a.folder) for f in folders):
-                return True
-    return False
+def _latest(match: FolderMatch, approvals: Sequence[Approval]) -> Approval | None:
+    """The last approval line for this vendor; older ones no longer count."""
+    for a in reversed(approvals):
+        if _same_vendor(a, match):
+            return a
+    return None
 
 
 def approve(
@@ -173,7 +169,8 @@ def approve(
         raise ValueError("this vendor's folder is already settled; there is nothing to approve")
     if approvals is None:
         approvals, _ = load_approvals(agent_store)
-    if _approved(match.model_copy(update={"folder": folder}), approvals, None):
+    latest = _latest(match, approvals)
+    if latest is not None and _name_key(latest.folder) == _name_key(folder):
         return False
     line = Approval(
         company=match.company,
@@ -296,13 +293,10 @@ def resolve_folder(name: str, folders: Sequence[str]) -> str | None:
 def _approved_folder(
     match: FolderMatch, approvals: Sequence[Approval], folders: Sequence[str]
 ) -> str | None:
-    """The folder of the latest approval for this vendor that still exists."""
-    for a in reversed(approvals):
-        if _same_vendor(a, match):
-            found = resolve_folder(a.folder, folders)
-            if found is not None:
-                return found
-    return None
+    """The folder of the latest approval for this vendor, if that folder still exists.
+    An older approval is never used instead."""
+    latest = _latest(match, approvals)
+    return resolve_folder(latest.folder, folders) if latest is not None else None
 
 
 def build_directory(

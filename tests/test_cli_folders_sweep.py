@@ -106,3 +106,12 @@ def test_approve_proposed_and_approve_with_folder(sandbox, monkeypatch, capsys):
     # nothing but the log was written
     written = sorted(p.name for p in (root / "auto").rglob("*") if p.is_file())
     assert written == ["vendor_folders.jsonl"]
+
+
+@pytest.mark.parametrize("module", [cli_folders, cli_sweep])
+def test_any_oserror_gives_a_message(sandbox, monkeypatch, capsys, module):
+    _, cfg = sandbox
+    monkeypatch.setattr("apagent.io.tracker.read_tracker",
+                        lambda *a, **k: (_ for _ in ()).throw(OSError(5, "disk trouble")))
+    assert module.run(args(cfg)) == 1
+    assert "Try again" in capsys.readouterr().out

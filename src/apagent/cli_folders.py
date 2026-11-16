@@ -54,7 +54,7 @@ def run(args: argparse.Namespace) -> int:
 
     try:
         return _run(args)
-    except (OutsideRootError, FileBusyError, PermissionError, TrackerError) as exc:
+    except (OutsideRootError, FileBusyError, OSError, TrackerError) as exc:
         print(f"Something could not be read or written just now ({type(exc).__name__}: "
               f"{exc}). Try again; nothing else was changed.")
         return 1

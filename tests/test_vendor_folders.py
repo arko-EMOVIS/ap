@@ -356,3 +356,51 @@ def test_approved_match_has_no_item():
     ap = Approval(company="1391", supplier_id="1", vendor_name=m.vendor_name,
                   folder="Widgets LLC", approved_on=TODAY)
     assert folder_items(build(rows, folders=["Widgets LLC"], approvals=[ap]), rows) == ()
+
+
+def _two_close(tmp_path):
+    return LocalFileStore(tmp_path), [row(2, "Widgets, Inc.")]
+
+
+def test_only_the_latest_approval_counts(tmp_path):
+    store, rows = _two_close(tmp_path)
+    m = only(build(rows, folders=["Widgets LLC", "Widgets Ltd"]))
+    assert approve(store, m, TODAY, folder="Widgets LLC") is True
+    assert approve(store, m, TODAY, folder="Widgets Ltd") is True
+    assert approve(store, m, TODAY, folder="Widgets Ltd") is False
+    assert approve(store, m, TODAY, folder="Widgets LLC") is True  # back to A: a new line
+    assert len(store.read_bytes(APPROVALS_FILE).decode().splitlines()) == 3
+    approvals, _ = load_approvals(store)
+    d = build(rows, folders=["Widgets LLC", "Widgets Ltd"], approvals=approvals)
+    assert only(d).folder == "Widgets LLC" and only(d).approved
+
+
+def test_latest_approval_with_a_gone_folder_never_falls_back(tmp_path):
+    store, rows = _two_close(tmp_path)
+    m = only(build(rows, folders=["Widgets LLC", "Widgets Ltd"]))
+    approve(store, m, TODAY, folder="Widgets LLC")
+    approve(store, m, TODAY, folder="Widgets Ltd")
+    approvals, _ = load_approvals(store)
+    d = build(rows, folders=["Widgets LLC"], approvals=approvals)
+    assert not only(d).approved and not only(d).usable
+
+
+def test_approvals_must_carry_the_same_supplier_id(tmp_path):
+    from apagent.vendor_folders import Approval
+    def ap(**kw):
+        base = dict(company="1391", supplier_id="1", vendor_name="Widgets, Inc.",
+                    folder="Widgets LLC", approved_on=TODAY)
+        base.update(kw)
+        return Approval(**base)
+    with_id = [row(2, "Widgets, Inc.", vid="1")]
+    no_id = [row(2, "Widgets, Inc.", vid=None)]
+    # same name, another supplier ID: does not apply
+    other_id = [ap(supplier_id="9")]
+    assert not only(build(with_id, folders=["Widgets LLC"], approvals=other_id)).approved
+    # a name-only approval does not apply to a vendor that has an ID
+    name_only = [ap(supplier_id=None)]
+    assert not only(build(with_id, folders=["Widgets LLC"], approvals=name_only)).approved
+    assert only(build(with_id, folders=["Widgets LLC"], approvals=[ap()])).approved
+    # a name-only approval applies to a vendor with no ID; one with an ID does not
+    assert only(build(no_id, folders=["Widgets LLC"], approvals=name_only)).approved
+    assert not only(build(no_id, folders=["Widgets LLC"], approvals=[ap()])).approved
