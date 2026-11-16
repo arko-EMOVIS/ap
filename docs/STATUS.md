@@ -1146,7 +1146,8 @@ Answers from Arko to questions raised during the build, with the date.
    Microsoft Canada Inc.; SICK Ltd.; Computacenter United States Inc.
    and others). Claude proposes "printed name = supplier ID" pairs from
    the backtest rows for Arko to confirm once (the plan's Vendor
-   Master, §8.3 #4). Not asked for yet.
+   Master, §8.3 #4). Now wanted, and to be remembered by the program
+   itself: Decisions 29.
 
 1. **Tracker row 79** (1320, CASI-11995, 1,746.61): SAP shows it posted
    October 29 and paid November 10; the tracker says Pending. To
