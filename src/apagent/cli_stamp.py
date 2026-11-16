@@ -133,11 +133,20 @@ def collect(config_path: Path, write: bool, show_list: bool = False) -> Collecte
 
 
 def run(args: argparse.Namespace) -> int:
-    collected = collect(
-        Path(getattr(args, "config", None) or DEFAULT_CONFIG),
-        bool(getattr(args, "write", False)),
-        bool(getattr(args, "list", False)),
-    )
+    from apagent.config import load_config
+    from apagent.io.run_lock import RunLockedError, run_lock
+
+    config_path = Path(getattr(args, "config", None) or DEFAULT_CONFIG)
+    write = bool(getattr(args, "write", False))
+    try:
+        if write:  # one writer at a time; a trial run changes nothing and needs no lock
+            with run_lock(load_config(config_path).agent_state_dir):
+                collected = collect(config_path, write, bool(getattr(args, "list", False)))
+        else:
+            collected = collect(config_path, write, bool(getattr(args, "list", False)))
+    except RunLockedError as exc:
+        print(f"REFUSED: {exc}")
+        return 1
     for line in collected.lines:
         print(line)
     return collected.code

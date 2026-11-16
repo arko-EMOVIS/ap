@@ -1,9 +1,6 @@
 # `apagent run`: the one command that does a whole working pass (plan §6.1, "Each run").
-
-# A run that wrote its "start" line but never an "end" or "stopped" line blocks the next run,
-# so two runs are never at the same time. After this many hours the unfinished start is taken
-# to be a crashed run: it is reported and the next run goes ahead.
-stale_hours = 6
+# Two writers never work at once: an operating-system lock on _agent\run.lock, which the
+# system releases when the process ends (so there is no stale-lock rule).
 
 # The tracker Status the report counts as "Ready".
 ready_status = "Ready"

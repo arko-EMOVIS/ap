@@ -3,13 +3,19 @@
 Every step is a fake; nothing reads a real folder. Only the run's own record (runs.jsonl) and
 the report file are written, into a temporary state folder."""
 
-import json
-from datetime import UTC, date, datetime, timedelta
+import contextlib
+import os
+import subprocess
+import sys
+from datetime import UTC, date, datetime
+from pathlib import Path
 
 import pytest
 
+import apagent
 from apagent import cli_run
 from apagent.io.files import LocalFileStore
+from apagent.io.run_lock import RunLockedError, run_lock
 from apagent.report import StepOutcome
 from apagent.review_items import ForYouItem
 from apagent.run import (
@@ -24,14 +30,13 @@ from apagent.run import (
     read_events,
     run_all,
     save_report,
-    unfinished_start,
 )
 from apagent.run_rules import RunRules, load_run_rules
 
 NOW = datetime(2026, 11, 16, 9, 30, tzinfo=UTC)
 TODAY = date(2026, 11, 16)
 CFG = "config-not-used.toml"
-RULES = RunRules(stale_hours=6, ready_status="Ready", runs_file="runs.jsonl",
+RULES = RunRules(ready_status="Ready", runs_file="runs.jsonl",
                  reports_folder="reports")
 
 
@@ -129,7 +134,7 @@ def events(store):
     return read_events(store, "runs.jsonl")
 
 
-ORDER = ["collect", "questions", "checks", "filing", "stamp", "moves", "sweep", "folders",
+ORDER = ["collect", "questions", "checks", "sweep", "filing", "stamp", "moves", "folders",
          "exceptions", "review", "export_lines"]
 
 
@@ -160,7 +165,7 @@ def test_a_failing_step_stops_later_writing_steps_and_is_in_the_report(store):
     lines: list[str] = []
     assert go(fake, store, write=True, lines=lines) == EXIT_FAILED
     # filing wrote before the failure; nothing that writes comes after it
-    assert fake.names == ["collect", "questions", "checks", "filing", "stamp"]
+    assert fake.names == ["collect", "questions", "checks", "sweep", "filing", "stamp"]
     text = "\n".join(lines)
     assert "Stamping: FAILED" in text and "RuntimeError: stamp blew up" in text
     assert "Errors" in text and "No later step that writes was started" in text
@@ -182,61 +187,115 @@ def test_a_step_that_returns_a_failure_code_also_stops(store):
     assert any("REAL RUN REFUSED: x" in ln for ln in out)
 
 
-def test_the_lock_refuses_a_second_run_and_writes_nothing(store):
-    store.append_text("runs.jsonl", json.dumps(
-        {"event": "start", "run_id": "old", "at": "2026-11-16T08:00:00Z", "write": True}) + "\n")
+def test_a_run_refused_by_the_lock_does_nothing(store):
+    @contextlib.contextmanager
+    def taken():
+        raise RunLockedError
+        yield
+
     fake = Fake()
     lines: list[str] = []
-    assert go(fake, store, lines=lines) == EXIT_REFUSED
+    code = run_all(CFG, TODAY, True, fake.steps(), store, rules=RULES, now=lambda: NOW,
+                   out=lines.append, lock=taken)
+    assert code == EXIT_REFUSED
     assert fake.calls == []
-    assert "Two runs at once are not allowed" in "\n".join(lines)
-    assert len(events(store)) == 1  # no new start line
+    assert "working right now" in "\n".join(lines)
+    assert events(store) == []
 
 
-def test_a_start_that_has_ended_is_no_lock(store):
-    for e in ({"event": "start", "run_id": "a", "at": "2026-11-16T09:00:00Z"},
-              {"event": "end", "run_id": "a", "at": "2026-11-16T09:10:00Z"}):
-        store.append_text("runs.jsonl", json.dumps(e) + "\n")
-    assert go(Fake(), store) == EXIT_OK
-    store.append_text("runs.jsonl", json.dumps(
-        {"event": "start", "run_id": "b", "at": "2026-11-16T09:20:00Z"}) + "\n")
-    assert unfinished_start(events(store))["run_id"] == "b"
+def test_the_lock_is_held_for_the_whole_run_and_let_go_after(store):
+    seen = []
 
+    @contextlib.contextmanager
+    def lock():
+        seen.append("in")
+        yield
+        seen.append("out")
 
-def test_a_stopped_line_releases_the_lock(store):
-    for e in ({"event": "start", "run_id": "a", "at": "2026-11-16T09:00:00Z"},
-              {"event": "stopped", "run_id": "a", "at": "2026-11-16T09:10:00Z"}):
-        store.append_text("runs.jsonl", json.dumps(e) + "\n")
-    assert go(Fake(), store) == EXIT_OK
-
-
-def test_a_stale_lock_is_reported_and_the_run_goes_ahead(store):
-    old = (NOW - timedelta(hours=7)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    store.append_text("runs.jsonl", json.dumps(
-        {"event": "start", "run_id": "crashed", "at": old}) + "\n")
-    lines: list[str] = []
-    assert go(Fake(), store, lines=lines) == EXIT_OK
-    text = "\n".join(lines)
-    assert "crashed" in text and "never finished" in text
-    assert [e["event"] for e in events(store)] == ["start", "start", "end"]
-
-
-def test_a_damaged_line_in_the_record_is_skipped(store):
-    store.append_text("runs.jsonl", "not json\n")
-    assert go(Fake(), store) == EXIT_OK
-
-
-def test_the_record_cannot_be_read_means_refuse(store, monkeypatch):
-    from apagent import run as run_module
-    from apagent.io.files import FileBusyError
-
-    def busy(*a, **k):
-        raise FileBusyError("runs.jsonl")
-
-    monkeypatch.setattr(run_module, "read_events", busy)
     fake = Fake()
-    assert go(fake, store) == EXIT_REFUSED
-    assert fake.calls == []
+    steps = fake.steps()
+    steps.sweep = lambda cfg: (seen.append("sweep"), StepResult())[1]
+    run_all(CFG, TODAY, False, steps, store, rules=RULES, now=lambda: NOW, out=lambda s: None,
+            lock=lock)
+    assert seen == ["in", "sweep", "out"]
+
+
+def test_a_half_written_last_line_does_not_swallow_the_new_start(store):
+    store.append_text("runs.jsonl", '{"event": "start", "run_id": "x", "at": "2026-')
+    assert go(Fake(), store) == EXIT_OK
+    raw = (store.root / "runs.jsonl").read_text().splitlines()
+    assert raw[0].startswith('{"event": "start", "run_id": "x"')
+    assert [e["event"] for e in events(store)] == ["start", "end"]  # the damaged line is skipped
+
+
+def test_ctrl_c_writes_a_stopped_line_and_goes_on_up(store):
+    fake = Fake()
+    steps = fake.steps()
+
+    def interrupted(cfg, write):
+        raise KeyboardInterrupt
+
+    steps.stamp = interrupted
+    with pytest.raises(KeyboardInterrupt):
+        run_all(CFG, TODAY, True, steps, store, rules=RULES, now=lambda: NOW,
+                out=lambda s: None)
+    last = events(store)[-1]
+    assert last["event"] == "stopped" and last["outcome"] == "interrupted"
+    assert "moves" not in fake.names
+
+
+HOLDER = """
+import sys
+from pathlib import Path
+from apagent.io.run_lock import run_lock
+with run_lock(Path(sys.argv[1])):
+    print("ready", flush=True)
+    sys.stdin.read()
+"""
+
+
+def _holder(tmp_path):
+    script = tmp_path / "holder.py"
+    script.write_text(HOLDER, encoding="utf-8")
+    env = {**os.environ, "PYTHONPATH": str(Path(apagent.__file__).parent.parent)}
+    proc = subprocess.Popen(
+        [sys.executable, str(script), str(tmp_path / "_agent")], stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE, text=True, env=env,
+    )
+    assert proc.stdout.readline().strip() == "ready"
+    return proc
+
+
+def test_second_process_is_refused_while_the_first_holds_the_lock(tmp_path):
+    proc = _holder(tmp_path)
+    try:
+        with pytest.raises(RunLockedError) as err:
+            with run_lock(tmp_path / "_agent"):
+                pass
+        assert "working right now" in str(err.value)
+    finally:
+        proc.kill()
+        proc.wait()
+
+
+def test_the_lock_is_free_after_the_first_process_is_killed(tmp_path):
+    proc = _holder(tmp_path)
+    proc.kill()  # no clean exit: the system must still let the lock go
+    proc.wait()
+    with run_lock(tmp_path / "_agent"):
+        pass
+    with run_lock(tmp_path / "_agent"):  # and again: nothing is left behind to clear
+        pass
+    assert (tmp_path / "_agent" / "run.lock").exists()  # created once, never removed
+
+
+def test_an_existing_lock_file_is_left_as_it_is(tmp_path):
+    (tmp_path / "_agent").mkdir()
+    lock_file = tmp_path / "_agent" / "run.lock"
+    lock_file.write_bytes(b"keep me")
+    with run_lock(tmp_path / "_agent"):
+        pass
+    assert lock_file.read_bytes() == b"keep me"
 
 
 def test_trial_run_passes_write_false_everywhere_and_makes_no_workbook(store):
@@ -378,7 +437,7 @@ def test_the_report_of_a_stopped_run(store):
 
 def test_rules_file_loads():
     rules = load_run_rules()
-    assert rules.stale_hours == 6 and rules.ready_status == "Ready"
+    assert rules.ready_status == "Ready"
 
 
 def test_the_command_is_registered_with_write_and_today():
@@ -394,3 +453,36 @@ def test_the_command_is_registered_with_write_and_today():
 
 def test_step_outcome_is_plain_data():
     assert StepOutcome("a", "A", "ok").facts == {}
+
+
+def test_rejected_answers_and_stale_exports_reach_the_report(store):
+    stage = ExceptionStage(asked=0, waiting=0, rejected=("answer for q1 refused; write q1.retry",))
+    lines: list[str] = []
+    go(Fake(exceptions=stage), store, lines=lines)
+    text = "\n".join(lines)
+    assert "Answer refused: answer for q1 refused; write q1.retry" in text
+    lines = []
+    go(Fake(exceptions=ExceptionStage(stale=True)), store, lines=lines)
+    assert "not asked: the SAP exports are not today's" in "\n".join(lines)
+
+
+def test_the_trial_banner_says_what_may_be_written_in_agent(store):
+    lines: list[str] = []
+    go(Fake(), store, lines=lines)
+    banner = lines[0]
+    for word in ("emails and PDFs", "ledger lines", "learned vendor names", "question files",
+                 "run record"):
+        assert word in banner
+
+
+def test_a_failed_moves_step_gives_no_clean_count(store):
+    fake = Fake()
+    steps = fake.steps()
+    steps.moves = lambda cfg, write: StepResult(
+        code=1, summary="the step failed; check the batch files written",
+        facts={"moves_by_company": {"1391": 3}})
+    lines: list[str] = []
+    run_all(CFG, TODAY, True, steps, store, rules=RULES, now=lambda: NOW, out=lines.append)
+    text = "\n".join(lines)
+    assert "Moves: the step failed; check the batch files written" in text
+    assert "1391: 3" not in text

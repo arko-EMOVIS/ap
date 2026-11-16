@@ -120,7 +120,9 @@ def build_report(
     asked, waiting = _fact(steps, "asked"), _fact(steps, "waiting")
     if any(s.name == "exceptions" for s in steps):
         exc = next(s for s in steps if s.name == "exceptions")
-        if exc.status == "skipped" or (asked is None and waiting is None):
+        if exc.facts.get("stale"):
+            out.append("  Exception questions: not asked: the SAP exports are not today's")
+        elif exc.status == "skipped" or (asked is None and waiting is None):
             out.append(f"  Exception questions: {exc.summary or 'not run'}")
         else:
             out.append(f"  Exception questions: {asked or 0} asked, {waiting or 0} waiting for "

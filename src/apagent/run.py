@@ -26,12 +26,14 @@ import json
 import uuid
 from collections import Counter
 from collections.abc import Callable, Sequence
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
 from apagent.io.files import FileBusyError, FileStore
+from apagent.io.run_lock import LOCKED_MESSAGE, RunLockedError
 from apagent.report import StepOutcome, build_report
 from apagent.review_items import ForYouItem
 from apagent.run_rules import RunRules, load_run_rules
@@ -66,6 +68,8 @@ class ExceptionStage:
     asked: int | None = None
     waiting: int | None = None
     lines: list[str] = field(default_factory=list)
+    rejected: tuple[str, ...] = ()  # answers that were refused, with the file for a new one
+    stale: bool = False  # the SAP exports are not today's: no questions were asked
 
 
 @dataclass
@@ -132,32 +136,15 @@ def read_events(store: FileStore, name: str) -> list[dict[str, Any]]:
     return events
 
 
-def unfinished_start(events: Sequence[dict[str, Any]]) -> dict[str, Any] | None:
-    """The last "start" line when no "end" or "stopped" line carries its run id."""
-    last: dict[str, Any] | None = None
-    closed: set[Any] = set()
-    for e in events:
-        if e.get("event") == "start":
-            last = e
-        elif e.get("event") in ("end", "stopped"):
-            closed.add(e.get("run_id"))
-    if last is not None and last.get("run_id") not in closed:
-        return last
-    return None
-
-
-def _age(start: dict[str, Any], now: datetime) -> timedelta | None:
-    try:
-        began = datetime.fromisoformat(str(start.get("at")))
-    except ValueError:
-        return None
-    if began.tzinfo is None:
-        began = began.replace(tzinfo=UTC)
-    return now - began
-
-
 def _append(store: FileStore, name: str, event: dict[str, Any]) -> None:
-    store.append_text(name, json.dumps(event, ensure_ascii=False) + "\n")
+    """Add one line to the record. A half-written last line (a crash) gets its newline first,
+    so the new line is never swallowed by it."""
+    lead = ""
+    if store.exists(name):
+        data = store.read_bytes(name)
+        if data and not data.endswith(b"\n"):
+            lead = "\n"
+    store.append_text(name, lead + json.dumps(event, ensure_ascii=False) + "\n")
 
 
 def save_report(store: FileStore, folder: str, now: datetime, text: str) -> str:
@@ -224,6 +211,8 @@ class _Run:
             self.items.extend(result.items)
         if result.code != 0:
             summary = result.summary or "it refused or stopped; the lines below say why"
+            # a step that failed gives no counts: they may be partial
+            facts = {k: v for k, v in facts.items() if k == "items_by_source"}
             self.outcomes.append(StepOutcome(name, label, "failed", summary, facts,
                                              _short(result.lines)))
             self.out(f"{label}: FAILED. {summary}")
@@ -246,33 +235,29 @@ def run_all(
     rules: RunRules | None = None,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
     out: Callable[[str], None] = print,
+    lock: Callable[[], AbstractContextManager[None]] | None = None,
 ) -> int:
-    """Do one run. ``store`` is the program's state folder (``_agent``). Returns 0 (finished),
-    1 (refused: another run is going), 2 (a step failed), 3 (questions need answers)."""
+    """Do one run. ``store`` is the program's state folder (``_agent``); ``lock`` makes the
+    operating-system lock held for the whole run (None: no lock, for tests). Returns 0
+    (finished), 1 (refused: another writer is working), 2 (a step failed), 3 (questions need
+    answers). The run record (runs.jsonl) is only a record; the lock is what keeps two
+    writers apart, and the system releases it when the process ends, however it ends."""
     rules = rules or load_run_rules()
+    try:
+        with lock() if lock is not None else nullcontext():
+            return _locked_run(config_path, today, write, steps, store, rules, now, out)
+    except RunLockedError:
+        out(f"REFUSED: {LOCKED_MESSAGE}")
+        return EXIT_REFUSED
+
+
+def _locked_run(config_path: Path, today: date, write: bool, steps: Steps, store: FileStore,
+                rules: RunRules, now: Callable[[], datetime],
+                out: Callable[[str], None]) -> int:
     began = now()
     run_id = f"{began.astimezone(UTC):%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:6]}"
 
-    # a. start: two runs at once are not allowed
-    lock_note = ""
-    try:
-        open_start = unfinished_start(read_events(store, rules.runs_file))
-    except (FileBusyError, OSError) as exc:
-        out(f"REFUSED: the run record ({rules.runs_file}) could not be read just now "
-            f"({type(exc).__name__}); try again.")
-        return EXIT_REFUSED
-    if open_start is not None:
-        age = _age(open_start, began)
-        if age is None or age < timedelta(hours=rules.stale_hours):
-            out(f"REFUSED: a run that started at {open_start.get('at')} (id "
-                f"{open_start.get('run_id')}) has not finished. Two runs at once are not "
-                f"allowed. If it crashed, the next run goes ahead {rules.stale_hours:g} hours "
-                "after its start.")
-            return EXIT_REFUSED
-        lock_note = (f"An earlier run (id {open_start.get('run_id')}, started "
-                     f"{open_start.get('at')}) never finished. It is more than "
-                     f"{rules.stale_hours:g} hours old, so it was taken to have crashed.")
-        out(f"Note: {lock_note}")
+    # a. start
     try:
         _append(store, rules.runs_file, {"event": "start", "run_id": run_id,
                                          "at": _stamp(began), "write": write})
@@ -283,16 +268,14 @@ def run_all(
 
     run = _Run(out)
     run.outcomes.append(StepOutcome(
-        "start", "Start", "note" if lock_note else "ok",
-        f"run {run_id}, {'real run' if write else 'trial run'}",
-        lines=(lock_note,) if lock_note else (),
-    ))
+        "start", "Start", "ok", f"run {run_id}, {'real run' if write else 'trial run'}"))
     if write:
         out(f"Run {run_id}: REAL RUN (--write)")
     else:
-        out(f"Run {run_id}: TRIAL RUN. Nothing is copied, stamped or written to the AP "
-            "folders and no workbook is made; question files and the run record may be "
-            "written in _agent.")
+        out(f"Run {run_id}: TRIAL RUN. No PDF is copied, stamped or written to the AP folders "
+            "and no workbook is made. A trial run may still write into _agent: the emails and "
+            "PDFs it keeps, ledger lines, learned vendor names, question files and the run "
+            "record.")
 
     outcome_text = "finished"
     final_event = "end"
@@ -303,6 +286,11 @@ def run_all(
                                         f"{type(exc).__name__}: {str(exc)[:200]}"))
         run.stop, run.exit_code = "the run itself failed", EXIT_FAILED
         outcome_text, final_event = f"failed: {run.stop}", "end"
+    except BaseException:  # Ctrl-C and the like: say so in the record, then let it go on up
+        with contextlib.suppress(Exception):
+            _append(store, rules.runs_file, {"event": "stopped", "run_id": run_id,
+                                             "at": _stamp(now()), "outcome": "interrupted"})
+        raise
     if run.stop is not None and final_event == "end":
         outcome_text = f"failed: {run.stop}"
 
@@ -324,8 +312,7 @@ def run_all(
                  "outcome": outcome_text}
         _append(store, rules.runs_file, event)
     except (FileBusyError, OSError) as exc:
-        out(f"The end of the run could not be recorded ({type(exc).__name__}). The next run "
-            f"waits {rules.stale_hours:g} hours after this one's start.")
+        out(f"The end of the run could not be recorded ({type(exc).__name__}).")
     return run.exit_code
 
 
@@ -352,11 +339,12 @@ def _steps(run: _Run, config_path: Path, today: date, write: bool,
 
     # c. checks and filing
     run.step("checks", "Invoice checks", lambda: steps.checks(config_path))
+    # The sweep looks before filing, so this run's own new PDFs are not "files without a row".
+    run.step("sweep", "Folder sweep", lambda: steps.sweep(config_path))
     run.step("filing", "Filing new PDFs", lambda: steps.filing(config_path, write))
-    # d. stamp, moves, sweep, folders
+    # d. stamp, moves, folders
     run.step("stamp", "Stamping", lambda: steps.stamp(config_path, write))
     run.step("moves", "Moves", lambda: steps.moves(config_path, write))
-    run.step("sweep", "Folder sweep", lambda: steps.sweep(config_path))
     run.step("folders", "Vendor folders", lambda: steps.folders(config_path))
 
     # e. exception questions
@@ -370,14 +358,17 @@ def _steps(run: _Run, config_path: Path, today: date, write: bool,
                               facts={"asked": None, "waiting": None})
         suggestions = stage.suggestions
         bits = []
+        if stage.stale:
+            bits.append("not asked: the SAP exports are not today's")
         if stage.asked is not None:
             bits.append(f"{stage.asked} asked now")
         if stage.waiting is not None:
             bits.append(f"{stage.waiting} still waiting for an answer")
+        lines = list(stage.lines) + [f"Answer refused: {r}" for r in stage.rejected]
         return StepResult(
-            lines=list(stage.lines), summary=", ".join(bits) or "done",
-            facts={"asked": stage.asked, "waiting": stage.waiting},
-            note=bool(stage.waiting),
+            lines=lines, summary=", ".join(bits) or "done",
+            facts={"asked": stage.asked, "waiting": stage.waiting, "stale": stage.stale},
+            note=bool(stage.waiting or stage.rejected or stage.stale),
         )
 
     run.step("exceptions", "Exception questions", ask)
@@ -412,8 +403,8 @@ def _steps(run: _Run, config_path: Path, today: date, write: bool,
 
 
 _LATER = (
-    ("checks", "Invoice checks"), ("filing", "Filing new PDFs"), ("stamp", "Stamping"),
-    ("moves", "Moves"), ("sweep", "Folder sweep"), ("folders", "Vendor folders"),
+    ("checks", "Invoice checks"), ("sweep", "Folder sweep"), ("filing", "Filing new PDFs"),
+    ("stamp", "Stamping"), ("moves", "Moves"), ("folders", "Vendor folders"),
     ("exceptions", "Exception questions"), ("review", "Review workbook"),
     ("workbook", "Write the workbook"),
 )
@@ -522,13 +513,13 @@ def _step_checks(config_path: Path) -> StepResult:
 def _step_filing(config_path: Path, write: bool) -> StepResult:
     from apagent.__main__ import _file
 
-    code, lines = _captured(_file, config_path, write, False)
-    return StepResult(
-        code=code, lines=lines,
-        summary="new invoice PDFs copied into Not Recorded" if write
-        else "trial run, nothing copied",
-        note=True,
-    )
+    # lock=False: the run already holds the lock for the whole run
+    code, lines = _captured(_file, config_path, write, False, False)
+    looked = _pick(lines, "Invoices looked at")
+    how = ("real run: the lines below say what was filed" if write
+           else "trial run, nothing copied")
+    return StepResult(code=code, lines=lines, summary="; ".join(x for x in (looked, how) if x),
+                      note=True)
 
 
 def _step_stamp(config_path: Path, write: bool) -> StepResult:
@@ -558,13 +549,17 @@ def _step_moves(config_path: Path, write: bool) -> StepResult:
         if plan is not None:
             by_company = {code: len(plan.moves_for(code))
                           for code in sorted({m.company for m in plan.moves})}
-            facts["moves_by_company"] = by_company
             written = 0 if batches is None else sum(
                 1 for r in batches.results if r.outcome in ("written", "recovered"))
-            facts["batch_files"] = written
-            summary = (f"{sum(by_company.values())} moves planned in {written} batch file(s) "
-                       "written" if write else
-                       f"trial run: {sum(by_company.values())} moves planned, nothing written")
+            total = sum(by_company.values())
+            if c.code == 0:
+                facts["moves_by_company"] = by_company
+                facts["batch_files"] = written
+                summary = (f"{total} moves planned, {written} batch file(s) written" if write
+                           else f"trial run: {total} moves planned, nothing written")
+    if c.code != 0:  # no clean count: some batch files may have been written
+        facts.pop("moves_by_company", None)
+        summary = "the step failed; check the batch files written"
     return StepResult(code=c.code, lines=c.lines, items=c.items, facts=facts, summary=summary)
 
 
@@ -604,6 +599,8 @@ def _ask_exceptions(config_path: Path, today: date) -> ExceptionStage | None:
     return ExceptionStage(
         suggestions=getattr(result, "suggestions", ()),
         asked=count("asked"), waiting=count("waiting"),
+        rejected=tuple(str(r) for r in (getattr(result, "rejected", ()) or ())),
+        stale=bool(getattr(result, "stale", False)),
     )
 
 

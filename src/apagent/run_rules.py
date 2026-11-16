@@ -5,7 +5,7 @@ from __future__ import annotations
 import tomllib
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict
 
 from apagent.config import REPO_ROOT
 
@@ -13,7 +13,6 @@ from apagent.config import REPO_ROOT
 class RunRules(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    stale_hours: float = Field(gt=0)
     ready_status: str
     runs_file: str
     reports_folder: str

@@ -548,12 +548,23 @@ def _checks(config_path: Path, show_list: bool) -> int:
     return 0
 
 
-def _file(config_path: Path, write: bool, show_list: bool) -> int:
+def _file(config_path: Path, write: bool, show_list: bool, lock: bool = True) -> int:
     """Name each new invoice PDF and copy it into its company's Not Recorded folder.
 
     Without ``--write`` it is a trial run: it prints what would be copied and copies
-    nothing. Like ``checks`` it first makes sure the question files exist.
+    nothing. Like ``checks`` it first makes sure the question files exist. A real run takes
+    the run lock (one writer at a time); ``apagent run`` holds it already and passes
+    ``lock=False``.
     """
+    if write and lock:
+        from apagent.io.run_lock import RunLockedError, run_lock
+
+        try:
+            with run_lock(load_config(config_path).agent_state_dir):
+                return _file(config_path, write, show_list, lock=False)
+        except RunLockedError as exc:
+            print(f"REFUSED: {exc}")
+            return 1
     from apagent.filing import file_invoices, list_existing, plan_filing, report_lines
     from apagent.io.files import FileBusyError, LocalFileStore, OutsideRootError
     from apagent.ledger import Ledger, LedgerCorruptError, LedgerUnavailableError
