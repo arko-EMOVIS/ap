@@ -18,12 +18,15 @@ LOCK_NAME = "run.lock"
 LOCKED_MESSAGE = ("Another AP Agent run (or a stamp/moves/file --write) is working right now; "
                   "try again when it has finished.")
 
+UNUSABLE_MESSAGE = ("The AP Agent lock file could not be used just now (the folder may be "
+                    "syncing or locked); try again in a minute.")
+
 
 class RunLockedError(Exception):
     """Someone else holds the lock."""
 
-    def __init__(self) -> None:
-        super().__init__(LOCKED_MESSAGE)
+    def __init__(self, message: str = LOCKED_MESSAGE) -> None:
+        super().__init__(message)
 
 
 def _try_lock(fd: int) -> bool:
@@ -59,22 +62,48 @@ def _unlock(fd: int) -> None:
             fcntl.flock(fd, fcntl.LOCK_UN)
 
 
+_HELD: dict[str, int] = {}  # resolved lock path -> how many times this process holds it
+
+
+def _open(agent_dir: Path) -> tuple[str, int | None]:
+    """The lock key and an open handle on the lock file (None when this process already
+    holds it). An OSError becomes ``RunLockedError``."""
+    try:
+        agent_dir = Path(agent_dir)
+        agent_dir.mkdir(parents=True, exist_ok=True)
+        path = agent_dir / LOCK_NAME
+        key = os.path.normcase(os.path.realpath(path))
+        if _HELD.get(key, 0) > 0:
+            return key, None
+        with contextlib.suppress(FileExistsError):
+            with path.open("xb") as fh:  # create-new: never touches an existing file
+                fh.write(b"\0")
+        return key, os.open(path, os.O_RDWR | getattr(os, "O_BINARY", 0))
+    except OSError as exc:
+        raise RunLockedError(UNUSABLE_MESSAGE) from exc
+
+
 @contextlib.contextmanager
 def run_lock(agent_dir: Path) -> Iterator[None]:
-    """Hold the exclusive lock for the ``with`` block; ``RunLockedError`` if it is taken."""
-    agent_dir = Path(agent_dir)
-    agent_dir.mkdir(parents=True, exist_ok=True)
-    path = agent_dir / LOCK_NAME
-    with contextlib.suppress(FileExistsError):
-        with path.open("xb") as fh:  # create-new: never touches an existing file
-            fh.write(b"\0")
-    fd = os.open(path, os.O_RDWR | getattr(os, "O_BINARY", 0))
-    try:
-        if not _try_lock(fd):
-            raise RunLockedError
+    """Hold the exclusive lock for the ``with`` block; ``RunLockedError`` if it is taken or
+    the lock file cannot be used just now (OneDrive, antivirus, read-only). Re-entrant within
+    one process: a nested call on the same folder just yields."""
+    key, fd = _open(agent_dir)
+    if fd is None:  # nested
+        _HELD[key] += 1
         try:
             yield
         finally:
+            _HELD[key] -= 1
+        return
+    try:
+        if not _try_lock(fd):
+            raise RunLockedError
+        _HELD[key] = 1
+        try:
+            yield
+        finally:
+            _HELD.pop(key, None)
             _unlock(fd)
     finally:
         os.close(fd)
