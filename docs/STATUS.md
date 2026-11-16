@@ -24,7 +24,9 @@ in `DATA_PROFILE.md`.
      builds on `CheckedInvoice` (`check.py`): only status "new" is
      filed; "known" and "repeat" give no second file; "hold" goes to a
      person. The read answers are in `_agent\answers`; a rerun of
-     `apagent read` or `apagent checks` asks nothing again.
+     `apagent read` or `apagent checks` asks nothing again. **First in
+     that session:** the PO's company decides the company (Decisions
+     26); it is not in the checks yet, and piece 6 files by company.
   2. M4 pieces that need no new input (review spreadsheet, vendor folder
      directory, moves, sweep); fill GL and Cost Center / WBS from the PO.
      Stamping can start too: Arko said OK to reading his two "apply
@@ -981,26 +983,35 @@ Answers from Arko to questions raised during the build, with the date.
       banking" anywhere on the invoice = a flag to call the vendor.
       The remit-to text itself is never printed or logged.
 
+26. (Nov 15, 2026) **Arko's answers on the checks.**
+    - **The PO's company decides the company.** Usually the project
+      decides, and the PO carries it: "We can't book an invoice under
+      1279 if the PO is under a different company." So when the
+      invoice's PO is known and found in the SAP exports, the PO's
+      company is the invoice's company, whatever the bill-to says (a
+      bill-to naming another of our companies is then only a note).
+      Without a PO the rule of Decisions 25 stays (bill-to's company,
+      with a flag). **Not built yet:** the checks do not look at the
+      PO's company today. Claude's reading, not confirmed: a printed PO
+      that is not in the exports changes nothing and keeps the flag.
+    - **Other group companies:** the list is complete (Emovis SAS,
+      Abertis Mobility Services, Emovis Operations Ireland). Their
+      invoices are not filed and not forwarded by the program; they are
+      listed for Arko to look at (today in `apagent checks`, later on
+      For You in the review workbook, M4).
+    - **Vendor aliases:** agreed (Claude proposes "printed name =
+      supplier ID" pairs, Arko confirms them once), but later.
+    - **AWS accounts without a PO in the map:** Unclear is the right
+      outcome. The checks stay as built.
+
 ## Open questions for Arko
 
-2. **Company for a vendor booked in two companies** (A-LIGN, CDW
-   Direct, CJS, Konica Minolta, Gravitz: 1279 and 1391). A-LIGN
-   SIN104789 is billed to "Emovis Technologies US" and booked in 1391.
-   What decides: the project, the PO's company, the requestor? Today
-   the program takes the bill-to's company and flags it.
-3. **A list of the group's other companies** whose invoices reach ap@
-   but are not ours (so far: Emovis SAS, Abertis Mobility Services,
-   Emovis Operations Ireland). What should happen with them: forward,
-   or only list on For You?
-4. **Vendor aliases.** 29 printed vendor names match no tracker
-   spelling (Amazon Web Services, Inc.; A.S.N. INC.; Microsoft Canada
-   Inc.; SICK Ltd.; Computacenter United States Inc. and others).
-   Claude can propose "printed name = supplier ID" pairs from the
-   backtest rows for Arko to confirm once (the plan's Vendor Master,
-   §8.3 #4).
-5. **AWS map.** All AWS invoices stop because 5 accounts have no PO, 2
-   have only a requisition and 3 (007909108941, 728714999024,
-   862378791933) are not in the *AWS PO Tracker* sheet at all.
+2. **Vendor aliases, later** (Decisions 26). 29 printed vendor names
+   match no tracker spelling (Amazon Web Services, Inc.; A.S.N. INC.;
+   Microsoft Canada Inc.; SICK Ltd.; Computacenter United States Inc.
+   and others). Claude proposes "printed name = supplier ID" pairs from
+   the backtest rows for Arko to confirm once (the plan's Vendor
+   Master, §8.3 #4). Not asked for yet.
 
 1. **Tracker row 79** (1320, CASI-11995, 1,746.61): SAP shows it posted
    October 29 and paid November 10; the tracker says Pending. To
