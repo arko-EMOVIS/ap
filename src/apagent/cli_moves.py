@@ -160,8 +160,11 @@ def execute(
         return 1
 
     stamps = read_stamps(existing.files, rows, ap_store, naming, rules, read_stamp)
+    approvals, approval_problems = load_approvals(agent_store)
+    for problem in approval_problems:
+        out(f"Note: {problem}")
     directory = build_directory(
-        rows, existing.files, list_vendor_folders(ap_store, companies), load_approvals(agent_store)
+        rows, existing.files, list_vendor_folders(ap_store, companies), approvals
     )
     plan = plan_moves(rows, existing.files, directory, stamps, companies, naming, rules)
 
