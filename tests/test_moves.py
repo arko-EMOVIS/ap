@@ -25,10 +25,13 @@ from apagent.moves import (
     batch_action_id,
     batch_file_name,
     log_items,
+    log_unreported,
     plan_moves,
     read_log,
     read_log_full,
     render_batch,
+    ticks_from_ns,
+    with_signatures,
     write_batches,
 )
 from apagent.moves_rules import load_moves_rules
@@ -423,7 +426,7 @@ def moves_for_names(names: list[str], code: str = "1391") -> list[Move]:
 
 
 def decode_moves(text: str) -> list[tuple[str, str, str, str]]:
-    found = re.findall(r"\$Moves\.Add\(@\('([^']*)', '([^']*)', '([^']*)', '([^']*)'\)\)", text)
+    found = [f[:4] for f in decode_moves_raw(text)]
     return [
         (
             base64.b64decode(a).decode(),
@@ -801,6 +804,17 @@ def long_path(path: Path) -> str:
     return "\\\\?\\" + str(path)
 
 
+def signed(root: Path, move: Move) -> Move:
+    """The move with its source's size and time, as the command records them."""
+    try:
+        st = os.stat(long_path(root / move.source))
+    except OSError:
+        return move
+    return move.model_copy(
+        update={"source_size": st.st_size, "source_ticks": ticks_from_ns(st.st_mtime_ns)}
+    )
+
+
 @WIN
 def test_the_batch_file_really_moves_only_what_it_should(tmp_path):
     code = "1391"
@@ -940,6 +954,7 @@ def test_the_batch_file_really_moves_only_what_it_should(tmp_path):
     for p, d in bystanders.items():
         mk(p, d)
 
+    moves = [signed(root, m) for m in moves]
     bat = base / batch_file_name(code, NOW, RULES)
     bat.write_bytes(render_batch(code, moves, "2026-11-16 0930", RULES).encode("ascii"))
 
@@ -987,3 +1002,279 @@ def test_the_batch_file_really_moves_only_what_it_should(tmp_path):
     second_run = log2.entries[len(log.entries) :]
     assert [e.status for e in second_run].count("MOVED") == 0
     assert any(e.why == "already moved" for e in second_run)
+
+
+# --- fixes after review ----------------------------------------------------------------
+
+
+def decode_moves_raw(text: str) -> list[tuple[str, ...]]:
+    one = "'([^']*)'"
+    pattern = r"\$Moves\.Add\(@\(" + ", ".join([one] * 6) + r"\)\)"
+    return re.findall(pattern, text)
+
+
+def test_no_robocopy_anywhere_in_the_batch_text():
+    text = render_batch("1391", moves_for_names(AWKWARD[:1]), "r1", RULES)
+    assert "robocopy" not in text.lower() and "/MOV" not in text
+
+
+def test_batch_text_checks_its_own_place_and_age():
+    text = render_batch("1391", moves_for_names(AWKWARD[:1]), "r1", RULES)
+    expected = base64.b64encode(base_of("1391").encode()).decode()
+    assert f"$ExpectBase = '{expected}'" in text
+    assert "$BatPrefix = 'Moves - 1391 '" in text
+
+
+def test_a_signature_is_in_the_batch_text_and_empty_when_unknown():
+    m = moves_for_names(AWKWARD[:1])[0]
+    plain = decode_moves_raw(render_batch("1391", [m], "r1", RULES))
+    assert plain[0][4:] == ("", "")
+    signed_move = m.model_copy(update={"source_size": 12, "source_ticks": 638000000000000000})
+    got = decode_moves_raw(render_batch("1391", [signed_move], "r1", RULES))
+    assert got[0][4:] == ("12", "638000000000000000")
+
+
+def test_with_signatures_fills_only_what_can_be_seen():
+    from apagent.moves import MovePlan
+
+    a, b = moves_for_names(AWKWARD[:2])
+    plan = MovePlan(moves=(a, b), items=())
+    got = with_signatures(plan, {a.source: (5, 77)}.get)
+    assert (got.moves[0].source_size, got.moves[0].source_ticks) == (5, 77)
+    assert (got.moves[1].source_size, got.moves[1].source_ticks) == (None, None)
+
+
+def test_ticks_from_ns_is_the_dotnet_value():
+    assert ticks_from_ns(0) == 621355968000000000
+    assert ticks_from_ns(1_000_000_000) == 621355968000000000 + 10_000_000
+
+
+def test_relative_paths_do_not_depend_on_the_case_of_the_company_folder():
+    m = moves_for_names(AWKWARD[:1])[0]
+    shouting = m.model_copy(
+        update={
+            "source": m.source.replace(base_of("1391"), base_of("1391").upper()),
+            "target": m.target.replace(base_of("1391"), base_of("1391").lower()),
+            "must_exist": m.must_exist.replace(base_of("1391"), base_of("1391").upper()),
+        }
+    )
+    assert decode_moves(render_batch("1391", [shouting], "r1", RULES)) == decode_moves(
+        render_batch("1391", [m], "r1", RULES)
+    )
+
+
+def test_log_items_only_for_planned_moves_and_wording():
+    base = base_of("1391")
+    skipped = read_log(log_line("SKIPPED", "file changed since the plan"), base)
+    files = files_for("src")
+    mine = Move(
+        company="1391",
+        base=base,
+        source=files[0].path,
+        target=f"{base}/{DST}",
+        name="x.pdf",
+        reason="recorded",
+        tracker_row=2,
+        must_exist=base,
+    )
+    items = log_items(skipped, files, planned=[mine])
+    assert [i.kind for i in items] == ["move_skipped"]
+    text = items[0].text
+    assert "will be planned again" not in text
+    assert "file changed since the plan" in text and "every run" in text
+    assert log_items(skipped, files, planned=[]) == ()
+    assert log_unreported(skipped, files, []) == 1
+    assert log_unreported(skipped, files, [mine]) == 0
+
+
+def test_execute_stops_with_a_plain_message_when_a_folder_cannot_be_read(tmp_path):
+    ap = make_ap(tmp_path)
+    agent = LocalFileStore(tmp_path / "agent")
+
+    def locked(*a):
+        raise PermissionError("locked by another program")
+
+    for broken in ("list_vendor_folders", "load_approvals"):
+        lines: list[str] = []
+        fakes = {"list_vendor_folders": lambda *a: (), "load_approvals": lambda *a: ((), ())}
+        fakes[broken] = locked
+        code = execute(
+            [row()],
+            ap,
+            agent,
+            COMPANIES,
+            NAMING,
+            RULES,
+            read_stamp=lambda d: stamp(),
+            build_directory=lambda *a: directory(),
+            now=NOW,
+            write=True,
+            show_list=False,
+            out=lines.append,
+            **fakes,
+        )
+        assert code == 1
+        assert any("could not be read" in x for x in lines)
+    assert not list((tmp_path / "ap").rglob("*.bat"))
+
+
+def test_execute_records_size_and_time_of_each_source(tmp_path):
+    ap = make_ap(tmp_path)
+    src = tmp_path / "ap" / folder_of("1391", "not_recorded") / NAME
+    src.write_bytes(b"%PDF fake")
+    code = execute(
+        [row()],
+        ap,
+        LocalFileStore(tmp_path / "agent"),
+        COMPANIES,
+        NAMING,
+        RULES,
+        read_stamp=lambda d: stamp(),
+        build_directory=lambda *a: directory(),
+        list_vendor_folders=lambda *a: (),
+        load_approvals=lambda *a: ((), ()),
+        now=NOW,
+        write=True,
+        show_list=False,
+        out=lambda x: None,
+    )
+    assert code == 0
+    bat = next((tmp_path / "ap").rglob("*.bat"))
+    got = decode_moves_raw(bat.read_text())
+    st = os.stat(src)
+    assert got[0][4:] == (str(st.st_size), str(ticks_from_ns(st.st_mtime_ns)))
+
+
+# --- the real batch file again: the safety checks (Windows only, inside tmp_path) -----
+
+
+class Scene:
+    """One recorded move and its batch file, in a temp folder."""
+
+    def __init__(self, tmp_path: Path, *, signature: bool = True):
+        self.code = "1391"
+        self.root = tmp_path / "ap"
+        self.base = self.root / base_of(self.code)
+        self.nr = self.base / FOLDERS.not_recorded
+        self.aw = self.base / FOLDERS.awaiting_payment
+        for d in (self.nr, self.aw):
+            d.mkdir(parents=True)
+        self.name = "Scene Inv. 1 1-1-2026 $1.00.pdf"
+        self.src = self.nr / self.name
+        self.dst = self.aw / self.name
+        self.src.write_bytes(b"scene pdf")
+        move = Move(
+            company=self.code,
+            base=base_of(self.code),
+            source=f"{base_of(self.code)}/{FOLDERS.not_recorded}/{self.name}",
+            target=f"{base_of(self.code)}/{FOLDERS.awaiting_payment}/{self.name}",
+            name=self.name,
+            reason="recorded",
+            tracker_row=2,
+            must_exist=f"{base_of(self.code)}/{FOLDERS.awaiting_payment}",
+        )
+        self.move = signed(self.root, move) if signature else move
+        self.bat = self.base / batch_file_name(self.code, NOW, RULES)
+        self.write(self.bat)
+
+    def write(self, path: Path) -> None:
+        text = render_batch(self.code, [self.move], "2026-11-16 0930", RULES)
+        path.write_bytes(text.encode("ascii"))
+
+    def run(self, bat: Path | None = None) -> str:
+        bat = bat or self.bat
+        env = {**os.environ, RULES.no_pause_variable: "1"}
+        done = subprocess.run(
+            ["cmd", "/c", str(bat)], cwd=bat.parent, env=env, capture_output=True, timeout=180
+        )
+        assert done.returncode == 0, done.stderr
+        log = bat.parent / RULES.log_name
+        return log.read_text(encoding="utf-8") if log.exists() else ""
+
+
+@WIN
+def test_a_source_held_open_fails_cleanly_with_no_copy(tmp_path):
+    scene = Scene(tmp_path)
+    with open(scene.src, "rb"):  # read-share, no delete-share: a move cannot take the file
+        log = scene.run()
+    assert "\tFAILED\t" in log and "\tMOVED\t" not in log
+    assert scene.src.read_bytes() == b"scene pdf"
+    assert not scene.dst.exists()
+    assert list(scene.aw.iterdir()) == []
+
+
+@WIN
+def test_a_batch_file_in_its_own_folder_runs(tmp_path):
+    scene = Scene(tmp_path)
+    assert "\tMOVED\t" in scene.run()
+    assert scene.dst.read_bytes() == b"scene pdf" and not scene.src.exists()
+
+
+@WIN
+def test_a_batch_file_in_the_wrong_folder_does_nothing(tmp_path):
+    scene = Scene(tmp_path)
+    other = tmp_path / "ap" / "Somewhere else"
+    other.mkdir()
+    copy = other / scene.bat.name
+    scene.write(copy)
+    log = scene.run(copy)
+    assert "refused, nothing moved" in log and "not in the folder" in log
+    assert scene.src.exists() and not scene.dst.exists()
+
+
+@WIN
+def test_the_folder_check_ignores_case(tmp_path):
+    scene = Scene(tmp_path)
+    text = render_batch(scene.code, [scene.move], "2026-11-16 0930", RULES)
+    shouting = base64.b64encode(base_of(scene.code).upper().encode()).decode()
+    real = base64.b64encode(base_of(scene.code).encode()).decode()
+    scene.bat.write_bytes(text.replace(real, shouting, 1).encode("ascii"))
+    assert "\tMOVED\t" in scene.run()
+
+
+@WIN
+def test_an_old_batch_file_next_to_a_newer_one_refuses(tmp_path):
+    scene = Scene(tmp_path)
+    newer = scene.base / batch_file_name(scene.code, datetime(2026, 11, 17, 9, 30), RULES)
+    scene.write(newer)
+    log = scene.run()  # the older one
+    assert "refused, nothing moved" in log and "newer batch file" in log
+    assert scene.src.exists() and not scene.dst.exists()
+    assert "\tMOVED\t" in scene.run(newer)  # the newest one runs
+    assert scene.dst.exists()
+
+
+@WIN
+def test_a_renamed_batch_file_refuses(tmp_path):
+    scene = Scene(tmp_path)
+    renamed = scene.base / "Moves - 1391 copy.bat"
+    scene.write(renamed)
+    assert "refused, nothing moved" in scene.run(renamed)
+    assert scene.src.exists() and not scene.dst.exists()
+
+
+@WIN
+def test_a_file_changed_since_the_plan_is_skipped(tmp_path):
+    scene = Scene(tmp_path)
+    scene.src.write_bytes(b"scene pdf, now stamped by somebody")
+    log = scene.run()
+    assert "\tSKIPPED\t" in log and "file changed since the plan" in log
+    assert scene.src.read_bytes() == b"scene pdf, now stamped by somebody"
+    assert not scene.dst.exists()
+
+
+@WIN
+def test_same_size_but_a_new_time_is_also_a_change(tmp_path):
+    scene = Scene(tmp_path)
+    st = os.stat(scene.src)
+    os.utime(scene.src, ns=(st.st_atime_ns, st.st_mtime_ns + 5_000_000_000))
+    assert "file changed since the plan" in scene.run()
+    assert scene.src.exists() and not scene.dst.exists()
+
+
+@WIN
+def test_a_move_without_a_recorded_size_and_time_is_refused(tmp_path):
+    scene = Scene(tmp_path, signature=False)
+    log = scene.run()
+    assert "\tSKIPPED\t" in log and "not recorded" in log
+    assert scene.src.exists() and not scene.dst.exists()

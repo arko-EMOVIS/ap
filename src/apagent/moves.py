@@ -28,7 +28,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 from typing import Literal
 
@@ -85,6 +85,11 @@ class Move(BaseModel):
     must_exist: str
     # The folders the batch file may make below ``must_exist``: the year and the month.
     create_folders: tuple[str, ...] = ()
+    # The source file's size and LastWriteTimeUtc (in .NET ticks) as seen when the plan was
+    # made. The batch file skips the move if either differs now, and refuses a move that has
+    # none. Empty in pure tests; ``with_signatures`` fills them from a read-only look.
+    source_size: int | None = None
+    source_ticks: int | None = None
 
 
 class MovePlan(BaseModel):
@@ -457,18 +462,44 @@ exit /b
 
 # Moves only. Never overwrites, never deletes. Paths are relative to this file's folder.
 # Helper names start with "Ap" so none can be the name of a built-in alias.
+# Any error from a move is FAILED with the error's message; source and target stay as they are.
 _ENGINE = r"""
 $ErrorActionPreference = 'Stop'
 function ApDecode([string]$b) { [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b)) }
 function ApExt([string]$p) { if ($p.StartsWith('\\')) { '\\?\UNC\' + $p.Substring(2) } else { '\\?\' + $p } }
 function ApFile([string]$p) { [IO.File]::Exists((ApExt $p)) }
 function ApDir([string]$p) { [IO.Directory]::Exists((ApExt $p)) }
+function ApChanged([string]$p, [string]$size, [string]$ticks) { $fi = New-Object IO.FileInfo((ApExt $p)); ($fi.Length -ne [long]$size) -or ($fi.LastWriteTimeUtc.Ticks -ne [long]$ticks) }
 $Here = [IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($env:AP_SELF))
 function ApPath([string]$rel) { [IO.Path]::Combine($Here, $rel.Replace('/', '\')) }
 $LogFile = [IO.Path]::Combine($Here, $LogName)
 $Utf8 = New-Object Text.UTF8Encoding($false)
 function ApLog([string]$line) { [IO.File]::AppendAllText($LogFile, $line + "`r`n", $Utf8) }
+# Is this the right file in the right place? An old or copied batch file must not run.
+$refuse = ''
+$expect = (ApDecode $ExpectBase).Replace('/', '\')
+$own = [IO.Path]::GetFileName($env:AP_SELF)
+$pat = '^' + [regex]::Escape($BatPrefix) + '(\d{4}-\d\d-\d\d \d{4})\.bat$'
+$mine = [regex]::Match($own, $pat, 'IgnoreCase')
+if (-not $Here.EndsWith('\' + $expect, [StringComparison]::OrdinalIgnoreCase)) {
+    $refuse = 'this batch file is not in the folder ' + $expect + ', which it was made for'
+} elseif (-not $mine.Success) {
+    $refuse = 'the name of this batch file was changed; run the newest Moves file of this company under its own name'
+} else {
+    foreach ($f in [IO.Directory]::GetFiles($Here)) {
+        $n = [IO.Path]::GetFileName($f)
+        $o = [regex]::Match($n, $pat, 'IgnoreCase')
+        if ($o.Success -and ([string]::CompareOrdinal($o.Groups[1].Value, $mine.Groups[1].Value) -gt 0)) {
+            $refuse = 'a newer batch file is next to this one (' + $n + '); run the newest one instead'
+            break
+        }
+    }
+}
 $moved = 0; $skipped = 0; $failed = 0
+if ($refuse) {
+    Write-Host ('NOT RUN: ' + $refuse) -ForegroundColor Red
+    try { ApLog ('# ' + $RunId + ' refused, nothing moved: ' + $refuse) } catch { Write-Host 'Could not write to the log.' -ForegroundColor Red }
+} else {
 foreach ($m in $Moves) {
     $rs = ApDecode $m[0]; $rd = ApDecode $m[1]; $reason = $m[2]; $must = ApDecode $m[3]
     $src = ApPath $rs; $dst = ApPath $rd
@@ -481,18 +512,13 @@ foreach ($m in $Moves) {
             $status = 'SKIPPED'; $why = 'a file with this name is already in the target folder'
         } elseif (($must -ne '') -and -not (ApDir (ApPath $must))) {
             $status = 'SKIPPED'; $why = 'the folder ' + $must + ' is not there; a folder like that is never created'
+        } elseif (($m[4] -eq '') -or ($m[5] -eq '')) {
+            $status = 'SKIPPED'; $why = 'the size and date of this file were not recorded when the plan was made, so it is not moved'
+        } elseif (ApChanged $src $m[4] $m[5]) {
+            $status = 'SKIPPED'; $why = 'file changed since the plan'
         } else {
-            $dir = [IO.Path]::GetDirectoryName($dst)
-            try {
-                [IO.Directory]::CreateDirectory((ApExt $dir)) | Out-Null
-                [IO.File]::Move((ApExt $src), (ApExt $dst))
-            } catch {
-                $first = $_.Exception.Message
-                if ([IO.Path]::GetFileName($src) -ne [IO.Path]::GetFileName($dst)) { throw }
-                $null = & robocopy.exe ([IO.Path]::GetDirectoryName($src)) $dir ([IO.Path]::GetFileName($src)) /MOV /R:3 /W:2 /NP /NJH /NJS /NDL /NFL
-                if ($LASTEXITCODE -ge 8) { throw ($first + ' (robocopy ' + $LASTEXITCODE + ')') }
-                $why = 'moved with robocopy'
-            }
+            [IO.Directory]::CreateDirectory((ApExt ([IO.Path]::GetDirectoryName($dst)))) | Out-Null
+            [IO.File]::Move((ApExt $src), (ApExt $dst))
             if ((ApFile $dst) -and -not (ApFile $src)) { $status = 'MOVED' }
             else { $status = 'FAILED'; $why = 'file is not where it should be after the move' }
         }
@@ -506,7 +532,32 @@ foreach ($m in $Moves) {
 try { ApLog ('# ' + $RunId + ' summary: moved ' + $moved + ', skipped ' + $skipped + ', failed ' + $failed) } catch { }
 Write-Host ''
 Write-Host ('Moved ' + $moved + ', skipped ' + $skipped + ', failed ' + $failed + '.  Log: ' + $LogName)
+}
 """
+
+
+TICKS_AT_1970 = 621_355_968_000_000_000  # .NET ticks (100 ns since 0001) at 1970-01-01 UTC
+
+
+def ticks_from_ns(mtime_ns: int) -> int:
+    """A file's modified time (ns since 1970, as ``os.stat`` gives it) as .NET ticks, the
+    unit of PowerShell's ``LastWriteTimeUtc.Ticks``."""
+    return mtime_ns // 100 + TICKS_AT_1970
+
+
+def with_signatures(
+    plan: MovePlan, lookup: Callable[[str], tuple[int, int] | None]
+) -> MovePlan:
+    """Fill in each move's source size and modified time. ``lookup(path)`` is a read-only
+    look at the file: (size, ticks), or None when it cannot be seen (then the batch file
+    will refuse that move)."""
+    out = []
+    for m in plan.moves:
+        seen = lookup(m.source)
+        if seen is not None:
+            m = m.model_copy(update={"source_size": seen[0], "source_ticks": seen[1]})
+        out.append(m)
+    return plan.model_copy(update={"moves": tuple(out)})
 
 
 def _b64(text: str) -> str:
@@ -515,7 +566,9 @@ def _b64(text: str) -> str:
 
 def _relative(move: Move, path: str) -> str:
     prefix = move.base + "/"
-    if not path.startswith(prefix):
+    # The company folder's spelling may differ in case from rules/companies.toml: compare
+    # without case, then take the rest of the path as it is.
+    if path[: len(prefix)].casefold() != prefix.casefold():
         raise ValueError(f"{path!r} is not inside {move.base!r}")
     rel = path[len(prefix) :]
     parts = rel.split("/")
@@ -540,19 +593,32 @@ def render_batch(company: str, moves: Sequence[Move], run_id: str, rules: MoveRu
         raise ValueError("every move in a batch file must be for its company")
     if len({m.base for m in moves}) != 1:
         raise ValueError("every move in a batch file must be in one company folder")
+    if not re.fullmatch(r"[0-9]{4}", company):
+        raise ValueError(f"not a company code: {company!r}")
     lines = []
     for m in moves:
         must = _relative(m, m.must_exist) if m.must_exist != m.base else ""
+        size = "" if m.source_size is None else str(int(m.source_size))
+        ticks = "" if m.source_ticks is None else str(int(m.source_ticks))
         lines.append(
             "$Moves.Add(@('"
             + "', '".join(
-                (_b64(_relative(m, m.source)), _b64(_relative(m, m.target)), m.reason, _b64(must))
+                (
+                    _b64(_relative(m, m.source)),
+                    _b64(_relative(m, m.target)),
+                    m.reason,
+                    _b64(must),
+                    size,
+                    ticks,
+                )
             )
             + "'))"
         )
     plan = (
         f"$LogName = '{rules.log_name}'\n"
         f"$RunId = '{run_id}'\n"
+        f"$ExpectBase = '{_b64(moves[0].base)}'\n"
+        f"$BatPrefix = '{rules.batch_prefix}{company} '\n"
         "$Moves = New-Object System.Collections.Generic.List[object]\n" + "\n".join(lines) + "\n"
     )
     text = _LAUNCHER.replace("@@NOPAUSE@@", rules.no_pause_variable) + plan + _ENGINE.lstrip("\n")
@@ -774,23 +840,51 @@ def read_log(text: str, base: str = "") -> tuple[LogEntry, ...]:
     return read_log_full(text, base).entries
 
 
-def log_items(
-    entries: Sequence[LogEntry], files: Sequence[ExistingFile], unreadable: int = 0
-) -> tuple[ForYouItem, ...]:
-    """An item for every move whose latest log line is SKIPPED or FAILED and whose PDF is
-    still where it was. MOVED lines tick a move off. A move skipped because the target name
-    is taken is left to ``plan_moves``, which names it too. Nothing in the log is acted on:
-    it is only compared with the folder listing."""
+def _outstanding(
+    entries: Sequence[LogEntry], files: Sequence[ExistingFile]
+) -> list[tuple[LogEntry, ExistingFile]]:
+    """The moves whose latest log line is SKIPPED or FAILED and whose PDF is still where it
+    was. MOVED lines tick a move off. A move skipped because the target name is taken is
+    left to ``plan_moves``, which names it too."""
     by_path = {f.path.casefold(): f for f in files}
     latest: dict[tuple[str, str], LogEntry] = {}
     for e in entries:  # the log is in time order: the last line for a move wins
         latest[(e.source.casefold(), e.target.casefold())] = e
-    items: list[ForYouItem] = []
+    out: list[tuple[LogEntry, ExistingFile]] = []
     for (source, target), e in latest.items():
         if e.status == "MOVED":
             continue
         there = by_path.get(source)
         if there is None or target in by_path:
+            continue
+        out.append((e, there))
+    return out
+
+
+def _is_planned(there: ExistingFile, planned: Sequence[Move] | None) -> bool:
+    return planned is None or any(m.source.casefold() == there.path.casefold() for m in planned)
+
+
+def log_unreported(
+    entries: Sequence[LogEntry], files: Sequence[ExistingFile], planned: Sequence[Move] | None
+) -> int:
+    """How many outstanding log lines are not reported because this run does not plan that
+    PDF's move any more (the tracker or the stamp changed): they are only counted."""
+    return sum(1 for _, there in _outstanding(entries, files) if not _is_planned(there, planned))
+
+
+def log_items(
+    entries: Sequence[LogEntry],
+    files: Sequence[ExistingFile],
+    unreadable: int = 0,
+    planned: Sequence[Move] | None = None,
+) -> tuple[ForYouItem, ...]:
+    """An item for every outstanding SKIPPED or FAILED log line (see ``_outstanding``) whose
+    source is still among this run's ``planned`` moves (None: all of them). Nothing in the log
+    is acted on: it is only compared with the folder listing."""
+    items: list[ForYouItem] = []
+    for e, there in _outstanding(entries, files):
+        if not _is_planned(there, planned):
             continue
         word = "failed" if e.status == "FAILED" else "was skipped"
         items.append(
@@ -800,9 +894,10 @@ def log_items(
                 company=there.company,
                 subject=there.name,
                 text=(
-                    f"The move of {there.name} {word} on {e.when}: {e.why or 'no reason given'}. "
-                    f"The PDF is still in {_PLACE[there.folder]}. It will be planned again on "
-                    "the next run."
+                    f"The last batch file that touched {there.name} reported on {e.when} that "
+                    f"the move {word}: {e.why or 'no reason given'}. The PDF is still in "
+                    f"{_PLACE[there.folder]}. The program looks at it again on every run; "
+                    "nothing is moved until a batch file is run."
                 ),
                 path=there.path,
             )
@@ -833,9 +928,12 @@ __all__ = [
     "batch_action_id",
     "batch_file_name",
     "log_items",
+    "log_unreported",
     "plan_moves",
     "read_log",
     "read_log_full",
     "render_batch",
+    "ticks_from_ns",
+    "with_signatures",
     "write_batches",
 ]

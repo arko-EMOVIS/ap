@@ -8,6 +8,8 @@ existing file). The program itself moves nothing (CLAUDE.md hard rule 2).
 from __future__ import annotations
 
 import argparse
+import os
+import sys
 from collections.abc import Callable, Sequence
 from datetime import datetime
 from pathlib import Path
@@ -21,8 +23,11 @@ from apagent.moves import (
     BatchReport,
     MovePlan,
     log_items,
+    log_unreported,
     plan_moves,
     read_log_full,
+    ticks_from_ns,
+    with_signatures,
     write_batches,
 )
 from apagent.moves_rules import MoveRules
@@ -62,6 +67,22 @@ def _candidate_stems(rows: Sequence[TrackerRow], naming: NamingRules, rules: Mov
     return out
 
 
+def file_signature(ap_store: FileStore, path: str) -> tuple[int, int] | None:
+    """A read-only look at a file: (size, modified time in .NET ticks), or None when the
+    store has no folder on disk or the file cannot be looked at."""
+    root = getattr(ap_store, "root", None)
+    if root is None:
+        return None
+    full = os.path.normpath(os.path.join(str(root), *path.split("/")))
+    if sys.platform == "win32" and not full.startswith("\\\\"):
+        full = "\\\\?\\" + full  # long paths
+    try:
+        st = os.stat(full)
+    except OSError:
+        return None
+    return st.st_size, ticks_from_ns(st.st_mtime_ns)
+
+
 def read_stamps(
     files: Sequence[ExistingFile],
     rows: Sequence[TrackerRow],
@@ -69,6 +90,7 @@ def read_stamps(
     naming: NamingRules,
     rules: MoveRules,
     reader: Callable[[bytes], StampInfo],
+    signatures: dict[str, tuple[int, int]] | None = None,
 ) -> dict[str, StampInfo]:
     """Read the stamp of every PDF in Not Recorded or Awaiting Payment that a Recorded or
     Paid row names. A PDF that cannot be read gets ``readable=False``: it is never a crash."""
@@ -77,6 +99,10 @@ def read_stamps(
     for f in files:
         if f.folder == "vendor_files" or f.name[:-4].casefold() not in wanted:
             continue
+        if signatures is not None:  # looked at before the bytes are read
+            seen = file_signature(ap_store, f.path)
+            if seen is not None:
+                signatures[f.path] = seen
         try:
             data = ap_store.read_bytes(f.path)
             out[f.path] = reader(data) if data else StampInfo(readable=False)
@@ -159,16 +185,26 @@ def execute(
         )
         return 1
 
-    stamps = read_stamps(existing.files, rows, ap_store, naming, rules, read_stamp)
-    approvals, approval_problems = load_approvals(agent_store)
-    for problem in approval_problems:
-        out(f"Note: {problem}")
-    directory = build_directory(
-        rows, existing.files, list_vendor_folders(ap_store, companies), approvals
-    )
+    signatures: dict[str, tuple[int, int]] = {}
+    try:
+        stamps = read_stamps(existing.files, rows, ap_store, naming, rules, read_stamp, signatures)
+        approvals, approval_problems = load_approvals(agent_store)
+        for problem in approval_problems:
+            out(f"Note: {problem}")
+        directory = build_directory(
+            rows, existing.files, list_vendor_folders(ap_store, companies), approvals
+        )
+    except (OutsideRootError, FileBusyError, OSError) as exc:  # PermissionError is an OSError
+        out(
+            f"A folder or file could not be read just now ({type(exc).__name__}: {exc}); "
+            "nothing was written. Try again."
+        )
+        return 1
     plan = plan_moves(rows, existing.files, directory, stamps, companies, naming, rules)
+    plan = with_signatures(plan, signatures.get)
 
     items = list(plan.items)
+    not_reported = 0
     for company in companies.company:  # what the last batch files left in their logs
         base = f"{company.folder}/{companies.folders.ap}"
         log_path = f"{base}/{rules.log_name}"
@@ -176,7 +212,8 @@ def execute(
             if ap_store.exists(log_path):
                 text = ap_store.read_bytes(log_path).decode("utf-8", errors="replace")
                 read = read_log_full(text, base)
-                items.extend(log_items(read.entries, existing.files, read.unreadable))
+                items.extend(log_items(read.entries, existing.files, read.unreadable, plan.moves))
+                not_reported += log_unreported(read.entries, existing.files, plan.moves)
         except (FileBusyError, OSError):
             out(f"The moves log of {company.code} could not be read just now.")
 
@@ -187,6 +224,11 @@ def execute(
     )
     out(f"PDFs in the companies' AP folders: {len(existing.files)}")
     _print_plan(plan, items, show_list, out)
+    if not_reported:
+        out(
+            f"Not shown: {not_reported} skipped or failed move(s) in the logs that this run "
+            "does not plan any more."
+        )
 
     try:
         ledger = Ledger(agent_store) if write else None
