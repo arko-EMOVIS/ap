@@ -467,7 +467,9 @@ def _print_stops(items) -> None:
 
 
 def _checked(config_path: Path):
-    """Read everything the checks need and run them; returns (ReadReport, ChecksReport).
+    """Read everything the checks need and run them; returns (ReadReport, ChecksReport,
+    pos_read), where ``pos_read`` says whether SAP's PO list could be read (without it the
+    PO's company is not used, so a company may be wrong).
 
     Like ``read`` it first makes sure the triage and read question files exist (the only
     thing written); the checks themselves are pure.
@@ -532,21 +534,23 @@ def _checked(config_path: Path):
 
         exports = load_exports(cfg.sap_exports_dir, load_export_rules(), companies)
         pos = summarize_pos(exports.po_lines)
+        pos_read = True
     except Exception as exc:
         pos = None
+        pos_read = False
         print(f"The PO list could not be read ({type(exc).__name__}); the PO's company is "
               f"not used.")
 
     result = run_checks(report, records, pages, tracker_rows, load_checks(), companies,
                         aws_map, vendor_items, pos=pos)
-    return report, result
+    return report, result, pos_read
 
 
 def _checks(config_path: Path, show_list: bool) -> int:
     """Check what Claude read from each invoice document. Writes nothing itself."""
     from collections import Counter
 
-    report, result = _checked(config_path)
+    report, result, _ = _checked(config_path)
     items = result.items
     print(f"Documents checked: {len(items)} (of {len(report.items)} distinct documents; only "
           f"answered ones are checked)")
@@ -583,24 +587,46 @@ def _file(config_path: Path, write: bool, show_list: bool) -> int:
     nothing. Like ``checks`` it first makes sure the question files exist.
     """
     from apagent.filing import file_invoices, list_existing, plan_filing, report_lines
-    from apagent.io.files import FileBusyError, LocalFileStore
-    from apagent.ledger import Ledger
+    from apagent.io.files import FileBusyError, LocalFileStore, OutsideRootError
+    from apagent.ledger import Ledger, LedgerCorruptError, LedgerUnavailableError
     from apagent.rules import load_naming
 
     cfg = load_config(config_path)
     companies = load_companies()
-    _, result = _checked(config_path)
-    ap_store = LocalFileStore(cfg.sandbox_root)
     agent_store = LocalFileStore(cfg.agent_state_dir)
+    # This store never makes a folder: a PDF goes only into a folder that is already there.
+    ap_store = LocalFileStore(cfg.sandbox_root, make_folders=False)
     try:
+        _, result, pos_read = _checked(config_path)
         existing = list_existing(ap_store, companies)
-    except FileBusyError as exc:
-        print(f"A folder could not be listed just now ({exc}); nothing was copied. Try again.")
+        ledger = Ledger(agent_store)
+    except (OutsideRootError, FileBusyError) as exc:
+        print(f"A folder could not be listed just now ({type(exc).__name__}: {exc}); nothing "
+              "was copied. Try again.")
         return 1
-    plan = plan_filing(result.items, existing, companies, load_naming())
-    report = file_invoices(plan, agent_store, ap_store, Ledger(agent_store), companies,
-                           write=write)
-    print(f"PDFs already in the companies' AP folders: {len(existing)}")
+    except (LedgerUnavailableError, LedgerCorruptError) as exc:
+        print(f"The ledger could not be used ({exc}); nothing was copied. A person needs "
+              "to look at the ledger in the _agent folder.")
+        return 1
+
+    stop = False
+    for folder in existing.missing:
+        print(f"This folder is not there (or is not a folder): {folder}")
+    if existing.missing:
+        print("The check for copies the team already has would be incomplete.")
+        stop = write
+    if not pos_read:
+        print("Warning: the PO list decides the company, and it could not be read, so a "
+              "company may be wrong.")
+        stop = stop or write
+    if stop:
+        print("REAL RUN REFUSED: nothing was copied. Fix the above, or leave out --write for "
+              "a trial run.")
+        return 1
+
+    plan = plan_filing(result.items, existing.files, companies, load_naming())
+    report = file_invoices(plan, agent_store, ap_store, ledger, companies, write=write)
+    print(f"PDFs already in the companies' AP folders: {len(existing.files)}")
     print("REAL RUN: new invoice PDFs are copied into Not Recorded." if write else
           "TRIAL RUN: nothing is copied. Add --write to copy.")
     for line in report_lines(report, show_list):

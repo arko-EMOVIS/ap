@@ -378,6 +378,12 @@ def test_po_company_unknown_supplier_still_counts():
     pos = pos_of(po_sum("4500012345", "1320", supplier_id="999"))
     got, out = by_po(["4500012345"], pos, ("1391", ()), supplier=None)
     assert got == "1320" and "po_other_supplier" not in codes(out)
+    assert "company_from_po_vendor_unknown" in codes(out)
+    assert sev(out, "company_from_po_vendor_unknown") == "flag"
+    assert "vendor is not known" in out[-1].text
+    # a known vendor gets no such flag
+    _, known = by_po(["4500012345"], pos_of(po_sum("4500012345", "1320", "100")), ("1391", ()))
+    assert "company_from_po_vendor_unknown" not in codes(known)
 
 
 def test_po_company_two_companies_is_a_stop():

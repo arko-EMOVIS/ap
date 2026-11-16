@@ -476,3 +476,15 @@ def test_action_returns_a_copy_of_what_the_ledger_holds(tmp_path):
     again = ledger.action("a")
     assert again.params == {"path": "x"} and again.phase == "done"
     assert open_ledger(tmp_path).action("a").phase == "done"
+
+
+def test_actions_lists_copies_of_one_kind_in_ledger_order(tmp_path):
+    ledger = open_ledger(tmp_path)
+    for name, kind in (("b", "k"), ("a", "other"), ("c", "k")):
+        fx = Effect()
+        ledger.run(name, kind, {"n": name}, fx.do, fx.check)
+    got = ledger.actions("k")
+    assert [a.action_id for a in got] == ["b", "c"]
+    assert ledger.actions("none") == []
+    got[0].params["n"] = "changed"
+    assert ledger.actions("k")[0].params == {"n": "b"}

@@ -240,3 +240,28 @@ def test_list_tree_that_cannot_list_a_subfolder_says_busy_not_empty(tmp_path, mo
     monkeypatch.setattr(os, "scandir", locked)
     with pytest.raises(FileBusyError):
         store.list_tree("f")
+
+
+def test_a_store_that_may_not_make_folders_never_makes_one(tmp_path):
+    store = LocalFileStore(tmp_path, make_folders=False)
+    (tmp_path / "there").mkdir()
+    store.write_new("there/a.pdf", b"x")
+    assert store.read_bytes("there/a.pdf") == b"x"
+    with pytest.raises(FileNotFoundError):
+        store.write_new("missing/a.pdf", b"x")
+    with pytest.raises(FileNotFoundError):
+        store.append_text("missing/a.log", "x")
+    assert not (tmp_path / "missing").exists()
+    # the default still makes them
+    LocalFileStore(tmp_path).write_new("made/a.pdf", b"x")
+    assert (tmp_path / "made" / "a.pdf").exists()
+
+
+def test_is_dir_tells_a_folder_from_a_file_or_nothing(tmp_path):
+    store = LocalFileStore(tmp_path)
+    store.write_new("d/a.pdf", b"x")
+    assert store.is_dir("d")
+    assert not store.is_dir("d/a.pdf")
+    assert not store.is_dir("nothing")
+    with pytest.raises(OutsideRootError):
+        store.is_dir("../x")

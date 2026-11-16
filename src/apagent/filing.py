@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+import unicodedata
 from collections.abc import Sequence
 from datetime import date
 from decimal import Decimal
@@ -32,7 +33,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict
 
 from apagent.check import CheckedInvoice
-from apagent.invoice_number import normalise
+from apagent.invoice_number import compare
 from apagent.io.files import FileBusyError, FileStore
 from apagent.keep import document_path
 from apagent.ledger import (
@@ -56,7 +57,13 @@ MAX_SHOWN = 3  # existing files named in one detail text
 
 FolderKey = Literal["not_recorded", "awaiting_payment", "vendor_files"]
 Decision = Literal[
-    "not_new", "not_named", "same_name_elsewhere", "probably_there", "clash_in_run", "file"
+    "not_new",
+    "stopped",
+    "not_named",
+    "same_name_elsewhere",
+    "probably_there",
+    "clash_in_run",
+    "file",
 ]
 Outcome = Literal[
     "would_file",
@@ -67,6 +74,7 @@ Outcome = Literal[
     "busy",
     "blocked",
     "not_new",
+    "stopped",
     "not_named",
     "same_name_elsewhere",
     "probably_there",
@@ -94,6 +102,18 @@ class ParsedName(BaseModel):
     number: str
     day: date
     amount: Decimal  # signed: "(69.87)" is negative
+
+
+class Existing(BaseModel):
+    """What ``list_existing`` found: the PDFs, and the AP folders it could not look in."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    files: tuple[ExistingFile, ...]
+    # Paths (relative to the AP store's root) of the folders that are not there or are
+    # not folders. While any is missing, the check for copies the team already has
+    # is incomplete.
+    missing: tuple[str, ...] = ()
 
 
 class Planned(BaseModel):
@@ -162,23 +182,30 @@ class FilingReport(BaseModel):
 # --- what is already there -----------------------------------------------------------
 
 
-def list_existing(ap_store: FileStore, companies: CompanyRules) -> tuple[ExistingFile, ...]:
-    """Every PDF under each company's three AP folders. Names only; nothing is read."""
+def list_existing(ap_store: FileStore, companies: CompanyRules) -> Existing:
+    """Every PDF under each company's three AP folders, and which of the twelve folders
+    are missing. Names only; nothing is read."""
     found: list[ExistingFile] = []
+    missing: list[str] = []
     for company in companies.company:
         for key in FOLDER_KEYS:
             folder = f"{company.folder}/{companies.folders.ap}/{getattr(companies.folders, key)}"
+            if not ap_store.is_dir(folder):
+                missing.append(folder)
+                continue
             for path in ap_store.list_tree(folder):
                 name = path.rsplit("/", 1)[-1]
                 if name.lower().endswith(".pdf"):
                     found.append(
                         ExistingFile(company=company.code, folder=key, path=path, name=name)
                     )
-    return tuple(found)
+    return Existing(files=tuple(found), missing=tuple(missing))
 
 
+_INV = re.compile(r" inv\.? ", re.IGNORECASE)
+_TAIL = re.compile(r"(?:\s+\(\d+\)|\s*-\s*copy)+\s*$", re.IGNORECASE)
 _DATE = re.compile(r"([0-9]{1,2})-([0-9]{1,2})-([0-9]{4})")
-_PREFIX = re.compile(r"(?:[A-Za-z]{1,4}\$|\$|€|£)")
+_PREFIX = re.compile(r"(?:[A-Za-z]{1,4}\$?|\$|€|£)")
 _NUMBER = re.compile(r"(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\.[0-9]+)?")
 
 
@@ -204,11 +231,15 @@ def parse_house_name(name: str) -> ParsedName | None:
     """Split ``<vendor> Inv. <number> <m-d-yyyy> <amount>.pdf``; None if it does not fit."""
     if not name.lower().endswith(".pdf"):
         return None
-    stem = name[:-4]
-    at = stem.rfind(" Inv. ")  # the last one: a vendor's own name may hold " Inv. "
-    if at < 0:
+    stem = name[:-4].rstrip()
+    stem = _TAIL.sub("", stem).rstrip()  # "(2)" or "- Copy" added by a person or a browser
+    # The last " Inv. " (the dot is optional, capitals do not matter): a vendor's own
+    # name may hold one.
+    marks = list(_INV.finditer(stem))
+    if not marks:
         return None
-    vendor, rest = stem[:at], stem[at + len(" Inv. ") :]
+    mark = marks[-1]
+    vendor, rest = stem[: mark.start()], stem[mark.end() :]
     parts = rest.rsplit(" ", 2)
     if len(parts) != 3:
         return None
@@ -247,6 +278,45 @@ def _unsafe_reason(name: str) -> str | None:
     return None
 
 
+_INVISIBLE = ("Cc", "Cf", "Zs", "Zl", "Zp")
+
+
+def _blank(text: str | None) -> bool:
+    """Nothing visible: empty, or only spaces, control and format characters."""
+    return text is None or all(unicodedata.category(ch) in _INVISIBLE for ch in str(text))
+
+
+def _has_invisible(name: str) -> bool:
+    for ch in name:
+        kind = unicodedata.category(ch)
+        if kind in ("Cc", "Cf", "Zl", "Zp") or (kind == "Zs" and ch != " "):
+            return True
+    return False
+
+
+def _first_word(vendor: str | None) -> str:
+    match = re.search(r"[^\W_]+", vendor or "")
+    word = match[0].casefold() if match else ""
+    return word if len(word) >= 2 else ""
+
+
+def _same_invoice(item: CheckedInvoice, p: ParsedName) -> bool:
+    """Does an existing file's name look like this invoice under another spelling?"""
+    kind = compare(item.invoice_number, p.number)
+    if kind == "different":
+        return False
+    same_day = p.day == item.invoice_date
+    same_amount = p.amount == item.amount
+    if same_day and same_amount:
+        return True
+    if kind == "probable":  # one number is the tail of the other: both must agree
+        return False
+    # The same number and only one of date and amount: a number alone is common
+    # across vendors, so the vendor's first word has to agree too.
+    mine = _first_word(item.vendor_name)
+    return (same_day or same_amount) and bool(mine) and mine == _first_word(p.vendor)
+
+
 def _shown(paths: Sequence[str]) -> str:
     listed = "; ".join(paths[:MAX_SHOWN])
     more = len(paths) - MAX_SHOWN
@@ -281,6 +351,17 @@ def _plan_one(
             **base, name=None, target=None, decision="not_new", detail=detail, stop_texts=stop_texts
         )
 
+    stops = tuple(f.text for f in item.flags if f.severity == "stop")
+    if stops:
+        return Planned(
+            **base,
+            name=None,
+            target=None,
+            decision="stopped",
+            detail="a check stopped it: " + " | ".join(stops),
+            stop_texts=stops,
+        )
+
     def not_named(why: str, name: str | None = None) -> Planned:
         return Planned(
             **base,
@@ -295,6 +376,8 @@ def _plan_one(
         company = next((c for c in companies.company if c.code == item.company), None)
     if company is None:
         return not_named("the company is not one of the four")
+    if _blank(item.vendor_name) or _blank(item.invoice_number):
+        return not_named("the vendor or the invoice number is blank")
     try:
         name = pdf_file_name(
             item.vendor_name,
@@ -308,6 +391,8 @@ def _plan_one(
         return not_named("the vendor, invoice number, invoice date or amount is blank")
     except UnsafeNameError as exc:
         return not_named(f"the name holds a character that cannot be used ({exc})")
+    if _has_invisible(name):
+        return not_named("the name holds an invisible character", name)
     reason = _unsafe_reason(name)
     if reason is not None:
         return not_named(reason)
@@ -343,25 +428,17 @@ def _plan_one(
             detail=f"a file of this name is already saved elsewhere: {_shown(paths)}",
             found=paths,
         )
-    wanted = normalise(item.invoice_number)
-    if wanted:
-        similar = tuple(
-            e.path
-            for e, p in parsed
-            if p is not None
-            and normalise(p.number) == wanted
-            and (p.day == item.invoice_date or p.amount == item.amount)
+    similar = tuple(e.path for e, p in parsed if p is not None and _same_invoice(item, p))
+    if similar:
+        return Planned(
+            **named,
+            decision="probably_there",
+            detail=(
+                "an existing file looks like the same invoice (same number and date or "
+                f"amount, perhaps another spelling): {_shown(similar)}"
+            ),
+            found=similar,
         )
-        if similar:
-            return Planned(
-                **named,
-                decision="probably_there",
-                detail=(
-                    "an existing file has the same invoice number and the same date or "
-                    f"amount (another spelling?): {_shown(similar)}"
-                ),
-                found=similar,
-            )
     taken[target.casefold()] = item.sha256
     return Planned(**named, decision="file", detail=f"to be copied to {target}")
 
@@ -409,6 +486,62 @@ def _short(sha256: str) -> str:
     return sha256[:12]
 
 
+KIND = "file_invoice"
+_CUT_OFF = (
+    "a cut-off copy from a stopped run may be there under this name; a person removes it, "
+    "then the next run copies it"
+)
+
+
+def file_action_id(sha256: str, target: str) -> str:
+    """One ledger id per PDF and name: a name that was only ever refused (somebody
+    else's file was in the way) does not tie the PDF to that name."""
+    where = hashlib.sha256(target.casefold().encode("utf-8")).hexdigest()[:8]
+    return f"file-{sha256}-{where}"
+
+
+def _earlier_name(p: Planned, ledger: Ledger, ap_store: FileStore) -> Filed | None:
+    """Look at what the ledger holds for this PDF under another name.
+
+    * done: an earlier run filed it under that name: never a second copy.
+    * intent or failed, and this very PDF is complete there: the same.
+    * intent or failed, and something else is there: a cut-off copy; blocked.
+    * intent or failed and nothing is there, or blocked: nothing was written; ignored.
+    """
+    assert p.target is not None
+    for action in ledger.actions(KIND):
+        if action.params.get("sha256") != p.sha256:
+            continue
+        old = action.params.get("path")
+        if not isinstance(old, str) or old.casefold() == p.target.casefold():
+            continue
+        found = action.phase == "done"
+        if not found and action.phase in ("intent", "failed"):
+            state, locked = _probe(ap_store, old, p.sha256)
+            if locked:
+                return Filed(planned=p, outcome="busy", detail=f"{old} is locked; try again later")
+            if state == UNCLEAR:
+                return Filed(
+                    planned=p,
+                    outcome="blocked",
+                    detail=(
+                        f"a cut-off copy from a stopped run may be at {old}; a person removes "
+                        "it; not copied under the new name"
+                    ),
+                )
+            found = state == PRESENT
+        if found:
+            return Filed(
+                planned=p,
+                outcome="filed_earlier",
+                detail=(
+                    f"an earlier run filed this PDF as {old}; the name would now be "
+                    f"{p.name}; not copied again; a person decides which name is right"
+                ),
+            )
+    return None
+
+
 def _file_one(
     p: Planned,
     agent_store: FileStore,
@@ -421,20 +554,17 @@ def _file_one(
         return Filed(planned=p, outcome=outcome, detail=detail)
 
     target = p.target
-    action_id = f"file-{p.sha256}"
+    action_id = file_action_id(p.sha256, target) if target is not None else ""
+    before = None
     if p.checked_status == "new" and target is not None:
-        known = ledger.action(action_id)
-        if known is not None:
-            old = known.params.get("path")
-            if old != target:
-                return done(
-                    "blocked",
-                    f"the ledger has this PDF as {old}; the name would now be {target}; "
-                    "a person decides",
-                )
-            if known.phase == "done":
-                gone = "" if ap_store.exists(target) else "; it is no longer in that folder"
-                return done("filed_earlier", f"filed by an earlier run{gone}")
+        before = ledger.action(action_id)
+        if before is not None and before.phase == "done":
+            gone = "" if ap_store.exists(target) else "; it is no longer in that folder"
+            return done("filed_earlier", f"filed by an earlier run{gone}")
+        earlier = _earlier_name(p, ledger, ap_store)
+        if earlier is not None:
+            return earlier
+    cut_off = before is not None and before.phase in ("intent", "failed")
 
     if p.decision != "file" or target is None:
         return done(p.decision, p.detail)  # type: ignore[arg-type]  # same names as outcomes
@@ -456,6 +586,10 @@ def _file_one(
     state, locked = _probe(ap_store, target, p.sha256)
     if locked:
         return done("busy", f"{target} is locked; try again later")
+    if state == UNCLEAR and cut_off:
+        # Not given to the ledger: that would turn "intent" into "blocked" and lose the
+        # fact that something may have been written under this name.
+        return done("blocked", _CUT_OFF)
     if not write:
         if state == ABSENT:
             return done("would_file", f"would be copied to {target}")
@@ -476,7 +610,7 @@ def _file_one(
     try:
         outcome = ledger.run(
             action_id,
-            "file_invoice",
+            KIND,
             {"sha256": p.sha256, "path": target},
             do,  # type: ignore[arg-type]
             check,
@@ -484,6 +618,8 @@ def _file_one(
     except ActionBlockedError:
         if last_locked[0]:
             return done("busy", f"{target} is locked; try again later")
+        if cut_off:
+            return done("blocked", _CUT_OFF)
         return done(
             "name_taken",
             "a file of that name is already there with other content; not touched",
@@ -491,6 +627,9 @@ def _file_one(
     except ActionNotVerifiedError:
         return done("blocked", "written but did not check out afterwards")
     except FileExistsError:
+        now = ledger.action(action_id)
+        if now is not None and now.phase in ("intent", "failed"):
+            return done("blocked", _CUT_OFF)
         return done("name_taken", "a file of that name appeared while it was being written")
     except LedgerConflictError as exc:
         return done("blocked", f"the ledger refused this action: {exc}")
@@ -525,8 +664,9 @@ def file_invoices(
     *,
     write: bool,
 ) -> FilingReport:
-    """Carry out the plan. With ``write=False`` nothing is written anywhere, not even
-    to the ledger (the caller must also not open a ledger that needs healing)."""
+    """Carry out the plan. A trial run (``write=False``) writes nothing to the AP folders
+    and nothing to the ledger. (Opening a ``Ledger`` may close a cut-off last line in the
+    program's own ``_agent`` folder; that is the only thing a trial run can write.)"""
     results: list[Filed] = []
     stopped = ""
     for index, p in enumerate(plan):
@@ -548,7 +688,10 @@ def file_invoices(
                 Filed(
                     planned=p,
                     outcome="blocked",
-                    detail=f"unexpected error ({type(exc).__name__}); nothing was done for it",
+                    detail=(
+                        f"unexpected error ({type(exc).__name__}); it may or may not have "
+                        "been copied; the next run will tell"
+                    ),
                 )
             )
     return FilingReport(results=tuple(results), stopped=stopped)
@@ -564,6 +707,7 @@ _MEANING: tuple[tuple[str, str], ...] = (
     ("name_taken", "a different file of that name is already in Not Recorded; left alone"),
     ("same_name_elsewhere", "a file of that name is already saved in another folder; not copied"),
     ("probably_there", "a file for the same invoice number is already saved; not copied"),
+    ("stopped", "a check stopped it (see the list below); not copied"),
     ("not_named", "no safe file name could be built; not copied"),
     ("clash_in_run", "another invoice of this run has the same file name; not copied"),
     ("blocked", "could not be copied; a person needs to look"),
@@ -619,6 +763,15 @@ def report_lines(report: FilingReport, show_list: bool) -> list[str]:
     section(
         "Probably already saved under another spelling (our name -> where):",
         [f"{r.name} -> {_shown(r.found)}" for r in of("probably_there")],
+    )
+    section(
+        "Not copied because a check stopped it (a person decides):",
+        [
+            f"{r.planned.short_id}  {r.planned.vendor_name or '(no vendor)'}  "
+            f"{r.planned.invoice_number or '(no number)'}: "
+            + (" | ".join(r.planned.stop_texts) or r.detail)
+            for r in of("stopped")
+        ],
     )
     section(
         "No file name could be built:",

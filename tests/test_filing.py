@@ -16,6 +16,7 @@ from apagent.answers import Confidence
 from apagent.check import CheckedInvoice, Flag
 from apagent.filing import (
     ExistingFile,
+    file_action_id,
     file_invoices,
     list_existing,
     parse_house_name,
@@ -127,7 +128,7 @@ class Env:
             for which in ("not_recorded", "awaiting_payment", "vendor_files"):
                 (self.ap_root / folder_of(code, which)).mkdir(parents=True)
         self.agent = Recording(LocalFileStore(self.agent_root))
-        self.ap = Recording(LocalFileStore(self.ap_root))
+        self.ap = Recording(LocalFileStore(self.ap_root, make_folders=False))
 
     def keep(self, data: bytes) -> str:
         """Put a document into the agent store the way keep does; returns its sha256."""
@@ -140,7 +141,7 @@ class Env:
         path.write_bytes(data)
 
     def plan(self, items):
-        return plan_filing(items, list_existing(self.ap, COMPANIES), COMPANIES, NAMING)
+        return plan_filing(items, list_existing(self.ap, COMPANIES).files, COMPANIES, NAMING)
 
     def run(self, items, *, write=True, agent=None, ap=None, ledger=None):
         agent = agent or self.agent
@@ -184,8 +185,8 @@ def test_a_new_invoice_is_created_at_the_right_path_with_the_right_bytes(env):
     assert (env.ap_root / target).read_bytes() == data
     assert env.ap.writes == [target]
     assert [(e["phase"], e["action"]) for e in env.ledger_lines()] == [
-        ("intent", f"file-{item.sha256}"),
-        ("done", f"file-{item.sha256}"),
+        ("intent", file_action_id(item.sha256, target_of(item))),
+        ("done", file_action_id(item.sha256, target_of(item))),
     ]
     after = snapshot(env.agent_root)
     assert after[document_path(item.sha256)] == before[document_path(item.sha256)] == data
@@ -535,10 +536,10 @@ ITEM = invoice(
 @pytest.mark.parametrize(
     "name",
     [
-        "AWS Inv. 2884258973 11-1-2026 $26,758.45.pdf",  # other spelling, same number+date+amount
-        "AWS Inv. 2884258973 11-1-2026 $99.00.pdf",  # same date, other amount
-        "AWS Inv. 2884258973 11-2-2026 $26,758.45.pdf",  # other date, same amount
-        "AWS Inv. 0002884258973 11-1-2026 $1.00.PDF",  # leading zeros
+        "AWS Inv. 2884258973 11-1-2026 $26,758.45.pdf",  # all three equal, other spelling
+        "AWS Inv. 0002884258973 11-1-2026 $26,758.45.PDF",  # leading zeros
+        "Amazon Inv. 2884258973 11-1-2026 $99.00.pdf",  # same first word, date equal only
+        "Amazon Web Inv. 2884258973 11-2-2026 $26,758.45.pdf",  # same first word, amount only
     ],
 )
 def test_probably_there(name):
@@ -551,6 +552,8 @@ def test_probably_there(name):
     "name",
     [
         "AWS Inv. 2884258973 11-2-2026 $99.00.pdf",  # same number, date and amount both differ
+        "AWS Inv. 2884258973 11-1-2026 $99.00.pdf",  # date only, and other vendor
+        "AWS Inv. 2884258973 11-2-2026 $26,758.45.pdf",  # amount only, and other vendor
         "AWS Inv. 2884258974 11-1-2026 $26,758.45.pdf",  # other number, same date and amount
         "AWS 2884258973 11-1-2026 $26,758.45.pdf",  # does not parse
         "notes.pdf",
@@ -564,8 +567,8 @@ def test_a_number_written_with_other_punctuation_still_matches():
     item = invoice(pdf(1), vendor="ASAP Courier Service", number="6695-7777", amount="50.00")
     other = ex("ASAP Courier Service Inv. 66957777 3-9-2026 $50.00.pdf")
     assert decide(item, other).decision == "probably_there"
-    nodate = ex("ASAP Courier Service Inv. 66957777 3-9-2026 $51.00.pdf")
-    assert decide(item, nodate).decision == "file"
+    neither = ex("ASAP Courier Service Inv. 66957777 3-9-2026 $51.00.pdf")
+    assert decide(item, neither).decision == "file"
 
 
 def test_an_empty_normalised_number_never_matches():
@@ -574,9 +577,43 @@ def test_an_empty_normalised_number_never_matches():
 
 
 def test_a_credit_memo_is_not_taken_for_its_invoice():
-    item = invoice(pdf(1), vendor="V", number="55", day=date(2026, 3, 1), amount="-69.87")
-    assert decide(item, ex("W Inv. 55 3-5-2026 $69.87.pdf")).decision == "file"
-    assert decide(item, ex("W Inv. 55 3-5-2026 $(69.87).pdf")).decision == "probably_there"
+    item = invoice(pdf(1), vendor="Vee Co", number="55", day=date(2026, 3, 1), amount="-69.87")
+    assert decide(item, ex("Vee Inv. 55 3-5-2026 $69.87.pdf")).decision == "file"
+    assert decide(item, ex("Vee Inv. 55 3-5-2026 $(69.87).pdf")).decision == "probably_there"
+
+
+def test_a_tail_of_the_number_matches_only_with_date_and_amount_both():
+    item = invoice(pdf(1), vendor="Acme", number="INV-2025-142844-555726", amount="80.00")
+    both = ex("Acme Inv. 142844-555726 3-1-2026 $80.00.pdf")
+    assert decide(item, both).decision == "probably_there"
+    only_date = ex("Acme Inv. 142844-555726 3-1-2026 $81.00.pdf")
+    assert decide(item, only_date).decision == "file"
+    only_amount = ex("Acme Inv. 142844-555726 3-2-2026 $80.00.pdf")
+    assert decide(item, only_amount).decision == "file"
+    short = invoice(pdf(1), vendor="Acme", number="INV-12345", amount="80.00")
+    assert decide(short, ex("Acme Inv. 12345 3-1-2026 $80.00.pdf")).decision == "file"
+
+
+def test_the_same_number_with_one_equal_needs_the_same_first_word_of_the_vendor():
+    north = invoice(
+        pdf(1), vendor="Northern Power", number="1001", day=date(2026, 3, 1), amount="250.00"
+    )
+    assert decide(north, ex("Zed Cleaning Inv. 1001 3-9-2024 $250.00.pdf")).decision == "file"
+    osnet = invoice(
+        pdf(1), vendor="Osnet Wireless", number="INV-28840-3024191", day=date(2026, 10, 6),
+        amount="2177.42",
+    )
+    other = ex("Osnet Wireless Inv. INV-28840-3024191 10-20-2026 $2,177.42.pdf")
+    assert decide(osnet, other).decision == "probably_there"
+    # a one-letter first word proves nothing
+    one = invoice(pdf(1), vendor="A Co", number="1001", day=date(2026, 3, 1), amount="250.00")
+    assert decide(one, ex("A Inv. 1001 3-9-2024 $250.00.pdf")).decision == "file"
+    # capitals and punctuation do not matter
+    big = invoice(
+        pdf(1), vendor="ACME, Inc.", number="1001", day=date(2026, 3, 1), amount="250.00"
+    )
+    theirs = ex("acme parts Inv. 1001 3-9-2024 $250.00.pdf")
+    assert decide(big, theirs).decision == "probably_there"
 
 
 @pytest.mark.parametrize(
@@ -659,32 +696,12 @@ def test_a_second_one_after_a_blocked_first_is_judged_on_its_own(env):
 
 
 def ledger_line(seq, phase, sha, path=None, **extra):
-    line = {"seq": seq, "at": "2026-11-14T09:30:00", "action": f"file-{sha}", "phase": phase}
+    action = file_action_id(sha, path)
+    line = {"seq": seq, "at": "2026-11-14T09:30:00", "action": action, "phase": phase}
     if phase in ("intent", "blocked"):
         line.update(kind="file_invoice", params={"sha256": sha, "path": path})
     line.update(extra)
     return json.dumps(line) + "\n"
-
-
-@pytest.mark.parametrize("phases", [("intent", "done"), ("intent",)])
-def test_the_ledger_has_it_under_another_path_blocks_and_writes_nothing(env, phases):
-    data = pdf(1)
-    item = invoice(data)
-    env.keep(data)
-    old = f"{folder_of('1391')}/Old Vendor Name Inv. INV-1 3-1-2026 $100.00.pdf"
-    text = "".join(
-        ledger_line(n, p, item.sha256, old, **({"result": {}} if p == "done" else {}))
-        for n, p in enumerate(phases, start=1)
-    )
-    env.agent.append_text("ledger.jsonl", text)
-    before = snapshot(env.ap_root)
-    ledger_before = (env.agent_root / "ledger.jsonl").read_bytes()
-    report = env.run([item])
-    assert outcomes(report) == ["blocked"]
-    detail = report.results[0].detail
-    assert old in detail and target_of(item) in detail and "a person decides" in detail
-    assert snapshot(env.ap_root) == before
-    assert (env.agent_root / "ledger.jsonl").read_bytes() == ledger_before
 
 
 def test_ledger_done_with_the_same_path_is_filed_earlier_before_the_plan_decides(env):
@@ -693,10 +710,118 @@ def test_ledger_done_with_the_same_path_is_filed_earlier_before_the_plan_decides
     env.keep(data)
     env.put(f"{folder_of('1391', 'awaiting_payment')}/{house(item)}", b"team")
     text = ledger_line(1, "intent", item.sha256, target_of(item)) + ledger_line(
-        2, "done", item.sha256, result={}
+        2, "done", item.sha256, target_of(item), result={}
     )
     env.agent.append_text("ledger.jsonl", text)
     assert outcomes(env.run([item])) == ["filed_earlier"]
+
+
+def renamed(item, vendor):
+    return item.model_copy(update={"vendor_name": vendor})
+
+
+def test_name_taken_by_someones_file_then_the_name_changes_files_under_the_new_name(env):
+    data = pdf(1)
+    first = invoice(data, vendor="Old Name")
+    env.keep(data)
+    env.put(target_of(first), b"somebody else's")
+    assert outcomes(env.run([first])) == ["name_taken"]
+    assert env.ledger_lines()[-1]["phase"] == "blocked"
+    # a person corrects the date and the amount, so the name changes (and the other
+    # person's file no longer looks like this invoice)
+    second = first.model_copy(update={"invoice_date": date(2026, 4, 2), "amount": D("101.00")})
+    assert outcomes(env.run([second])) == ["filed"]
+    assert (env.ap_root / target_of(second)).read_bytes() == data
+    assert (env.ap_root / target_of(first)).read_bytes() == b"somebody else's"
+
+
+def test_filed_as_a_and_the_name_becomes_b_is_not_copied_again(env):
+    data = pdf(1)
+    first = invoice(data, vendor="Old Name")
+    env.keep(data)
+    assert outcomes(env.run([first])) == ["filed"]
+    second = renamed(first, "New Name")
+    before = (snapshot(env.ap_root), snapshot(env.agent_root))
+    (result,) = env.run([second]).results
+    assert result.outcome == "filed_earlier"
+    assert target_of(first) in result.detail and house(second) in result.detail
+    assert "a person decides which name is right" in result.detail
+    assert (snapshot(env.ap_root), snapshot(env.agent_root)) == before
+    assert not (env.ap_root / target_of(second)).exists()
+
+
+def kill_first_file(env, item, *, write_number, partial):
+    clock = Clock(write_number, partial)
+    agent, ap = Dying(env.agent, clock), Dying(env.ap, clock)
+    with pytest.raises(Killed):
+        env.run([item], agent=agent, ap=ap, ledger=Ledger(agent))
+
+
+def test_killed_mid_write_of_a_then_the_name_becomes_b_is_blocked(env):
+    data = pdf(1)
+    first = invoice(data, vendor="Old Name")
+    env.keep(data)
+    kill_first_file(env, first, write_number=2, partial=True)  # 1 = intent, 2 = the PDF
+    partial_bytes = (env.ap_root / target_of(first)).read_bytes()
+    assert 0 < len(partial_bytes) < len(data)
+    second = renamed(first, "New Name")
+    before = (snapshot(env.ap_root), snapshot(env.agent_root))
+    (result,) = env.run([second]).results
+    assert result.outcome == "blocked"
+    assert "cut-off copy" in result.detail and target_of(first) in result.detail
+    assert (snapshot(env.ap_root), snapshot(env.agent_root)) == before
+    assert env.ap.writes == [target_of(first)]
+
+
+def test_killed_after_the_intent_before_any_bytes_then_the_name_becomes_b_files_as_b(env):
+    data = pdf(1)
+    first = invoice(data, vendor="Old Name")
+    env.keep(data)
+    kill_first_file(env, first, write_number=2, partial=False)
+    assert not (env.ap_root / target_of(first)).exists()
+    second = renamed(first, "New Name")
+    assert outcomes(env.run([second])) == ["filed"]
+    assert (env.ap_root / target_of(second)).read_bytes() == data
+    assert not (env.ap_root / target_of(first)).exists()
+
+
+def test_killed_after_the_whole_copy_but_before_done_then_a_new_name_is_not_copied_again(env):
+    data = pdf(1)
+    first = invoice(data, vendor="Old Name")
+    env.keep(data)
+    kill_first_file(env, first, write_number=3, partial=False)  # 3 = the "done" line
+    assert (env.ap_root / target_of(first)).read_bytes() == data
+    second = renamed(first, "New Name")
+    (result,) = env.run([second]).results
+    assert result.outcome == "filed_earlier" and "a person decides" in result.detail
+    assert not (env.ap_root / target_of(second)).exists()
+
+
+def test_a_cut_off_copy_under_the_same_name_is_blocked_with_its_own_wording(env):
+    data = pdf(1)
+    item = invoice(data)
+    env.keep(data)
+    kill_first_file(env, item, write_number=2, partial=True)
+    before = (snapshot(env.ap_root), snapshot(env.agent_root))
+    for write in (False, True, True):
+        (result,) = env.run([item], write=write).results
+        assert result.outcome == "blocked"
+        assert "a cut-off copy from a stopped run may be there under this name" in result.detail
+        assert "a person removes it, then the next run copies it" in result.detail
+    assert (snapshot(env.ap_root), snapshot(env.agent_root)) == before
+    # the person removes it; the next run copies it
+    (env.ap_root / target_of(item)).unlink()
+    assert outcomes(env.run([item])) == ["filed"]
+    assert (env.ap_root / target_of(item)).read_bytes() == data
+
+
+def test_a_file_that_appears_while_writing_after_an_intent_uses_the_cut_off_wording(env):
+    data = pdf(1)
+    item = invoice(data)
+    env.keep(data)
+    ap = FailsOn(env.ap, target_of(item), FileExistsError("appeared"))
+    (result,) = env.run([item], ap=ap).results
+    assert result.outcome == "blocked" and "cut-off copy" in result.detail
 
 
 # --- 15 and 18: the path is always safe; odd characters ------------------------------
@@ -854,7 +979,7 @@ class FailsOn:
     ("error", "outcome"),
     [
         (OSError(28, "No space left on device"), "blocked"),
-        (FileExistsError("appeared"), "name_taken"),
+        (FileExistsError("appeared"), "blocked"),
         (FileBusyError("locked"), "busy"),
         (RuntimeError("odd"), "blocked"),
     ],
@@ -904,14 +1029,14 @@ def test_list_existing_finds_pdfs_in_the_three_folders_by_name_only(env):
     env.put(f"{folder_of('1279', 'awaiting_payment')}/d.pdf", b"1")
     env.put(f"{folder_of('1320', 'vendor_files')}/V/2026/03 2026/e.Pdf", b"1")
     env.put(f"{COMPANIES.by_code('1391').folder}/{FOLDERS.ap}/Other folder/f.pdf", b"1")
-    got = {(e.company, e.folder, e.name) for e in list_existing(env.ap, COMPANIES)}
+    got = {(e.company, e.folder, e.name) for e in list_existing(env.ap, COMPANIES).files}
     assert got == {
         ("1391", "not_recorded", "a.pdf"),
         ("1391", "not_recorded", "b.PDF"),
         ("1279", "awaiting_payment", "d.pdf"),
         ("1320", "vendor_files", "e.Pdf"),
     }
-    one = next(e for e in list_existing(env.ap, COMPANIES) if e.name == "e.Pdf")
+    one = next(e for e in list_existing(env.ap, COMPANIES).files if e.name == "e.Pdf")
     assert one.path == f"{folder_of('1320', 'vendor_files')}/V/2026/03 2026/e.Pdf"
 
 
@@ -928,7 +1053,7 @@ def test_list_existing_reads_no_contents(env):
         def read_bytes(self, path):
             raise AssertionError("a file was read")
 
-    assert len(list_existing(NoRead(env.ap), COMPANIES)) == 1
+    assert len(list_existing(NoRead(env.ap), COMPANIES).files) == 1
 
 
 # --- the text for the clerk ---------------------------------------------------------------
@@ -957,3 +1082,221 @@ def test_report_lines_in_plain_words(env):
     env.keep(pdf(9))
     dry = report_lines(env.run([invoice(pdf(9), number="Z")], write=False), show_list=False)
     assert any("would" in line.lower() for line in dry)
+
+
+# --- review round: stops, invisible characters, missing folders, forgiving names ----------
+
+
+def test_a_stop_flag_stops_filing_and_is_listed(env):
+    data = pdf(1)
+    env.keep(data)
+    stop = Flag(code="bank_change", severity="stop", text="the bank details look changed")
+    note = Flag(code="n", severity="note", text="only a note")
+    stopped = invoice(data, vendor="Stopped Vendor", number="S-1", flags=(note, stop))
+    blank_and_stopped = invoice(pdf(2), vendor="", flags=(stop,))
+    fine = invoice(pdf(3), number="F-1", flags=(note, Flag(code="f", severity="flag", text="x")))
+    env.keep(pdf(3))
+    plan = env.plan([stopped, blank_and_stopped, fine])
+    assert [p.decision for p in plan] == ["stopped", "stopped", "file"]
+    assert plan[0].name is None and plan[0].target is None
+    assert plan[0].stop_texts == ("the bank details look changed",)
+    report = env.run([stopped, blank_and_stopped, fine])
+    assert outcomes(report) == ["stopped", "stopped", "filed"]
+    assert env.ap.writes == [target_of(fine)]
+    text = "\n".join(report_lines(report, show_list=False))
+    assert "Not copied because a check stopped it (a person decides):" in text
+    assert "Stopped Vendor" in text and "S-1" in text and "the bank details look changed" in text
+    assert "only a note" not in text
+    counted = [x for x in text.split("\n") if "check stopped" in x and x.strip().startswith("2")]
+    assert counted
+
+
+@pytest.mark.parametrize(
+    "over",
+    [
+        {"number": " "},
+        {"number": " "},
+        {"number": "​"},
+        {"number": "​  "},
+        {"vendor": "​"},
+        {"vendor": "  "},
+        {"vendor": "Ac‮me"},
+        {"vendor": "Ac me"},
+        {"vendor": "Ac me"},
+        {"vendor": "Ac​me"},
+        {"number": "1​2"},
+        {"number": "1 2"},
+    ],
+)
+def test_blank_looking_or_invisible_characters_are_not_named(env, over):
+    data = pdf(1)
+    env.keep(data)
+    report = env.run([invoice(data, **over)])
+    assert outcomes(report) == ["not_named"]
+    assert "blank" in report.results[0].detail or "invisible" in report.results[0].detail
+    assert env.ap.writes == []
+
+
+def test_a_plain_space_inside_a_name_is_fine(env):
+    assert env.plan([invoice(pdf(1), vendor="Two Words Ltd")])[0].decision == "file"
+
+
+def test_list_existing_reports_the_folders_that_are_missing_or_not_folders(tmp_path):
+    env = Env(tmp_path)
+    assert list_existing(env.ap, COMPANIES).missing == ()
+    shutil.rmtree(env.ap_root / folder_of("1279", "awaiting_payment"))
+    shutil.rmtree(env.ap_root / folder_of("1320", "vendor_files"))
+    (env.ap_root / folder_of("1320", "vendor_files")).write_bytes(b"a file, not a folder")
+    shutil.rmtree(env.ap_root / COMPANIES.by_code("1280").folder)
+    got = list_existing(env.ap, COMPANIES).missing
+    assert set(got) == {
+        folder_of("1279", "awaiting_payment"),
+        folder_of("1320", "vendor_files"),
+        *(folder_of("1280", w) for w in ("not_recorded", "awaiting_payment", "vendor_files")),
+    }
+    assert len(got) == 5
+
+
+def test_a_folder_that_vanishes_between_the_check_and_the_write_is_blocked_not_made(env):
+    data = pdf(1)
+    item = invoice(data)
+    env.keep(data)
+    shutil.rmtree(env.ap_root / folder_of("1391"))
+
+    class Lying:
+        def __init__(self, inner):
+            self._inner = inner
+
+        def __getattr__(self, name):
+            return getattr(self._inner, name)
+
+        def exists(self, path):
+            return True if path == folder_of("1391") else self._inner.exists(path)
+
+    report = env.run([item], ap=Lying(env.ap))
+    assert outcomes(report) == ["blocked"]
+    assert not (env.ap_root / folder_of("1391")).exists()
+
+
+def test_an_unexpected_error_does_not_claim_nothing_was_done(env):
+    data = pdf(1)
+    env.keep(data)
+
+    class Odd:
+        def __init__(self, inner):
+            self._inner = inner
+
+        def __getattr__(self, name):
+            return getattr(self._inner, name)
+
+        def exists(self, path):
+            raise RuntimeError("odd")
+
+    (result,) = env.run([invoice(data)], ap=Odd(env.ap)).results
+    assert result.outcome == "blocked"
+    assert "unexpected error (RuntimeError)" in result.detail
+    assert "may or may not have been copied" in result.detail
+    assert "the next run will tell" in result.detail
+
+
+@pytest.mark.parametrize(
+    ("name", "vendor", "number", "amount"),
+    [
+        ("Acme inv. 9 1-5-2026 $5.00.pdf", "Acme", "9", D("5.00")),
+        ("Acme Inv 9 1-5-2026 $5.00.pdf", "Acme", "9", D("5.00")),
+        ("Acme INV. 9 1-5-2026 $5.00.PDF", "Acme", "9", D("5.00")),
+        ("Acme Inv. 9 1-5-2026 $5.00 (2).pdf", "Acme", "9", D("5.00")),
+        ("Acme Inv. 9 1-5-2026 $5.00 - Copy.pdf", "Acme", "9", D("5.00")),
+        ("Acme Inv. 9 1-5-2026 $5.00 - Copy (2).pdf", "Acme", "9", D("5.00")),
+        ("Acme Inv. 9 1-5-2026 $5.00   .pdf", "Acme", "9", D("5.00")),
+        ("Acme Inv. 9 1-5-2026 USD100.00.pdf", "Acme", "9", D("100.00")),
+        ("Acme Inv. 9 1-5-2026 USD$100.00.pdf", "Acme", "9", D("100.00")),
+        ("Acme Inv. 9 1-5-2026 $(69.87).pdf", "Acme", "9", D("-69.87")),
+        ("Big Inv Co inv. 9 1-5-2026 $5.00.pdf", "Big Inv Co", "9", D("5.00")),
+    ],
+)
+def test_parse_house_name_forgives_hand_typed_names(name, vendor, number, amount):
+    got = parse_house_name(name)
+    assert got is not None
+    day = date(2026, 1, 5)
+    assert (got.vendor, got.number, got.day, got.amount) == (vendor, number, day, amount)
+
+
+# --- the command ---------------------------------------------------------------------
+
+
+@pytest.fixture
+def cli(tmp_path, monkeypatch):
+    from tests.test_keep import write_config
+
+    from apagent.check import ChecksReport
+
+    cfg = write_config(tmp_path)
+    ap_root = tmp_path / "AP"
+    for code in CODES:
+        for which in ("not_recorded", "awaiting_payment", "vendor_files"):
+            (ap_root / folder_of(code, which)).mkdir(parents=True)
+    state = {"pos_read": True}
+    monkeypatch.setattr(
+        "apagent.__main__._checked",
+        lambda config_path: (None, ChecksReport(items=()), state["pos_read"]),
+    )
+
+    def run(*args):
+        from apagent.__main__ import main
+
+        return main(["--config", str(cfg), "file", *args])
+
+    return run, ap_root, state, tmp_path / "AP" / "Co" / "Auto" / "_agent"
+
+
+def test_the_command_runs_clean_when_everything_is_there(cli, capsys):
+    run, *_ = cli
+    assert run() == 0
+    assert run("--write") == 0
+    assert "Traceback" not in capsys.readouterr().out
+
+
+def test_the_command_with_a_missing_folder_warns_and_never_copies_for_real(cli, capsys):
+    run, ap_root, _, _ = cli
+    shutil.rmtree(ap_root / folder_of("1279", "awaiting_payment"))
+    assert run() == 0
+    out = capsys.readouterr().out
+    assert "not there" in out and folder_of("1279", "awaiting_payment") in out
+    assert "incomplete" in out
+    assert run("--write") == 1
+    out = capsys.readouterr().out
+    assert "nothing was copied" in out and "would be incomplete" in out
+    assert not (ap_root / folder_of("1279", "awaiting_payment")).exists()
+
+
+def test_the_command_without_the_po_list_warns_and_never_copies_for_real(cli, capsys):
+    run, _, state, _ = cli
+    state["pos_read"] = False
+    assert run() == 0
+    assert "PO list" in capsys.readouterr().out
+    assert run("--write") == 1
+    out = capsys.readouterr().out
+    assert "the PO list decides the company, and it could not be read" in out
+    assert "nothing was copied" in out
+
+
+def test_the_command_says_so_plainly_when_the_ledger_cannot_be_opened(cli, capsys):
+    run, _, _, state_dir = cli
+    state_dir.mkdir(parents=True)
+    (state_dir / "ledger.jsonl").write_bytes(b"")  # a placeholder that reads as empty
+    assert run("--write") == 1
+    out = capsys.readouterr().out
+    assert "nothing was copied" in out and "Traceback" not in out
+
+
+def test_the_command_says_so_plainly_when_a_folder_is_locked(cli, capsys, monkeypatch):
+    run, *_ = cli
+
+    def busy(self, folder):
+        raise FileBusyError(folder)
+
+    monkeypatch.setattr(LocalFileStore, "list_tree", busy)
+    assert run("--write") == 1
+    out = capsys.readouterr().out
+    assert "nothing was copied" in out and "Traceback" not in out

@@ -36,6 +36,8 @@ class FileBusyError(Exception):
 class FileStore(Protocol):
     def exists(self, path: str) -> bool: ...
 
+    def is_dir(self, path: str) -> bool: ...
+
     def read_bytes(self, path: str) -> bytes: ...
 
     def write_new(self, path: str, data: bytes) -> None:
@@ -58,8 +60,12 @@ class LocalFileStore:
         *,
         retries: int = 3,
         sleep: Callable[[float], None] = time.sleep,
+        make_folders: bool = True,
     ) -> None:
         self.root = Path(os.path.realpath(root))
+        # False: a write into a folder that is not there fails (FileNotFoundError)
+        # instead of making the folder.
+        self._make_folders = make_folders
         self._retries = max(retries, 1)
         self._sleep = sleep
 
@@ -88,13 +94,17 @@ class LocalFileStore:
     def exists(self, path: str) -> bool:
         return self._full(path).exists()
 
+    def is_dir(self, path: str) -> bool:
+        return self._full(path).is_dir()
+
     def read_bytes(self, path: str) -> bytes:
         full = self._full(path)
         return self._retry(full, full.read_bytes)
 
     def write_new(self, path: str, data: bytes) -> None:
         full = self._full(path)
-        full.parent.mkdir(parents=True, exist_ok=True)
+        if self._make_folders:
+            full.parent.mkdir(parents=True, exist_ok=True)
 
         def create() -> None:
             # "x" fails if the file exists, so nothing is ever overwritten.
@@ -109,7 +119,8 @@ class LocalFileStore:
         full = self._full(path)
         if full.suffix.lower() not in APPENDABLE:
             raise NotALogError(f"only {', '.join(APPENDABLE)} files can be added to: {path}")
-        full.parent.mkdir(parents=True, exist_ok=True)
+        if self._make_folders:
+            full.parent.mkdir(parents=True, exist_ok=True)
 
         def add() -> None:
             with full.open("ab") as fh:

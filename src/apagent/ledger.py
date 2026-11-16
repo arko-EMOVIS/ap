@@ -235,6 +235,10 @@ class Ledger:
         """A copy of what the ledger holds for this id (nothing changes), or None."""
         return copy.deepcopy(self._actions.get(action_id))
 
+    def actions(self, kind: str) -> list[Action]:
+        """Copies of every action of this kind, in the order the ledger first saw them."""
+        return [copy.deepcopy(a) for a in self._actions.values() if a.kind == kind]
+
     def unfinished(self) -> list[Action]:
         """Actions a stopped, failed or blocked run left open, oldest first."""
         return [a for a in self._actions.values() if a.phase != "done"]

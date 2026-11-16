@@ -516,6 +516,14 @@ def check_po_company(
                 f"is in {chosen}, and the PO decides.",
             )
         )
+    if not supplier_id:
+        notes.append(
+            _flag(
+                "company_from_po_vendor_unknown",
+                "The company comes from the PO, but the vendor is not known, so the PO could "
+                "not be checked against the vendor.",
+            )
+        )
     return chosen, kept + tuple(extra) + tuple(notes)
 
 
