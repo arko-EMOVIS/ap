@@ -57,7 +57,8 @@ def assemble(
     )
     return build_review(
         items=items, news=news, run=run, new_run=new_run, tracker=tracker, rules=rules,
-        companies=companies, pos=pos, extra_items=extra_items, log_lines=log_lines,
+        companies=companies, matching=matching, conversions=exports.conversions, pos=pos,
+        extra_items=extra_items, log_lines=log_lines,
     )
 
 

@@ -84,6 +84,8 @@ def gather_checks(config_path: Path, tracker: TrackerRead | None = None):
             f"check.")
     if vendor_items is not None and not vendor_items.files:
         vendor_items = None
+        problems.append(
+            "No Vendor Items file was found, so the 'already posted' check was not run.")
     try:
         from apagent.exports import summarize_pos
         from apagent.io.export_files import load_exports

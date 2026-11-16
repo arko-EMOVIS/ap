@@ -271,12 +271,13 @@ def variances(b):
 
 
 def test_variances_arithmetic_to_the_cent():
-    b = book([item(amount=D("300.00"))], [po(delivered="199.00")], rows=[trow(5, gr="No")])
-    # the older row 5 takes 100.00 of the 199.00; the new invoice sees 99.00 of 300.00 open
-    (v,) = [r for r in variances(b) if r["Row"] == "new"]
-    assert v["Net amount"] == D("300.00") and v["Open GR"] == D("99.00")
+    # a new invoice alone on its PO: 99.00 open of 300.00 needed
+    b = book([item(amount=D("300.00"), printed_pos=(PO2,))],
+             [po(PO2, delivered="99.00")])
+    (v,) = variances(b)
+    assert v["Row"] == "new" and v["Net amount"] == D("300.00") and v["Open GR"] == D("99.00")
     assert v["Shortfall"] == D("201.00") and v["Shortfall %"] == D("67.00")
-    assert v["Within tolerance"] == "no" and v["PO"] == PO1
+    assert v["Within tolerance"] == "no" and v["PO"] == PO2
 
 
 def test_variance_within_tolerance_and_percent_rounding():
@@ -299,9 +300,10 @@ def test_covered_invoices_are_not_in_variances():
 
 
 def test_for_you_lists_stops_held_and_other_group():
-    stop = item("S1", flags=(flag("stop", "Totals do not add up."),))
-    held = item("H1", status="hold", flags=(flag("stop", "Cannot be named and filed."),))
-    other = item("O1", company=None,
+    stop = item("S1", printed_pos=(), flags=(flag("stop", "Totals do not add up."),))
+    held = item("H1", status="hold", printed_pos=(),
+                flags=(flag("stop", "Cannot be named and filed."),))
+    other = item("O1", company=None, printed_pos=(),
                  flags=(flag("stop", "Billed to another company.", "bill_to_other_group"),))
     b = book([item("F1"), stop, held, other], [po()])
     rows = b.sheet("For You").rows
@@ -370,9 +372,9 @@ def test_an_older_new_invoice_does_not_take_a_receipt_the_team_gave_a_tracker_ro
     b = book([new], [po(delivered="1000.00")], rows=[row5])
     r = only(b)
     assert r["GR"] == "No" and r["GR Variance"] is None
-    assert "may already be counted for tracker row 5" in r["Agent Notes"]
+    assert "is also used by tracker row 5" in r["Agent Notes"]
     fy = b.sheet("For You").rows
-    assert any("may already be counted for tracker row 5" in x[3] for x in fy)
+    assert any("is also used by tracker row 5" in x[3] for x in fy)
     # the tracker row is judged alone: still Yes, nothing proposed, nothing flagged
     assert updates(b) == []
     assert not any(x[4] == 5 for x in fy)
@@ -477,3 +479,137 @@ def test_a_part_receipt_is_still_a_variance():
     b = book([item()], [po(delivered="60.00")])
     assert only(b)["GR Variance"] == D("-40.00")
     assert [v["Open GR"] for v in variances(b)] == [D("60.00")]
+
+
+# --- the lone-PO rule ---------------------------------------------------------------------------
+
+PO3 = "4500000003"
+N1 = date(2026, 11, 1)
+N10 = date(2026, 11, 10)
+
+
+def _open_row(n=5, **over):
+    base = dict(gr="Yes", amount="1000.00", status="Ready", invoice_date=N10,
+                date_received=N10)
+    return trow(n, **(base | over))
+
+
+def _alone(**over):
+    return item(amount=D("1000.00"), **_dated(N1, **over))
+
+
+def test_unclear_tracker_row_on_two_pos_still_holds_the_new_invoice():
+    lines = [po(delivered="1000.00"), po(PO2, delivered="0.00")]
+    for team in ("", "Partial", "Yes"):
+        row = _open_row(gr=team, pr_po=f"{PO1} / {PO2}")
+        b = book([_alone()], lines, rows=[row])
+        r = only(b)
+        assert r["GR"] == "No" and r["GR Variance"] is None, team
+        assert "also used by tracker row 5" in r["Agent Notes"]
+        assert any("tracker row 5" in x[3] for x in b.sheet("For You").rows)
+
+
+def test_tracker_row_with_blank_vendor_or_half_readable_cell_holds_it():
+    for row in (_open_row(gr="No", vendor_id=None), _open_row(gr="", pr_po=f"{PO1} / see email")):
+        assert only(book([_alone()], [po(delivered="1000.00")], rows=[row]))["GR"] == "No"
+
+
+def test_aws_split_invoice_is_held_when_one_of_its_pos_is_touched():
+    aws = Split(state="ok", per_po=(PoAmount(po=PO1, amount=D("300.00"), accounts=("1",)),
+                                    PoAmount(po=PO2, amount=D("700.00"), accounts=("2",))))
+    row = _open_row(gr="", pr_po=PO2, amount="700.00", vendor_id=None)
+    it = _alone(pr_po=f"{PO1} / {PO2}", aws=aws)
+    b = book([it], [po(delivered="300.00"), po(PO2, delivered="700.00")], rows=[row])
+    assert only(b)["GR"] == "No"
+    assert only(book([it], [po(delivered="300.00"), po(PO2, delivered="700.00")]))["GR"] == "Yes"
+
+
+def test_an_open_row_the_matching_cannot_match_still_holds_it():
+    row = _open_row().model_copy(update={"amount": None})
+    assert only(book([_alone()], [po(delivered="1000.00")], rows=[row]))["GR"] == "No"
+    row = _open_row().model_copy(update={"company": None})
+    assert only(book([_alone()], [po(delivered="1000.00")], rows=[row]))["GR"] == "No"
+
+
+def test_a_stopped_credit_memo_does_not_pair_with_a_new_invoice_into_yes():
+    cm = item("CM1", document_type="credit_memo", amount=D("-200.00"),
+              flags=(flag("stop", "Billed to another group company."),), **_dated(N10))
+    inv = item("INV-9", amount=D("1000.00"), **_dated(N10))
+    for r in new_rows(book([cm, inv], [po(delivered="800.00")])):
+        assert r["GR"] == "No", r["Invoice #"]
+    assert only(book([inv], [po(delivered="800.00")]))["GR"] in ("Yes", "Partial", "No")
+
+
+def test_an_unflagged_credit_memo_does_not_pair_with_a_blocked_invoice():
+    cm = item("CM1", document_type="credit_memo", amount=D("-200.00"), **_dated(N10))
+    inv = item("INV-9", amount=D("1000.00"), **_dated(N10),
+               flags=(flag("flag", "Looks like tracker row 7.", "duplicate_tracker_probable"),))
+    for r in new_rows(book([cm, inv], [po(delivered="800.00")])):
+        assert r["GR"] == "No", r["Invoice #"]
+
+
+def test_two_new_invoices_on_one_po_are_both_held():
+    a = item("A", amount=D("100.00"), **_dated(N1))
+    b2 = item("B", amount=D("100.00"), **_dated(N10))
+    b = book([a, b2], [po(delivered="1000.00")])
+    assert [r["GR"] for r in new_rows(b)] == ["No", "No"]
+    assert "invoice B" in new_rows(b)[0]["Agent Notes"]
+
+
+def test_requisition_rows_hold_the_new_invoice():
+    row = _open_row(pr_po="PR 2000000001")
+    assert only(book([_alone()], [po(delivered="1000.00")], rows=[row]))["GR"] == "No"
+    conv = [PrConversion(company="1391", pr="2000000001", po=PO1)]
+    b = book([_alone()], [po(delivered="1000.00")], rows=[row], conversions=conv)
+    assert only(b)["GR"] == "No" and "tracker row 5" in only(b)["Agent Notes"]
+    # a converted requisition on another PO does not touch this one
+    conv = [PrConversion(company="1391", pr="2000000001", po=PO2)]
+    assert only(book([_alone()], [po(delivered="1000.00"), po(PO2)], rows=[row],
+                     conversions=conv))["GR"] == "Yes"  # PO1 is alone: row 5 is on PO2
+
+
+def test_a_row_of_the_same_vendor_that_cannot_become_pos_holds_it_others_do_not():
+    same = _open_row(gr="No", pr_po="No")
+    assert only(book([_alone()], [po(delivered="1000.00")], rows=[same]))["GR"] == "No"
+    other = _open_row(gr="No", pr_po="No", vendor_id="999")
+    assert only(book([_alone()], [po(delivered="1000.00")], rows=[other]))["GR"] == "Yes"
+    elsewhere = _open_row(gr="No", pr_po="No", company="1320")
+    assert only(book([_alone()], [po(delivered="1000.00")], rows=[elsewhere]))["GR"] == "Yes"
+
+
+def test_recorded_paid_and_na_rows_do_not_hold_a_new_invoice():
+    for status in ("Recorded", "Paid", "N/A"):
+        row = _open_row(status=status)
+        assert only(book([_alone()], [po(delivered="1000.00")], rows=[row]))["GR"] == "Yes"
+    blank = _open_row(status=None)
+    assert only(book([_alone()], [po(delivered="1000.00")], rows=[blank]))["GR"] == "No"
+
+
+def test_a_new_invoice_alone_on_a_po_with_ample_receipt_is_yes():
+    assert only(book([_alone()], [po(delivered="2000.00")]))["GR"] == "Yes"
+
+
+def test_held_and_blocked_new_invoices_are_not_in_variances():
+    row = _open_row(gr="No")
+    held = book([item(amount=D("300.00"), **_dated(N1))], [po(delivered="99.00")], rows=[row])
+    assert [v for v in variances(held) if v["Row"] == "new"] == []
+    stopped = item(amount=D("300.00"), flags=(flag("stop", "bad"),))
+    assert variances(book([stopped], [po(delivered="99.00")])) == []
+
+
+def test_receipt_taken_by_older_invoices_is_named():
+    row = _open_row(invoice_date=N1, date_received=N1)
+    b = book([item(amount=D("1000.00"), **_dated(N10))], [po(delivered="1000.00")], rows=[row])
+    notes = only(b)["Agent Notes"]
+    assert f"The goods receipt on PO {PO1} is taken by older invoices (OLD-5)." in notes
+    assert "No goods receipt yet" not in notes
+
+
+def test_split_invoice_names_the_pos_with_nothing_received():
+    aws = Split(state="ok", per_po=(PoAmount(po=PO1, amount=D("300.00"), accounts=("1",)),
+                                    PoAmount(po=PO2, amount=D("700.00"), accounts=("2",))))
+    it = _alone(pr_po=f"{PO1} / {PO2}", aws=aws)
+    b = book([it], [po(delivered="0.00"), po(PO2, delivered="500.00")])
+    r = only(b)
+    assert f"Nothing received on PO {PO1}." in r["Agent Notes"]
+    assert r["GR Variance"] is not None  # PO2 has some receipt: the variance stays

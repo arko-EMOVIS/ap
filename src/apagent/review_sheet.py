@@ -23,18 +23,19 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict
 
 from apagent.check import CheckedInvoice, Flag
-from apagent.exports import PoSummary
+from apagent.exports import PoSummary, PrConversion
 from apagent.filing import Planned
-from apagent.io.tracker import TrackerRead
-from apagent.match_rules import Invoice, MatchResult
+from apagent.io.tracker import TrackerRead, TrackerRow
+from apagent.match_rules import Invoice, MatchResult, parse_pr_po
 from apagent.match_run import MatchRun
 from apagent.review_items import ForYouItem
 from apagent.review_rules import ReviewRules
-from apagent.rules import CompanyRules
+from apagent.rules import CompanyRules, MatchingRules
 
 Cell = str | Decimal | date | int | None
 Kind = Literal["text", "money", "date", "percent", "int", "id"]
 
+_PO_DIGITS = re.compile(r"(?<![0-9])45[0-9]{8}(?![0-9])")
 PO_SEPARATOR = " / "  # how the team writes several POs in one cell
 _PO_IN_CELL = re.compile(r"[^/,;\s][^/,;]*")
 _NOTE_LABEL = {"stop": "Stop", "flag": "Check", "note": "Note"}
@@ -320,36 +321,115 @@ def nothing_open(result: MatchResult | None) -> tuple[str, ...]:
     return ()
 
 
-def counted_elsewhere(
-    tracker_run: MatchRun, combined: MatchRun, news: Sequence[NewInvoice]
+def no_receipt_notes(result: MatchResult | None) -> list[str]:
+    """Agent Notes for POs with no open goods receipt (none received, or taken by older
+    invoices). Names each such PO, so the GR Variance can be read with it."""
+    if result is None or result.gr == "Unclear":
+        return []
+    graded = [m for m in result.pos if m.gr is not None]
+    every = bool(graded) and all(m.gr.open_gr <= 0 for m in graded if m.gr is not None)
+    notes = []
+    for m in graded:
+        if m.gr is None or m.gr.open_gr > 0:
+            continue
+        if m.taken_by_older > 0:
+            older = ", ".join(m.older_invoices)  # their invoice numbers
+            notes.append(f"The goods receipt on PO {m.po} is taken by older invoices ({older}).")
+        elif every:
+            notes.append(f"No goods receipt yet on PO {m.po}.")
+        else:
+            notes.append(f"Nothing received on PO {m.po}.")
+    return notes
+
+
+UNRECORDED_NOT = ("recorded", "paid", "n/a")  # a row with another (or no) status is open
+
+
+def _unrecorded(row: TrackerRow) -> bool:
+    return (row.status or "").strip().casefold() not in UNRECORDED_NOT
+
+
+def _converted(cell: str | None, company: str | None, matching: MatchingRules,
+               conversions: Sequence[PrConversion]) -> tuple[set[str], bool]:
+    """(the POs the cell's requisitions became, whether the matching can turn the whole cell
+    into POs). "No", an empty or unreadable cell and a requisition with no (or only a partial)
+    conversion cannot be turned into POs; "N/A" needs none."""
+    parsed = parse_pr_po(cell, matching.pr_po)
+    if parsed.state == "not_needed":
+        return set(), True
+    if parsed.state in ("none", "unrecognised"):
+        found: set[str] = set()
+        ok = False
+    else:
+        found, ok = set(), True
+    for ref in parsed.refs:
+        if ref.kind == "po":
+            found.add(ref.number)
+            continue
+        same = [c for c in conversions if c.pr == ref.number and c.company == company]
+        got = {c.po for c in same if c.po is not None}
+        found |= got
+        if not got or any(c.po is None for c in same):
+            ok = False
+    return found, ok
+
+
+def lone_po_holds(
+    tracker_rows: Sequence[TrackerRow], tracker_run: MatchRun, combined: MatchRun,
+    news: Sequence[NewInvoice], matching: MatchingRules, conversions: Sequence[PrConversion],
 ) -> dict[str, str]:
     """New invoices whose GR must not be given: key -> the sentence for Agent Notes.
 
-    Two runs are compared: the tracker's open rows alone, and the same rows together with the
-    new invoices. A new invoice that is older than a tracker row (or a better fit for the
-    PO's open GR) takes the receipt the team already gave that row. So a new invoice is held
-    when, on any of its POs, the combined run gives a tracker row another GR or variance than
-    the tracker alone, or the PO has an open tracker row the team marked Yes.
+    A new invoice may get Yes or Partial only when, on every PO it is matched on, (i) no other
+    new invoice of the run is on that PO (blocked or not, invoice or credit memo) and (ii) no
+    unrecorded tracker row touches it (in the row's matching result, its PO digits anywhere in
+    the row's PR/PO text, or a requisition that became this PO). Also (iii) no unrecorded
+    tracker row of the same company and supplier has a PR/PO cell the matching cannot turn
+    into POs. The tracker's rows are judged alone; this is the only way a new invoice's GR
+    can be wrong in the team's favour, so any doubt holds it.
     """
-    keys = [n.invoice.key for n in news if n.invoice is not None]
-    after = {c.row.row: c for c in combined.compared}
+    mine: dict[str, set[str]] = {}
+    for n in news:
+        if n.invoice is None:
+            continue
+        mine[n.invoice.key] = set(n.pos) | {p for p in _PO_DIGITS.findall(n.pr_po)}
+    results = dict(zip(mine, combined.extra, strict=True))
+    for key, res in results.items():
+        mine[key] |= {m.po for m in res.pos}
+    others: dict[str, set[str]] = {}  # every new invoice's POs, also those without a result
+    for n in news:
+        key = n.invoice.key if n.invoice else new_key(n.item)
+        others[key] = mine.get(key, set()) | set(n.pos) | set(_PO_DIGITS.findall(n.pr_po))
+    labels = {(n.invoice.key if n.invoice else new_key(n.item)): n.item.invoice_number or "?"
+              for n in news}
+    matched = {c.row.row: {m.po for m in c.result.pos} for c in tracker_run.compared}
+    open_rows = [r for r in tracker_rows if _unrecorded(r)]
+    touched: list[tuple[TrackerRow, set[str], bool]] = []
+    for row in open_rows:
+        text = row.pr_po or ""
+        pos = set(matched.get(row.row, set())) | set(_PO_DIGITS.findall(text))
+        converted, ok = _converted(row.pr_po, row.company, matching, conversions)
+        touched.append((row, pos | converted, ok))
     out: dict[str, str] = {}
-    for key, res in zip(keys, combined.extra, strict=True):
+    for key, res in results.items():
         if res.gr not in ("Yes", "Partial"):
             continue
-        mine = {m.po for m in res.pos}
-        for c in tracker_run.compared:
-            theirs = {m.po for m in c.result.pos} | {p for p in mine if p in (c.row.pr_po or "")}
-            shared = sorted(mine & theirs)
-            if not shared:
-                continue
-            other = after.get(c.row.row)
-            changed = other is not None and (
-                other.result.gr != c.result.gr or other.result.variance != c.result.variance)
-            if changed or c.team_gr == "Yes":
-                out[key] = (f"GR not decided: the receipt on PO {shared[0]} may already be "
-                            f"counted for tracker row {c.row.row}.")
-                break
+        new = next(n for n in news if n.invoice is not None and n.invoice.key == key)
+        why: list[str] = []
+        for po in sorted(mine[key]):
+            partners = [f"invoice {labels[k]}" for k, pos in others.items()
+                        if k != key and po in pos]
+            partners += [f"tracker row {row.row}" for row, pos, _ in touched if po in pos]
+            if partners:
+                why.append(f"PO {po} is also used by {', '.join(partners)}")
+        supplier = _supplier_key(new.item.supplier_id)
+        for row, _, ok in touched:
+            if (not ok and row.company == new.item.company and row.vendor_id
+                    and _supplier_key(row.vendor_id) == supplier and supplier):
+                why.append(f"tracker row {row.row} (same company and vendor) has a PR/PO the "
+                           "program cannot turn into POs")
+        if why:
+            out[key] = "GR not decided: " + "; ".join(why) + ". The receipt may be counted twice."
     return out
 
 
@@ -357,9 +437,10 @@ def _new_rows_sheet(
     news: Sequence[NewInvoice], results: Mapping[str, MatchResult], tracker: TrackerRead,
     run: MatchRun, rules: ReviewRules, companies: CompanyRules,
     pos: Mapping[str, PoSummary] | None, held: Mapping[str, str],
-) -> tuple[Sheet, list[ForYouItem]]:
+) -> tuple[Sheet, list[ForYouItem], set[str]]:
     layout = rules.new_rows
     side: list[ForYouItem] = []
+    excluded: set[str] = set()  # new invoices whose GR was written as No, not computed
     headers, header_problem = _block_headers(tracker, rules)
     if header_problem:
         side.append(ForYouItem(source="match", kind="tracker_no_formula_column", company=None,
@@ -422,6 +503,7 @@ def _new_rows_sheet(
             elif result.reasons:
                 notes += list(result.reasons)
             if gr in ("Yes", "Partial") and blockers:
+                excluded.add(new.invoice.key)
                 gr, variance = "No", None
                 notes.append("GR is written as No: the invoice has a problem a person must "
                              "settle first (see the lines above).")
@@ -434,6 +516,7 @@ def _new_rows_sheet(
             elif gr in ("Yes", "Partial") and new.invoice is not None and (
                 new.invoice.key in held
             ):
+                excluded.add(new.invoice.key)
                 gr, variance = "No", None
                 notes.append(held[new.invoice.key])
                 side.append(ForYouItem(
@@ -441,10 +524,9 @@ def _new_rows_sheet(
                     subject=subject, path=new.pdf_path,
                     text=held[new.invoice.key]
                     + " GR is written as No: check the goods receipt before pasting."))
-            empty = nothing_open(result)
-            if empty:
+            if nothing_open(result):
                 variance = None
-                notes.append(f"No goods receipt yet on PO {', '.join(empty)}.")
+            notes += no_receipt_notes(result)
         if item.read_notes:
             notes.append(f"Reading: {item.read_notes}")
         service = item.service_period if item.service_period in layout.service_periods else None
@@ -468,7 +550,8 @@ def _new_rows_sheet(
         row += [new.file_name, new.pdf_path, item.confidence.value, "\n".join(notes) or None,
                 None]
         rows.append(tuple(row))
-    return Sheet(name=rules.sheets.new_rows, columns=tuple(columns), rows=tuple(rows)), side
+    return (Sheet(name=rules.sheets.new_rows, columns=tuple(columns), rows=tuple(rows)),
+            side, excluded)
 
 
 def _updates_sheet(run: MatchRun, rules: ReviewRules, companies: CompanyRules) -> Sheet:
@@ -508,7 +591,7 @@ def _percent(shortfall: Decimal, net: Decimal) -> Decimal | None:
 
 def _variances_sheet(
     run: MatchRun, news: Sequence[NewInvoice], results: Mapping[str, MatchResult],
-    rules: ReviewRules, companies: CompanyRules,
+    rules: ReviewRules, companies: CompanyRules, excluded: set[str],
 ) -> Sheet:
     h = rules.headers.variances
     kinds: tuple[Kind, ...] = ("text", "text", "text", "text", "text", "money", "money",
@@ -533,7 +616,8 @@ def _variances_sheet(
         for c in run.compared:
             add(str(c.row.row), c.row.company, c.row.vendor_name, c.row.invoice_number, c.result)
         for new in news:
-            if new.invoice is not None and new.invoice.key in results:
+            if (new.invoice is not None and new.invoice.key in results
+                    and new.invoice.key not in excluded):
                 add("new", new.item.company, new.item.vendor_name, new.item.invoice_number,
                     results[new.invoice.key])
     return Sheet(name=rules.sheets.variances, columns=cols, rows=tuple(rows))
@@ -674,6 +758,8 @@ def build_review(
     rules: ReviewRules,
     companies: CompanyRules,
     new_run: MatchRun | None = None,
+    matching: MatchingRules | None = None,
+    conversions: Sequence[PrConversion] = (),
     pos: Mapping[str, PoSummary] | None = None,
     extra_items: Sequence[ForYouItem] = (),
     log_lines: Sequence[str] = (),
@@ -694,13 +780,16 @@ def build_review(
     if any(k != r.key for k, r in zip(keys, combined.extra, strict=True)):
         raise ValueError("the matching's results are not in the order of the new invoices")
     results = dict(zip(keys, combined.extra, strict=True))
-    held = counted_elsewhere(run, combined, news) if new_run is not None else {}
-    new_rows, side = _new_rows_sheet(news, results, tracker, combined, rules, companies, pos,
-                                     held)
+    if matching is None:
+        from apagent.rules import load_matching
+        matching = load_matching()
+    held = lone_po_holds(tracker.rows, run, combined, news, matching, conversions)
+    new_rows, side, excluded = _new_rows_sheet(news, results, tracker, combined, rules,
+                                               companies, pos, held)
     sheets = (
         new_rows,
         _updates_sheet(run, rules, companies),
-        _variances_sheet(run, news, results, rules, companies),
+        _variances_sheet(run, news, results, rules, companies, excluded),
         _for_you_sheet(items, news, results, run, combined, tracker, rules, companies, side,
                        extra_items),
         _chase_sheet(rules),
@@ -713,5 +802,5 @@ def build_review(
 
 __all__ = [
     "Cell", "Column", "NewInvoice", "ReviewBook", "Sheet", "build_review",
-    "counted_elsewhere", "gr_cell", "new_key", "nothing_open", "prepare_new",
+    "gr_cell", "lone_po_holds", "new_key", "nothing_open", "prepare_new",
 ]
