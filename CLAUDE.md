@@ -98,7 +98,12 @@ tracker rows that SAP's Vendor Items export already shows as posted
 invoice) and prints the flags; it writes nothing of its own. `apagent file` names each
 new invoice PDF and shows where it would be copied (a trial run);
 `apagent file --write` copies it into the company's *Not Recorded In SAP*
-folder in the sandbox, never overwriting.
+folder in the sandbox, never overwriting. M4 adds `apagent folders` (vendor
+folder directory; `--approve KEY [--folder NAME]` records an approval),
+`apagent sweep` (PDF folder vs. status, read-only), `apagent stamp`
+(`--write` adds the SAP stamp), `apagent moves` (`--write` writes a new
+dated batch file per company) and `apagent review` (`--write` writes a new
+dated *AP Review* workbook). Without `--write` each is a trial run.
 
 ## Code conventions
 

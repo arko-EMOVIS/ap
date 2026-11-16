@@ -15,12 +15,10 @@ in `DATA_PROFILE.md`.
   14-15, 2026, with the backtest (M6) started as soon as its emails are
   in. See "Weekend plan" below.
 - **Next action, each in its own fresh session:**
-  1. M4 (November 16): see "M4: where it stands" below. Merged: vendor
-     short names, folder directory, sweep, moves. Open: stamping and
-     the review spreadsheet (each on its own branch, fixes from their
-     reviews in, a last check of the fix running). When both are on
-     `main`: run `apagent review --write` and `apagent stamp` /
-     `moves` on the sandbox and show Arko the workbook.
+  1. M4 (November 16): all six pieces built, reviewed and on `main`
+     (PRs 43-50; see "M4: where it stands"). The first review workbook
+     is in the sandbox's Automation folder (`AP Review 2026-11-16
+     1603.xlsx`). Arko looks at it and answers questions 3-7.
   2. M4's done test needs Arko: paste New Rows into a copy of the Beta
      tracker, and type an SAP Doc # then an SAP Payment # on a few rows
      so a recorded → paid cycle (stamp, move, stamp, move) can run.
@@ -28,10 +26,10 @@ in `DATA_PROFILE.md`.
      do, Decisions 18), the report, and the run loop.
 - **How to work from here:** `CLAUDE.md`, "Keep usage down": one piece
   per session, one review pass per piece, builders on Sonnet.
-- **State of the repo:** `main` has PRs 1-46; tests and ruff pass.
-  Branches in progress: `m4-stamp-rebased` (stamping; `m4-stamp` is
-  its stale pre-fix copy) and `m4-review-sheet`. Merged `m2-*`, `m3-*`
-  and `m4-*` branches on GitHub can be deleted by Arko.
+- **State of the repo:** `main` has PRs 1-50; tests and ruff pass;
+  nothing in progress. Merged `m2-*`, `m3-*` and `m4-*` branches on
+  GitHub (also the stale `m4-stamp` and `m4-stamp-rebased`) can be
+  deleted by Arko.
 
 ## Weekend plan (November 14-15, 2026)
 
@@ -82,7 +80,7 @@ after the §6.6 criteria are met.
 | M1 | Contracts and the safe core | Done (synthetic data only; see below) |
 | M2 | Exports and matching | Built; run on the sandbox; seen by Arko |
 | M3 | Intake | Done; seen by Arko (Decisions 28, 29) |
-| M4 | Review spreadsheet, stamps, moves | Short names, folder directory, sweep, moves merged; stamping and review spreadsheet in their last check. Not yet seen by Arko |
+| M4 | Review spreadsheet, stamps, moves | Built, reviewed, on `main`. Not yet seen by Arko; the recorded → paid cycle waits for SAP numbers typed into the Beta tracker |
 | M5 | Reminders and the run loop | Chase list can start; the run loop comes last |
 | M6 | Backtest | Blocked on input 7 |
 
@@ -193,13 +191,13 @@ Shared models first (PR 43: `review_items.ForYouItem`, `vendor_folders.FolderMat
 | Vendor folder directory (§12.1 #6) | merged, PR 45 | vendors: 159 exact, 35 history, 6 confirm, 7 none |
 | Sweep (§4.1 #14) | merged, PR 45 | 1,509 of 1,535 PDFs in place; 33 findings (below) |
 | Moves batch files (§6.3) | merged, PR 46 | nothing to move yet: no row has an SAP Doc # |
-| Stamping (§4.1 #10-12) | branch `m4-stamp-rebased`, last check running | nothing to stamp yet: no row has an SAP Doc # |
-| Review spreadsheet (§6.4) | branch `m4-review-sheet`, fix in progress | trial: 85 new rows (all GR No: their receipts are already used in SAP), 3 updates, 3 variances, 38 For You |
+| Stamping (§4.1 #10-12) | merged, PR 49 | nothing to stamp yet: no row has an SAP Doc # |
+| Review spreadsheet (§6.4) | merged, PR 48 | written: 85 new rows (all GR No: their receipts are already used in SAP), 3 updates, 3 variances, 38 For You |
 
 Commands: `apagent folders` (`--list`, `--approve KEY [--folder NAME]`),
-`apagent sweep` (`--list`), `apagent moves` (`--write`, `--list`); to
-come: `apagent stamp` (`--write`), `apagent review` (`--write`,
-`--today`).
+`apagent sweep` (`--list`), `apagent stamp` (`--write`, `--list`),
+`apagent moves` (`--write`, `--list`), `apagent review` (`--write`,
+`--today`). Order of a run: checks / file, stamp, moves, sweep, review.
 
 - **Vendor short names.** `_agent\vendor_aliases.jsonl`, added to by
   `apagent checks` only. A pair is learned only when exactly one tracker
