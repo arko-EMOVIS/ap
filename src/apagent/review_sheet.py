@@ -28,6 +28,7 @@ from apagent.filing import Planned
 from apagent.io.tracker import TrackerRead, TrackerRow
 from apagent.match_rules import Invoice, MatchResult, parse_pr_po
 from apagent.match_run import MatchRun
+from apagent.remind import ChaseList
 from apagent.review_items import ForYouItem
 from apagent.review_rules import ReviewRules
 from apagent.rules import CompanyRules, MatchingRules
@@ -437,6 +438,7 @@ def _new_rows_sheet(
     news: Sequence[NewInvoice], results: Mapping[str, MatchResult], tracker: TrackerRead,
     run: MatchRun, rules: ReviewRules, companies: CompanyRules,
     pos: Mapping[str, PoSummary] | None, held: Mapping[str, str],
+    suggestions: Mapping[str, str] = {},  # noqa: B006 - read only
 ) -> tuple[Sheet, list[ForYouItem], set[str]]:
     layout = rules.new_rows
     side: list[ForYouItem] = []
@@ -547,8 +549,9 @@ def _new_rows_sheet(
         }
         row: list[Cell] = [values.get(canon.get(_norm(h), "")) for h in headers]
         row.append(None)
+        suggestion = suggestions.get(new.invoice.key if new.invoice else new_key(item))
         row += [new.file_name, new.pdf_path, item.confidence.value, "\n".join(notes) or None,
-                None]
+                suggestion or None]
         rows.append(tuple(row))
     return (Sheet(name=rules.sheets.new_rows, columns=tuple(columns), rows=tuple(rows)),
             side, excluded)
@@ -676,10 +679,33 @@ def _rank(item: ForYouItem) -> int:
     return 2
 
 
+def _suggestion_items(found: list[ForYouItem], run: MatchRun,
+                      suggestions: Mapping[str, str]) -> list[ForYouItem]:
+    """Claude's suggestion for a tracker row is added to that row's matching item as "Claude
+    suggests: ...". A row with no item gets one of its own. It never goes anywhere else."""
+    extra: list[ForYouItem] = []
+    for c in run.compared:
+        text = suggestions.get(c.result.key)
+        if not text:
+            continue
+        add = f"Claude suggests: {text}"
+        at = next((i for i, f in enumerate(found)
+                   if f.source == "match" and f.tracker_row == c.row.row), None)
+        if at is not None:
+            found[at] = found[at].model_copy(update={"text": f"{found[at].text} {add}".strip()})
+        else:
+            extra.append(ForYouItem(
+                source="match", kind="suggestion", company=c.row.company,
+                subject=_name(c.row.vendor_name, c.row.invoice_number), text=add,
+                tracker_row=c.row.row))
+    return extra
+
+
 def _for_you_sheet(
     items: Sequence[CheckedInvoice], news: Sequence[NewInvoice], results: Mapping[str, MatchResult],
     run: MatchRun, new_run: MatchRun, tracker: TrackerRead, rules: ReviewRules,
     companies: CompanyRules, side: Sequence[ForYouItem], extra_items: Sequence[ForYouItem],
+    suggestions: Mapping[str, str] = {},  # noqa: B006 - read only
 ) -> Sheet:
     found: list[ForYouItem] = []
     pdf_of = {n.item.sha256: n.pdf_path for n in news}
@@ -707,6 +733,7 @@ def _for_you_sheet(
                                c.row.row, c.result, c.verdict == "stricter")
             if item is not None:
                 found.append(item)
+    found += _suggestion_items(found, run, suggestions)
     found += side
     if run.fresh:
         for n in news:
@@ -737,16 +764,36 @@ def _for_you_sheet(
     return Sheet(name=rules.sheets.for_you, columns=cols, rows=rows)
 
 
-def _chase_sheet(rules: ReviewRules) -> Sheet:
+def _chase_sheet(rules: ReviewRules, chase: ChaseList | None = None) -> Sheet:
     h = rules.new_rows
-    dates, moneys = set(h.date_headers), set(h.money_headers)
-    cols = tuple(
-        Column(header=name, kind="date" if name in dates else "money" if name in moneys
-               else "int" if name.startswith("# of") else "text")
-        for name in rules.headers.chase_list
+    dates, moneys = {_norm(x) for x in h.date_headers}, {_norm(x) for x in h.money_headers}
+    ids, wides = {_norm(x) for x in h.id_headers}, {_norm(x) for x in h.wide_headers}
+
+    def kind_of(name: str) -> Kind:
+        n = _norm(name)
+        return ("date" if n in dates else "money" if n in moneys else "id" if n in ids
+                else "int" if n.startswith("# of") else "text")
+
+    if chase is None:
+        cols = tuple(Column(header=name, kind=kind_of(name)) for name in rules.headers.chase_list)
+        return Sheet(name=rules.sheets.chase_list, columns=cols, rows=(),
+                     note=rules.texts.chase_note)
+    after = rules.headers.chase_after
+    paste = [Column(header=name, kind=kind_of(name), wide=_norm(name) in wides)
+             for name in chase.headers]
+    # One empty column, then what the program adds (Owner, Owner is, Missing, What to do,
+    # Days waiting, 30+ days, Tracker row). The paste block ends before the empty column.
+    tail = [Column(header=""), Column(header=after[0]), Column(header=after[1]),
+            Column(header=after[2]), Column(header=after[3], wide=True),
+            Column(header=after[4], kind="int"), Column(header=after[5]),
+            Column(header=after[6], kind="int")]
+    rows = tuple(
+        (*r.paste, None, r.owner, r.owner_is, r.missing, r.what_to_do, r.days_waiting,
+         rules.texts.chase_over_mark if r.over_30 else None, r.tracker_row)
+        for r in chase.rows
     )
-    return Sheet(name=rules.sheets.chase_list, columns=cols, rows=(),
-                 note=rules.texts.chase_note)
+    return Sheet(name=rules.sheets.chase_list, columns=(*paste, *tail), rows=rows,
+                 note="" if rows else rules.texts.chase_empty)
 
 
 def build_review(
@@ -763,6 +810,8 @@ def build_review(
     pos: Mapping[str, PoSummary] | None = None,
     extra_items: Sequence[ForYouItem] = (),
     log_lines: Sequence[str] = (),
+    chase: ChaseList | None = None,
+    suggestions: Mapping[str, str] = {},  # noqa: B006 - read only
 ) -> ReviewBook:
     """The six sheets.
 
@@ -771,7 +820,9 @@ def build_review(
     ``new_run``: the same rows together with the new invoices (``run_match(...,
     extra_invoices=...)``, in the order of ``news``); the new invoices take their results from
     it. Default: ``run`` itself. ``pos``: SAP's PO list summaries for GL / WBS (None: not
-    used).
+    used). ``chase``: the chase list (None: the Chase List sheet is header only).
+    ``suggestions``: Claude's texts by ``MatchResult.key``; a new invoice's goes in Agent
+    Suggestion, a tracker row's is added to its For You item; never in PR/PO or GR.
     """
     combined = new_run or run
     keys = [n.invoice.key for n in news if n.invoice is not None]
@@ -785,14 +836,14 @@ def build_review(
         matching = load_matching()
     held = lone_po_holds(tracker.rows, run, combined, news, matching, conversions)
     new_rows, side, excluded = _new_rows_sheet(news, results, tracker, combined, rules,
-                                               companies, pos, held)
+                                               companies, pos, held, suggestions)
     sheets = (
         new_rows,
         _updates_sheet(run, rules, companies),
         _variances_sheet(run, news, results, rules, companies, excluded),
         _for_you_sheet(items, news, results, run, combined, tracker, rules, companies, side,
-                       extra_items),
-        _chase_sheet(rules),
+                       list(extra_items) + (list(chase.items) if chase else []), suggestions),
+        _chase_sheet(rules, chase),
         Sheet(name=rules.sheets.run_log,
               columns=(Column(header=rules.headers.run_log[0], wide=True),),
               rows=tuple((line,) for line in log_lines)),

@@ -67,10 +67,14 @@ chase_list = [
   "Currency", "Tax", "GST", "QST", "Amount", "Description", "Requestor", "PR/PO", "GR",
   "Follow-Up Date", "# of Follow-Up Attempts",
 ]
+# After the paste block (the reminder workbook's own header) and one empty column.
+chase_after = ["Owner", "Owner is", "Missing", "What to do", "Days waiting", "30+ days", "Tracker row"]
 run_log = ["Run Log"]
 
 [texts]
 chase_note = "The chase list is built in a later step (M5); nothing is listed here yet."
+chase_empty = "Nothing is due a reminder today."
+chase_over_mark = "30+"
 # The plain-words name of each For You source.
 [texts.sources]
 checks = "Invoice checks"

@@ -7,16 +7,18 @@ workbook is written by ``io.review_book.write_review``, and the tracker is never
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import date
 from pathlib import Path
 
 from apagent.check import CheckedInvoice
-from apagent.config import load_config
+from apagent.config import Config, load_config
 from apagent.exports import ExportSet, PoSummary, summarize_pos
 from apagent.filing import Planned
 from apagent.io.tracker import TrackerRead
 from apagent.match_run import run_match
+from apagent.remind import chase_list
+from apagent.remind_rules import RemindRules, load_remind
 from apagent.review_items import ForYouItem
 from apagent.review_rules import ReviewRules, load_review
 from apagent.review_sheet import ReviewBook, build_review, prepare_new
@@ -37,7 +39,13 @@ def assemble(
     exception_rules: str = "",
     extra_items: Sequence[ForYouItem] = (),
     log_lines: Sequence[str] = (),
+    remind_rules: RemindRules | None = None,
+    paste_headers: Sequence[str] = (),
+    suggestions: Mapping[str, str] = {},  # noqa: B006 - read only
 ) -> ReviewBook:
+    """``remind_rules``: given, the Chase List is built (from the tracker-only run, with the
+    reminder workbook's ``paste_headers``); None leaves that sheet header only. ``suggestions``:
+    Claude's texts by ``MatchResult.key``, shown in Agent Suggestion / For You only."""
     fresh = exports.is_fresh(today)
     pos: dict[str, PoSummary] | None = None
     if fresh and pos_read:
@@ -55,10 +63,22 @@ def assemble(
         tracker.rows, exports, companies, matching, today, exception_rules,
         extra_invoices=[n.invoice for n in news if n.invoice is not None],
     )
+    chase = None
+    notes = list(log_lines)
+    if remind_rules is not None:
+        chase = chase_list(
+            tracker.rows, run, pos, exports.conversions, today, remind_rules, matching=matching,
+            paste_headers=paste_headers, tracker_headers=tracker.headers or None,
+        )
+        line = (f"Chase list: {len(chase.rows)} to remind, {chase.not_due} not due yet "
+                f"(chased in the last {remind_rules.rules.days_between} days)")
+        if chase.settled:
+            line += f", {chase.settled} left out because the goods receipt is already complete"
+        notes.append(line + ".")
     return build_review(
         items=items, news=news, run=run, new_run=new_run, tracker=tracker, rules=rules,
         companies=companies, matching=matching, conversions=exports.conversions, pos=pos,
-        extra_items=extra_items, log_lines=log_lines,
+        extra_items=extra_items, log_lines=notes, chase=chase, suggestions=suggestions,
     )
 
 
@@ -76,11 +96,38 @@ def problem_items(problems: Sequence[str]) -> list[ForYouItem]:
     ]
 
 
+def reminder_headers(
+    config: Config, rules: RemindRules
+) -> tuple[tuple[str, ...], list[ForYouItem]]:
+    """The paste columns from the reminder workbook (read only). When it cannot be read (or its
+    path leaves the sandbox) the list in rules/remind.toml is used and a For You item says so."""
+    from apagent.config import OutsideSandboxError
+    from apagent.io.reminder_book import ReminderBookError, read_paste_headers, reminder_book_path
+
+    def fallback(why: str) -> tuple[tuple[str, ...], list[ForYouItem]]:
+        item = ForYouItem(
+            source="exports", kind="reminder_book_unreadable", company=None,
+            subject="AP Reminder Emails",
+            text=f"The AP Reminder Emails workbook could not be read ({why}), so the Chase List "
+                 "uses the usual paste columns. Check they still match the tool's table.")
+        return rules.workbook.fallback_headers, [item]
+
+    try:
+        path = reminder_book_path(config, rules.workbook)
+    except OutsideSandboxError:
+        return fallback("its path in rules/remind.toml is outside the sandbox")
+    try:
+        return read_paste_headers(path, rules.workbook), []
+    except ReminderBookError as exc:
+        return fallback(str(exc))
+
+
 def run_review(
     config_path: Path,
     today: date,
     extra_items: Sequence[ForYouItem] = (),
     log_lines: Sequence[str] = (),
+    suggestions: Mapping[str, str] = {},  # noqa: B006 - read only
 ) -> ReviewBook:
     """Read everything and build the review book. Like ``checks`` and ``file`` it first makes
     sure the triage and read question files exist (the only thing written).
@@ -128,9 +175,12 @@ def run_review(
                      "already has is incomplete.")
     planned = plan_filing(checks.items, existing.files, companies, load_naming())
     rules_text = (RULES_DIR / "exception.md").read_text(encoding="utf-8")
+    remind_rules = load_remind()
+    paste_headers, reminder_items = reminder_headers(cfg, remind_rules)
     return assemble(
         tracker=tracker, exports=exports, items=checks.items, planned=planned,
         companies=companies, matching=load_matching(), rules=load_review(), today=today,
         pos_read=pos_read, exception_rules=rules_text,
-        extra_items=[*problem_items(problems), *extra_items], log_lines=notes,
+        extra_items=[*problem_items(problems), *reminder_items, *extra_items], log_lines=notes,
+        remind_rules=remind_rules, paste_headers=paste_headers, suggestions=suggestions,
     )
