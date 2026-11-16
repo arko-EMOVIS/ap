@@ -548,23 +548,13 @@ def _checks(config_path: Path, show_list: bool) -> int:
     return 0
 
 
-def _file(config_path: Path, write: bool, show_list: bool, lock: bool = True) -> int:
+def _file(config_path: Path, write: bool, show_list: bool) -> int:
     """Name each new invoice PDF and copy it into its company's Not Recorded folder.
 
     Without ``--write`` it is a trial run: it prints what would be copied and copies
-    nothing. Like ``checks`` it first makes sure the question files exist. A real run takes
-    the run lock (one writer at a time); ``apagent run`` holds it already and passes
-    ``lock=False``.
+    nothing. Like ``checks`` it first makes sure the question files exist. ``main()`` holds the
+    run lock (one writer at a time) around this command.
     """
-    if write and lock:
-        from apagent.io.run_lock import RunLockedError, run_lock
-
-        try:
-            with run_lock(load_config(config_path).agent_state_dir):
-                return _file(config_path, write, show_list, lock=False)
-        except RunLockedError as exc:
-            print(f"REFUSED: {exc}")
-            return 1
     from apagent.filing import file_invoices, list_existing, plan_filing, report_lines
     from apagent.io.files import FileBusyError, LocalFileStore, OutsideRootError
     from apagent.ledger import Ledger, LedgerCorruptError, LedgerUnavailableError
@@ -696,6 +686,37 @@ def main(argv: list[str] | None = None) -> int:
     for module in _command_modules():
         commands[module.add_parser(sub).prog.rsplit(" ", 1)[-1]] = module
     args = parser.parse_args(argv)
+    if _writes_state(args):
+        # One writer at a time: everything that may write into _agent (the ledger, question
+        # files, kept emails) holds the lock; it is re-entrant, so `run`, `file --write`,
+        # `stamp --write` and `moves --write` may take it again inside.
+        from apagent.io.run_lock import RunLockedError, run_lock
+
+        try:
+            with run_lock(load_config(args.config).agent_state_dir):
+                return _dispatch(args, commands, parser)
+        except RunLockedError as exc:
+            print(f"REFUSED: {exc}")
+            return 1
+    return _dispatch(args, commands, parser)
+
+
+# Commands that only read: they need no lock.
+_READ_ONLY = frozenset({"check", "match", "posted", "sweep"})
+
+
+def _writes_state(args: argparse.Namespace) -> bool:
+    command = args.command
+    if command is None or command in _READ_ONLY:
+        return False
+    if command == "collect":
+        return bool(getattr(args, "keep", False))
+    if command == "folders":
+        return bool(getattr(args, "approve", None))
+    return True
+
+
+def _dispatch(args: argparse.Namespace, commands: dict, parser: argparse.ArgumentParser) -> int:
     if args.command in commands:
         return commands[args.command].run(args)
     if args.command == "file":

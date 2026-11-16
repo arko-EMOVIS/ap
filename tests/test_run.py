@@ -254,12 +254,13 @@ with run_lock(Path(sys.argv[1])):
 """
 
 
-def _holder(tmp_path):
+def _holder(tmp_path, agent=None):
     script = tmp_path / "holder.py"
     script.write_text(HOLDER, encoding="utf-8")
     env = {**os.environ, "PYTHONPATH": str(Path(apagent.__file__).parent.parent)}
     proc = subprocess.Popen(
-        [sys.executable, str(script), str(tmp_path / "_agent")], stdin=subprocess.PIPE,
+        [sys.executable, str(script), str(agent or tmp_path / "_agent")],
+        stdin=subprocess.PIPE,
         stdout=subprocess.PIPE, text=True, env=env,
     )
     assert proc.stdout.readline().strip() == "ready"
@@ -486,3 +487,99 @@ def test_a_failed_moves_step_gives_no_clean_count(store):
     text = "\n".join(lines)
     assert "Moves: the step failed; check the batch files written" in text
     assert "1391: 3" not in text
+
+
+def test_nested_lock_in_one_process_is_fine_and_released_at_the_end(tmp_path):
+    agent = tmp_path / "_agent"
+    with run_lock(agent):
+        with run_lock(agent):
+            pass
+        with run_lock(agent):
+            pass
+    proc = _holder(tmp_path)  # a real second process can take it only after all are released
+    proc.kill()
+    proc.wait()
+
+
+def test_an_error_on_the_lock_file_is_a_try_again_message_not_a_traceback(tmp_path, monkeypatch):
+    agent = tmp_path / "_agent"
+    agent.mkdir()
+
+    def denied(*a, **k):
+        raise PermissionError("sync")
+
+    monkeypatch.setattr(os, "open", denied)
+    with pytest.raises(RunLockedError) as err:
+        with run_lock(agent):
+            pass
+    assert "try again" in str(err.value)
+
+
+def test_an_os_error_inside_the_block_is_not_turned_into_a_lock_error(tmp_path):
+    with pytest.raises(PermissionError):
+        with run_lock(tmp_path / "_agent"):
+            with run_lock(tmp_path / "_agent"):
+                raise PermissionError("not the lock")
+
+
+def _config(tmp_path):
+    root = tmp_path / "sb"
+    (root / "auto").mkdir(parents=True)
+    cfg = tmp_path / "local.toml"
+    cfg.write_text(
+        f"[paths]\nsandbox_root = '{root}'\nautomation = 'auto'\ntracker = 'tracker.xlsx'\n",
+        encoding="utf-8",
+    )
+    return cfg, root / "auto" / "_agent"
+
+
+@pytest.mark.parametrize("command", [["triage"], ["read"], ["checks"], ["review"],
+                                     ["collect", "--keep"], ["file"], ["stamp", "--write"]])
+def test_a_command_that_writes_is_refused_while_another_process_holds_the_lock(tmp_path,
+                                                                                command):
+    cfg, agent = _config(tmp_path)
+    proc = _holder(tmp_path, agent)
+    try:
+        env = {**os.environ, "PYTHONPATH": str(Path(apagent.__file__).parent.parent)}
+        done = subprocess.run(
+            [sys.executable, "-m", "apagent", "--config", str(cfg), *command],
+            capture_output=True, text=True, env=env, timeout=60,
+        )
+        assert done.returncode == 1
+        assert "working right now" in done.stdout
+    finally:
+        proc.kill()
+        proc.wait()
+
+
+def test_the_read_only_commands_need_no_lock():
+    import argparse
+
+    from apagent.__main__ import _writes_state
+
+    def ns(command, **kw):
+        return argparse.Namespace(command=command, **kw)
+
+    for command in ("check", "match", "posted", "sweep"):
+        assert not _writes_state(ns(command))
+    assert not _writes_state(ns("collect", keep=False))
+    assert _writes_state(ns("collect", keep=True))
+    assert not _writes_state(ns("folders", approve=[]))
+    assert _writes_state(ns("folders", approve=["1391:1"]))
+    for command in ("triage", "read", "checks", "file", "stamp", "moves", "review", "run"):
+        assert _writes_state(ns(command))
+
+
+def test_ctrl_c_while_the_report_is_printed_still_writes_one_stopped_line(store):
+    fake = Fake()
+    calls = []
+
+    def out(text):
+        calls.append(text)
+        if text.startswith("AP Agent run report"):
+            raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        run_all(CFG, TODAY, True, fake.steps(), store, rules=RULES, now=lambda: NOW, out=out)
+    kinds = [e["event"] for e in events(store)]
+    assert kinds == ["start", "stopped"]

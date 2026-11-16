@@ -277,42 +277,47 @@ def _locked_run(config_path: Path, today: date, write: bool, steps: Steps, store
             "PDFs it keeps, ledger lines, learned vendor names, question files and the run "
             "record.")
 
-    outcome_text = "finished"
-    final_event = "end"
+    closed = False  # True once the run's last line is in the record
     try:
-        outcome_text, final_event = _steps(run, config_path, today, write, steps)
-    except Exception as exc:  # the run's own code failed: report it, stop
-        run.outcomes.append(StepOutcome("run", "Run", "failed",
-                                        f"{type(exc).__name__}: {str(exc)[:200]}"))
-        run.stop, run.exit_code = "the run itself failed", EXIT_FAILED
-        outcome_text, final_event = f"failed: {run.stop}", "end"
-    except BaseException:  # Ctrl-C and the like: say so in the record, then let it go on up
-        with contextlib.suppress(Exception):
-            _append(store, rules.runs_file, {"event": "stopped", "run_id": run_id,
-                                             "at": _stamp(now()), "outcome": "interrupted"})
-        raise
-    if run.stop is not None and final_event == "end":
-        outcome_text = f"failed: {run.stop}"
-
-    # g. report
-    text = build_report(run.outcomes, run_id=run_id, at=_stamp(began), write=write,
-                        today=f"{today:%Y-%m-%d}", outcome=outcome_text)
-    out("")
-    out(text)
-    if write:
+        outcome_text = "finished"
+        final_event = "end"
         try:
-            path = save_report(store, rules.reports_folder, began, text)
-            out(f"Report saved: {store.root / path if hasattr(store, 'root') else path}")
-        except Exception as exc:  # the run is over; say so, do not crash
-            out(f"The report could not be saved ({type(exc).__name__}); it is printed above.")
+            outcome_text, final_event = _steps(run, config_path, today, write, steps)
+        except Exception as exc:  # the run's own code failed: report it, stop
+            run.outcomes.append(StepOutcome("run", "Run", "failed",
+                                            f"{type(exc).__name__}: {str(exc)[:200]}"))
+            run.stop, run.exit_code = "the run itself failed", EXIT_FAILED
+            outcome_text, final_event = f"failed: {run.stop}", "end"
+        if run.stop is not None and final_event == "end":
+            outcome_text = f"failed: {run.stop}"
 
-    # h. end
-    try:
-        event = {"event": final_event, "run_id": run_id, "at": _stamp(now()),
-                 "outcome": outcome_text}
-        _append(store, rules.runs_file, event)
-    except (FileBusyError, OSError) as exc:
-        out(f"The end of the run could not be recorded ({type(exc).__name__}).")
+        # g. report
+        text = build_report(run.outcomes, run_id=run_id, at=_stamp(began), write=write,
+                            today=f"{today:%Y-%m-%d}", outcome=outcome_text)
+        out("")
+        out(text)
+        if write:
+            try:
+                path = save_report(store, rules.reports_folder, began, text)
+                out(f"Report saved: {store.root / path if hasattr(store, 'root') else path}")
+            except Exception as exc:  # the run is over; say so, do not crash
+                out(f"The report could not be saved ({type(exc).__name__}); it is printed above.")
+
+        # h. end
+        try:
+            event = {"event": final_event, "run_id": run_id, "at": _stamp(now()),
+                     "outcome": outcome_text}
+            _append(store, rules.runs_file, event)
+        except (FileBusyError, OSError) as exc:
+            out(f"The end of the run could not be recorded ({type(exc).__name__}).")
+        closed = True
+    except BaseException:  # Ctrl-C and the like, anywhere up to the end line
+        if not closed:
+            with contextlib.suppress(Exception):
+                _append(store, rules.runs_file, {"event": "stopped", "run_id": run_id,
+                                                 "at": _stamp(now()),
+                                                 "outcome": "interrupted"})
+        raise
     return run.exit_code
 
 
@@ -513,8 +518,7 @@ def _step_checks(config_path: Path) -> StepResult:
 def _step_filing(config_path: Path, write: bool) -> StepResult:
     from apagent.__main__ import _file
 
-    # lock=False: the run already holds the lock for the whole run
-    code, lines = _captured(_file, config_path, write, False, False)
+    code, lines = _captured(_file, config_path, write, False)
     looked = _pick(lines, "Invoices looked at")
     how = ("real run: the lines below say what was filed" if write
            else "trial run, nothing copied")
