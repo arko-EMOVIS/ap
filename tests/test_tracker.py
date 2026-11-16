@@ -259,3 +259,30 @@ def test_headers_trim_and_stop_before_trailing_blanks(tmp_path):
     path = make(tmp_path / "h.xlsx", header, [])
     result = read_tracker(path, COMPANIES)
     assert result.headers[0] == "Vendor Name" and result.headers[-1] == "Status"
+
+
+def test_follow_up_columns_are_read(tmp_path):
+    row = one(tmp_path, **{"Follow-Up Date": datetime(2026, 11, 10, 0, 0),
+                           "# of Follow-Up Attempts": 2.0})
+    assert row.follow_up_date == date(2026, 11, 10)
+    assert row.follow_up_attempts == 2 and not row.problems
+
+
+@pytest.mark.parametrize("typed", ["soon", 1.5, True])
+def test_a_bad_follow_up_cell_is_a_problem_not_a_crash(tmp_path, typed):
+    row = one(tmp_path, **{"# of Follow-Up Attempts": typed, "Follow-Up Date": "yesterday"})
+    assert row.follow_up_attempts is None and row.follow_up_date is None
+    assert any("Follow-Up Date" in p for p in row.problems)
+    assert any("# of Follow-Up Attempts" in p for p in row.problems)
+
+
+def test_cells_hold_every_column_by_trimmed_header(tmp_path):
+    header = [*FULL_HEADER, "  Remarks ", "Extra Col"]
+    path = make(tmp_path / "t.xlsx", header,
+                [{"Vendor Name": "Acme", "Invoice #": "A1", "  Remarks ": " call back ",
+                  "Extra Col": 12.5, "Date Received": datetime(2026, 11, 2)}])
+    row = read_tracker(path, COMPANIES).rows[0]
+    cells = dict(row.cells)
+    assert cells["Remarks"] == "call back" and cells["Extra Col"] == Decimal("12.5")
+    assert cells["Date Received"] == date(2026, 11, 2) and cells["Company"] is None
+    assert row.value("  remarks ") == "call back" and row.value("Nothing") is None

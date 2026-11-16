@@ -51,11 +51,14 @@ class Headers(_M):
     variances: tuple[str, ...]
     for_you: tuple[str, ...]
     chase_list: tuple[str, ...]
+    chase_after: tuple[str, ...]
     run_log: tuple[str, ...]
 
 
 class Texts(_M):
     chase_note: str
+    chase_empty: str
+    chase_over_mark: str
     sources: dict[str, str]
 
 

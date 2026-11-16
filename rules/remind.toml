@@ -1,0 +1,67 @@
+# The chase list (plan §6.7): who is reminded, how often, and in what words.
+# Arko may change anything here without touching the code.
+
+[workbook]
+# The AP Reminder Emails tool. Read only, to take the paste layout from its table header.
+# Relative to the sandbox root; a path that leaves the sandbox is refused.
+path = '1391 - Emovis US, Inc\Accounts Payable\AP Reminder Emails.xlsm'
+sheet = "Reminders"
+table = "tblReminders"
+# The paste columns are the table's columns after the first (Skip), up to and including this one.
+paste_until = "# of Follow-Up Attempts"
+# Used when the workbook cannot be read: the tracker's columns A:Q, in tracker order.
+fallback_headers = [
+  "Date Received", "Company", "Vendor ID", "Vendor Name", "Invoice #", "Invoice Date",
+  "Currency", "Tax", "GST", "QST", "Amount", "Description", "Requestor", "PR/PO", "GR",
+  "Follow-Up Date", "# of Follow-Up Attempts",
+]
+
+[rules]
+# Only rows with this tracker status are chased (case ignored).
+status = "Pending"
+# A row is due when it was last chased at least this many days ago, or never.
+days_between = 2
+# Days waiting at or above this are marked 30+.
+over_days = 30
+
+[owner_is]
+requestor = "Requestor"
+receiver = "PO receiver"
+check = "Check"
+
+[missing]
+missing_po = "PO"
+pr_not_po = "PR not yet a PO"
+new_po = "New PO needed"
+missing_gr = "GR"
+gr_partial = "GR Partial"
+
+[currency]
+# Shown before the amount; any other currency shows its code after it.
+symbols = { USD = "$" }
+
+[texts]
+missing_po = "This invoice has no PO: send AP the PO number, or raise a requisition if there is none."
+pr_not_po = "Your requisition {prs} is not a PO yet: follow up its approval."
+new_po = "{pos} has no money left for this invoice: raise a new PO or increase it."
+gr_missing = "Post the goods receipt for this invoice in SAP: {amounts}."
+gr_missing_unchecked = "Post the goods receipt for this invoice in SAP on {pos}. The amounts were not checked against SAP."
+gr_partial = "The goods receipt covers {covered} of {amount} on {pos}: post the rest, or tell AP why the invoice differs."
+gr_partial_unknown = "The goods receipt may not cover this invoice ({amount} on {pos}): post the rest, or tell AP why the invoice differs."
+gr_partial_unchecked = "The tracker says the goods receipt is partial on {pos}: post the rest, or tell AP why the invoice differs. The amounts were not checked against SAP."
+owner_check = " Who should act is not clear: {reason}."
+one_po = "PO {po}"
+several_pos = "POs {pos}"
+one_pr = "PR {pr}"
+several_prs = "PRs {prs}"
+
+[reasons]
+no_requestor = "the tracker has no Requestor for this row"
+no_po_list = "the PO list was not read today, so the receiver is not known"
+po_not_listed = "{pos} not in the PO list"
+no_receiver = "{pos} has no receiver in the PO list"
+several_receivers = "the POs have different receivers ({names})"
+
+[for_you]
+unread_po = "The PR/PO cell of this pending invoice could not be read, so it is not on the chase list: {unread}. Check the cell."
+missing_headers = "The AP Reminder Emails paste layout has columns the tracker does not have, so they stay empty on the Chase List: {names}."
