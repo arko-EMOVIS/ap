@@ -265,3 +265,19 @@ def test_is_dir_tells_a_folder_from_a_file_or_nothing(tmp_path):
     assert not store.is_dir("nothing")
     with pytest.raises(OutsideRootError):
         store.is_dir("../x")
+
+
+def test_list_dirs_names_only_the_folders_directly_inside(tmp_path):
+    store = LocalFileStore(tmp_path)
+    store.write_new("Vendors/Acme & Sons, Inc/2026/a.pdf", b"x")
+    store.write_new("Vendors/O'Neil (US)/b.pdf", b"x")
+    store.write_new("Vendors/loose.pdf", b"x")
+    assert store.list_dirs("Vendors") == ["Acme & Sons, Inc", "O'Neil (US)"]
+    assert store.list_dirs("Vendors/loose.pdf") == []
+    assert store.list_dirs("nothing here") == []
+
+
+def test_list_dirs_refuses_paths_outside_the_root(tmp_path):
+    store = LocalFileStore(tmp_path / "root")
+    with pytest.raises(OutsideRootError):
+        store.list_dirs("../x")

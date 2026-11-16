@@ -674,6 +674,13 @@ def _file(config_path: Path, write: bool, show_list: bool) -> int:
     return 1 if report.stopped else 0
 
 
+def _command_modules():
+    """The M4 commands that live in their own module (``add_parser`` and ``run``)."""
+    from apagent import cli_folders, cli_sweep
+
+    return (cli_folders, cli_sweep)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="apagent", description="AP Agent (Local Phase, Stage A)")
     parser.add_argument("--version", action="version", version=__version__)
@@ -738,7 +745,12 @@ def main(argv: list[str] | None = None) -> int:
                       help="WRITES: really copy the PDFs (in the ledger before and after)")
     file.add_argument("--list", action="store_true",
                       help="also list the invoices that are already in the tracker or filed")
+    commands = {}
+    for module in _command_modules():
+        commands[module.add_parser(sub).prog.rsplit(" ", 1)[-1]] = module
     args = parser.parse_args(argv)
+    if args.command in commands:
+        return commands[args.command].run(args)
     if args.command == "file":
         return _file(args.config, args.write, args.list)
     if args.command == "checks":

@@ -1,0 +1,20 @@
+# Which AP folder a PDF belongs in, by the tracker's Status (plan §3.1, §4.1 #14).
+# Statuses are compared without capitals and without spaces at the ends.
+
+# Statuses the sweep leaves alone: never reported.
+left_alone = ["n/a"]
+
+# The status whose PDF is checked for its year and month folder, and the
+# Reviewed By value of rows that are only counted, not checked (Claude's reading).
+paid_status = "paid"
+legacy_reviewed_by = "legacy"
+
+# Status -> folder key: not_recorded, awaiting_payment or vendor_files
+# (the real folder names are in companies.toml).
+[expected]
+"review" = "not_recorded"
+"pending" = "not_recorded"
+"ready" = "not_recorded"
+"ready to record" = "not_recorded"
+"recorded" = "awaiting_payment"
+"paid" = "vendor_files"
