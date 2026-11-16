@@ -15,27 +15,23 @@ in `DATA_PROFILE.md`.
   14-15, 2026, with the backtest (M6) started as soon as its emails are
   in. See "Weekend plan" below.
 - **Next action, each in its own fresh session:**
-  0. Done (PRs 26, 27): credit memos against cancellation goods
-     receipts, and one receipt for an invoice and its credit memo
-     (Decisions 20, 21). Nothing else is open in M2.
-  1. M3 intake (November 15): all pieces (1 to 6) are built, reviewed,
-     on `main` and run on the sandbox (see "M3: where it stands"
-     below). M3 is complete; Arko has seen the filing result and
-     answered its questions (Decisions 28, 29). **Next, in a fresh
-     session:** the vendor short names (Decisions 29).
-  2. M4 pieces that need no new input (review spreadsheet, vendor folder
-     directory, moves, sweep); fill GL and Cost Center / WBS from the PO.
-     Stamping can start too: Arko said OK to reading his two "apply
-     SAP number" skills (Decisions 18).
-  3. M5 chase list: the reminder workbook is in the sandbox and its
-     paste layout is known (`DATA_PROFILE.md`, "AP Reminder Emails
-     workbook"). The Chase List sheet is the tracker's columns A:Q,
-     plus what the requestor has to do (Decisions 18).
+  1. M4 (November 16): see "M4: where it stands" below. Merged: vendor
+     short names, folder directory, sweep, moves. Open: stamping and
+     the review spreadsheet (each on its own branch, fixes from their
+     reviews in, a last check of the fix running). When both are on
+     `main`: run `apagent review --write` and `apagent stamp` /
+     `moves` on the sandbox and show Arko the workbook.
+  2. M4's done test needs Arko: paste New Rows into a copy of the Beta
+     tracker, and type an SAP Doc # then an SAP Payment # on a few rows
+     so a recorded → paid cycle (stamp, move, stamp, move) can run.
+  3. M5: the Chase List (tracker columns A:Q plus what the owner must
+     do, Decisions 18), the report, and the run loop.
 - **How to work from here:** `CLAUDE.md`, "Keep usage down": one piece
   per session, one review pass per piece, builders on Sonnet.
-- **State of the repo:** everything is on `main` (PRs 1-42), 1,411
-  tests and ruff pass, nothing is in progress on any branch. The merged
-  `m2-*` and `m3-*` branches on GitHub can be deleted by Arko.
+- **State of the repo:** `main` has PRs 1-46; tests and ruff pass.
+  Branches in progress: `m4-stamp-rebased` (stamping; `m4-stamp` is
+  its stale pre-fix copy) and `m4-review-sheet`. Merged `m2-*`, `m3-*`
+  and `m4-*` branches on GitHub can be deleted by Arko.
 
 ## Weekend plan (November 14-15, 2026)
 
@@ -85,8 +81,8 @@ after the §6.6 criteria are met.
 | M0 | Foundations | Done |
 | M1 | Contracts and the safe core | Done (synthetic data only; see below) |
 | M2 | Exports and matching | Built; run on the sandbox; seen by Arko |
-| M3 | Intake | Built and run on the sandbox: 350 emails kept, 348 triaged, 174 invoices read and checked, 8 PDFs filed (the team already holds the rest). Arko has not seen it yet |
-| M4 | Review spreadsheet, stamps, moves | Most pieces can start now; stamping needs Arko's OK to read his skills |
+| M3 | Intake | Done; seen by Arko (Decisions 28, 29) |
+| M4 | Review spreadsheet, stamps, moves | Short names, folder directory, sweep, moves merged; stamping and review spreadsheet in their last check. Not yet seen by Arko |
 | M5 | Reminders and the run loop | Chase list can start; the run loop comes last |
 | M6 | Backtest | Blocked on input 7 |
 
@@ -185,6 +181,79 @@ nothing). No real data is in git; the result below is from the sandbox.
   updates (run loop, M5); "a service PO without GR documents" (§4.1 #8)
   is not recognised as its own case, such a PO simply has no open GR;
   goods-receipt lines are loaded but the calculation uses the PO list.
+
+## M4: where it stands (November 16, 2026)
+
+Shared models first (PR 43: `review_items.ForYouItem`, `vendor_folders.FolderMatch` /
+`FolderDirectory`, `stamp.StampInfo`), then five pieces built side by side.
+
+| Piece | State | On the sandbox |
+|---|---|---|
+| Vendor short names (Decisions 29) | merged, PR 44 | 41 pairs learned ("Amazon Web Services, Inc." = AWS, "A.S.N. INC." = Alliance Solutions Network, ...); 15 invoices use one; "vendor not known" 34 → 19 |
+| Vendor folder directory (§12.1 #6) | merged, PR 45 | vendors: 159 exact, 35 history, 6 confirm, 7 none |
+| Sweep (§4.1 #14) | merged, PR 45 | 1,509 of 1,535 PDFs in place; 33 findings (below) |
+| Moves batch files (§6.3) | merged, PR 46 | nothing to move yet: no row has an SAP Doc # |
+| Stamping (§4.1 #10-12) | branch `m4-stamp-rebased`, last check running | nothing to stamp yet: no row has an SAP Doc # |
+| Review spreadsheet (§6.4) | branch `m4-review-sheet`, fix in progress | trial: 85 new rows (all GR No: their receipts are already used in SAP), 3 updates, 3 variances, 38 For You |
+
+Commands: `apagent folders` (`--list`, `--approve KEY [--folder NAME]`),
+`apagent sweep` (`--list`), `apagent moves` (`--write`, `--list`); to
+come: `apagent stamp` (`--write`), `apagent review` (`--write`,
+`--today`).
+
+- **Vendor short names.** `_agent\vendor_aliases.jsonl`, added to by
+  `apagent checks` only. A pair is learned only when exactly one tracker
+  row has the same invoice number, date and amount; one printed name
+  for two suppliers is not used and is reported. In the backtest a pair
+  helps only emails after the teaching row's Date Received. A line
+  `{"strike": "<name>"}` takes a pair out for good. To look at: "Regus"
+  was learned as *Regus CTIO*; *Scopes Facility Services* is one
+  supplier that the team writes as *Building Maintenance (Metro)* or
+  *(Tampa)*.
+- **Folder directory.** exact = a folder named as the vendor's most
+  used spelling, the only one, and its paid history agrees; history =
+  2 or more paid invoices in one `<vendor>\<YYYY>\<month>` folder;
+  otherwise "confirm" (Arko approves once) or none. Approvals in
+  `_agent\vendor_folders.jsonl`; only the latest per vendor counts.
+- **Sweep findings worth Arko's eye:** 10 rows of 1280 are Recorded but
+  their PDFs already sit in vendor folders (one Home Depot invoice is
+  under *Visa*): is that how card-paid 1280 invoices are filed? 8 PDFs
+  in Not Recorded have no row: the 8 copies filed in M3.
+- **Moves.** One NEW batch file per run and company, `Moves - <code>
+  <YYYY-MM-DD HHMM>Z.bat` (UTC) in its AP folder. It only moves; never
+  overwrites, deletes or creates a vendor folder (year/month yes); it
+  refuses outside its own company folder, when renamed, when a newer
+  one sits beside it, or when more than 3 days old; it skips a file
+  whose size or time changed since the plan. The robocopy fallback of
+  the smoke test is gone (review: it could leave a copy or overwrite);
+  `\\?\` paths handle the long names.
+- **Stamping.** Plain text "SAP 5500…" and a "SAP" line under it in the
+  top-left of page 1 (position from Arko's skills; Helvetica 12),
+  added as an incremental revision so the original bytes stay intact;
+  the untouched original is also kept in `_agent\stamp_backups`. Then
+  checked: same pages, nothing else changed, the stamp visible and
+  readable. A PDF with a stamp in a comment, an SAP number elsewhere on
+  page 1, a signature, or damage is not stamped: it goes to For You.
+- **Review spreadsheet.** One NEW file per run, `AP Review <date>
+  <time>.xlsx`, next to the configured path. New Rows follow the
+  tracker's own header order up to "Age"; Recorder, Date Recorded,
+  Paid By, Payment Date, Reviewed By, the SAP numbers and Requestor are
+  always empty. A new invoice gets GR = Yes only when it is alone on
+  its PO (no other unrecorded tracker row or new invoice touches it)
+  and no check stopped it; otherwise No with the reason. Updates come
+  from the tracker rows alone, forward only. GR Variance is blank when
+  nothing at all is received on the PO.
+- **Reviews** (independent, on the top model). Folders, sweep, moves:
+  first pass found a mistyped vendor spelling could pick another
+  vendor's folder, and the robocopy fallback; second pass confirmed
+  closed. Stamping: first pass found no way to lose an original but
+  stamps it could not see (second, different stamp), stamps hidden
+  under a white box, and the full rewrite dropping a password and old
+  revisions; fixed with the incremental save. Review spreadsheet: first
+  pass found two wrong GR = Yes (a new invoice taking a receipt a
+  tracker row counts on; a stopped invoice); the second found more
+  ways round the fix, so the stricter "alone on its PO" rule replaced
+  it.
 
 ## M3: contracts and build order (November 15, 2026)
 
@@ -1139,7 +1208,45 @@ Answers from Arko to questions raised during the build, with the date.
       struck, and the list is a file a person can edit. It holds real
       vendor names, so it lives in the sandbox, not in git.
 
+30. (Nov 16, 2026) **M4: Claude's readings, not confirmed** (each the
+    cautious one; questions 3-7 below ask about them).
+    - Each run writes a NEW review workbook and NEW batch files (dated
+      names) instead of rewriting *AP Review.xlsx* and *Moves -
+      <company>.bat*, because the program never overwrites (hard rule
+      2) and a rewrite would wipe what Arko typed in the workbook.
+    - A new invoice gets GR = Yes only when it is alone on its PO;
+      shared POs go to For You. GR Variance is left blank when nothing
+      has been received on the PO.
+    - New Rows never fill Requestor (the PO's receiver is a different
+      person; it is shown in Agent Notes) and never write N/A in PR/PO.
+    - A printed PO goes into PR/PO only when SAP's PO list has it for
+      the same company and supplier; otherwise "No" and a note.
+    - The stamp is plain page text, not an Acrobat Fill & Sign box; the
+      skills can still read and fill it.
+    - A trial stamping run makes its scratch copy in Windows' temp
+      folder and removes it: the only file the program ever deletes,
+      and only its own.
+
 ## Open questions for Arko
+
+3. **One new workbook and batch file per run** (Decisions 30). Fine, or
+   do you want one file that the program replaces each run (which
+   would need an exception to "never overwrite")? Claude's pick: one
+   per run.
+4. **1280 card purchases:** 10 Recorded rows of 1280 (Home Depot,
+   Autoexpreso, Galco ...) already have their PDFs in vendor folders,
+   one under *Visa*. Is that the normal filing for card purchases, so
+   the sweep should leave them alone?
+5. **GR Variance when nothing is received** (Decisions 30): blank, as
+   built, or the whole invoice as the shortfall (e.g. Ace 5788 would
+   show (13,428.00))?
+6. **New invoices sharing a PO** with an open tracker row get GR = No
+   and a For You line, even when the receipt would cover both. Fine for
+   now?
+7. **Two learned vendor names:** "Regus" → *Regus CTIO* (are there other
+   Regus suppliers?); *Scopes Facility Services* → one supplier the team
+   writes as *Building Maintenance (Metro)* or *(Tampa)*: which name
+   should a new file get?
 
 2. **Vendor aliases, later** (Decisions 26). 29 printed vendor names
    match no tracker spelling (Amazon Web Services, Inc.; A.S.N. INC.;
