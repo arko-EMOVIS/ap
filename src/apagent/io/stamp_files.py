@@ -64,6 +64,18 @@ def _retry[T](path: str, action: Callable[[], T], retries: int, wait: float,
     raise FileBusyError(path)
 
 
+def stamp_tmp_dir(agent_root: Path) -> Path:
+    """The program's scratch folder ``<agent_root>/stamp_tmp``, made if needed. Refuses
+    (OutsideRootError) when it resolves, through a link or junction, outside the state
+    folder. Everything the program writes while stamping goes only there."""
+    agent = Path(os.path.realpath(agent_root))
+    tmp_dir = Path(os.path.realpath(agent / TMP_FOLDER))
+    if not Path(os.path.normcase(tmp_dir)).is_relative_to(os.path.normcase(agent)):
+        raise OutsideRootError(f"outside {agent}: {TMP_FOLDER}")
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    return tmp_dir
+
+
 def _resolve(root: Path, rel_path: str) -> Path:
     full = LocalFileStore(root, make_folders=False)._full(rel_path)  # raises OutsideRootError
     if full.suffix.lower() != ".pdf" or not full.is_file():
@@ -107,15 +119,11 @@ def replace_pdf(
         raise ValueError("refusing to replace a PDF by nothing")
     # The temporary file lives in the state folder, which has to be a real folder
     # of its own, on the same drive as the PDF.
-    agent = Path(os.path.realpath(agent_root))
-    tmp_dir = Path(os.path.realpath(agent / TMP_FOLDER))
-    if not Path(os.path.normcase(tmp_dir)).is_relative_to(os.path.normcase(agent)):
-        raise OutsideRootError(f"outside {agent}: {TMP_FOLDER}")
+    tmp_dir = stamp_tmp_dir(agent_root)
     if os.path.splitdrive(os.path.normcase(tmp_dir))[0] != os.path.splitdrive(
         os.path.normcase(full)
     )[0]:
         raise DifferentDriveError(f"{rel_path} and {tmp_dir} are on different drives")
-    tmp_dir.mkdir(parents=True, exist_ok=True)
 
     new_sha = hashlib.sha256(new_bytes).hexdigest()
     tmp = tmp_dir / f"{new_sha}.{uuid.uuid4().hex[:8]}.tmp"

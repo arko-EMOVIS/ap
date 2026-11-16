@@ -397,13 +397,13 @@ def test_an_obsolete_ledger_entry_is_closed_as_superseded(env, monkeypatch) -> N
     assert run(root, agent, make_plan(root, [row()])).items == ()
 
 
-def test_a_stamp_a_person_made_closes_the_stopped_entry(env, monkeypatch) -> None:
+def test_another_copy_with_the_same_stamp_is_reported_not_closed_quietly(env, monkeypatch) -> None:
     root, agent, original = env
     killed_run(root, agent, make_plan(root, [row()]), monkeypatch)
     (root / PDF).write_bytes(stamp(text_pdf(pages=4)))  # somebody stamped another copy
     report = run(root, agent, make_plan(root, [row()]))
-    assert report.items == ()
-    assert Ledger(LocalFileStore(agent)).unfinished() == []
+    # it reads as expected but is not the original plus the stamp: a person looks
+    assert [i.kind for i in report.items] == ["stamp_blocked"]
 
 
 # 4c. a half-written backup does not block the PDF forever
@@ -522,3 +522,153 @@ def test_a_trial_run_leaves_no_scratch_file_in_the_state_folder(env) -> None:
     root, agent, _ = env
     report = run(root, agent, make_plan(root, [row()]), write=False)
     assert report.tmp_files == 0 and not (agent / "stamp_tmp").exists()
+
+
+# --- second review: A to D ------------------------------------------------------------------
+
+
+def two_page_pdf() -> bytes:
+    d = pymupdf.open()
+    d.new_page(width=612, height=792).insert_text((100, 400), "Made-up body", fontsize=12)
+    d.new_page(width=612, height=792).insert_text((100, 400), "page two total 1,234.00",
+                                                  fontsize=12)
+    return d.tobytes()
+
+
+@pytest.mark.parametrize("with_settled", [False, True])
+def test_a_stamped_file_changed_beyond_the_stamp_is_not_closed_as_superseded(
+    tmp_path: Path, monkeypatch, with_settled: bool
+) -> None:
+    root, agent = tmp_path / "sandbox", tmp_path / "agent"
+    (root / FOLDER).mkdir(parents=True)
+    agent.mkdir()
+    (root / PDF).write_bytes(two_page_pdf())
+    plan = make_plan(root, [row()])
+    kill_after_replace(monkeypatch)
+    with pytest.raises(Killed):
+        run(root, agent, plan)
+    monkeypatch.undo()
+    # the stamped file is then changed on page 2 (a sync conflict, another program)
+    d = pymupdf.open(str(root / PDF))
+    d[1].draw_rect(pymupdf.Rect(95, 385, 330, 405), color=(1, 1, 1), fill=(1, 1, 1))
+    d[1].insert_text((100, 400), "page two total 9,999.00", fontsize=12)
+    d.saveIncr()
+    d.close()
+    changed = (root / PDF).read_bytes()
+    from apagent.stamp import SettledFile, StampPlan
+
+    settled = (SettledFile(path=PDF, sap_doc=DOC),) if with_settled else ()
+    report = run(root, agent, StampPlan(settled=settled, already=1 if with_settled else 0))
+    assert [i.kind for i in report.items] == ["stamp_blocked"]
+    assert Ledger(LocalFileStore(agent)).unfinished() != []  # still open, not closed quietly
+    assert (root / PDF).read_bytes() == changed
+
+
+def hybrid_pdf() -> bytes:
+    """Classic xref table plus /XRefStm, with page 1's /Resources inside an object stream."""
+    content = b"BT /F1 12 Tf 100 400 Td (Made-up hybrid invoice body) Tj ET"
+    hdr = b"5 0 "
+    objstm = hdr + b"<</Font<</F1 6 0 R>>>>"
+    out = bytearray(b"%PDF-1.5\n%\xe2\xe3\xcf\xd3\n")
+    off: dict[int, int] = {}
+
+    def obj(n: int, body: bytes) -> None:
+        off[n] = len(out)
+        out.extend(f"{n} 0 obj\n".encode() + body + b"\nendobj\n")
+
+    obj(1, b"<</Type/Catalog/Pages 2 0 R>>")
+    obj(2, b"<</Type/Pages/Kids[3 0 R]/Count 1>>")
+    obj(3, b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Resources 5 0 R/Contents 4 0 R>>")
+    obj(4, f"<</Length {len(content)}>>\nstream\n".encode() + content + b"\nendstream")
+    obj(6, b"<</Type/Font/Subtype/Type1/BaseFont/Times-Roman/Encoding/WinAnsiEncoding>>")
+    obj(7, f"<</Type/ObjStm/N 1/First {len(hdr)}/Length {len(objstm)}>>\nstream\n".encode()
+        + objstm + b"\nendstream")
+    rows = bytearray()
+    for n in range(9):
+        if n == 5:
+            rows += bytes([2]) + (7).to_bytes(2, "big") + (0).to_bytes(2, "big")
+        elif n == 8:
+            rows += bytes([1]) + (0).to_bytes(2, "big") + (0).to_bytes(2, "big")
+        else:
+            rows += bytes([0]) + (0).to_bytes(2, "big") + (0).to_bytes(2, "big")
+    off8 = len(out)
+    rows[8 * 5 + 1 : 8 * 5 + 3] = off8.to_bytes(2, "big")
+    obj(8, f"<</Type/XRef/Size 9/W[1 2 2]/Index[0 9]/Length {len(rows)}>>\nstream\n".encode()
+        + bytes(rows) + b"\nendstream")
+    xref_at = len(out)
+    lines = [b"xref\n0 9\n", b"0000000000 65535 f \n"]
+    for n in range(1, 9):
+        lines.append(f"{off[n]:010d} 00000 n \n".encode() if n in off and n != 5
+                     else b"0000000000 65535 f \n")
+    out.extend(b"".join(lines))
+    out.extend(f"trailer\n<</Size 9/Root 1 0 R/XRefStm {off[8]}>>\nstartxref\n{xref_at}\n"
+               "%%EOF\n".encode())
+    return bytes(out)
+
+
+def test_a_hybrid_reference_pdf_is_not_stamped() -> None:
+    data = hybrid_pdf()
+    assert b"/XRefStm" in data
+    with pytest.raises(StampError, match="hybrid"):
+        stamp(data)
+
+
+def helv_pdf(damage: str) -> bytes:
+    d = pymupdf.open()
+    p = d.new_page()
+    p.insert_text((100, 400), "Made-up invoice body", fontsize=12)  # uses /helv
+    fx = [f[0] for f in p.get_fonts() if f[4] == "helv"][0]
+    if damage == "differences":
+        cmap = (b"/CIDInit /ProcSet findresource begin 12 dict begin begincmap "
+                b"/CMapName /X def 1 begincodespacerange <00> <FF> endcodespacerange "
+                b"1 beginbfrange <20> <7E> <0020> endbfrange endcmap CMapName currentdict "
+                b"/CMap defineresource pop end end")
+        tu = d.get_new_xref()
+        d.update_object(tu, "<<>>")
+        d.update_stream(tu, cmap)
+        d.xref_set_key(fx, "Encoding", "<</Type/Encoding/BaseEncoding/WinAnsiEncoding"
+                       "/Differences[55/space/space]>>")
+        d.xref_set_key(fx, "ToUnicode", f"{tu} 0 R")
+    elif damage == "times":
+        d.xref_set_key(fx, "BaseFont", "/Times-Roman")
+    return d.tobytes()
+
+
+@pytest.mark.parametrize("damage", ["differences", "times"])
+def test_a_vendor_font_called_helv_is_not_reused_for_the_stamp(damage: str) -> None:
+    with pytest.raises(StampError, match="font called helv"):
+        stamp(helv_pdf(damage))
+
+
+def test_the_plain_helvetica_of_an_earlier_stamp_is_reused() -> None:
+    once = stamp(text_pdf())  # text_pdf's own text is in plain helv too
+    assert read_stamp(stamp(once, DOC, PAY)) == info(DOC, PAY)
+    assert read_stamp(stamp(helv_pdf("none"))) == info(DOC, None)
+
+
+def test_a_scratch_folder_that_leads_outside_is_refused(tmp_path: Path) -> None:
+    import subprocess
+
+    root, agent, outside = tmp_path / "sandbox", tmp_path / "agent", tmp_path / "outside"
+    (root / FOLDER).mkdir(parents=True)
+    agent.mkdir()
+    outside.mkdir()
+    original = text_pdf()
+    (root / PDF).write_bytes(original)
+    made = subprocess.run(["cmd", "/c", "mklink", "/J", str(agent / "stamp_tmp"), str(outside)],
+                          capture_output=True)
+    if made.returncode != 0:
+        pytest.skip("this machine does not allow junctions")
+    plan = make_plan(root, [row()])
+    report = run(root, agent, plan)
+    assert [i.kind for i in report.items] == ["stamp_blocked"]
+    assert list(outside.iterdir()) == []  # nothing was written through the junction
+    assert (root / PDF).read_bytes() == original
+    from apagent.io.files import OutsideRootError
+    from apagent.io.stamp_files import replace_pdf
+
+    with pytest.raises(OutsideRootError):
+        replace_pdf(root, PDF, hashlib.sha256((root / PDF).read_bytes()).hexdigest(),
+                    text_pdf(pages=2), agent)
+    assert list(outside.iterdir()) == []
+

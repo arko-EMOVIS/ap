@@ -38,6 +38,7 @@ from apagent.io.stamp_files import (
     NotAPdfError,
     read_pdf_file,
     replace_pdf,
+    stamp_tmp_dir,
 )
 from apagent.io.tracker import TrackerRow
 from apagent.ledger import (
@@ -428,6 +429,39 @@ def _protection_changed(before: bytes, after: bytes, old, new) -> bool:
     )
 
 
+def _check_font_name(doc, page, rules: StampRules) -> None:
+    """The stamp is printed in the font the page would call ``rules.font.name``. If page 1
+    already has a font of that name it would be reused, so it must be the plain Helvetica
+    (not embedded, WinAnsi, no /Differences, no /ToUnicode); a vendor font of that name
+    could draw other letters than the text says."""
+    for item in page.get_fonts(full=True):
+        xref, ext, kind, base, name = item[0], item[1], item[2], item[3], item[4]
+        if name != rules.font.name:
+            continue
+        body = doc.xref_object(xref, compressed=False) if xref > 0 else ""
+        plain = (
+            ext == "n/a"
+            and kind == "Type1"
+            and "Helvetica" in base
+            and "WinAnsiEncoding" in body
+            and "/Differences" not in body
+            and "/ToUnicode" not in body
+        )
+        if not plain:
+            raise StampError(
+                f"page 1 already has a font called {name} that is not plain Helvetica; "
+                "the stamp could be drawn with other letters, so it is not stamped"
+            )
+
+
+def _page_parts(page) -> tuple[set[int], set[str]]:
+    """Page 1's content objects, and the names of its fonts and pictures/forms."""
+    contents = set(page.get_contents())
+    names = {f[4] for f in page.get_fonts(full=True)}
+    names |= {x[1] for x in page.parent.get_page_xobjects(page.number)}
+    return contents, names
+
+
 def _incremental(data: bytes, writes: list, rules: StampRules, work_dir: Path) -> bytes:
     """Put the texts on page 1 as an added revision at the end of the file: the original
     bytes stay exactly as they were (encryption, earlier revisions, fonts, everything)."""
@@ -438,11 +472,14 @@ def _incremental(data: bytes, writes: list, rules: StampRules, work_dir: Path) -
     with path.open("xb") as fh:  # a scratch copy; MuPDF saves an added revision only to a file
         fh.write(data)
     doc = None
+    contents_before: set[int] = set()
+    names_before: set[str] = set()
     try:
         doc = pymupdf.open(str(path))
         if doc.needs_pass or doc.is_repaired or not doc.can_save_incrementally():
             raise StampError("the PDF cannot be stamped without rewriting it")
         page = doc[0]
+        contents_before, names_before = _page_parts(page)
         for x, y, text in writes:
             _write_text(page, x, y, text, rules)
         if doc.is_repaired:
@@ -461,6 +498,12 @@ def _incremental(data: bytes, writes: list, rules: StampRules, work_dir: Path) -
     try:
         if kept is None or original is None:
             raise StampError("the PDF could not be read back after the stamp was added")
+        contents_after, names_after = _page_parts(kept[0])
+        if not contents_before <= contents_after or not names_before <= names_after:
+            raise StampError(
+                "the added revision would drop something page 1 uses (content, fonts or "
+                "pictures); it is not stamped"
+            )
         if _protection_changed(data, result, original, kept):
             raise StampError(
                 "adding the stamp would change the PDF's protection (permissions), so it is "
@@ -500,12 +543,18 @@ def apply_stamp(
     cannot be added to. Nothing but the stamp is added.
     """
     _check_shapes(sap_doc, sap_payment, rules)
+    if b"/XRefStm" in data:
+        raise StampError(
+            "this PDF is of a layout the program does not stamp (hybrid cross-references); "
+            "stamp it by hand"
+        )
     doc = _open(data)
     if doc is None:
         raise StampError("the PDF cannot be opened (damaged, protected or empty)")
     writes: list[tuple[float, float, str]] = []
     try:
         page = doc[0]
+        _check_font_name(doc, page, rules)
         lines = _stamp_lines(page, rules)
         have_doc, have_payment = _numbers(lines)
         if have_doc is None:
@@ -1297,11 +1346,18 @@ def _stamp_one(
         kept, why = _keep_original(agent_store, job.sha256, original)
         if why:
             return stop("stamp_blocked", why + ".")
+    work_dir = None
+    if write:
+        try:
+            work_dir = stamp_tmp_dir(agent_store.root)
+        except OutsideRootError:
+            return stop("stamp_blocked", "The program's scratch folder stamp_tmp leads "
+                        "outside its own folder; nothing is written there.")
+        except OSError as exc:
+            return stop("stamp_blocked", "The program's scratch folder could not be made "
+                        f"({type(exc).__name__}).")
     try:
-        stamped = apply_stamp(
-            original, job.sap_doc, job.sap_payment, rules,
-            work_dir=agent_store.root / TMP_FOLDER if write else None,
-        )
+        stamped = apply_stamp(original, job.sap_doc, job.sap_payment, rules, work_dir=work_dir)
     except StampError as exc:
         return stop("stamp_failed", f"The stamp could not be made: {exc}.")
     except OSError as exc:
@@ -1367,10 +1423,8 @@ def _superseded(
     stamp the tracker calls for (a corrected number, a payment added, or a person stamped
     it), or the PDF is gone from that path and a newer action has dealt with the same file."""
     path = p["path"]
-    if any(s.path.casefold() == path.casefold() for s in settled):
-        return True
     try:
-        read_pdf_file(ap_root, path, retries=1, wait=0)
+        data = read_pdf_file(ap_root, path, retries=1, wait=0)
     except (FileNotFoundError, NotAPdfError):
         return any(
             a.phase == "done" and a.params.get("before_sha") == p["before_sha"]
@@ -1378,7 +1432,12 @@ def _superseded(
         )
     except (FileBusyError, OutsideRootError, OSError):
         return False
-    return False
+    expected = StampInfo(readable=True, sap_doc=p["sap_doc"], sap_payment=p["sap_payment"])
+    if _read(data, rules) == expected:
+        # It carries the stamp this entry was about, yet it did not check out against the
+        # original: the file was changed beyond the stamp. Never closed quietly.
+        return False
+    return any(s.path.casefold() == path.casefold() for s in settled)
 
 
 def _recover(
