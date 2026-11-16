@@ -177,3 +177,10 @@ def test_extra_invoices_share_the_open_gr_with_older_open_rows():
 def test_no_extra_invoices_changes_nothing():
     out, by_row = run([row(3, "Yes")], [po()])
     assert out.extra == () and by_row[3].result.gr == "Yes"
+
+
+def test_a_po_whose_lines_disagree_gives_no_gr_call_instead_of_a_crash():
+    lines = [po(item="10"), po(item="20", supplier_id="999")]
+    out, by_row = run([row(3, "Yes")], lines)
+    assert out.fresh is False and PO1 in out.po_problem
+    assert by_row[3].result.gr != "Yes"

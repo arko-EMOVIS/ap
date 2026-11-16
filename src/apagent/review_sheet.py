@@ -16,7 +16,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Literal
 
@@ -33,7 +33,7 @@ from apagent.review_rules import ReviewRules
 from apagent.rules import CompanyRules
 
 Cell = str | Decimal | date | int | None
-Kind = Literal["text", "money", "date", "percent", "int"]
+Kind = Literal["text", "money", "date", "percent", "int", "id"]
 
 PO_SEPARATOR = " / "  # how the team writes several POs in one cell
 _PO_IN_CELL = re.compile(r"[^/,;\s][^/,;]*")
@@ -94,7 +94,13 @@ def _supplier_key(text: str | None) -> str:
 def _earliest(item: CheckedInvoice) -> date | None:
     days = []
     for carrier in item.carriers:
-        if carrier.sent:
+        if not carrier.sent:
+            continue
+        try:
+            sent = datetime.fromisoformat(carrier.sent)
+            # An email's timestamp may be in another zone: the day is the laptop's local day.
+            days.append((sent.astimezone() if sent.tzinfo else sent).date())
+        except ValueError:
             try:
                 days.append(date.fromisoformat(carrier.sent[:10]))
             except ValueError:
@@ -127,6 +133,11 @@ def _choose_pos(
             f"The PO number(s) printed on the invoice ({', '.join(printed)}) were not checked "
             "against SAP's PO list, so they are not in PR/PO.",
         )
+    if not (item.supplier_id or "").strip():
+        return "No", (), (
+            f"The PO number(s) printed on the invoice ({', '.join(printed)}) are not in PR/PO: "
+            "the vendor is not known, so the PO's supplier cannot be checked.",
+        )
     chosen: list[str] = []
     notes: list[str] = []
     for po in printed:
@@ -137,9 +148,7 @@ def _choose_pos(
         elif item.company is not None and summary.company != item.company:
             notes.append(f"PO {po} is printed on the invoice but belongs to company "
                          f"{summary.company}, not {item.company}, so it is not in PR/PO.")
-        elif item.supplier_id and _supplier_key(summary.supplier_id) != _supplier_key(
-            item.supplier_id
-        ):
+        elif _supplier_key(summary.supplier_id) != _supplier_key(item.supplier_id):
             notes.append(f"PO {po} is printed on the invoice but belongs to another supplier "
                          "than this vendor, so it is not in PR/PO.")
         else:
@@ -208,11 +217,13 @@ def _agreed(values: Sequence[str]) -> tuple[str | None, tuple[str, ...]]:
 
 
 def _from_po_list(new: NewInvoice, pos: Mapping[str, PoSummary]) -> tuple[
-    str | None, str | None, str | None, list[str]
+    str | None, str | None, list[str]
 ]:
+    """(GL, WBS/Cost Center, notes). The PO's receiver is only named in the notes: Requestor
+    is left to a person."""
     lines = [ln for po in new.pos if po in pos for ln in pos[po].lines]
     if not lines:
-        return None, None, None, []
+        return None, None, []
     notes: list[str] = []
     gl, gl_seen = _agreed([ln.gl_account for ln in lines])
     if gl is None and gl_seen:
@@ -223,7 +234,9 @@ def _from_po_list(new: NewInvoice, pos: Mapping[str, PoSummary]) -> tuple[
         notes.append("The PO lines have different WBS elements / cost centers: "
                      + ", ".join(cost_seen) + ". WBS/Cost Center is left empty.")
     who, _ = _agreed([ln.receptor for ln in lines])
-    return gl, cost, who, notes
+    if who:
+        notes.append(f"PO receiver: {who}")
+    return gl, cost, notes
 
 
 # --- the GR column ---------------------------------------------------------------------------
@@ -270,31 +283,110 @@ def _text(value: str | None) -> str | None:
     return value if value else None
 
 
-def _headers_of(tracker: TrackerRead, rules: ReviewRules) -> list[str]:
-    headers = list(tracker.headers) or list(rules.new_rows.fallback_headers)
-    stop = rules.new_rows.stop_before.strip().casefold()
-    out = []
-    for h in headers:
-        if h.strip().casefold() == stop:
-            break
-        out.append(h)
+
+
+def _norm(header: str) -> str:
+    """A header for comparison: spaces collapsed, capitals ignored."""
+    return " ".join(header.split()).casefold()
+
+
+def _block_headers(tracker: TrackerRead, rules: ReviewRules) -> tuple[list[str], str]:
+    """(the tracker's input columns in its own order, a problem in words or "")."""
+    layout = rules.new_rows
+    if not tracker.headers:
+        return list(layout.fallback_headers), ""
+    headers = list(tracker.headers)
+    names = [_norm(h) for h in headers]
+    if _norm(layout.stop_before) in names:
+        return headers[: names.index(_norm(layout.stop_before))], ""
+    cuts = [names.index(_norm(f)) for f in layout.formula_headers if _norm(f) in names]
+    if cuts:
+        return headers[: min(cuts)], ""
+    return [], (
+        f"The tracker's header row has no '{layout.stop_before}' column or any other formula "
+        "column, so the program cannot tell where the columns to paste end. New Rows has no "
+        "tracker columns this time."
+    )
+
+
+def nothing_open(result: MatchResult | None) -> tuple[str, ...]:
+    """The POs of an invoice when none of them has any open goods receipt (no receipt at all,
+    or all of it taken by older invoices); () when some GR is open on any of them."""
+    if result is None or result.gr == "Unclear":
+        return ()
+    graded = [m for m in result.pos if m.gr is not None]
+    if graded and all(m.gr.open_gr <= 0 for m in graded if m.gr is not None):
+        return tuple(m.po for m in graded)
+    return ()
+
+
+def counted_elsewhere(
+    tracker_run: MatchRun, combined: MatchRun, news: Sequence[NewInvoice]
+) -> dict[str, str]:
+    """New invoices whose GR must not be given: key -> the sentence for Agent Notes.
+
+    Two runs are compared: the tracker's open rows alone, and the same rows together with the
+    new invoices. A new invoice that is older than a tracker row (or a better fit for the
+    PO's open GR) takes the receipt the team already gave that row. So a new invoice is held
+    when, on any of its POs, the combined run gives a tracker row another GR or variance than
+    the tracker alone, or the PO has an open tracker row the team marked Yes.
+    """
+    keys = [n.invoice.key for n in news if n.invoice is not None]
+    after = {c.row.row: c for c in combined.compared}
+    out: dict[str, str] = {}
+    for key, res in zip(keys, combined.extra, strict=True):
+        if res.gr not in ("Yes", "Partial"):
+            continue
+        mine = {m.po for m in res.pos}
+        for c in tracker_run.compared:
+            theirs = {m.po for m in c.result.pos} | {p for p in mine if p in (c.row.pr_po or "")}
+            shared = sorted(mine & theirs)
+            if not shared:
+                continue
+            other = after.get(c.row.row)
+            changed = other is not None and (
+                other.result.gr != c.result.gr or other.result.variance != c.result.variance)
+            if changed or c.team_gr == "Yes":
+                out[key] = (f"GR not decided: the receipt on PO {shared[0]} may already be "
+                            f"counted for tracker row {c.row.row}.")
+                break
     return out
 
 
 def _new_rows_sheet(
     news: Sequence[NewInvoice], results: Mapping[str, MatchResult], tracker: TrackerRead,
     run: MatchRun, rules: ReviewRules, companies: CompanyRules,
-    pos: Mapping[str, PoSummary] | None, items_fors: list[ForYouItem],
-) -> Sheet:
+    pos: Mapping[str, PoSummary] | None, held: Mapping[str, str],
+) -> tuple[Sheet, list[ForYouItem]]:
     layout = rules.new_rows
-    headers = _headers_of(tracker, rules)
-    dates, moneys = set(layout.date_headers), set(layout.money_headers)
-    grays, wides = set(layout.gray_headers), set(layout.wide_headers)
-    columns = [
-        Column(header=h, kind="date" if h in dates else "money" if h in moneys else "text",
-               wide=h in wides, gray=h in grays)
-        for h in headers
-    ]
+    side: list[ForYouItem] = []
+    headers, header_problem = _block_headers(tracker, rules)
+    if header_problem:
+        side.append(ForYouItem(source="match", kind="tracker_no_formula_column", company=None,
+                               subject="Tracker", text=header_problem))
+    dates = {_norm(h) for h in layout.date_headers}
+    moneys = {_norm(h) for h in layout.money_headers}
+    grays = {_norm(h) for h in layout.gray_headers}
+    wides = {_norm(h) for h in layout.wide_headers}
+    ids = {_norm(h) for h in layout.id_headers}
+    canon = {_norm(h): h for h in layout.filled_headers}
+
+    def kind_of(h: str) -> Kind:
+        n = _norm(h)
+        return ("date" if n in dates else "money" if n in moneys else "id" if n in ids
+                else "text")
+
+    columns = [Column(header=h, kind=kind_of(h), wide=_norm(h) in wides, gray=_norm(h) in grays)
+               for h in headers]
+    if headers:
+        present = {_norm(h) for h in headers} | {_norm(m) for m in tracker.missing_columns}
+        absent = [h for h in layout.filled_headers if _norm(h) not in present]
+        if absent:
+            side.append(ForYouItem(
+                source="match", kind="tracker_columns_not_found", company=None,
+                subject="Tracker",
+                text="The tracker has no column for: " + ", ".join(absent)
+                     + ". New Rows cannot fill them; check the header row."))
     columns.append(Column(header=layout.separator_header))
     columns += [Column(header=h, wide=h in ("Agent Notes", "Agent Suggestion"))
                 for h in layout.not_pasted]
@@ -305,27 +397,54 @@ def _new_rows_sheet(
         gr, variance, undecided = gr_cell(result, run.fresh)
         notes = _flag_lines(item.flags)
         notes += list(new.po_notes)
-        gl = cost = who = None
+        gl = cost = None
         if pos is not None and run.fresh:
-            gl, cost, who, gl_notes = _from_po_list(new, pos)
+            gl, cost, gl_notes = _from_po_list(new, pos)
             notes += gl_notes
+        subject = _name(item.vendor_name, item.invoice_number)
+        blockers = [f for f in item.flags
+                    if f.severity == "stop" or f.code in layout.no_yes_flags]
         if not run.fresh:
             if new.invoice is not None:
-                notes.append("The SAP exports are not from today; GR not checked.")
+                notes.append(f"GR not checked: {run.po_problem}" if run.po_problem
+                             else "The SAP exports are not from today; GR not checked.")
         elif result is None:
             notes.append("The invoice has no company or no amount, so the GR was not checked.")
-        elif undecided:
-            notes.append("The GR could not be decided, so GR is written as No. "
-                         + " ".join(result.reasons))
-            items_fors.append(ForYouItem(
-                source="match", kind="gr_unclear", company=item.company,
-                subject=_name(item.vendor_name, item.invoice_number),
-                text="The program could not decide the GR (written as No in New Rows). "
-                     + " ".join(result.reasons) + " Check the goods receipt before pasting.",
-                path=new.pdf_path,
-            ))
-        elif result.reasons:
-            notes += list(result.reasons)
+        else:
+            if undecided:
+                notes.append("The GR could not be decided, so GR is written as No. "
+                             + " ".join(result.reasons))
+                side.append(ForYouItem(
+                    source="match", kind="gr_unclear", company=item.company, subject=subject,
+                    text="The program could not decide the GR (written as No in New Rows). "
+                         + " ".join(result.reasons) + " Check the goods receipt before pasting.",
+                    path=new.pdf_path))
+            elif result.reasons:
+                notes += list(result.reasons)
+            if gr in ("Yes", "Partial") and blockers:
+                gr, variance = "No", None
+                notes.append("GR is written as No: the invoice has a problem a person must "
+                             "settle first (see the lines above).")
+                if not any(f.severity == "stop" for f in blockers):  # stops are listed already
+                    side.append(ForYouItem(
+                        source="checks", kind="gr_not_given", company=item.company,
+                        subject=subject, path=new.pdf_path,
+                        text="GR is written as No because: "
+                             + " ".join(f.text for f in blockers)))
+            elif gr in ("Yes", "Partial") and new.invoice is not None and (
+                new.invoice.key in held
+            ):
+                gr, variance = "No", None
+                notes.append(held[new.invoice.key])
+                side.append(ForYouItem(
+                    source="match", kind="gr_maybe_counted", company=item.company,
+                    subject=subject, path=new.pdf_path,
+                    text=held[new.invoice.key]
+                    + " GR is written as No: check the goods receipt before pasting."))
+            empty = nothing_open(result)
+            if empty:
+                variance = None
+                notes.append(f"No goods receipt yet on PO {', '.join(empty)}.")
         if item.read_notes:
             notes.append(f"Reading: {item.read_notes}")
         service = item.service_period if item.service_period in layout.service_periods else None
@@ -339,18 +458,17 @@ def _new_rows_sheet(
             "Currency": _text(item.currency),
             "Tax": item.tax, "GST": item.gst, "QST": item.qst, "Amount": item.amount,
             "Description": _text(item.description),
-            "Requestor": who,
             "PR/PO": new.pr_po,
             "GR": gr, "GR Variance": variance,
             "GL": gl, "WBS/Cost Center": cost,
             "Service Period": service,
         }
-        row: list[Cell] = [values.get(h) for h in headers]
+        row: list[Cell] = [values.get(canon.get(_norm(h), "")) for h in headers]
         row.append(None)
         row += [new.file_name, new.pdf_path, item.confidence.value, "\n".join(notes) or None,
                 None]
         rows.append(tuple(row))
-    return Sheet(name=rules.sheets.new_rows, columns=tuple(columns), rows=tuple(rows))
+    return Sheet(name=rules.sheets.new_rows, columns=tuple(columns), rows=tuple(rows)), side
 
 
 def _updates_sheet(run: MatchRun, rules: ReviewRules, companies: CompanyRules) -> Sheet:
@@ -371,9 +489,8 @@ def _updates_sheet(run: MatchRun, rules: ReviewRules, companies: CompanyRules) -
                 rows.append((*base, "GR", c.team_gr or None, "Yes", evidence))
             if res.variance is not None and res.variance != row.gr_variance and (
                 res.gr == "Yes" or res.gr == c.team_gr
-            ):
-                rows.append((*base, "GR Variance", _money_text(row.gr_variance),
-                             _money_text(res.variance), evidence))
+            ) and not nothing_open(res):
+                rows.append((*base, "GR Variance", row.gr_variance, res.variance, evidence))
             if res.pr_to_po and not {"pr_not_converted", "unrecognised_pr_po"} & set(
                 res.problems
             ):
@@ -381,13 +498,6 @@ def _updates_sheet(run: MatchRun, rules: ReviewRules, companies: CompanyRules) -
                 if new_cell and new_cell != (row.pr_po or ""):
                     rows.append((*base, "PR/PO", row.pr_po, new_cell, evidence))
     return Sheet(name=rules.sheets.updates, columns=cols, rows=tuple(rows))
-
-
-def _money_text(value: Decimal | None) -> str | None:
-    if value is None:
-        return None
-    rounded = abs(value).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-    return f"({rounded:,.2f})" if value < 0 else f"{rounded:,.2f}"
 
 
 def _percent(shortfall: Decimal, net: Decimal) -> Decimal | None:
@@ -412,7 +522,8 @@ def _variances_sheet(
             return
         for m in result.pos:
             gr = m.gr
-            if gr is None or gr.shortfall <= 0:
+            # Only a PO where some GR is open but short: "nothing received" is not listed.
+            if gr is None or gr.shortfall <= 0 or gr.open_gr <= 0:
                 continue
             rows.append((label, _label(company, companies), vendor, number, m.po, gr.open_gr,
                          gr.net_amount, gr.shortfall, _percent(gr.shortfall, gr.net_amount),
@@ -483,13 +594,20 @@ def _rank(item: ForYouItem) -> int:
 
 def _for_you_sheet(
     items: Sequence[CheckedInvoice], news: Sequence[NewInvoice], results: Mapping[str, MatchResult],
-    run: MatchRun, tracker: TrackerRead, rules: ReviewRules, companies: CompanyRules,
-    undecided: Sequence[ForYouItem], extra_items: Sequence[ForYouItem],
+    run: MatchRun, new_run: MatchRun, tracker: TrackerRead, rules: ReviewRules,
+    companies: CompanyRules, side: Sequence[ForYouItem], extra_items: Sequence[ForYouItem],
 ) -> Sheet:
     found: list[ForYouItem] = []
     pdf_of = {n.item.sha256: n.pdf_path for n in news}
     found += _checks_items(items, pdf_of)
-    if not run.fresh:
+    if new_run.po_problem:
+        found.append(ForYouItem(
+            source="exports", kind="po_list_unusable", company=None, subject="SAP PO list",
+            text=f"{new_run.po_problem}. The PO list cannot be used, so no GR was checked: new "
+                 "invoices are written with GR = No and no open row got a call. Fix the PO "
+                 "list in SAP (or the export) and run the review again.",
+        ))
+    elif not run.fresh:
         waiting = sum(1 for n in news if n.invoice is not None)
         found.append(ForYouItem(
             source="exports", kind="exports_stale", company=None,
@@ -499,12 +617,13 @@ def _for_you_sheet(
                  "the four files again today and run the review again.",
         ))
     else:
+        # The tracker's own rows come from the tracker-only run (what `apagent match` gives).
         for c in run.compared:
             item = _match_item(_name(c.row.vendor_name, c.row.invoice_number), c.row.company,
                                c.row.row, c.result, c.verdict == "stricter")
             if item is not None:
                 found.append(item)
-    found += undecided
+    found += side
     if run.fresh:
         for n in news:
             res = results.get(n.invoice.key) if n.invoice else None
@@ -522,11 +641,10 @@ def _for_you_sheet(
         ))
     found += list(extra_items)
     found.sort(key=_rank)  # stable: stops first, then money, then the rest
-    cols = (Column(header=rules.headers.for_you[0]), Column(header=rules.headers.for_you[1]),
-            Column(header=rules.headers.for_you[2]),
-            Column(header=rules.headers.for_you[3], wide=True),
-            Column(header=rules.headers.for_you[4], kind="int"),
-            Column(header=rules.headers.for_you[5]))
+    names = rules.headers.for_you
+    cols = (Column(header=names[0]), Column(header=names[1]), Column(header=names[2]),
+            Column(header=names[3], wide=True), Column(header=names[4], kind="int"),
+            Column(header=names[5]))
     rows = tuple(
         (rules.texts.sources.get(i.source, i.source), _label(i.company, companies), i.subject,
          i.text, i.tracker_row, i.path)
@@ -555,26 +673,35 @@ def build_review(
     tracker: TrackerRead,
     rules: ReviewRules,
     companies: CompanyRules,
+    new_run: MatchRun | None = None,
     pos: Mapping[str, PoSummary] | None = None,
     extra_items: Sequence[ForYouItem] = (),
     log_lines: Sequence[str] = (),
 ) -> ReviewBook:
-    """The six sheets. ``run`` must come from ``run_match`` with the invoices of ``news`` as
-    ``extra_invoices`` (in the same order, those that have one). ``pos``: SAP's PO list
-    summaries for GL / WBS (None: not used)."""
+    """The six sheets.
+
+    ``run``: the matching of the tracker's open rows alone (what ``apagent match`` gives);
+    Updates, the tracker rows of Variances and the matching items on For You come from it.
+    ``new_run``: the same rows together with the new invoices (``run_match(...,
+    extra_invoices=...)``, in the order of ``news``); the new invoices take their results from
+    it. Default: ``run`` itself. ``pos``: SAP's PO list summaries for GL / WBS (None: not
+    used).
+    """
+    combined = new_run or run
     keys = [n.invoice.key for n in news if n.invoice is not None]
-    if len(keys) != len(run.extra):
+    if len(keys) != len(combined.extra):
         raise ValueError("the matching must hold one result for each new invoice that has one")
-    results = dict(zip(keys, run.extra, strict=True))
-    if any(k != r.key for k, r in zip(keys, run.extra, strict=True)):
+    if any(k != r.key for k, r in zip(keys, combined.extra, strict=True)):
         raise ValueError("the matching's results are not in the order of the new invoices")
-    undecided: list[ForYouItem] = []
-    new_rows = _new_rows_sheet(news, results, tracker, run, rules, companies, pos, undecided)
+    results = dict(zip(keys, combined.extra, strict=True))
+    held = counted_elsewhere(run, combined, news) if new_run is not None else {}
+    new_rows, side = _new_rows_sheet(news, results, tracker, combined, rules, companies, pos,
+                                     held)
     sheets = (
         new_rows,
         _updates_sheet(run, rules, companies),
         _variances_sheet(run, news, results, rules, companies),
-        _for_you_sheet(items, news, results, run, tracker, rules, companies, undecided,
+        _for_you_sheet(items, news, results, run, combined, tracker, rules, companies, side,
                        extra_items),
         _chase_sheet(rules),
         Sheet(name=rules.sheets.run_log,
@@ -586,5 +713,5 @@ def build_review(
 
 __all__ = [
     "Cell", "Column", "NewInvoice", "ReviewBook", "Sheet", "build_review",
-    "gr_cell", "new_key", "prepare_new",
+    "counted_elsewhere", "gr_cell", "new_key", "nothing_open", "prepare_new",
 ]

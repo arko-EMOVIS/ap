@@ -16,6 +16,10 @@ class _M(BaseModel):
 
 class NewRowsLayout(_M):
     stop_before: str
+    formula_headers: tuple[str, ...]
+    filled_headers: tuple[str, ...]
+    id_headers: tuple[str, ...]
+    no_yes_flags: tuple[str, ...]
     fallback_headers: tuple[str, ...]
     date_headers: tuple[str, ...]
     money_headers: tuple[str, ...]

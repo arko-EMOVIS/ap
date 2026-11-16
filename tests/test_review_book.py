@@ -113,6 +113,10 @@ def test_real_review_book_round_trips(tmp_path):
                 got = ws.cell(row=r, column=c).value
                 if value is None:
                     assert got is None
+                elif sheet.columns[c - 1].kind == "id" and str(value).isdigit() and (
+                    not str(value).startswith("0")
+                ):
+                    assert got == int(value)  # the tracker holds these as numbers
                 elif isinstance(value, D):
                     assert D(str(got)) == value
                 elif isinstance(value, date):
@@ -151,7 +155,7 @@ def test_leading_zero_ids_survive_in_a_real_book(tmp_path):
     heads = [c.value for c in ws[1]]
     assert ws.cell(row=2, column=heads.index("Vendor ID") + 1).value == "000123"
     assert ws.cell(row=2, column=heads.index("Invoice #") + 1).value == "00045"
-    assert ws.cell(row=2, column=heads.index("PR/PO") + 1).value == PO1
+    assert ws.cell(row=2, column=heads.index("PR/PO") + 1).value == int(PO1)
 
 
 def test_control_characters_are_dropped_not_fatal(tmp_path):
@@ -171,3 +175,20 @@ def test_a_sheet_note_is_written_under_the_header(tmp_path):
     path = write_review(book_, FORMATS, tmp_path / "AP Review.xlsx", WHEN)
     ws = read_back(path)["Chase List"]
     assert ws["A1"].value == "A" and ws["A2"].value == "built later"
+
+
+def test_empty_cells_have_no_number_format_and_ids_are_numbers_when_plain(tmp_path):
+    cols = (Column(header="Vendor ID", kind="id"), Column(header="Invoice #"),
+            Column(header="PR/PO", kind="id"), Column(header="Old", kind="text"))
+    rows = [("100200", "100200", "4500000001", D("-0.2")),
+            ("000123", "007", "4500000001 / 4500000002", None),
+            (None, None, "No", None)]
+    path = write_review(small(rows, cols), FORMATS, tmp_path / "AP Review.xlsx", WHEN)
+    ws = read_back(path)["New Rows"]
+    assert ws["A2"].value == 100200 and ws["A2"].data_type == "n"
+    assert ws["B2"].value == "100200" and ws["B2"].data_type == "s"  # Invoice # stays text
+    assert ws["C2"].value == 4500000001
+    assert ws["A3"].value == "000123" and ws["C3"].value == "4500000001 / 4500000002"
+    assert ws["C4"].value == "No"
+    assert ws["A4"].number_format == "General" and ws["B4"].number_format == "General"
+    assert ws["D2"].number_format == "#,##0.00;(#,##0.00)" and ws["D2"].value == -0.2

@@ -12,6 +12,7 @@ starts with ``=``, ``+``, ``-`` or ``@`` is never a formula.
 from __future__ import annotations
 
 import io
+import re
 from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -26,8 +27,9 @@ from apagent.review_sheet import Column, ReviewBook, Sheet
 
 MAX_TEXT = 32000  # Excel holds at most 32,767 characters in a cell
 GRAY = PatternFill(start_color="D9D9D9", end_color="D9D9D9", fill_type="solid")
-_WIDTH = {"text": 18, "money": 14, "date": 12, "percent": 11, "int": 10}
+_WIDTH = {"id": 14, "text": 18, "money": 14, "date": 12, "percent": 11, "int": 10}
 WIDE = 60
+_NUMBER_ID = re.compile(r"[1-9][0-9]{0,14}")  # at most 15 digits: Excel keeps no more
 
 
 class ReviewFileExistsError(Exception):
@@ -51,10 +53,12 @@ def plain_text(value: str) -> str:
 def _put(ws, row: int, col: int, value, column: Column, formats: Formats) -> None:
     cell = ws.cell(row=row, column=col)
     if value is None or value == "":
-        if column.kind == "text":
-            cell.number_format = "@"
-        return
-    if isinstance(value, str):
+        return  # an empty cell has no value and no format
+    if isinstance(value, str) and column.kind == "id" and _NUMBER_ID.fullmatch(value):
+        # The tracker holds a vendor ID or a single PO as a number.
+        cell.value = int(value)
+        cell.number_format = "0"
+    elif isinstance(value, str):
         cell.value = plain_text(value)
         cell.data_type = "s"  # never a formula, whatever the text starts with
         cell.number_format = "@"
@@ -65,8 +69,8 @@ def _put(ws, row: int, col: int, value, column: Column, formats: Formats) -> Non
         cell.number_format = formats.date
     elif isinstance(value, Decimal):
         cell.value = value
-        cell.number_format = {"money": formats.money, "percent": formats.percent}.get(
-            column.kind, "General")
+        # Money by default, also in a text column (Updates holds old and new values there).
+        cell.number_format = formats.percent if column.kind == "percent" else formats.money
     elif isinstance(value, int):
         cell.value = value
         cell.number_format = "0"

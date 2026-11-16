@@ -14,7 +14,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from apagent.exports import ExportSet, summarize_pos
+from apagent.exports import ExportSet, MixedPoError, summarize_pos
 from apagent.io.tracker import TrackerRow
 from apagent.match_exceptions import exception_question, shortlist
 from apagent.match_rules import Invoice, MatchResult, gr_amount, match_invoices, parse_pr_po
@@ -53,6 +53,9 @@ class MatchRun(BaseModel):
     # The results for the extra invoices given to run_match (new invoices that are
     # not in the tracker yet), in the order they were given.
     extra: tuple[MatchResult, ...] = ()
+    # Set when a PO's lines disagree (company, supplier or currency) so the PO list cannot be
+    # used: no GR call is made, like stale exports (``fresh`` is False then too).
+    po_problem: str = ""
 
 
 _GR_NAMES = {"yes": "Yes", "no": "No", "partial": "Partial", "n/a": "N/A"}
@@ -112,7 +115,11 @@ def run_match(
         else:
             invoices[invoice.key] = (row, invoice)
     fresh = exports.is_fresh(today)
-    pos = summarize_pos(exports.po_lines) if fresh else {}
+    po_problem = ""
+    try:
+        pos = summarize_pos(exports.po_lines) if fresh else {}
+    except MixedPoError as exc:
+        pos, fresh, po_problem = {}, False, str(exc)
     extras = list(extra_invoices)
     results = match_invoices(
         [inv for _, inv in invoices.values()] + extras, pos, exports.conversions, companies, rules,
@@ -141,4 +148,4 @@ def run_match(
                      has_question=question is not None)
         )
     return MatchRun(fresh=fresh, compared=tuple(compared), not_matched=tuple(not_matched),
-                    extra=tuple(results[inv.key] for inv in extras))
+                    extra=tuple(results[inv.key] for inv in extras), po_problem=po_problem)

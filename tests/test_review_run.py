@@ -147,3 +147,46 @@ def test_parser_has_write_and_today():
     ns = parser.parse_args(["review", "--write", "--today", "2026-11-16"])
     assert ns.write is True and ns.today == date(2026, 11, 16)
     assert parser.parse_args(["review"]).write is False
+
+
+def test_a_po_with_disagreeing_lines_is_one_item_and_no_gr_is_given():
+    lines = [po(item="10"), po(item="20", supplier_id="999")]
+    b = book([item()], lines, rows=[trow(3, gr="Yes")])
+    assert new_rows(b)[0]["GR"] == "No"
+    assert "GR not checked" in new_rows(b)[0]["Agent Notes"]
+    found = [r for r in b.sheet("For You").rows if r[2] == "SAP PO list"]
+    assert len(found) == 1 and PO1 in found[0][3]
+    assert b.sheet("Updates").rows == ()
+
+
+def test_unreadable_inputs_become_for_you_items():
+    from apagent.review_run import problem_items
+    items = problem_items(["Vendor Items could not be read (OSError)."])
+    assert len(items) == 1 and "Vendor Items" in items[0].text
+    assert items[0].source == "exports"
+
+
+def test_an_unreadable_tracker_refuses_the_review(tmp_path, capsys):
+    from apagent.review_run import ReviewInputError, run_review
+    cfg, config = config_file(tmp_path)  # no tracker file is there
+    with pytest.raises(ReviewInputError):
+        run_review(cfg, TODAY)
+    assert cli_review.run(args(cfg)) == 1
+    assert "REFUSED" in capsys.readouterr().out
+    assert list(config.automation_dir.iterdir()) == []
+
+
+def test_checked_wrapper_prints_the_problems_and_keeps_its_return_shape(monkeypatch, capsys):
+    from apagent import __main__ as main_mod
+    from apagent import check_inputs
+
+    monkeypatch.setattr(check_inputs, "gather_checks",
+                        lambda config_path, tracker=None: ("R", "C", True, ("a problem",)))
+    assert main_mod._checked(Path("x")) == ("R", "C", True)
+    assert "a problem" in capsys.readouterr().out
+
+
+def test_the_trial_message_mentions_question_files(tmp_path, fake_run, capsys):
+    cfg, _ = config_file(tmp_path)
+    cli_review.run(args(cfg))
+    assert "Question files" in capsys.readouterr().out

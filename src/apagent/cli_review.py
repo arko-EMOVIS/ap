@@ -13,7 +13,7 @@ from apagent.io.review_book import (
     write_review,
 )
 from apagent.review_rules import load_review
-from apagent.review_run import run_review
+from apagent.review_run import ReviewInputError, run_review
 
 
 def add_parser(subparsers) -> argparse.ArgumentParser:
@@ -35,6 +35,9 @@ def run(args: argparse.Namespace) -> int:
     today = args.today or date.today()
     try:
         book = run_review(args.config, today)
+    except ReviewInputError as exc:
+        print(f"REFUSED: {exc}")
+        return 1
     except FileBusyError as exc:
         print(f"A file is busy or not synced yet ({exc}); try again.")
         return 1
@@ -42,7 +45,8 @@ def run(args: argparse.Namespace) -> int:
     for sheet in book.sheets:
         print(f"  {sheet.name}: {len(sheet.rows)} rows")
     if not args.write:
-        print("TRIAL RUN: no file was written. Add --write to create the workbook.")
+        print("TRIAL RUN: no workbook was written. Add --write to create it. (Question files "
+              "may have been written into _agent, as `apagent file` does.)")
         return 0
     cfg = load_config(args.config)
     try:

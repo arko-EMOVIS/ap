@@ -129,9 +129,10 @@ def test_good_and_bad_printed_pos_together():
     assert row["PR/PO"] == PO1 and "4599999999" in row["Agent Notes"]
 
 
-def test_unknown_vendor_does_not_filter_by_supplier():
+def test_unknown_vendor_never_gets_a_printed_po():
     row = only(book([item(supplier_id=None, printed_pos=(PO1,))], [po(supplier_id="777")]))
-    assert row["PR/PO"] == PO1
+    assert row["PR/PO"] == "No"
+    assert PO1 in row["Agent Notes"] and "vendor is not known" in row["Agent Notes"]
 
 
 def test_no_po_is_no_and_never_na():
@@ -198,7 +199,9 @@ def test_an_older_open_invoice_takes_the_open_gr_first():
 
 def test_gl_and_cost_center_filled_when_all_lines_agree():
     row = only(book([item()], [po(item="10"), po(item="20")]))
-    assert row["GL"] == "6100" and row["WBS/Cost Center"] == "CC1" and row["Requestor"] == "pat"
+    assert row["GL"] == "6100" and row["WBS/Cost Center"] == "CC1"
+    assert row["Requestor"] is None  # always left to a person
+    assert "PO receiver: pat" in row["Agent Notes"]
 
 
 def test_wbs_beats_cost_center():
@@ -244,9 +247,9 @@ def test_a_yes_is_never_lowered():
 def test_new_or_changed_variance_is_proposed():
     b = book([], [po(delivered="99.80")], rows=[trow(5, gr="Yes")])
     assert [(u["Field"], u["Old value"], u["New value"]) for u in updates(b)] == [
-        ("GR Variance", None, "(0.20)")]
+        ("GR Variance", None, D("-0.20"))]
     b = book([], [po(delivered="99.80")], rows=[trow(5, gr="Yes", gr_variance=D("-0.10"))])
-    assert updates(b)[0]["Old value"] == "(0.10)"
+    assert updates(b)[0]["Old value"] == D("-0.10")
     b = book([], [po(delivered="99.80")], rows=[trow(5, gr="Yes", gr_variance=D("-0.20"))])
     assert updates(b) == []
 
@@ -351,3 +354,126 @@ def test_only_new_invoices_get_rows():
 @pytest.mark.parametrize("text", ["=1+1", "+5", "-5", "@x"])
 def test_formula_like_text_stays_in_the_model_unchanged(text):
     assert only(book([item(vendor=text)], [po()]))["Vendor Name"] == text
+
+
+# --- the review's fixes: no wrong Yes ---------------------------------------------------------
+
+
+def _dated(day, **over):
+    return dict(invoice_date=day, carriers=(Carrier("r", "a", f"{day}T09:00:00"),), **over)
+
+
+def test_an_older_new_invoice_does_not_take_a_receipt_the_team_gave_a_tracker_row():
+    row5 = trow(5, gr="Yes", amount="1000.00", status="Ready",
+                invoice_date=date(2026, 11, 10), date_received=date(2026, 11, 10))
+    new = item(amount=D("1000.00"), **_dated(date(2026, 11, 1)))
+    b = book([new], [po(delivered="1000.00")], rows=[row5])
+    r = only(b)
+    assert r["GR"] == "No" and r["GR Variance"] is None
+    assert "may already be counted for tracker row 5" in r["Agent Notes"]
+    fy = b.sheet("For You").rows
+    assert any("may already be counted for tracker row 5" in x[3] for x in fy)
+    # the tracker row is judged alone: still Yes, nothing proposed, nothing flagged
+    assert updates(b) == []
+    assert not any(x[4] == 5 for x in fy)
+
+
+def test_an_exact_amount_new_invoice_does_not_take_the_receipt_either():
+    row5 = trow(5, gr="Yes", amount="600.00", status="Ready",
+                invoice_date=date(2026, 11, 10), date_received=date(2026, 11, 10))
+    new = item(amount=D("1000.00"), **_dated(date(2026, 11, 10)))
+    b = book([new], [po(delivered="1000.00")], rows=[row5])
+    assert only(b)["GR"] == "No"
+    assert updates(b) == []
+
+
+def test_a_new_invoice_with_ample_receipt_and_no_open_rows_still_gets_yes():
+    assert only(book([item()], [po(delivered="1000.00")]))["GR"] == "Yes"
+    other = trow(5, gr="Yes", pr_po=PO2, status="Ready")
+    b = book([item()], [po(delivered="1000.00"), po(PO2)], rows=[other])
+    assert only(b)["GR"] == "Yes"  # the tracker row is on another PO
+
+
+def test_a_stopped_invoice_never_gets_yes_and_the_reason_is_in_the_notes():
+    stopped = item(flags=(flag("stop", "SAP already holds this invoice.", "posted_in_sap"),))
+    b = book([stopped], [po(delivered="1000.00")])
+    r = only(b)
+    assert r["GR"] == "No" and r["GR Variance"] is None
+    assert "Stop: SAP already holds this invoice." in r["Agent Notes"]
+    assert any("SAP already holds" in x[3] for x in b.sheet("For You").rows)
+
+
+@pytest.mark.parametrize("code", ["duplicate_tracker_probable", "posted_in_sap_probable"])
+def test_a_probable_duplicate_flag_blocks_yes(code):
+    b = book([item(flags=(flag("flag", "Looks like a copy.", code),))],
+             [po(delivered="1000.00")])
+    assert only(b)["GR"] == "No"
+    assert any(x[0] == "Invoice checks" and "Looks like a copy" in x[3]
+               for x in b.sheet("For You").rows)
+    plain = item(flags=(flag("flag", "meh", "other_code"),))
+    assert only(book([plain], [po(delivered="1000.00")]))["GR"] == "Yes"
+
+
+def test_a_stopped_credit_memo_changes_no_tracker_row_update():
+    cm = item("CM1", document_type="credit_memo", amount=D("-100.00"),
+              flags=(flag("stop", "Check this credit memo."),))
+    lines = [po(delivered="1000.00")]
+    rows = [trow(5, gr="No")]
+    assert updates(book([cm], lines, rows=rows)) == updates(book([], lines, rows=rows))
+    assert updates(book([], lines, rows=rows)) != []
+
+
+# --- headers ------------------------------------------------------------------------------------
+
+
+def test_headers_match_without_regard_to_case_or_spacing():
+    headers = ["Vendor  Name", "Invoice date", "AMOUNT", " Company ", "Age"]
+    r = new_rows(book([item()], [po()], headers=headers))[0]
+    assert r["Vendor  Name"] == "Northwind" and r["AMOUNT"] == D("100.00")
+    assert r["Invoice date"] == date(2026, 11, 10) and r[" Company "] == "1391 - US"
+
+
+def test_without_age_the_block_stops_at_the_first_formula_header():
+    headers = [h for h in BETA if h != "Age"]
+    heads = [c.header for c in book([item()], [po()], headers=headers).sheet("New Rows").columns]
+    assert "Aging Range" not in heads and "Status" not in heads
+    assert heads[heads.index("SAP Payment #") + 1] == RULES.new_rows.separator_header
+
+
+def test_no_formula_header_at_all_means_no_block_and_one_item():
+    b = book([item()], [po()], headers=["Vendor Name", "Amount", "Whatever"])
+    heads = [c.header for c in b.sheet("New Rows").columns]
+    assert heads == [RULES.new_rows.separator_header, *RULES.new_rows.not_pasted]
+    assert len([x for x in b.sheet("For You").rows if "formula column" in x[3]]) == 1
+
+
+def test_a_known_field_without_a_column_is_listed_once():
+    headers = [h for h in BETA if h not in ("GL", "WBS/Cost Center")]
+    b = book([item()], [po()], headers=headers)
+    found = [x for x in b.sheet("For You").rows if "no column for" in x[3]]
+    assert len(found) == 1 and "GL" in found[0][3] and "WBS/Cost Center" in found[0][3]
+
+
+# --- other fixes ----------------------------------------------------------------------------------
+
+
+def test_date_received_uses_the_laptops_local_day():
+    from datetime import datetime
+    stamp = "2026-11-12T23:30:00+00:00"
+    it = item(carriers=(Carrier("a", "x", stamp),))
+    expected = datetime.fromisoformat(stamp).astimezone().date()
+    assert only(book([it], [po()]))["Date Received"] == expected
+
+
+def test_nothing_received_leaves_the_variance_blank_and_says_so():
+    b = book([item()], [po(delivered="0.00")], rows=[trow(5, gr="No")])
+    r = only(b)
+    assert r["GR"] == "No" and r["GR Variance"] is None
+    assert f"No goods receipt yet on PO {PO1}." in r["Agent Notes"]
+    assert updates(b) == [] and variances(b) == []
+
+
+def test_a_part_receipt_is_still_a_variance():
+    b = book([item()], [po(delivered="60.00")])
+    assert only(b)["GR Variance"] == D("-40.00")
+    assert [v["Open GR"] for v in variances(b)] == [D("60.00")]
