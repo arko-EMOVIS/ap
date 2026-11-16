@@ -13,7 +13,7 @@ import sys
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from apagent.filing import ExistingFile, list_existing
 from apagent.io.files import FileBusyError, FileStore, LocalFileStore, OutsideRootError
@@ -32,6 +32,7 @@ from apagent.moves import (
 )
 from apagent.moves_rules import MoveRules
 from apagent.naming import UnsafeNameError, safe_name
+from apagent.report import Collected
 from apagent.review_items import ForYouItem
 from apagent.rules import CompanyRules, NamingRules
 from apagent.stamp import StampInfo
@@ -151,7 +152,24 @@ def _print_report(report: BatchReport, out: Any) -> None:
         out(f"  {r.company}  {r.moves} move(s): {r.outcome.replace('_', ' ')}: {r.detail}")
 
 
-def execute(
+class Executed(NamedTuple):
+    """The result of ``execute_plan``: the exit code, the plan (None if it never got that far),
+    the batch-file report (None in a trial run or when it stopped before writing) and the
+    items for a person (the plan's, plus what the last batch files left in their logs)."""
+
+    code: int
+    plan: MovePlan | None
+    batches: BatchReport | None
+    items: tuple[ForYouItem, ...]
+
+
+def execute(*args: Any, **kwargs: Any) -> int:
+    """Plan the moves and (with ``write``) write the batch files; prints through ``out``.
+    Returns the exit code."""
+    return execute_plan(*args, **kwargs).code
+
+
+def execute_plan(
     rows: Sequence[TrackerRow],
     ap_store: FileStore,
     agent_store: FileStore,
@@ -167,7 +185,7 @@ def execute(
     write: bool,
     show_list: bool,
     out: Callable[[str], None] = print,
-) -> int:
+) -> Executed:
     try:
         existing = list_existing(ap_store, companies)
     except (OutsideRootError, FileBusyError) as exc:
@@ -175,7 +193,7 @@ def execute(
             f"A folder could not be listed just now ({type(exc).__name__}: {exc}); nothing "
             "was written. Try again."
         )
-        return 1
+        return Executed(1, None, None, ())
     for folder in existing.missing:
         out(f"This folder is not there (or is not a folder): {folder}")
     if existing.missing and write:
@@ -183,7 +201,7 @@ def execute(
             "REAL RUN REFUSED: one of the twelve AP folders is missing, so the places of the "
             "PDFs are not certain. Nothing was written."
         )
-        return 1
+        return Executed(1, None, None, ())
 
     signatures: dict[str, tuple[int, int]] = {}
     try:
@@ -199,7 +217,7 @@ def execute(
             f"A folder or file could not be read just now ({type(exc).__name__}: {exc}); "
             "nothing was written. Try again."
         )
-        return 1
+        return Executed(1, None, None, ())
     plan = plan_moves(rows, existing.files, directory, stamps, companies, naming, rules)
     plan = with_signatures(plan, signatures.get)
 
@@ -234,7 +252,7 @@ def execute(
         ledger = Ledger(agent_store) if write else None
     except (LedgerUnavailableError, LedgerCorruptError) as exc:
         out(f"The ledger could not be used ({exc}); nothing was written.")
-        return 1
+        return Executed(1, plan, None, tuple(items))
     if write and ledger is not None:
         report = write_batches(plan, ap_store, ledger, companies, now, True, rules)
         out("")
@@ -244,11 +262,15 @@ def execute(
                 "A person double-clicks each batch file after reviewing; it moves the PDFs "
                 "and writes a log next to itself."
             )
-        return 1 if report.stopped else 0
-    return 0
+        return Executed(1 if report.stopped else 0, plan, report, tuple(items))
+    return Executed(0, plan, None, tuple(items))
 
 
-def run(args: argparse.Namespace) -> int:
+def collect(config_path: Path, write: bool, show_list: bool = False) -> Collected:
+    """The moves step without printing: (report, items, lines, code).
+
+    ``report`` is ``(plan, batch report)``: the batch report is None in a trial run or when
+    nothing could be planned. ``write=False`` is the trial run (nothing is written)."""
     from apagent.config import load_config
     from apagent.io.tracker import read_tracker
     from apagent.moves_rules import load_moves_rules
@@ -260,14 +282,15 @@ def run(args: argparse.Namespace) -> int:
         load_approvals,
     )
 
-    cfg = load_config(getattr(args, "config", DEFAULT_CONFIG))
+    lines: list[str] = []
+    cfg = load_config(config_path)
     companies = load_companies()
     try:
         tracker = read_tracker(cfg.tracker_path, companies)
     except (FileBusyError, OSError) as exc:
-        print(f"The tracker could not be read just now ({type(exc).__name__}); try again.")
-        return 1
-    return execute(
+        lines.append(f"The tracker could not be read just now ({type(exc).__name__}); try again.")
+        return Collected(None, (), lines, 1)
+    done = execute_plan(
         tracker.rows,
         # This store never makes a folder: only the batch file itself is ever created.
         LocalFileStore(cfg.sandbox_root, make_folders=False),
@@ -280,6 +303,29 @@ def run(args: argparse.Namespace) -> int:
         list_vendor_folders=list_vendor_folders,
         load_approvals=load_approvals,
         now=datetime.now(UTC).replace(tzinfo=None, second=0, microsecond=0),  # UTC
-        write=bool(getattr(args, "write", False)),
-        show_list=bool(getattr(args, "list", False)),
+        write=write,
+        show_list=show_list,
+        out=lines.append,
     )
+    return Collected((done.plan, done.batches), done.items, lines, done.code)
+
+
+def run(args: argparse.Namespace) -> int:
+    from apagent.config import load_config
+    from apagent.io.run_lock import RunLockedError, run_lock
+
+    config_path = Path(getattr(args, "config", DEFAULT_CONFIG))
+    write = bool(getattr(args, "write", False))
+    show_list = bool(getattr(args, "list", False))
+    try:
+        if write:  # one writer at a time; a trial run writes nothing and needs no lock
+            with run_lock(load_config(config_path).agent_state_dir):
+                collected = collect(config_path, write, show_list)
+        else:
+            collected = collect(config_path, write, show_list)
+    except RunLockedError as exc:
+        print(f"REFUSED: {exc}")
+        return 1
+    for line in collected.lines:
+        print(line)
+    return collected.code

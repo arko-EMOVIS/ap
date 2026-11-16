@@ -45,6 +45,8 @@ _COLUMNS: dict[str, tuple[str, str]] = {
     "pr_po": ("PR/PO", "id"),
     "gr": ("GR", "text"),
     "gr_variance": ("GR Variance", "money"),
+    "follow_up_date": ("Follow-Up Date", "date"),
+    "follow_up_attempts": ("# of Follow-Up Attempts", "int"),
     "recorder": ("Recorder", "text"),
     "date_recorded": ("Date Recorded", "date"),
     "payment_date": ("Payment Date", "date"),
@@ -55,6 +57,11 @@ _COLUMNS: dict[str, tuple[str, str]] = {
     "status": ("Status", "text"),
     "file_name": ("File Name", "text"),
 }
+
+def known_headers() -> list[str]:
+    """The headers of the columns this reader has a field for."""
+    return [header for header, _ in _COLUMNS.values()]
+
 
 _REQUIRED = (
     "Date Received", "Company", "Vendor ID", "Vendor Name", "Invoice #", "Invoice Date",
@@ -87,6 +94,8 @@ class TrackerRow(BaseModel):
     pr_po: str | None = None
     gr: str | None = None
     gr_variance: Decimal | None = None
+    follow_up_date: date | None = None
+    follow_up_attempts: int | None = None
     recorder: str | None = None
     date_recorded: date | None = None
     payment_date: date | None = None
@@ -97,6 +106,22 @@ class TrackerRow(BaseModel):
     status: str | None = None
     file_name: str | None = None
     problems: tuple[str, ...] = ()  # names the column, never the value
+    # Every cell of the row by its trimmed header, left to right, as plain values (text,
+    # Decimal, date, int or None). The chase list copies a column it has no field for.
+    cells: tuple[tuple[str, Any], ...] = ()
+
+    def value(self, header: str) -> Any:
+        """The cell under ``header`` (case and spacing ignored); None when there is none.
+
+        A row built without ``cells`` falls back to the field of a known column."""
+        wanted = norm_header(header)
+        for name, cell in self.cells:
+            if norm_header(name) == wanted:
+                return cell
+        for field, (name, _) in _COLUMNS.items():
+            if norm_header(name) == wanted:
+                return self.company_label if field == "company" else getattr(self, field)
+        return None
 
 
 class TrackerRead(BaseModel):
@@ -108,6 +133,11 @@ class TrackerRead(BaseModel):
     # Every header of the header row, trimmed, left to right (a blank header is "").
     # The review workbook takes the order of the tracker's columns from here.
     headers: tuple[str, ...] = ()
+
+
+def norm_header(header: str) -> str:
+    """A header as compared: trimmed, spaces collapsed, case ignored."""
+    return " ".join(header.split()).casefold()
 
 
 def _blank(value: Any) -> bool:
@@ -140,6 +170,33 @@ def _money(value: Any) -> Decimal:
         raise ValueError("not an amount") from None
 
 
+def _count(value: Any) -> int:
+    if isinstance(value, bool):
+        raise ValueError("not a whole number")
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    if isinstance(value, str) and value.strip().isdigit():
+        return int(value.strip())
+    raise ValueError("not a whole number")
+
+
+def _plain(value: Any) -> Any:
+    """A cell as a plain value for ``TrackerRow.cells``."""
+    if _blank(value):
+        return None
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, bool):
+        return str(value)
+    if isinstance(value, float):
+        return int(value) if value.is_integer() else Decimal(str(value))
+    if isinstance(value, int | Decimal | date):
+        return value
+    return str(value).strip()
+
+
 def _company_code(label: str, companies: CompanyRules) -> str | None:
     wanted = label.casefold()
     for c in companies.company:
@@ -151,7 +208,8 @@ def _company_code(label: str, companies: CompanyRules) -> str | None:
     return None
 
 
-def _convert(row_no: int, values: dict[str, Any], companies: CompanyRules) -> TrackerRow:
+def _convert(row_no: int, values: dict[str, Any], companies: CompanyRules,
+             cells: tuple[tuple[str, Any], ...] = ()) -> TrackerRow:
     out: dict[str, Any] = {"row": row_no}
     problems: list[str] = []
     for field, raw in values.items():
@@ -161,6 +219,8 @@ def _convert(row_no: int, values: dict[str, Any], companies: CompanyRules) -> Tr
         try:
             if kind == "date":
                 out[field] = _date(raw)
+            elif kind == "int":
+                out[field] = _count(raw)
             elif kind == "money":
                 out[field] = _money(raw)
             elif kind == "currency":
@@ -173,7 +233,7 @@ def _convert(row_no: int, values: dict[str, Any], companies: CompanyRules) -> Tr
                 out[field] = _text(raw)
         except ValueError as exc:
             problems.append(f"{header}: {exc}")
-    return TrackerRow(**out, problems=tuple(problems))
+    return TrackerRow(**out, problems=tuple(problems), cells=cells)
 
 
 def _find_header(rows: list[tuple[Any, ...]]) -> tuple[int, dict[str, int]]:
@@ -206,6 +266,7 @@ def _read(
     missing_required = [h for h in _REQUIRED if h not in cols]
     if missing_required:
         raise TrackerError(f"required column(s) missing: {', '.join(missing_required)}")
+    header_names = ["" if c is None else str(c).strip() for c in all_rows[head]]
     rows: list[TrackerRow] = []
     for i in range(head + 1, len(all_rows)):
         cells = all_rows[i]
@@ -216,9 +277,13 @@ def _read(
         }
         if all(_blank(v) for v in values.values()):
             continue
-        rows.append(_convert(i + 1, values, companies))
+        cells_by_header = tuple(
+            (name, _plain(cells[col] if col < len(cells) else None))
+            for col, name in enumerate(header_names) if name
+        )
+        rows.append(_convert(i + 1, values, companies, cells_by_header))
     missing = [h for h, _ in _COLUMNS.values() if h not in cols]
-    headers = ["" if c is None else str(c).strip() for c in all_rows[head]]
+    headers = list(header_names)
     while headers and not headers[-1]:
         headers.pop()
     return rows, missing, headers

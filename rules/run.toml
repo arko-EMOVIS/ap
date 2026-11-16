@@ -1,0 +1,10 @@
+# `apagent run`: the one command that does a whole working pass (plan §6.1, "Each run").
+# Two writers never work at once: an operating-system lock on _agent\run.lock, which the
+# system releases when the process ends (so there is no stale-lock rule).
+
+# The tracker Status the report counts as "Ready".
+ready_status = "Ready"
+
+# Where the run keeps its own record, relative to the program's state folder (_agent).
+runs_file = "runs.jsonl"
+reports_folder = "reports"
