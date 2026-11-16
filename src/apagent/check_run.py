@@ -13,12 +13,21 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 
+from apagent.aliases import (
+    AliasBook,
+    AliasMemory,
+    Evidence,
+    alias_key,
+    learn,
+    plan_aliases,
+)
 from apagent.answers import ReadAnswer
 from apagent.check import (
     CheckedInvoice,
     ChecksReport,
     Flag,
     Prior,
+    _cut,
     _note,
     answer_pages,
     check_aws,
@@ -96,6 +105,7 @@ def _check_one(
     as_of_email: bool,
     pos: Mapping[str, PoSummary] | None = None,
     ours: frozenset[str] = frozenset(),
+    book: AliasBook | None = None,
 ) -> tuple[CheckedInvoice, Prior]:
     flags: list[Flag] = []
     if as_of_email and sent is None:
@@ -116,12 +126,27 @@ def _check_one(
     supplier_id, found = check_vendor(
         item.supplier_id, printed_name, hist.master, rules.vendor
     )
+    remembered = None
+    if (supplier_id is None and book is not None and printed_name
+            and [f.code for f in found] == ["vendor_new"]):
+        remembered = book.lookup(alias_key(printed_name), sent, as_of_email)
+        if remembered is not None:
+            supplier_id = remembered.supplier_id
+            found = (
+                _note(
+                    "vendor_remembered",
+                    f"Known as {_cut(remembered.team_name)} (remembered from invoice "
+                    f"{_cut(remembered.invoice_number)}).",
+                ),
+            )
     flags += found
     rows = [r for r in hist.rows if supplier_id and r.vendor_id
             and _supplier_key(r.vendor_id) == supplier_id]
     vendor_name = printed_name
     if supplier_id in hist.master:
         vendor_name = hist.master[supplier_id].names[0]
+    elif remembered is not None:
+        vendor_name = remembered.team_name
 
     # 2. company
     company, found = check_company(
@@ -278,8 +303,13 @@ def run_checks(
     vendor_items: VendorItems | None,
     as_of_email: bool = True,
     pos: Mapping[str, PoSummary] | None = None,
+    alias_memory: AliasMemory | None = None,
+    learned_on: date | None = None,
 ) -> ChecksReport:
-    """Check every answered document. Only ReadItems with outcome "answered" count."""
+    """Check every answered document. Only ReadItems with outcome "answered" count.
+
+    ``alias_memory`` is what the vendor_aliases file holds. All pairs are worked out
+    from all documents first, then applied, so the result does not depend on order."""
     ours = {c.code for c in companies.company}
     unknown = sorted(set(rules.bill_to.company) - ours)
     if unknown:
@@ -294,6 +324,21 @@ def run_checks(
         answered.append((item, carriers))
     answered.sort(key=lambda p: (_when(p[1][0].sent if p[1] else None), p[0].sha256))
 
+    memory = alias_memory or AliasMemory()
+    full_master = vendor_master(tracker_rows)
+    evidence: list[Evidence] = []
+    for item, _ in answered:
+        a = item.answer
+        assert a is not None
+        name, number = a.vendor_name.value, a.invoice_number.value
+        when, total = a.invoice_date.value, a.total.value
+        if not (name and number and when and total is not None):
+            continue
+        sid, vflags = check_vendor(None, name, full_master, rules.vendor)
+        if sid is None and [f.code for f in vflags] == ["vendor_new"]:
+            evidence.append(Evidence(name, number, when, total))
+    plan = plan_aliases(memory, learn(evidence, tracker_rows, learned_on or date.today()))
+
     sap = tuple(vendor_items.items) if vendor_items is not None else ()
     cache: dict[date | None, _History] = {}
     priors: list[Prior] = []
@@ -307,8 +352,13 @@ def run_checks(
         checked, prior = _check_one(
             item, item.answer, carriers, records, page_texts.get(item.sha256),
             cache[key], priors, rules, aws_map, sent, as_of_email,
-            pos, frozenset(ours),
+            pos, frozenset(ours), plan.book,
         )
         out.append(checked)
         priors.append(prior)
-    return ChecksReport(items=tuple(out))
+    return ChecksReport(
+        items=tuple(out),
+        learned=plan.learned,
+        alias_conflicts=plan.conflicts,
+        alias_problems=memory.problems,
+    )

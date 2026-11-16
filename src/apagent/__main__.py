@@ -541,9 +541,48 @@ def _checked(config_path: Path):
         print(f"The PO list could not be read ({type(exc).__name__}); the PO's company is "
               f"not used.")
 
+    from apagent.aliases import ALIAS_FILE, AliasMemory, parse_memory
+
+    memory = AliasMemory()
+    try:
+        if store.exists(ALIAS_FILE):
+            memory = parse_memory(store.read_bytes(ALIAS_FILE).decode("utf-8", errors="replace"))
+    except Exception as exc:
+        print(f"The remembered vendor names could not be read ({type(exc).__name__}); none "
+              f"are used.")
     result = run_checks(report, records, pages, tracker_rows, load_checks(), companies,
-                        aws_map, vendor_items, pos=pos)
+                        aws_map, vendor_items, pos=pos, alias_memory=memory)
     return report, result, pos_read
+
+
+def _print_aliases(config_path: Path, result) -> None:
+    """Show the vendor names remembered this run and add them to the memory file
+    (the only thing written; the file is only ever added to)."""
+    from apagent.aliases import ALIAS_FILE, append_text
+    from apagent.io.files import LocalFileStore
+
+    used = sum(1 for i in result.items if any(f.code == "vendor_remembered" for f in i.flags))
+    print(f"\nInvoices that used a remembered vendor name: {used}")
+    for problem in result.alias_problems:
+        print(f"  {problem}")
+    for c in result.alias_conflicts:
+        print(f"  Not used: '{c.printed}' points to different suppliers "
+              f"({', '.join(c.supplier_ids)}); a person decides.")
+    print("Vendor names remembered this run:")
+    if not result.learned:
+        print("  (none)")
+    for p in result.learned:
+        print(f"  {p.printed} = {p.team_name} (supplier {p.supplier_id}), from tracker row "
+              f"{p.row}, invoice {p.invoice_number}")
+    if not result.learned:
+        return
+    store = LocalFileStore(load_config(config_path).agent_state_dir)
+    try:
+        existing = (store.read_bytes(ALIAS_FILE).decode("utf-8", errors="replace")
+                    if store.exists(ALIAS_FILE) else "")
+        store.append_text(ALIAS_FILE, append_text(existing, result.learned))
+    except Exception as exc:
+        print(f"The remembered names could not be saved ({type(exc).__name__}); try again.")
 
 
 def _checks(config_path: Path, show_list: bool) -> int:
@@ -567,6 +606,7 @@ def _checks(config_path: Path, show_list: bool) -> int:
                                                                     -kv[1], kv[0][1])):
         print(f"  {severity:5s} {code}: {n}")
     _print_stops(items)
+    _print_aliases(config_path, result)
 
     if show_list:
         print("\nOne line per document (status, company, vendor, number, date, amount, "
