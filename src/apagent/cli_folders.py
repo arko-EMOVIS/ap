@@ -10,11 +10,13 @@ import argparse
 from datetime import date
 
 from apagent.config import load_config
+from apagent.report import Collected
 from apagent.vendor_folders import (
     FolderDirectory,
     FolderMatch,
     approve,
     build_directory,
+    folder_items,
     list_vendor_folders,
     load_approvals,
     match_key,
@@ -70,6 +72,11 @@ def _run(args: argparse.Namespace) -> int:
     companies = load_companies()
     agent_store = LocalFileStore(cfg.agent_state_dir)
     ap_store = LocalFileStore(cfg.sandbox_root, make_folders=False)
+    if not args.approve:
+        collected = collect(args.config, args.list)
+        for line in collected.lines:
+            print(line)
+        return collected.code
     tracker = read_tracker(cfg.tracker_path, companies)
     existing = list_existing(ap_store, companies)
     folders = list_vendor_folders(ap_store, companies)
@@ -117,19 +124,49 @@ def _run(args: argparse.Namespace) -> int:
                 print(f"{key}: {m.vendor_name} was already approved for '{chosen or m.folder}'.")
         return code
 
-    print(f"Tracker: {tracker.modified:%Y-%m-%d %H:%M}, {len(tracker.rows)} rows")
+
+def collect(config_path, show_list: bool = False) -> Collected:
+    """The vendor-folder summary without printing: (report, items, lines, code).
+
+    The report is the ``FolderDirectory``; the items are the vendors whose folder is not settled
+    and who still have an open row. Read-only."""
+    from apagent.filing import list_existing
+    from apagent.io.files import FileBusyError, LocalFileStore, OutsideRootError
+    from apagent.io.tracker import TrackerError, read_tracker
+    from apagent.rules import load_companies
+
+    lines: list[str] = []
+    try:
+        cfg = load_config(config_path)
+        companies = load_companies()
+        agent_store = LocalFileStore(cfg.agent_state_dir)
+        ap_store = LocalFileStore(cfg.sandbox_root, make_folders=False)
+        tracker = read_tracker(cfg.tracker_path, companies)
+        existing = list_existing(ap_store, companies)
+        folders = list_vendor_folders(ap_store, companies)
+        approvals, problems = load_approvals(agent_store)
+    except (OutsideRootError, FileBusyError, OSError, TrackerError) as exc:
+        lines.append(f"Something could not be read or written just now ({type(exc).__name__}: "
+                     f"{exc}). Try again; nothing else was changed.")
+        return Collected(None, (), lines, 1)
+    for problem in problems:
+        lines.append(f"Note: {problem}.")
+    directory = build_directory(tracker.rows, existing.files, folders, approvals)
+
+    lines.append(f"Tracker: {tracker.modified:%Y-%m-%d %H:%M}, {len(tracker.rows)} rows")
     for c in companies.company:
         mine = [m for m in directory.matches if m.company == c.code]
         counts = {
             h: sum(1 for m in mine if m.how == h) for h in ("exact", "history", "confirm", "none")
         }
         approved = sum(1 for m in mine if m.how == "confirm" and m.approved)
-        print(f"{c.code}: {len(mine)} vendors: exact {counts['exact']}, history "
-              f"{counts['history']}, confirm {counts['confirm']} (approved {approved}), "
-              f"none {counts['none']}")
-    if args.list:
+        lines.append(f"{c.code}: {len(mine)} vendors: exact {counts['exact']}, history "
+                     f"{counts['history']}, confirm {counts['confirm']} (approved {approved}), "
+                     f"none {counts['none']}")
+    if show_list:
         for m in directory.matches:
             if m.how == "none" or (m.how == "confirm" and not m.approved):
                 proposed = f"proposed '{m.folder}'" if m.folder else "no folder proposed"
-                print(f"  {match_key(m)}  {m.how}  {m.vendor_name}: {proposed}. {m.detail}")
-    return code
+                lines.append(f"  {match_key(m)}  {m.how}  {m.vendor_name}: {proposed}. "
+                             f"{m.detail}")
+    return Collected(directory, folder_items(directory, tracker.rows), lines, 0)

@@ -14,6 +14,7 @@ import argparse
 from pathlib import Path
 
 from apagent.config import DEFAULT_CONFIG
+from apagent.report import Collected
 
 
 def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParser:
@@ -69,7 +70,11 @@ def report_lines(plan, report, *, show_list: bool) -> list[str]:
     return lines
 
 
-def run(args: argparse.Namespace) -> int:
+def collect(config_path: Path, write: bool, show_list: bool = False) -> Collected:
+    """The stamp step without printing: (report, items, lines, code).
+
+    ``report`` is ``(plan, StampReport)``, or None when the step could not start. ``items`` are
+    the PDFs a person has to look at. ``write=False`` is the trial run (nothing is changed)."""
     from apagent.config import load_config
     from apagent.filing import list_existing
     from apagent.io.files import FileBusyError, LocalFileStore, OutsideRootError
@@ -80,8 +85,7 @@ def run(args: argparse.Namespace) -> int:
     from apagent.stamp import plan_stamps, seen_file, stamp_files, wanted_paths
     from apagent.stamp_rules import load_stamp_rules
 
-    write = bool(getattr(args, "write", False))
-    config_path = Path(getattr(args, "config", None) or DEFAULT_CONFIG)
+    lines: list[str] = []
     cfg = load_config(config_path)
     companies, naming, rules = load_companies(), load_naming(), load_stamp_rules()
     agent_store = LocalFileStore(cfg.agent_state_dir)
@@ -91,19 +95,20 @@ def run(args: argparse.Namespace) -> int:
         existing = list_existing(ap_store, companies)
         ledger = Ledger(agent_store) if write else None
     except (OutsideRootError, FileBusyError) as exc:
-        print(f"The tracker or a folder could not be read just now ({type(exc).__name__}: "
-              f"{exc}); nothing was stamped. Try again.")
-        return 1
+        lines.append(f"The tracker or a folder could not be read just now ({type(exc).__name__}: "
+                     f"{exc}); nothing was stamped. Try again.")
+        return Collected(None, (), lines, 1)
     except (LedgerUnavailableError, LedgerCorruptError) as exc:
-        print(f"The ledger could not be used ({exc}); nothing was stamped. A person needs "
-              "to look at the ledger in the _agent folder.")
-        return 1
+        lines.append(f"The ledger could not be used ({exc}); nothing was stamped. A person needs "
+                     "to look at the ledger in the _agent folder.")
+        return Collected(None, (), lines, 1)
 
     for folder in existing.missing:
-        print(f"This folder is not there (or is not a folder): {folder}")
+        lines.append(f"This folder is not there (or is not a folder): {folder}")
     if existing.missing and write:
-        print("REAL RUN REFUSED: a PDF could be missed. Fix the above, or leave out --write.")
-        return 1
+        lines.append("REAL RUN REFUSED: a PDF could be missed. Fix the above, or leave out "
+                     "--write.")
+        return Collected(None, (), lines, 1)
 
     seen = {}
     for path in wanted_paths(rows, existing.files, companies, naming):
@@ -120,11 +125,22 @@ def run(args: argparse.Namespace) -> int:
                          rules, write=write) if write else stamp_files(
         plan, cfg.sandbox_root, agent_store, _NoLedger(), rules, write=False
     )
-    print("REAL RUN: the PDFs below are stamped." if write else
-          "TRIAL RUN: nothing is changed. Add --write to stamp.")
-    for line in report_lines(plan, report, show_list=bool(getattr(args, "list", False))):
+    lines.append("REAL RUN: the PDFs below are stamped." if write else
+                 "TRIAL RUN: nothing is changed. Add --write to stamp.")
+    lines.extend(report_lines(plan, report, show_list=show_list))
+    items = (*plan.items, *report.items)
+    return Collected((plan, report), items, lines, 1 if report.stopped else 0)
+
+
+def run(args: argparse.Namespace) -> int:
+    collected = collect(
+        Path(getattr(args, "config", None) or DEFAULT_CONFIG),
+        bool(getattr(args, "write", False)),
+        bool(getattr(args, "list", False)),
+    )
+    for line in collected.lines:
         print(line)
-    return 1 if report.stopped else 0
+    return collected.code
 
 
 class _NoLedger:
