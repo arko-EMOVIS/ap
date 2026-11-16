@@ -26,6 +26,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
+from apagent.aliases import AliasConflict, AliasPair
 from apagent.answers import Confidence, ReadAnswer
 from apagent.aws_map import Split, normalize_account, single_account, split_invoice
 from apagent.exports import PoSummary
@@ -107,6 +108,9 @@ class ChecksReport(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     items: tuple[CheckedInvoice, ...]  # earliest email first
+    learned: tuple[AliasPair, ...] = ()  # vendor short names new in this run
+    alias_conflicts: tuple[AliasConflict, ...] = ()
+    alias_problems: tuple[str, ...] = ()  # unreadable lines of the memory file
 
 
 @dataclass(frozen=True)
