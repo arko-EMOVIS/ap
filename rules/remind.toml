@@ -35,6 +35,7 @@ pr_not_po = "PR not yet a PO"
 new_po = "New PO needed"
 missing_gr = "GR"
 gr_partial = "GR Partial"
+credit_memo = "Credit memo"
 
 [currency]
 # Shown before the amount; any other currency shows its code after it.
@@ -49,6 +50,9 @@ gr_missing_unchecked = "Post the goods receipt for this invoice in SAP on {pos}.
 gr_partial = "The goods receipt covers {covered} of {amount} on {pos}: post the rest, or tell AP why the invoice differs."
 gr_partial_unknown = "The goods receipt may not cover this invoice ({amount} on {pos}): post the rest, or tell AP why the invoice differs."
 gr_partial_unchecked = "The tracker says the goods receipt is partial on {pos}: post the rest, or tell AP why the invoice differs. The amounts were not checked against SAP."
+pr_unchecked = "Requisition {prs}: not checked against SAP today."
+new_po_gr = " (the tracker says GR {gr})"
+credit_memo = "Credit memo: check whether a cancellation goods receipt is needed on {pos}."
 owner_check = " Who should act is not clear: {reason}."
 one_po = "PO {po}"
 several_pos = "POs {pos}"
@@ -65,3 +69,6 @@ several_receivers = "the POs have different receivers ({names})"
 [for_you]
 unread_po = "The PR/PO cell of this pending invoice could not be read, so it is not on the chase list: {unread}. Check the cell."
 missing_headers = "The AP Reminder Emails paste layout has columns the tracker does not have, so they stay empty on the Chase List: {names}."
+unread_gr = "The GR cell of this pending invoice holds something the program does not know ({gr}), so it is not on the chase list. Check the cell."
+unread_follow_up = "The Follow-Up Date of this pending invoice could not be read, so it is not on the chase list. Check the cell."
+no_follow_up_column = "Due dates could not be checked: the tracker has no Follow-Up Date column. Every pending invoice is listed."

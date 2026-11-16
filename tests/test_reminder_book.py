@@ -139,4 +139,44 @@ def test_a_readable_workbook_gives_its_header_and_no_item(tmp_path):
     make_book(book.with_suffix(".xlsx"), odd)
     book.with_suffix(".xlsx").rename(book)
     headers, items = reminder_headers(cfg, RULES)
-    assert headers == tuple(odd) and items == []
+    assert headers == tuple(odd)
+    assert [i.kind for i in items] == ["reminder_book_layout_differs"]
+    assert "follows the workbook" in items[0].text
+
+
+def test_the_usual_layout_gives_no_item(tmp_path):
+    cfg = config(tmp_path)
+    book = reminder_book_path(cfg, RULES.workbook)
+    book.parent.mkdir(parents=True)
+    make_book(book.with_suffix(".xlsx"))
+    book.with_suffix(".xlsx").rename(book)
+    headers, items = reminder_headers(cfg, RULES)
+    assert headers == tuple(PASTE) and items == []
+
+
+def test_a_first_column_that_is_not_skip_is_refused(tmp_path):
+    path = make_book(tmp_path / "r.xlsx", PASTE)
+    wb = openpyxl.load_workbook(path)
+    wb["Reminders"].cell(row=8, column=1, value="Vendor Name")
+    wb.save(path)
+    with pytest.raises(ReminderBookError, match="Skip"):
+        read_paste_headers(path, RULES.workbook)
+
+
+def test_a_skip_header_is_matched_ignoring_case_and_spaces(tmp_path):
+    path = make_book(tmp_path / "r.xlsx", PASTE)
+    wb = openpyxl.load_workbook(path)
+    wb["Reminders"].cell(row=8, column=1, value="  SKIP ")
+    wb.save(path)
+    assert read_paste_headers(path, RULES.workbook) == tuple(PASTE)
+
+
+def test_any_error_while_reading_is_a_reminder_book_error(tmp_path, monkeypatch):
+    path = make_book(tmp_path / "r.xlsx")
+
+    def boom(*a, **k):
+        raise RuntimeError("odd")
+
+    monkeypatch.setattr(openpyxl, "load_workbook", boom)
+    with pytest.raises(ReminderBookError):
+        read_paste_headers(path, RULES.workbook)
