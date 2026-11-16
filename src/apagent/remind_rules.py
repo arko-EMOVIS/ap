@@ -40,6 +40,7 @@ class Missing(_M):
     new_po: str
     missing_gr: str
     gr_partial: str
+    credit_memo: str
 
 
 class Currency(_M):
@@ -56,6 +57,9 @@ class Texts(_M):
     gr_partial_unknown: str
     gr_partial_unchecked: str
     owner_check: str
+    pr_unchecked: str
+    new_po_gr: str
+    credit_memo: str
     one_po: str
     several_pos: str
     one_pr: str
@@ -73,6 +77,9 @@ class Reasons(_M):
 class ForYouTexts(_M):
     unread_po: str
     missing_headers: str
+    unread_gr: str
+    unread_follow_up: str
+    no_follow_up_column: str
 
 
 class RemindRules(_M):

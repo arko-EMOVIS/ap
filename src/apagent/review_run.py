@@ -117,9 +117,18 @@ def reminder_headers(
     except OutsideSandboxError:
         return fallback("its path in rules/remind.toml is outside the sandbox")
     try:
-        return read_paste_headers(path, rules.workbook), []
+        headers = read_paste_headers(path, rules.workbook)
     except ReminderBookError as exc:
         return fallback(str(exc))
+    norm = [" ".join(h.split()).casefold() for h in headers]
+    usual = [" ".join(h.split()).casefold() for h in rules.workbook.fallback_headers]
+    if norm == usual:
+        return headers, []
+    return headers, [ForYouItem(
+        source="exports", kind="reminder_book_layout_differs", company=None,
+        subject="AP Reminder Emails",
+        text="The reminder workbook's paste columns differ from the usual ones; the chase list "
+             "follows the workbook.")]
 
 
 def run_review(

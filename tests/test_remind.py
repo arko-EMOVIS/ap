@@ -299,7 +299,7 @@ def test_a_header_the_tracker_lacks_stays_empty_and_is_reported_once():
     result = chase(rows, paste_headers=["Vendor Name", "Ship To"],
                    tracker_headers=["Vendor Name", "Invoice #"])
     assert [r.paste for r in result.rows] == [("Oldvendor", None)] * 2
-    (item,) = result.items
+    (item,) = [i for i in result.items if i.kind == "chase_columns_missing"]
     assert item.kind == "chase_columns_missing" and "Ship To" in item.text
     assert "Vendor Name" not in item.text
 
@@ -324,3 +324,64 @@ def test_chase_list_is_built_only_from_what_it_is_given_and_changes_no_row():
     before = row.model_dump()
     chase([row])
     assert row.model_dump() == before
+
+
+# --- review fixes ------------------------------------------------------------------------------
+
+
+def test_a_credit_memo_is_never_a_goods_receipt_chase():
+    rows = [trow(3, amount="-500.00", gr="No", requestor="Dana Lee"),
+            trow(4, amount="-500.00", gr="Partial")]
+    result = chase(rows, [po(delivered="0.00")])
+    assert [(r.kind, r.owner, r.owner_is, r.missing) for r in result.rows] == [
+        ("credit_memo", "Check", "Check", "Credit memo")] * 2
+    assert result.rows[0].what_to_do == (
+        f"Credit memo: check whether a cancellation goods receipt is needed on PO {PO1}.")
+    assert "$" not in result.rows[0].what_to_do
+
+
+def test_a_pr_row_with_stale_exports_is_check_and_not_checked():
+    stale = date(2026, 11, 10)
+    r = only(chase([trow(3, pr_po="PR 2000000001", requestor="Dana Lee")], [po()],
+                   conversions=[conv("2000000001", PO1)], saved=stale))
+    assert (r.kind, r.owner) == ("pr_not_po", "Check")
+    assert r.what_to_do == "Requisition PR 2000000001: not checked against SAP today."
+
+
+def test_a_pr_row_with_no_conversions_given_is_check_and_not_checked():
+    ex = exports([po()])
+    run = run_match([trow(3, pr_po="PR 2000000001")], ex, COMPANIES, MATCHING, TODAY)
+    result = chase_list([trow(3, pr_po="PR 2000000001")], run, summarize_pos(ex.po_lines),
+                        None, TODAY, RULES, matching=MATCHING)
+    assert only(result).owner == "Check" and "not checked" in only(result).what_to_do
+
+
+def test_an_unreadable_follow_up_date_is_not_due_and_is_reported():
+    row = trow(3, pr_po="No", problems=("Follow-Up Date: not a date",))
+    result = chase([row])
+    assert result.rows == () and result.not_due == 1
+    (item,) = result.items
+    assert item.kind == "chase_followup_unreadable" and item.tracker_row == 3
+
+
+def test_a_tracker_without_a_follow_up_column_lists_rows_and_says_so_once():
+    rows = [trow(3, pr_po="No"), trow(4, pr_po="No")]
+    result = chase(rows, tracker_headers=["Vendor Name", "PR/PO"])
+    assert len(result.rows) == 2
+    found = [i for i in result.items if i.kind == "chase_no_follow_up_column"]
+    assert len(found) == 1 and "no Follow-Up Date column" in found[0].text
+
+
+def test_new_po_with_gr_yes_or_na_is_still_chased_and_names_the_trackers_gr():
+    lines = [po(delivered="1000.00", net_value="10.00", to_invoice="10.00")]
+    r = only(chase([trow(3, gr="Yes", amount="100.00", requestor="Dana Lee")], lines))
+    assert r.kind == "new_po" and r.what_to_do.endswith("(the tracker says GR Yes)")
+    r = only(chase([trow(3, gr="N/A", amount="100.00", requestor="Dana Lee")], lines))
+    assert r.what_to_do.endswith("(the tracker says GR N/A)")
+
+
+def test_an_unknown_gr_value_is_not_chased_and_is_reported():
+    result = chase([trow(3, gr="Maybe")], [po(delivered="0.00")])
+    assert result.rows == ()
+    (item,) = result.items
+    assert item.kind == "chase_unread_gr" and item.tracker_row == 3 and "Maybe" in item.text

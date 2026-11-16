@@ -99,13 +99,15 @@ def read_paste_headers(path: Path, rules: WorkbookRules) -> tuple[str, ...]:
             wb.close()
     except ReminderBookError:
         raise
-    except (zipfile.BadZipFile, KeyError, ElementTree.ParseError, OSError) as exc:
+    except Exception as exc:  # any failure to open or read becomes a message
         raise ReminderBookError(f"{type(exc).__name__}: {str(exc)[:100]}") from exc
     heads = []
     for i, name in enumerate(names):
         cell = cells[i] if i < len(cells) else None
         text = " ".join(str(cell).split()) if cell is not None and str(cell).strip() else name
         heads.append(text)
+    if " ".join(heads[0].split()).casefold() != "skip":
+        raise ReminderBookError("the table's first column is not 'Skip'")
     want = " ".join(rules.paste_until.split()).casefold()
     for i, h in enumerate(heads):
         if i > 0 and " ".join(h.split()).casefold() == want:

@@ -28,11 +28,15 @@ from apagent.review_items import ForYouItem
 from apagent.rules import MatchingRules
 
 Cell = str | Decimal | date | int | None
-Kind = Literal["missing_po", "pr_not_po", "new_po", "missing_gr", "gr_partial"]
+Kind = Literal["missing_po", "pr_not_po", "new_po", "missing_gr", "gr_partial", "credit_memo"]
 OwnerKind = Literal["requestor", "receiver", "check"]
 
+KNOWN_GR = ("", "yes", "no", "partial", "n/a")
+FOLLOW_UP = "Follow-Up Date"
+
 # The order of the chase list: what blocks the invoice most comes first.
-KIND_ORDER: tuple[Kind, ...] = ("missing_po", "pr_not_po", "new_po", "missing_gr", "gr_partial")
+KIND_ORDER: tuple[Kind, ...] = (
+    "missing_po", "pr_not_po", "new_po", "missing_gr", "gr_partial", "credit_memo")
 
 
 class _M(BaseModel):
@@ -86,7 +90,8 @@ def _prs_text(prs: Sequence[str], rules: RemindRules) -> str:
 
 
 def _row_pos(
-    row: TrackerRow, parsed_refs: Sequence[tuple[str, str]], conversions: Sequence[PrConversion]
+    row: TrackerRow, parsed_refs: Sequence[tuple[str, str]], conversions: Sequence[PrConversion],
+    known: bool = True,
 ) -> tuple[list[str], list[str]]:
     """(the row's POs, in order: the cell's own and those its requisitions became; the
     requisitions that are not fully a PO yet)."""
@@ -96,6 +101,9 @@ def _row_pos(
         if kind == "po":
             if number not in pos:
                 pos.append(number)
+            continue
+        if not known:  # the requisition exports were not read today: nothing can be said
+            unconverted.append(number)
             continue
         same = [c for c in conversions if c.pr == number and c.company == row.company]
         got = [c.po for c in same if c.po is not None]
@@ -190,7 +198,7 @@ def chase_list(
     rows: Sequence[TrackerRow],
     match: MatchRun | None,
     pos: Mapping[str, PoSummary] | None,
-    conversions: Sequence[PrConversion],
+    conversions: Sequence[PrConversion] | None,
     today: date,
     rules: RemindRules,
     *,
@@ -214,6 +222,7 @@ def chase_list(
     fresh = bool(match and match.fresh)
     by_row: dict[int, Compared] = {c.row.row: c for c in match.compared} if match else {}
     wanted_status = rules.rules.status.strip().casefold()
+    conv_known = fresh and conversions is not None
     items: list[ForYouItem] = []
     chosen: list[tuple[Kind, TrackerRow, OwnerKind, str, str]] = []
     not_due = settled = 0
@@ -237,12 +246,21 @@ def chase_list(
             kind = "missing_po"
         else:
             pos_list, unconverted = _row_pos(
-                row, [(r.kind, r.number) for r in parsed.refs], conversions)
+                row, [(r.kind, r.number) for r in parsed.refs], conversions or (), conv_known)
             gr = (row.gr or "").strip().casefold()
+            if gr not in KNOWN_GR:
+                items.append(ForYouItem(
+                    source="match", kind="chase_unread_gr", company=row.company,
+                    subject=_subject(row), tracker_row=row.row,
+                    text=rules.for_you.unread_gr.format(gr=(row.gr or "").strip())))
+                continue
+            owed = row.amount is not None and row.amount < 0 and gr in ("", "no", "partial")
             if unconverted:
                 kind = "pr_not_po"
             elif fresh and compared is not None and compared.result.new_po_needed:
                 kind = "new_po"
+            elif owed:
+                kind = "credit_memo"
             elif gr == "partial":
                 kind = "gr_partial"
             elif gr in ("", "no"):
@@ -258,13 +276,21 @@ def chase_list(
         if kind == "missing_po":
             text = t.missing_po
         elif kind == "pr_not_po":
-            text = t.pr_not_po.format(prs=_prs_text(unconverted, rules))
+            text = (t.pr_not_po.format(prs=_prs_text(unconverted, rules)) if conv_known
+                    else t.pr_unchecked.format(prs=_prs_text(unconverted, rules)))
         elif kind == "new_po":
             assert compared is not None
             text = _new_po_text(row, pos_list, compared, rules)
+            gr_now = (row.gr or "").strip()
+            if gr_now.casefold() in ("yes", "n/a"):
+                text += t.new_po_gr.format(gr=gr_now)
+        elif kind == "credit_memo":
+            text = t.credit_memo.format(pos=_pos_text(pos_list, rules))
         else:
             text = _gr_text(kind, row, pos_list, compared, fresh, rules)
-        if kind in ("missing_po", "pr_not_po", "new_po"):
+        if kind == "credit_memo" or (kind == "pr_not_po" and not conv_known):
+            owner, owner_is, reason = "", "check", ""  # the text already says why
+        elif kind in ("missing_po", "pr_not_po", "new_po"):
             requestor = (row.requestor or "").strip()
             owner, owner_is, reason = (
                 (requestor, "requestor", "") if requestor
@@ -274,9 +300,17 @@ def chase_list(
             owner, owner_is = (receiver, "receiver") if receiver else ("", "check")
         if owner_is == "check":
             owner = rules.owner_is.check
-            text += rules.texts.owner_check.format(reason=reason)
+            if reason:
+                text += rules.texts.owner_check.format(reason=reason)
         # Due?
         last = row.follow_up_date
+        if any(p.startswith("Follow-Up Date") for p in row.problems):
+            items.append(ForYouItem(
+                source="match", kind="chase_followup_unreadable", company=row.company,
+                subject=_subject(row), tracker_row=row.row,
+                text=rules.for_you.unread_follow_up))
+            not_due += 1  # cautious: a date that cannot be read is taken as "chased recently"
+            continue
         if last is not None and (today - last).days < rules.rules.days_between:
             not_due += 1
             continue
@@ -293,6 +327,10 @@ def chase_list(
             days_waiting=days, over_30=days is not None and days >= rules.rules.over_days,
             paste=_paste(row, headers),
         ))
+    if chosen and _missing_headers(rows, [FOLLOW_UP], tracker_headers):
+        items.append(ForYouItem(
+            source="match", kind="chase_no_follow_up_column", company=None,
+            subject="Chase List", text=rules.for_you.no_follow_up_column))
     lacking = _missing_headers(rows, headers, tracker_headers)
     if lacking:
         items.append(ForYouItem(
