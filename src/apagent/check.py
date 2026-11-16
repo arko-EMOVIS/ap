@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -28,6 +28,7 @@ from pydantic import BaseModel, ConfigDict
 
 from apagent.answers import Confidence, ReadAnswer
 from apagent.aws_map import Split, normalize_account, single_account, split_invoice
+from apagent.exports import PoSummary
 from apagent.invoice_number import compare
 from apagent.io.tracker import AwsMapRead, TrackerRow
 from apagent.money import Money, require_decimal
@@ -439,6 +440,83 @@ def check_company(
             )
         )
     return company, tuple(flags)
+
+
+_PO_NUMBER = re.compile(r"(?<!\d)45\d{8}(?!\d)")
+
+
+def po_numbers_in(printed: Sequence[str]) -> list[str]:
+    """Every SAP PO number (ten digits, starting 45) in the printed texts, once, in order."""
+    found: list[str] = []
+    for text in printed:
+        for m in _PO_NUMBER.findall(text):
+            if m not in found:
+                found.append(m)
+    return found
+
+
+def check_po_company(
+    company: str | None,
+    company_flags: tuple[Flag, ...],
+    printed_pos: Sequence[str],
+    supplier_id: str | None,
+    pos: Mapping[str, PoSummary] | None,
+    ours: Collection[str] | None = None,
+) -> tuple[str | None, tuple[Flag, ...]]:
+    """The PO's company decides the company (Decisions 26).
+
+    Takes the result of ``check_company`` and returns the final company and company flags.
+    A PO that is not in SAP's PO list changes nothing; neither does a bill-to that names
+    another company of the group. ``ours`` limits which companies a PO may decide."""
+    if not pos or any(f.code == "bill_to_other_group" for f in company_flags):
+        return company, company_flags
+    extra: list[Flag] = []
+    decided: list[tuple[str, str]] = []  # (po, company)
+    for po in po_numbers_in(printed_pos):
+        summary = pos.get(po)
+        if summary is None or (ours is not None and summary.company not in ours):
+            continue
+        if (supplier_id and summary.supplier_id
+                and _supplier_key(summary.supplier_id) != _supplier_key(supplier_id)):
+            extra.append(
+                _flag(
+                    "po_other_supplier",
+                    f"PO {po} on the invoice belongs to another supplier in SAP, so it does "
+                    "not decide the company.",
+                )
+            )
+            continue
+        decided.append((po, summary.company))
+    if not decided:
+        return company, company_flags + tuple(extra)
+
+    kept = tuple(f for f in company_flags if not f.code.startswith("company_"))
+    found = sorted({c for _, c in decided})
+    if len(found) > 1:
+        return None, kept + tuple(extra) + (
+            _stop(
+                "po_companies_differ",
+                f"The POs on the invoice are in different companies ({', '.join(found)}); "
+                "a person decides.",
+            ),
+        )
+    chosen = found[0]
+    notes = [
+        _note(
+            "company_from_po",
+            f"The company {chosen} comes from PO {', '.join(po for po, _ in decided)} in "
+            "SAP's PO list.",
+        )
+    ]
+    if company is not None and company != chosen:
+        notes.append(
+            _note(
+                "company_po_overrides",
+                f"The billed name or the vendor's earlier invoices point to {company}; the PO "
+                f"is in {chosen}, and the PO decides.",
+            )
+        )
+    return chosen, kept + tuple(extra) + tuple(notes)
 
 
 # --- 3. sign and totals ------------------------------------------------------------------------

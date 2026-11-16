@@ -29,6 +29,7 @@ from apagent.check import (
     check_dates,
     check_document_duplicates,
     check_pdf_text,
+    check_po_company,
     check_posted,
     check_remit_to,
     check_sender,
@@ -38,6 +39,7 @@ from apagent.check import (
     check_vendor,
     lowest_read_confidence,
 )
+from apagent.exports import PoSummary
 from apagent.io.tracker import AwsMapRead, TrackerRow
 from apagent.keep import EmailRecord
 from apagent.read import ReadItem, ReadReport, _sent_date, normalise
@@ -92,6 +94,8 @@ def _check_one(
     aws_map: AwsMapRead | None,
     sent: date | None,
     as_of_email: bool,
+    pos: Mapping[str, PoSummary] | None = None,
+    ours: frozenset[str] = frozenset(),
 ) -> tuple[CheckedInvoice, Prior]:
     flags: list[Flag] = []
     if as_of_email and sent is None:
@@ -125,6 +129,10 @@ def _check_one(
         {r.company for r in rows if r.company},
         rules.bill_to,
         rules.vendor.legal_words,
+    )
+    company, found = check_po_company(
+        company, found, [p.value for p in answer.po_numbers if p.value is not None],
+        supplier_id, pos, ours,
     )
     flags += found
 
@@ -269,6 +277,7 @@ def run_checks(
     aws_map: AwsMapRead | None,
     vendor_items: VendorItems | None,
     as_of_email: bool = True,
+    pos: Mapping[str, PoSummary] | None = None,
 ) -> ChecksReport:
     """Check every answered document. Only ReadItems with outcome "answered" count."""
     ours = {c.code for c in companies.company}
@@ -298,6 +307,7 @@ def run_checks(
         checked, prior = _check_one(
             item, item.answer, carriers, records, page_texts.get(item.sha256),
             cache[key], priors, rules, aws_map, sent, as_of_email,
+            pos, frozenset(ours),
         )
         out.append(checked)
         priors.append(prior)
