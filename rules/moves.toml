@@ -1,0 +1,22 @@
+# Moves: which tracker rows move a PDF, and the names the batch files use (plan §6.3).
+
+# The tracker's Status that means "posted in SAP" and "paid".
+recorded_status = "Recorded"
+paid_status = "Paid"
+
+# A Paid By value that means nobody paid it through us: the row is left alone.
+paid_by_ignored = ["N/A"]
+
+# The log the batch file adds to, next to itself, in the company's AP folder.
+log_name = "_Moves log.txt"
+
+# A batch file is "<prefix><company code> <YYYY-MM-DD HHMM>.bat" and is never overwritten.
+batch_prefix = "Moves - "
+
+# When this environment variable is set, the batch file does not wait for a key
+# (used by the tests; a person never sets it).
+no_pause_variable = "AP_MOVES_NO_PAUSE"
+
+# A batch file refuses to run when it was made more than this many days ago (by the
+# PC's UTC clock): run "apagent moves --write" again and use the new file.
+max_age_days = 3
