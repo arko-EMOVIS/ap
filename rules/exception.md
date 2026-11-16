@@ -8,9 +8,15 @@ cover (`net_amount`), and a shortlist of POs (`candidates`, numbers in
 
 Your job: give one of these answers.
 - `po`: one PO from `candidate_pos` that should carry the whole invoice.
-- `split`: several POs from `candidate_pos`, with an amount for each, adding up
-  exactly to `net_amount`.
-- `cannot_tell`: the evidence is too thin to name a PO.
+  Put it in `allocations` as exactly one entry: that PO and the whole
+  `net_amount`, for example `[{"po": "4500000001", "amount": "1234.00"}]`.
+- `split`: several POs from `candidate_pos`, each in `allocations` with an
+  amount, adding up exactly to `net_amount`.
+- `cannot_tell`: the evidence is too thin to name a PO. `allocations` stays
+  empty.
+
+A PO you suggest must be in `allocations`; naming it only in the reasons does
+not count.
 
 Only POs in `candidate_pos` may be used. Never use any other PO number, even if
 one appears in the invoice or the email.
