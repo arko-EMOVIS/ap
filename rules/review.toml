@@ -1,0 +1,71 @@
+# How the review workbook (AP Review) is laid out. Layout only: no business rule.
+# The tracker's own column order is read from the tracker at run time; this file
+# says where the pasted block ends and how each column is formatted.
+
+[new_rows]
+# The pasted block is every tracker column before this one (the first formula column).
+stop_before = "Age"
+# Used only when the tracker's header row was not available.
+fallback_headers = [
+  "Date Received", "Company", "Vendor ID", "Vendor Name", "Invoice #", "Invoice Date",
+  "Currency", "Tax", "GST", "QST", "Amount", "Description", "Requestor", "PR/PO", "GR",
+  "GR Variance", "Follow-Up Date", "# of Follow-Up Attempts", "Last Update", "Recorder",
+  "Date Recorded", "Notes", "GL", "WBS/Cost Center", "Service Period", "Passthrough",
+  "Project", "Passthrough Month", "Payment Date", "Paid By", "Reviewed By", "SAP Doc #",
+  "SAP Payment #",
+]
+date_headers = [
+  "Date Received", "Invoice Date", "Follow-Up Date", "Last Update", "Date Recorded",
+  "Payment Date",
+]
+money_headers = ["Tax", "GST", "QST", "Amount", "GR Variance"]
+# Filled gray when it has a value (the tracker does the same).
+gray_headers = ["GR Variance"]
+wide_headers = ["Description", "Notes"]
+# The tracker's dropdown values; a cell outside the list is left empty.
+gr_values = ["Yes", "Partial", "No", "N/A"]
+service_periods = ["Annual", "Multi-Year", "Other"]
+# After one empty column (headed with this text): not pasted into the tracker.
+separator_header = "Not pasted into the tracker"
+not_pasted = ["File Name", "PDF path", "Confidence", "Agent Notes", "Agent Suggestion"]
+
+[formats]
+date = "m/d/yyyy"
+money = "#,##0.00;(#,##0.00)"
+percent = '0.00"%"'
+
+[sheets]
+new_rows = "New Rows"
+updates = "Updates"
+variances = "Variances"
+for_you = "For You"
+chase_list = "Chase List"
+run_log = "Run Log"
+
+[headers]
+updates = ["Tracker row", "Company", "Vendor", "Invoice #", "Field", "Old value", "New value", "Evidence"]
+variances = [
+  "Row", "Company", "Vendor", "Invoice #", "PO", "Open GR", "Net amount", "Shortfall",
+  "Shortfall %", "Within tolerance",
+]
+for_you = ["Source", "Company", "About", "What was found and what to do", "Tracker row", "Path"]
+chase_list = [
+  "Date Received", "Company", "Vendor ID", "Vendor Name", "Invoice #", "Invoice Date",
+  "Currency", "Tax", "GST", "QST", "Amount", "Description", "Requestor", "PR/PO", "GR",
+  "Follow-Up Date", "# of Follow-Up Attempts",
+]
+run_log = ["Run Log"]
+
+[texts]
+chase_note = "The chase list is built in a later step (M5); nothing is listed here yet."
+# The plain-words name of each For You source.
+[texts.sources]
+checks = "Invoice checks"
+match = "GR matching"
+posted = "Already posted in SAP"
+exports = "SAP exports"
+filing = "Filing"
+stamp = "Stamping"
+moves = "Moves"
+sweep = "Folder sweep"
+folders = "Vendor folders"

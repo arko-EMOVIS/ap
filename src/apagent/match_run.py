@@ -50,6 +50,9 @@ class MatchRun(BaseModel):
     fresh: bool
     compared: tuple[Compared, ...]
     not_matched: tuple[int, ...]  # open tracker rows with no company or amount
+    # The results for the extra invoices given to run_match (new invoices that are
+    # not in the tracker yet), in the order they were given.
+    extra: tuple[MatchResult, ...] = ()
 
 
 _GR_NAMES = {"yes": "Yes", "no": "No", "partial": "Partial", "n/a": "N/A"}
@@ -94,7 +97,11 @@ def run_match(
     rules: MatchingRules,
     today: date,
     exception_rules: str = "",
+    extra_invoices: Sequence[Invoice] = (),
 ) -> MatchRun:
+    """Match the open rows; ``extra_invoices`` (new, not in the tracker yet) take part in the
+    same sharing of each PO's open GR, so older open invoices are served first. Their keys must
+    differ from ``row<n>``. Their results come back in ``MatchRun.extra``."""
     open_rows = [r for r in rows if (r.status or "").strip().casefold() in OPEN_STATUSES]
     invoices = {}
     not_matched = []
@@ -106,8 +113,9 @@ def run_match(
             invoices[invoice.key] = (row, invoice)
     fresh = exports.is_fresh(today)
     pos = summarize_pos(exports.po_lines) if fresh else {}
+    extras = list(extra_invoices)
     results = match_invoices(
-        [inv for _, inv in invoices.values()], pos, exports.conversions, companies, rules,
+        [inv for _, inv in invoices.values()] + extras, pos, exports.conversions, companies, rules,
         exports_fresh=fresh, gr_lines=exports.gr_lines if fresh else (),
         recorded_credits=_recorded_credits(rows, companies) if fresh else (),
     )
@@ -132,4 +140,5 @@ def run_match(
             Compared(row=row, team_gr=team, result=result, verdict=_verdict(team, result),
                      has_question=question is not None)
         )
-    return MatchRun(fresh=fresh, compared=tuple(compared), not_matched=tuple(not_matched))
+    return MatchRun(fresh=fresh, compared=tuple(compared), not_matched=tuple(not_matched),
+                    extra=tuple(results[inv.key] for inv in extras))
