@@ -58,7 +58,6 @@ MAX_SHOWN = 3  # existing files named in one detail text
 FolderKey = Literal["not_recorded", "awaiting_payment", "vendor_files"]
 Decision = Literal[
     "not_new",
-    "stopped",
     "not_named",
     "same_name_elsewhere",
     "probably_there",
@@ -74,7 +73,6 @@ Outcome = Literal[
     "busy",
     "blocked",
     "not_new",
-    "stopped",
     "not_named",
     "same_name_elsewhere",
     "probably_there",
@@ -130,7 +128,8 @@ class Planned(BaseModel):
     detail: str  # plain words for an AP clerk
     # Existing files that led to the decision (paths relative to the AP store's root).
     found: tuple[str, ...] = ()
-    # What a "hold" invoice is stopped for (the texts of its "stop" flags).
+    # The texts of the invoice's "stop" flags: why a "hold" is held, and what a person
+    # has to look at on a new invoice (it is filed all the same: Arko, Decisions 28).
     stop_texts: tuple[str, ...] = ()
 
     @property
@@ -351,16 +350,8 @@ def _plan_one(
             **base, name=None, target=None, decision="not_new", detail=detail, stop_texts=stop_texts
         )
 
-    stops = tuple(f.text for f in item.flags if f.severity == "stop")
-    if stops:
-        return Planned(
-            **base,
-            name=None,
-            target=None,
-            decision="stopped",
-            detail="a check stopped it: " + " | ".join(stops),
-            stop_texts=stops,
-        )
+    # A stopped invoice is filed like any other, so the PDF is there for the review.
+    base["stop_texts"] = tuple(f.text for f in item.flags if f.severity == "stop")
 
     def not_named(why: str, name: str | None = None) -> Planned:
         return Planned(
@@ -707,7 +698,6 @@ _MEANING: tuple[tuple[str, str], ...] = (
     ("name_taken", "a different file of that name is already in Not Recorded; left alone"),
     ("same_name_elsewhere", "a file of that name is already saved in another folder; not copied"),
     ("probably_there", "a file for the same invoice number is already saved; not copied"),
-    ("stopped", "a check stopped it (see the list below); not copied"),
     ("not_named", "no safe file name could be built; not copied"),
     ("clash_in_run", "another invoice of this run has the same file name; not copied"),
     ("blocked", "could not be copied; a person needs to look"),
@@ -742,6 +732,15 @@ def report_lines(report: FilingReport, show_list: bool) -> list[str]:
         if (n := len(not_new(status))) :
             lines.append(f"  {n:>4}  {meaning}")
 
+    to_review = [
+        r for r in results if r.planned.checked_status == "new" and r.planned.stop_texts
+    ]
+    if to_review:
+        lines.append(
+            f"  {len(to_review):>4}  of the new invoices above were stopped by a check: "
+            "to review (see the list below)"
+        )
+
     def section(title: str, rows: list[str]) -> None:
         if rows:
             lines.append("")
@@ -765,12 +764,11 @@ def report_lines(report: FilingReport, show_list: bool) -> list[str]:
         [f"{r.name} -> {_shown(r.found)}" for r in of("probably_there")],
     )
     section(
-        "Not copied because a check stopped it (a person decides):",
+        "Stopped by a check, to review (what was done with the PDF is in the lists above):",
         [
-            f"{r.planned.short_id}  {r.planned.vendor_name or '(no vendor)'}  "
-            f"{r.planned.invoice_number or '(no number)'}: "
-            + (" | ".join(r.planned.stop_texts) or r.detail)
-            for r in of("stopped")
+            f"{r.name or r.planned.short_id}  [{r.outcome.replace('_', ' ')}]: "
+            + " | ".join(r.planned.stop_texts)
+            for r in to_review
         ],
     )
     section(

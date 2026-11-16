@@ -20,8 +20,8 @@ in `DATA_PROFILE.md`.
      (Decisions 20, 21). Nothing else is open in M2.
   1. M3 intake (November 15): all pieces (1 to 6) are built, reviewed,
      on `main` and run on the sandbox (see "M3: where it stands"
-     below). M3 is complete apart from Arko seeing the result; two
-     questions for him are under Open questions (3, 4).
+     below). M3 is complete apart from Arko seeing the result; one
+     question for him is under Open questions (4).
   2. M4 pieces that need no new input (review spreadsheet, vendor folder
      directory, moves, sweep); fill GL and Cost Center / WBS from the PO.
      Stamping can start too: Arko said OK to reading his two "apply
@@ -32,7 +32,7 @@ in `DATA_PROFILE.md`.
      plus what the requestor has to do (Decisions 18).
 - **How to work from here:** `CLAUDE.md`, "Keep usage down": one piece
   per session, one review pass per piece, builders on Sonnet.
-- **State of the repo:** everything is on `main` (PRs 1-40), 1,411
+- **State of the repo:** everything is on `main` (PRs 1-41), 1,411
   tests and ruff pass, nothing is in progress on any branch. The merged
   `m2-*` and `m3-*` branches on GitHub can be deleted by Arko.
 
@@ -84,7 +84,7 @@ after the §6.6 criteria are met.
 | M0 | Foundations | Done |
 | M1 | Contracts and the safe core | Done (synthetic data only; see below) |
 | M2 | Exports and matching | Built; run on the sandbox; seen by Arko |
-| M3 | Intake | Built and run on the sandbox: 350 emails kept, 348 triaged, 174 invoices read and checked, 7 PDFs filed (the team already holds the rest). Arko has not seen it yet |
+| M3 | Intake | Built and run on the sandbox: 350 emails kept, 348 triaged, 174 invoices read and checked, 8 PDFs filed (the team already holds the rest). Arko has not seen it yet |
 | M4 | Review spreadsheet, stamps, moves | Most pieces can start now; stamping needs Arko's OK to read his skills |
 | M5 | Reminders and the run loop | Chase list can start; the run loop comes last |
 | M6 | Backtest | Blocked on input 7 |
@@ -292,7 +292,7 @@ triage`, `apagent read`, `apagent checks`, `apagent file` (a trial run;
 | 5a Already posted | built (PR 34, command PR 36) | 1 open row is posted in SAP (row 79); 1,429 of 1,505 closed rows found, 62 probable, 14 not found |
 | 5b AWS map | built (PR 32) | 18 accounts: 11 with a PO, 2 with a requisition only, 5 with nothing |
 | 5c Checks | built (PR 38) | 174 checked: 84 new, 67 already in the tracker, 3 the same invoice in another PDF, 20 held for a person (below) |
-| 6 Name and file | built (PR 40) | 88 new invoices: 7 copied into *Not Recorded*, 74 already held by the team, 7 stopped by a check (below) |
+| 6 Name and file | built (PRs 40, 41) | 88 new invoices: 8 copied into *Not Recorded*, 80 already held by the team; 7 of the 88 are stopped by a check and listed for review (below) |
 
 **Piece 6, name and file: built (November 15, PR 40).** `filing.py`
 (a pure plan, then the copying), `apagent file` (trial run) and
@@ -301,7 +301,9 @@ triage`, `apagent read`, `apagent checks`, `apagent file` (a trial run;
 - **What it does.** For each invoice with status "new" it builds the
   house file name (`naming.py`) and copies the stored PDF
   (`_agent\documents`) into that company's *Not Recorded In SAP*
-  folder. Known, repeat and hold invoices give no file. It only ever
+  folder. Known, repeat and hold invoices give no file. An invoice a
+  check has stopped is filed like any other and listed for review
+  (Arko, Decisions 28). It only ever
   creates a new file: no overwrite, no delete, no move, no new folder.
   Each copy is in the ledger before and after and is compared with the
   stored PDF once written.
@@ -319,26 +321,30 @@ triage`, `apagent read`, `apagent checks`, `apagent file` (a trial run;
      "probably there".
 - **Result on the sandbox** (174 documents; 88 new now that the PO
   decides the company, 16 held):
-  - 7 copied: Staples 7011994114, Cologix 1792052, AceApplications
+  - 8 copied: Staples 7011994114, Cologix 1792052, AceApplications
     5793, Sofina SOF-IMO 26-007, CDW Direct AL7RF5T, Microsoft Canada
-    G198081757, A.S.N. CASI-12186. Checked after the run: 7 new files,
-    each equal to its stored PDF, no other file changed or gone; a
-    second run copied nothing.
+    G198081757, A.S.N. CASI-12186, and Checkr 2656203 (stopped by a
+    check; copied in a second run after Decisions 28). Checked after
+    each run: the new files equal their stored PDFs, no other file
+    changed or gone; a rerun copied nothing.
   - 35 left alone: the team's file of exactly that name is in the same
     *Not Recorded* folder.
   - 18 the same name elsewhere: in *Awaiting Payment*, in a vendor's
     folder, and 1 in another company (CDW Direct AL5BP1W: the program
     says 1279, the team filed it in 1391).
-  - 21 probably there under the team's spelling (AWS for Amazon Web
+  - 27 probably there under the team's spelling (AWS for Amazon Web
     Services, Inc.; Alliance Solutions Network for A.S.N. INC.; ASAP
     66957777 for 6695-7777). Some differ in more than spelling: Osnet
     INV-28840-3024191 (invoice date October 6 read, October 20 in the
     team's name), Batteries Plus P95666286 (802.76 read, 82.80 in the
     team's name), Present 227176 and 227870 ($ read, CAD$ in the
     team's name). To look at in the backtest.
-  - 7 stopped by a check and not copied (5 AWS invoices with accounts
-    that have no PO in the map; Checkr and SICK, where another
-    vendor's name is in the PDF).
+  - 7 of the 88 are stopped by a check and listed for review: 5 AWS
+    invoices with accounts that have no PO in the map and SICK
+    6020095384 (all six probably there already), and Checkr 2656203
+    (copied). Checkr is not in the folders or the tracker because it
+    was paid by Amex, kept as a receipt elsewhere and taken off the
+    spreadsheet (Arko).
 - **The PO's company decides** (Decisions 26, built here): a PO
   printed on the invoice (10 digits starting 45) that is in SAP's PO
   list sets the company. 4 invoices that were held for "company cannot
@@ -352,8 +358,8 @@ triage`, `apagent read`, `apagent checks`, `apagent file` (a trial run;
   `--write` refuses); with the PO list unreadable it would have filed
   by the bill-to's company (now refuses); a name once refused was tied
   to the PDF for good; "probably there" missed a number written
-  shorter and withheld on a number shared by two vendors; a "stop"
-  flag did not stop the copy; a number made only of invisible
+  shorter and withheld on a number shared by two vendors; a number
+  made only of invisible
   characters gave a name; the file store could create a folder; a
   cut-off copy was reported as somebody else's file.
 - **Known limits.**
@@ -365,7 +371,7 @@ triage`, `apagent read`, `apagent checks`, `apagent file` (a trial run;
     takes no lock until production).
   - The trial run writes nothing to the AP folders, but like `checks`
     it may write missing question files into `_agent`.
-  - The 7 copies stay in the sandbox *Not Recorded* folders. Their
+  - The 8 copies stay in the sandbox *Not Recorded* folders. Their
     tracker rows are older than the copies, so the sweep (M4) will see
     them as extra files there.
 
@@ -1078,7 +1084,7 @@ Answers from Arko to questions raised during the build, with the date.
 27. (Nov 15, 2026) **Name and file (piece 6): Claude's readings, not
     confirmed** (each is the cautious one: when in doubt, no copy).
     - An invoice a check has stopped (a "stop" flag) is not copied; it
-      is listed for a person. Asked: Open questions 3.
+      is listed for a person. **Changed by Arko: Decisions 28.**
     - A file that looks like the same invoice under another name (same
       number, date and amount; or same number, one of the two, and the
       same first word of the vendor; or a number that is the tail of
@@ -1092,16 +1098,22 @@ Answers from Arko to questions raised during the build, with the date.
       the company, with a flag (the PO could not be checked against
       the vendor).
 
-## Open questions for Arko
+28. (Nov 15, 2026, night) **Arko: stopped invoices are filed.** "Yes
+    stopped invoices should be filed, at the very least for review."
+    Built (PR 41): a new invoice with a "stop" flag is named and
+    copied like any other, and listed under "Stopped by a check, to
+    review" with the reason. Until the review folder of M4 exists
+    (Decisions 19) the copy goes into *Not Recorded*. Hold invoices
+    (no company, vendor, number, date or amount) still give no file:
+    no name can be built.
+    - **Checkr 2656203** (6,170.22): paid by Amex, so the team kept it
+      as a receipt elsewhere and removed it from the spreadsheet. That
+      is why neither the tracker nor the AP folders have it. The
+      program cannot know this from the email; it files it and a
+      person takes it out. (Claude's note: a "paid by card" mark could
+      be a later rule; not asked for.)
 
-3. **Should a stopped invoice still be filed?** Example: Checkr
-   2656203 (6,170.22, 1391). The checks found "Rippling" in the PDF,
-   so the vendor is in doubt. Today the program does not copy it into
-   *Not Recorded* and lists it for you. The other way: copy it anyway
-   under the name it read, so the PDF is in the folder while you look.
-   Claude would keep today's rule until the review folder of M4
-   exists (Decisions 19): a wrong name in *Not Recorded* has to be
-   fixed by hand.
+## Open questions for Arko
 4. **"Probably there".** Example: the email brings "Amazon Web
    Services, Inc." 2884258973 of November 1 for 26,758.45, and *Not
    Recorded* holds the team's "AWS Inv. 2884258973 11-1-2026
