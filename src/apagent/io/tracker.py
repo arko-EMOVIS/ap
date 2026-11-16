@@ -105,6 +105,9 @@ class TrackerRead(BaseModel):
     rows: tuple[TrackerRow, ...]
     missing_columns: tuple[str, ...]  # optional headers not present
     modified: datetime
+    # Every header of the header row, trimmed, left to right (a blank header is "").
+    # The review workbook takes the order of the tracker's columns from here.
+    headers: tuple[str, ...] = ()
 
 
 def _blank(value: Any) -> bool:
@@ -188,7 +191,9 @@ def _find_header(rows: list[tuple[Any, ...]]) -> tuple[int, dict[str, int]]:
     raise TrackerError("no header row found (looking for 'Vendor Name' and 'Invoice #')")
 
 
-def _read(path: Path, companies: CompanyRules, sheet: str) -> tuple[list[TrackerRow], list[str]]:
+def _read(
+    path: Path, companies: CompanyRules, sheet: str
+) -> tuple[list[TrackerRow], list[str], list[str]]:
     wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
     try:
         if sheet not in wb.sheetnames:
@@ -213,7 +218,10 @@ def _read(path: Path, companies: CompanyRules, sheet: str) -> tuple[list[Tracker
             continue
         rows.append(_convert(i + 1, values, companies))
     missing = [h for h, _ in _COLUMNS.values() if h not in cols]
-    return rows, missing
+    headers = ["" if c is None else str(c).strip() for c in all_rows[head]]
+    while headers and not headers[-1]:
+        headers.pop()
+    return rows, missing, headers
 
 
 def read_tracker(
@@ -231,11 +239,12 @@ def read_tracker(
             stat = path.stat()
             if stat.st_size == 0:
                 raise FileBusyError(f"empty file (not synced yet?): {path}")
-            rows, missing = _read(path, companies, sheet)
+            rows, missing, headers = _read(path, companies, sheet)
             return TrackerRead(
                 rows=tuple(rows),
                 missing_columns=tuple(missing),
                 modified=datetime.fromtimestamp(stat.st_mtime),
+                headers=tuple(headers),
             )
         except PermissionError:
             if attempt + 1 < attempts:
