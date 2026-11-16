@@ -443,7 +443,13 @@ def plan_moves(
 
 # --- the batch file ------------------------------------------------------------------
 
-_RUN_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _.:-]{0,60}")
+# A run id is the UTC time the batch file was made, as it is also written in its name.
+_RUN_ID = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{4}Z")
+
+
+def run_id_for(now: datetime) -> str:
+    """The run id for ``now``, a UTC time: ``2026-11-16 1430Z``."""
+    return now.strftime("%Y-%m-%d %H%MZ")
 
 # The launcher is a batch file and a PowerShell script in one: cmd runs the lines up to
 # "#>", then leaves; PowerShell reads the whole file as a script. Names are base64, so no
@@ -479,12 +485,18 @@ function ApLog([string]$line) { [IO.File]::AppendAllText($LogFile, $line + "`r`n
 $refuse = ''
 $expect = (ApDecode $ExpectBase).Replace('/', '\')
 $own = [IO.Path]::GetFileName($env:AP_SELF)
-$pat = '^' + [regex]::Escape($BatPrefix) + '(\d{4}-\d\d-\d\d \d{4})\.bat$'
+$pat = '^' + [regex]::Escape($BatPrefix) + '(\d{4}-\d\d-\d\d \d{4}Z)\.bat$'
 $mine = [regex]::Match($own, $pat, 'IgnoreCase')
+$runAge = $null
+try { $runAge = ([datetime]::UtcNow - [datetime]::ParseExact($RunId.TrimEnd('Z'), 'yyyy-MM-dd HHmm', [Globalization.CultureInfo]::InvariantCulture)).TotalDays } catch { }
 if (-not $Here.EndsWith('\' + $expect, [StringComparison]::OrdinalIgnoreCase)) {
     $refuse = 'this batch file is not in the folder ' + $expect + ', which it was made for'
 } elseif (-not $mine.Success) {
     $refuse = 'the name of this batch file was changed; run the newest Moves file of this company under its own name'
+} elseif ($mine.Groups[1].Value -ne $RunId) {
+    $refuse = 'the date and time in the name of this batch file are not the ones it was made with (' + $RunId + '); it was renamed or copied; run the newest Moves file of this company'
+} elseif (($null -eq $runAge) -or ($runAge -gt $MaxAgeDays) -or ($runAge -lt -1)) {
+    $refuse = 'this batch file was made on ' + $RunId + ' (UTC) and is too old (more than ' + $MaxAgeDays + ' days) or its date cannot be trusted; run apagent moves --write again and use the new file'
 } else {
     foreach ($f in [IO.Directory]::GetFiles($Here)) {
         $n = [IO.Path]::GetFileName($f)
@@ -517,6 +529,8 @@ foreach ($m in $Moves) {
         } elseif (ApChanged $src $m[4] $m[5]) {
             $status = 'SKIPPED'; $why = 'file changed since the plan'
         } else {
+            # Last check before any folder is made: nobody else may have the file open.
+            [IO.File]::Open((ApExt $src), [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None).Close()
             [IO.Directory]::CreateDirectory((ApExt ([IO.Path]::GetDirectoryName($dst)))) | Out-Null
             [IO.File]::Move((ApExt $src), (ApExt $dst))
             if ((ApFile $dst) -and -not (ApFile $src)) { $status = 'MOVED' }
@@ -617,6 +631,7 @@ def render_batch(company: str, moves: Sequence[Move], run_id: str, rules: MoveRu
     plan = (
         f"$LogName = '{rules.log_name}'\n"
         f"$RunId = '{run_id}'\n"
+        f"$MaxAgeDays = {int(rules.max_age_days)}\n"
         f"$ExpectBase = '{_b64(moves[0].base)}'\n"
         f"$BatPrefix = '{rules.batch_prefix}{company} '\n"
         "$Moves = New-Object System.Collections.Generic.List[object]\n" + "\n".join(lines) + "\n"
@@ -631,7 +646,8 @@ def render_batch(company: str, moves: Sequence[Move], run_id: str, rules: MoveRu
 
 
 def batch_file_name(company: str, now: datetime, rules: MoveRules) -> str:
-    return f"{rules.batch_prefix}{company} {now.strftime('%Y-%m-%d %H%M')}.bat"
+    """``now`` is a UTC time (naive); the name says so with a Z."""
+    return f"{rules.batch_prefix}{company} {run_id_for(now)}.bat"
 
 
 def batch_action_id(company: str, now: datetime) -> str:
@@ -662,7 +678,7 @@ def write_batches(
         from apagent.moves_rules import load_moves_rules
 
         rules = load_moves_rules()
-    run_id = now.strftime("%Y-%m-%d %H%M")
+    run_id = run_id_for(now)
     results: list[BatchResult] = []
     stopped = ""
     for company in companies.company:

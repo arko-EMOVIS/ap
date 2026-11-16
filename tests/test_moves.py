@@ -8,7 +8,7 @@ import os
 import re
 import subprocess
 import sys
-from datetime import date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal as D
 from itertools import count
 from pathlib import Path
@@ -30,6 +30,7 @@ from apagent.moves import (
     read_log,
     read_log_full,
     render_batch,
+    run_id_for,
     ticks_from_ns,
     with_signatures,
     write_batches,
@@ -44,7 +45,8 @@ COMPANIES = load_companies()
 NAMING = load_naming()
 RULES = load_moves_rules()
 FOLDERS = COMPANIES.folders
-NOW = datetime(2026, 11, 16, 9, 30)
+NOW = datetime(2026, 11, 16, 9, 30)  # UTC
+RID = "2026-11-16 0930Z"  # its run id
 _ROWS = count(2)
 
 AWKWARD = [
@@ -440,7 +442,7 @@ def decode_moves(text: str) -> list[tuple[str, str, str, str]]:
 
 def test_batch_text_is_ascii_crlf_and_keeps_every_name_exactly():
     moves = moves_for_names(AWKWARD)
-    text = render_batch("1391", moves, "2026-11-16 0930", RULES)
+    text = render_batch("1391", moves, RID, RULES)
     assert text.isascii()
     assert "\n" not in text.replace("\r\n", "")
     assert text.startswith("<# :\r\n")
@@ -458,7 +460,7 @@ def test_batch_text_is_ascii_crlf_and_keeps_every_name_exactly():
 
 
 def test_batch_pauses_unless_the_variable_is_set_and_never_deletes():
-    text = render_batch("1391", moves_for_names(AWKWARD[:1]), "r1", RULES)
+    text = render_batch("1391", moves_for_names(AWKWARD[:1]), RID, RULES)
     assert f"if not defined {RULES.no_pause_variable} pause" in text
     lowered = text.lower()
     for bad in (
@@ -474,24 +476,24 @@ def test_batch_pauses_unless_the_variable_is_set_and_never_deletes():
 
 
 def test_batch_one_move_is_still_a_list_of_moves():
-    text = render_batch("1391", moves_for_names(AWKWARD[:1]), "r1", RULES)
+    text = render_batch("1391", moves_for_names(AWKWARD[:1]), RID, RULES)
     assert "List[object]" in text and len(decode_moves(text)) == 1
 
 
 def test_batch_refuses_bad_input():
     moves = moves_for_names(AWKWARD[:1])
     with pytest.raises(ValueError):
-        render_batch("1391", [], "r1", RULES)
+        render_batch("1391", [], RID, RULES)
     with pytest.raises(ValueError):
         render_batch("1391", moves, "run'; evil", RULES)
     with pytest.raises(ValueError):
-        render_batch("1279", moves, "r1", RULES)
+        render_batch("1279", moves, RID, RULES)
     bad = moves[0].model_copy(update={"source": base_of("1391") + "/../x.pdf"})
     with pytest.raises(ValueError):
-        render_batch("1391", [bad], "r1", RULES)
+        render_batch("1391", [bad], RID, RULES)
     outside = moves[0].model_copy(update={"target": "Elsewhere/x.pdf"})
     with pytest.raises(ValueError):
-        render_batch("1391", [outside], "r1", RULES)
+        render_batch("1391", [outside], RID, RULES)
 
 
 def test_a_target_over_260_characters_is_in_the_batch_text():
@@ -511,7 +513,7 @@ def test_a_target_over_260_characters_is_in_the_batch_text():
         must_exist=vendor,
         create_folders=(f"{vendor}/2026", f"{vendor}/2026/01 2026"),
     )
-    got = decode_moves(render_batch("1391", [m], "r1", RULES))
+    got = decode_moves(render_batch("1391", [m], RID, RULES))
     assert got[0][1] == target.removeprefix(base_of("1391") + "/")
     assert got[0][3] == f"{FOLDERS.vendor_files}/{long_vendor}"
 
@@ -541,7 +543,7 @@ def test_write_batches_writes_one_new_file_per_company_with_moves(tmp_path):
     report = write_batches(a_plan(("1279", "1391")), ap, ledger, COMPANIES, NOW, True, RULES)
     assert [r.outcome for r in report.results] == ["written", "written"]
     for r in report.results:
-        assert r.path.endswith(f"Moves - {r.company} 2026-11-16 0930.bat")
+        assert r.path.endswith(f"Moves - {r.company} 2026-11-16 0930Z.bat")
         assert r.path.startswith(base_of(r.company) + "/")
         data = (tmp_path / "ap" / r.path).read_bytes()
         assert data.isascii() and b"\r\n" in data
@@ -800,6 +802,10 @@ def test_read_stamps_survives_a_reader_that_fails(tmp_path):
 WIN = pytest.mark.skipif(sys.platform != "win32", reason="runs cmd.exe and PowerShell")
 
 
+def utc_now() -> datetime:
+    return datetime.now(UTC).replace(tzinfo=None, second=0, microsecond=0)
+
+
 def long_path(path: Path) -> str:
     return "\\\\?\\" + str(path)
 
@@ -955,8 +961,9 @@ def test_the_batch_file_really_moves_only_what_it_should(tmp_path):
         mk(p, d)
 
     moves = [signed(root, m) for m in moves]
-    bat = base / batch_file_name(code, NOW, RULES)
-    bat.write_bytes(render_batch(code, moves, "2026-11-16 0930", RULES).encode("ascii"))
+    made = utc_now()
+    bat = base / batch_file_name(code, made, RULES)
+    bat.write_bytes(render_batch(code, moves, run_id_for(made), RULES).encode("ascii"))
 
     def run_it() -> subprocess.CompletedProcess:
         env = {**os.environ, RULES.no_pause_variable: "1"}
@@ -1014,12 +1021,12 @@ def decode_moves_raw(text: str) -> list[tuple[str, ...]]:
 
 
 def test_no_robocopy_anywhere_in_the_batch_text():
-    text = render_batch("1391", moves_for_names(AWKWARD[:1]), "r1", RULES)
+    text = render_batch("1391", moves_for_names(AWKWARD[:1]), RID, RULES)
     assert "robocopy" not in text.lower() and "/MOV" not in text
 
 
 def test_batch_text_checks_its_own_place_and_age():
-    text = render_batch("1391", moves_for_names(AWKWARD[:1]), "r1", RULES)
+    text = render_batch("1391", moves_for_names(AWKWARD[:1]), RID, RULES)
     expected = base64.b64encode(base_of("1391").encode()).decode()
     assert f"$ExpectBase = '{expected}'" in text
     assert "$BatPrefix = 'Moves - 1391 '" in text
@@ -1027,10 +1034,10 @@ def test_batch_text_checks_its_own_place_and_age():
 
 def test_a_signature_is_in_the_batch_text_and_empty_when_unknown():
     m = moves_for_names(AWKWARD[:1])[0]
-    plain = decode_moves_raw(render_batch("1391", [m], "r1", RULES))
+    plain = decode_moves_raw(render_batch("1391", [m], RID, RULES))
     assert plain[0][4:] == ("", "")
     signed_move = m.model_copy(update={"source_size": 12, "source_ticks": 638000000000000000})
-    got = decode_moves_raw(render_batch("1391", [signed_move], "r1", RULES))
+    got = decode_moves_raw(render_batch("1391", [signed_move], RID, RULES))
     assert got[0][4:] == ("12", "638000000000000000")
 
 
@@ -1058,8 +1065,8 @@ def test_relative_paths_do_not_depend_on_the_case_of_the_company_folder():
             "must_exist": m.must_exist.replace(base_of("1391"), base_of("1391").upper()),
         }
     )
-    assert decode_moves(render_batch("1391", [shouting], "r1", RULES)) == decode_moves(
-        render_batch("1391", [m], "r1", RULES)
+    assert decode_moves(render_batch("1391", [shouting], RID, RULES)) == decode_moves(
+        render_batch("1391", [m], RID, RULES)
     )
 
 
@@ -1174,11 +1181,12 @@ class Scene:
             must_exist=f"{base_of(self.code)}/{FOLDERS.awaiting_payment}",
         )
         self.move = signed(self.root, move) if signature else move
-        self.bat = self.base / batch_file_name(self.code, NOW, RULES)
+        self.now = utc_now()
+        self.bat = self.base / batch_file_name(self.code, self.now, RULES)
         self.write(self.bat)
 
-    def write(self, path: Path) -> None:
-        text = render_batch(self.code, [self.move], "2026-11-16 0930", RULES)
+    def write(self, path: Path, made: datetime | None = None) -> None:
+        text = render_batch(self.code, [self.move], run_id_for(made or self.now), RULES)
         path.write_bytes(text.encode("ascii"))
 
     def run(self, bat: Path | None = None) -> str:
@@ -1225,7 +1233,7 @@ def test_a_batch_file_in_the_wrong_folder_does_nothing(tmp_path):
 @WIN
 def test_the_folder_check_ignores_case(tmp_path):
     scene = Scene(tmp_path)
-    text = render_batch(scene.code, [scene.move], "2026-11-16 0930", RULES)
+    text = render_batch(scene.code, [scene.move], run_id_for(scene.now), RULES)
     shouting = base64.b64encode(base_of(scene.code).upper().encode()).decode()
     real = base64.b64encode(base_of(scene.code).encode()).decode()
     scene.bat.write_bytes(text.replace(real, shouting, 1).encode("ascii"))
@@ -1235,8 +1243,9 @@ def test_the_folder_check_ignores_case(tmp_path):
 @WIN
 def test_an_old_batch_file_next_to_a_newer_one_refuses(tmp_path):
     scene = Scene(tmp_path)
-    newer = scene.base / batch_file_name(scene.code, datetime(2026, 11, 17, 9, 30), RULES)
-    scene.write(newer)
+    later = scene.now + timedelta(hours=2)
+    newer = scene.base / batch_file_name(scene.code, later, RULES)
+    scene.write(newer, later)
     log = scene.run()  # the older one
     assert "refused, nothing moved" in log and "newer batch file" in log
     assert scene.src.exists() and not scene.dst.exists()
@@ -1251,6 +1260,64 @@ def test_a_renamed_batch_file_refuses(tmp_path):
     scene.write(renamed)
     assert "refused, nothing moved" in scene.run(renamed)
     assert scene.src.exists() and not scene.dst.exists()
+
+
+@WIN
+def test_an_old_batch_file_renamed_to_look_newer_refuses(tmp_path):
+    scene = Scene(tmp_path)
+    forged = scene.base / batch_file_name(scene.code, scene.now + timedelta(minutes=5), RULES)
+    forged.write_bytes(scene.bat.read_bytes())  # this run id, another date in the name
+    scene.bat.unlink()
+    log = scene.run(forged)
+    assert "refused, nothing moved" in log and "not the ones it was made with" in log
+    assert scene.src.exists() and not scene.dst.exists()
+
+
+@WIN
+def test_a_batch_file_older_than_the_limit_refuses(tmp_path):
+    scene = Scene(tmp_path)
+    old = scene.now - timedelta(days=RULES.max_age_days, minutes=5)
+    old_bat = scene.base / batch_file_name(scene.code, old, RULES)
+    scene.write(old_bat, old)
+    scene.bat.unlink()
+    log = scene.run(old_bat)
+    assert "refused, nothing moved" in log and "too old" in log
+    assert "apagent moves --write" in log
+    assert scene.src.exists() and not scene.dst.exists()
+
+
+@WIN
+def test_a_batch_file_a_little_under_the_limit_still_runs(tmp_path):
+    scene = Scene(tmp_path)
+    ok = scene.now - timedelta(days=RULES.max_age_days - 1)
+    ok_bat = scene.base / batch_file_name(scene.code, ok, RULES)
+    scene.write(ok_bat, ok)
+    scene.bat.unlink()
+    assert "	MOVED	" in scene.run(ok_bat)
+
+
+@WIN
+def test_no_year_or_month_folder_is_made_when_the_source_is_in_use(tmp_path):
+    scene = Scene(tmp_path)
+    vf = scene.base / FOLDERS.vendor_files
+    (vf / "Some Vendor").mkdir(parents=True)
+    vrel = f"{base_of(scene.code)}/{FOLDERS.vendor_files}/Some Vendor"
+    paid_move = scene.move.model_copy(
+        update={
+            "reason": "paid",
+            "target": f"{vrel}/2026/03 2026/{scene.name}",
+            "must_exist": vrel,
+            "create_folders": (f"{vrel}/2026", f"{vrel}/2026/03 2026"),
+        }
+    )
+    scene.move = signed(scene.root, paid_move)
+    scene.write(scene.bat)
+    with open(scene.src, "rb"):
+        log = scene.run()
+    assert "	FAILED	" in log
+    assert list((vf / "Some Vendor").iterdir()) == []
+    assert "	MOVED	" in scene.run()  # free again: the same file now moves
+    assert (vf / "Some Vendor" / "2026" / "03 2026" / scene.name).exists()
 
 
 @WIN

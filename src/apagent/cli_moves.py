@@ -11,7 +11,7 @@ import argparse
 import os
 import sys
 from collections.abc import Callable, Sequence
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -279,7 +279,7 @@ def run(args: argparse.Namespace) -> int:
         build_directory=build_directory,
         list_vendor_folders=list_vendor_folders,
         load_approvals=load_approvals,
-        now=datetime.now().replace(second=0, microsecond=0),
+        now=datetime.now(UTC).replace(tzinfo=None, second=0, microsecond=0),  # UTC
         write=bool(getattr(args, "write", False)),
         show_list=bool(getattr(args, "list", False)),
     )

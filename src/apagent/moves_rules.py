@@ -23,6 +23,14 @@ class MoveRules(BaseModel):
     log_name: str
     batch_prefix: str
     no_pause_variable: str
+    max_age_days: int
+
+    @field_validator("max_age_days")
+    @classmethod
+    def _age(cls, value: int) -> int:
+        if not 1 <= value <= 30:
+            raise ValueError("must be between 1 and 30 days")
+        return value
 
     @field_validator("no_pause_variable")
     @classmethod
