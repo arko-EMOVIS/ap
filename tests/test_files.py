@@ -1,5 +1,6 @@
 """The local file store: never overwrites, never leaves its root."""
 
+import os
 import sys
 from pathlib import Path
 
@@ -166,3 +167,76 @@ def test_locked_file_is_retried_for_writes_too(tmp_path, monkeypatch):
     monkeypatch.setattr(Path, "open", real)
     assert store.read_bytes("a.log") == b"one\ntwo\n"
     assert not store.exists("b.json")
+
+
+def test_list_tree_is_recursive_relative_sorted_and_empty_for_a_missing_folder(tmp_path):
+    store = LocalFileStore(tmp_path)
+    assert store.list_tree("nothing") == []
+    for n in ("b/z.pdf", "a.pdf", "b/c/d.PDF", "b/y.txt"):
+        store.write_new(f"top & more/{n}", b"x")
+    store.write_new("other/e.pdf", b"x")
+    assert store.list_tree("top & more") == [
+        "top & more/a.pdf",
+        "top & more/b/c/d.PDF",
+        "top & more/b/y.txt",
+        "top & more/b/z.pdf",
+    ]
+
+
+def test_list_tree_refuses_a_folder_outside_the_root(tmp_path):
+    store = LocalFileStore(tmp_path / "root")
+    with pytest.raises(OutsideRootError):
+        store.list_tree("../elsewhere")
+
+
+def test_list_tree_reads_no_file_contents(tmp_path, monkeypatch):
+    store = LocalFileStore(tmp_path)
+    store.write_new("f/a.pdf", b"x")
+
+    def boom(self, *a, **k):
+        raise AssertionError("a file was opened")
+
+    monkeypatch.setattr(Path, "open", boom)
+    monkeypatch.setattr(Path, "read_bytes", boom)
+    assert store.list_tree("f") == ["f/a.pdf"]
+
+
+def test_list_tree_does_not_follow_a_link_out_of_the_root(tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "secret.pdf").write_bytes(b"x")
+    root = tmp_path / "root"
+    (root / "f").mkdir(parents=True)
+    (root / "f" / "mine.pdf").write_bytes(b"x")
+    try:
+        (root / "f" / "link").symlink_to(outside, target_is_directory=True)
+        (root / "f" / "filelink.pdf").symlink_to(outside / "secret.pdf")
+    except (OSError, NotImplementedError):
+        pytest.skip("this machine does not allow links")
+    assert LocalFileStore(root).list_tree("f") == ["f/mine.pdf"]
+
+
+def test_list_tree_does_not_loop_on_a_link_back_into_the_root(tmp_path):
+    root = tmp_path / "root"
+    (root / "f" / "sub").mkdir(parents=True)
+    (root / "f" / "sub" / "a.pdf").write_bytes(b"x")
+    try:
+        (root / "f" / "sub" / "back").symlink_to(root / "f", target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("this machine does not allow links")
+    assert LocalFileStore(root).list_tree("f") == ["f/sub/a.pdf"]
+
+
+def test_list_tree_that_cannot_list_a_subfolder_says_busy_not_empty(tmp_path, monkeypatch):
+    store = LocalFileStore(tmp_path)
+    store.write_new("f/sub/a.pdf", b"x")
+    real = os.scandir
+
+    def locked(path):
+        if str(path).endswith("sub"):
+            raise PermissionError("locked")
+        return real(path)
+
+    monkeypatch.setattr(os, "scandir", locked)
+    with pytest.raises(FileBusyError):
+        store.list_tree("f")

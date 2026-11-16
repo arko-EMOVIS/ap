@@ -466,14 +466,12 @@ def _print_stops(items) -> None:
                   f"{i.invoice_number or '(no number)'}  {f.text}")
 
 
-def _checks(config_path: Path, show_list: bool) -> int:
-    """Check what Claude read from each invoice document. Writes nothing itself.
+def _checked(config_path: Path):
+    """Read everything the checks need and run them; returns (ReadReport, ChecksReport).
 
     Like ``read`` it first makes sure the triage and read question files exist (the only
     thing written); the checks themselves are pure.
     """
-    from collections import Counter
-
     from apagent.check_run import run_checks
     from apagent.io.export_files import load_vendor_items
     from apagent.io.files import LocalFileStore
@@ -528,9 +526,27 @@ def _checks(config_path: Path, show_list: bool) -> int:
               f"check.")
     if vendor_items is not None and not vendor_items.files:
         vendor_items = None
+    try:
+        from apagent.exports import summarize_pos
+        from apagent.io.export_files import load_exports
+
+        exports = load_exports(cfg.sap_exports_dir, load_export_rules(), companies)
+        pos = summarize_pos(exports.po_lines)
+    except Exception as exc:
+        pos = None
+        print(f"The PO list could not be read ({type(exc).__name__}); the PO's company is "
+              f"not used.")
 
     result = run_checks(report, records, pages, tracker_rows, load_checks(), companies,
-                        aws_map, vendor_items)
+                        aws_map, vendor_items, pos=pos)
+    return report, result
+
+
+def _checks(config_path: Path, show_list: bool) -> int:
+    """Check what Claude read from each invoice document. Writes nothing itself."""
+    from collections import Counter
+
+    report, result = _checked(config_path)
     items = result.items
     print(f"Documents checked: {len(items)} (of {len(report.items)} distinct documents; only "
           f"answered ones are checked)")
@@ -558,6 +574,38 @@ def _checks(config_path: Path, show_list: bool) -> int:
                   f"{i.currency or ''}  {i.confidence.value}  "
                   f"{','.join(f.code for f in i.flags)}")
     return 0
+
+
+def _file(config_path: Path, write: bool, show_list: bool) -> int:
+    """Name each new invoice PDF and copy it into its company's Not Recorded folder.
+
+    Without ``--write`` it is a trial run: it prints what would be copied and copies
+    nothing. Like ``checks`` it first makes sure the question files exist.
+    """
+    from apagent.filing import file_invoices, list_existing, plan_filing, report_lines
+    from apagent.io.files import FileBusyError, LocalFileStore
+    from apagent.ledger import Ledger
+    from apagent.rules import load_naming
+
+    cfg = load_config(config_path)
+    companies = load_companies()
+    _, result = _checked(config_path)
+    ap_store = LocalFileStore(cfg.sandbox_root)
+    agent_store = LocalFileStore(cfg.agent_state_dir)
+    try:
+        existing = list_existing(ap_store, companies)
+    except FileBusyError as exc:
+        print(f"A folder could not be listed just now ({exc}); nothing was copied. Try again.")
+        return 1
+    plan = plan_filing(result.items, existing, companies, load_naming())
+    report = file_invoices(plan, agent_store, ap_store, Ledger(agent_store), companies,
+                           write=write)
+    print(f"PDFs already in the companies' AP folders: {len(existing)}")
+    print("REAL RUN: new invoice PDFs are copied into Not Recorded." if write else
+          "TRIAL RUN: nothing is copied. Add --write to copy.")
+    for line in report_lines(report, show_list):
+        print(line)
+    return 1 if report.stopped else 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -614,7 +662,19 @@ def main(argv: list[str] | None = None) -> int:
         "question files; the checks themselves write nothing)",
     )
     checks.add_argument("--list", action="store_true", help="also list one line per document")
+    file = sub.add_parser(
+        "file",
+        help="name each new invoice PDF and copy it into its company's Not Recorded folder "
+        "in the sandbox (a trial run that copies nothing unless --write is given; never "
+        "overwrites; it runs triage, read and the checks first)",
+    )
+    file.add_argument("--write", action="store_true",
+                      help="WRITES: really copy the PDFs (in the ledger before and after)")
+    file.add_argument("--list", action="store_true",
+                      help="also list the invoices that are already in the tracker or filed")
     args = parser.parse_args(argv)
+    if args.command == "file":
+        return _file(args.config, args.write, args.list)
     if args.command == "checks":
         return _checks(args.config, args.list)
     if args.command == "posted":

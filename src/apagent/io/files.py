@@ -46,6 +46,10 @@ class FileStore(Protocol):
 
     def list_names(self, folder: str, pattern: str) -> list[str]: ...
 
+    def list_tree(self, folder: str) -> list[str]:
+        """Every file under ``folder``, at any depth, as sorted paths relative to the
+        store's root with "/" separators. Names only; no file is opened."""
+
 
 class LocalFileStore:
     def __init__(
@@ -122,3 +126,32 @@ class LocalFileStore:
         if not full.is_dir():
             return []
         return sorted(p.name for p in full.glob(pattern) if p.is_file())
+
+    def list_tree(self, folder: str) -> list[str]:
+        full = self._full(folder)
+        if not full.is_dir():
+            return []
+        root = os.path.normcase(self.root)
+
+        def inside(path: Path) -> bool:
+            return Path(os.path.normcase(path)).is_relative_to(root)
+
+        def locked(exc: OSError) -> None:
+            # A folder that cannot be listed is not an empty folder.
+            raise FileBusyError(str(exc.filename or full)) from exc
+
+        found: list[str] = []
+        for here, dirs, files in os.walk(full, onerror=locked, followlinks=False):
+            # Skip links and junctions: they lead out of the root or back into it.
+            dirs[:] = [
+                d
+                for d in dirs
+                if os.path.normcase(os.path.realpath(os.path.join(here, d)))
+                == os.path.normcase(os.path.join(here, d))
+                and inside(Path(here, d))
+            ]
+            for name in files:
+                path = Path(here, name)
+                if not os.path.islink(path) and inside(path):
+                    found.append(path.relative_to(self.root).as_posix())
+        return sorted(found)
