@@ -22,14 +22,16 @@ in `DATA_PROFILE.md`.
   2. M4's done test needs Arko: paste New Rows into a copy of the Beta
      tracker, and type an SAP Doc # then an SAP Payment # on a few rows
      so a recorded → paid cycle (stamp, move, stamp, move) can run.
-  3. M5: the Chase List (tracker columns A:Q plus what the owner must
-     do, Decisions 18), the report, and the run loop.
+  3. M5 (November 16): built, reviewed, on `main` (PRs 52-54); the
+     first real run is done (see "M5: where it stands"). Next: Arko
+     pastes the Chase List into the reminder tool to see the drafts
+     (M5's done test), answers questions 3-10; then M6, the backtest.
 - **How to work from here:** `CLAUDE.md`, "Keep usage down": one piece
   per session, one review pass per piece, builders on Sonnet.
-- **State of the repo:** `main` has PRs 1-50; tests and ruff pass;
-  nothing in progress. Merged `m2-*`, `m3-*` and `m4-*` branches on
-  GitHub (also the stale `m4-stamp` and `m4-stamp-rebased`) can be
-  deleted by Arko.
+- **State of the repo:** `main` has PRs 1-54; tests and ruff pass;
+  nothing in progress. Merged `m2-*` to `m5-*` branches on GitHub
+  (also the stale `m4-stamp`, `m4-stamp-rebased`, `m5-run`,
+  `m5-chase-list`, `m5-exceptions`) can be deleted by Arko.
 
 ## Weekend plan (November 14-15, 2026)
 
@@ -81,7 +83,7 @@ after the §6.6 criteria are met.
 | M2 | Exports and matching | Built; run on the sandbox; seen by Arko |
 | M3 | Intake | Done; seen by Arko (Decisions 28, 29) |
 | M4 | Review spreadsheet, stamps, moves | Built, reviewed, on `main`. Not yet seen by Arko; the recorded → paid cycle waits for SAP numbers typed into the Beta tracker |
-| M5 | Reminders and the run loop | Chase list can start; the run loop comes last |
+| M5 | Reminders and the run loop | Built, reviewed, on `main`; first real run done. Not yet seen by Arko; the Chase List not yet pasted into the reminder tool |
 | M6 | Backtest | Blocked on input 7 |
 
 ## M1: what was built (November 14, 2026)
@@ -179,6 +181,47 @@ nothing). No real data is in git; the result below is from the sandbox.
   updates (run loop, M5); "a service PO without GR documents" (§4.1 #8)
   is not recognised as its own case, such a PO simply has no open GR;
   goods-receipt lines are loaded but the calculation uses the PO list.
+
+## M5: where it stands (November 16, 2026)
+
+`apagent run [--write] [--today YYYY-MM-DD]` does a whole run: collect,
+triage and read (it stops when question files wait for answers: answer
+them as in "Answering question files" below, then run again), checks,
+sweep, filing, stamp, moves, folders, exception questions, the review
+workbook, and a report (saved with `--write` in `_agent\reports`).
+Without `--write` it copies, stamps and moves nothing and makes no
+workbook. Also `apagent exceptions` on its own.
+
+| Piece | PR | On the sandbox |
+|---|---|---|
+| Exception questions (§4.1 #8) | 52, rules fix 53 | 40 questions; Sonnet answered all: 23 suggest a PO, 17 "cannot tell", 5 rows had no open PO to suggest from. The first round had 17 rejected (a PO named only in the reasons): the rules text now says how to fill `allocations` |
+| Chase List (§6.7) | 54 | 72 invoices due a reminder |
+| Run loop and report (§4.1 #16) | 54 | first real run (November 16, exports of Nov 14): 174 invoices checked, 1 PDF copied (ADP 734497468, 1280), 85 New Rows, 3 Updates, 72 chase rows, 112 For You items; workbook `AP Review 2026-11-16 1744.xlsx` |
+
+- **Chase List.** Pending rows only, due when the Follow-Up Date is blank
+  or 2+ days old. Owner: Requestor for Missing PO, PR not yet a PO, New
+  PO needed; the PO's receiver (Receptor in the PO list) for Missing GR
+  and GR Partial; "Check" when there is no single owner, for a credit
+  memo, and for anything that could not be checked against today's SAP.
+  Rows the calculation already says are received are not chased. One
+  plain sentence of what to do, with the amount and PO. The paste
+  columns are read from the reminder workbook's own table header
+  (`tblReminders`, read-only), then Owner, Owner is, Missing, What to
+  do, Days waiting, 30+ days, Tracker row.
+- **One writer at a time.** Every command that can write takes an OS
+  lock on `_agent\run.lock` (created once, never deleted; Windows lets
+  go of it when the program ends, even on Ctrl-C or a crash). A second
+  writer is refused with a plain message. `_agent\runs.jsonl` records
+  each run's start and end.
+- **Reviews.** First pass: the old lock could be lost or wedged, a
+  credit memo and unchecked requisitions were chased wrongly, the paste
+  block shifted if the table did not start with Skip; fixed. Second
+  pass on the lock: closed; found other commands writing the ledger
+  without the lock; fixed and checked by hand.
+- **Known limits.** The checks are worked out three times in one run
+  (slow, about 2-3 minutes in all, but correct). The lock does not reach
+  across two laptops on the same OneDrive folder. Exception questions
+  cover tracker rows only, not new invoices.
 
 ## M4: where it stands (November 16, 2026)
 
@@ -1225,6 +1268,18 @@ Answers from Arko to questions raised during the build, with the date.
       folder and removes it: the only file the program ever deletes,
       and only its own.
 
+31. (Nov 16, 2026) **M5: Claude's readings, not confirmed** (questions
+    8-10 ask about them).
+    - The Chase List also lists "PR not yet a PO", "New PO needed", "GR
+      Partial" and credit memos (Decisions 18), which the macro skips
+      today; and for GR rows the owner is the PO's receiver, not the
+      tracker's Requestor (§6.7). The macro reads only the Requestor
+      column, so it needs a change to use the Owner column.
+    - A "New PO needed" row is chased even when the tracker says GR Yes
+      or N/A (the text says so).
+    - Only Pending rows are chased; a row the calculation says is
+      received is left off (the Updates sheet proposes GR Yes for it).
+
 ## Open questions for Arko
 
 3. **One new workbook and batch file per run** (Decisions 30). Fine, or
@@ -1241,6 +1296,17 @@ Answers from Arko to questions raised during the build, with the date.
 6. **New invoices sharing a PO** with an open tracker row get GR = No
    and a For You line, even when the receipt would cover both. Fine for
    now?
+8. **The reminder macro and the Owner column** (Decisions 31): for
+   Missing GR the email should go to the PO's receiver, but the macro
+   reads only Requestor. Change the macro to read the Chase List's Owner
+   column (and its "What to do"), or keep Requestor for now? Claude's
+   pick: the macro reads Owner and What to do.
+9. **Extra kinds on the Chase List** (PR not yet a PO, New PO needed,
+   GR Partial, credit memos): keep them, as Decisions 18 asked? And a
+   "New PO needed" row where the tracker says GR Yes: chase it?
+10. **ADP 734497468** (1280, $3,338.49, October 23) was copied into
+    *Not Recorded* by the first run: the tracker has no row with that
+    number. Is it a real new invoice?
 7. **Two learned vendor names:** "Regus" → *Regus CTIO* (are there other
    Regus suppliers?); *Scopes Facility Services* → one supplier the team
    writes as *Building Maintenance (Metro)* or *(Tampa)*: which name

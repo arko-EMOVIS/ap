@@ -104,6 +104,10 @@ folder directory; `--approve KEY [--folder NAME]` records an approval),
 (`--write` adds the SAP stamp), `apagent moves` (`--write` writes a new
 dated batch file per company) and `apagent review` (`--write` writes a new
 dated *AP Review* workbook). Without `--write` each is a trial run.
+M5 adds `apagent exceptions` (PO suggestion questions for unclear rows)
+and `apagent run [--write] [--today]`, which does a whole run in order
+and stops when question files wait for answers. Every command that can
+write takes the lock on `_agent\run.lock`; a second writer is refused.
 
 ## Code conventions
 
