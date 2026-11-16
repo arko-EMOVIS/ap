@@ -59,12 +59,42 @@ def test_exact_ignores_case_and_repeated_spaces():
     assert (m.how, m.folder, m.usable) == ("exact", "ACME tools", True)
 
 
-def test_exact_wins_over_history_and_survives_nested_copy():
-    r = row(2, "Beta & Sons, Inc.")
-    # The vendor's paid file sits in another vendor's folder; the exact folder exists.
-    other = pdf(r, "Gamma (US)")
-    m = only(build([r], [other], folders=["Beta & Sons, Inc.", "Gamma (US)"]))
-    assert (m.how, m.folder) == ("exact", "Beta & Sons, Inc.")
+def test_exact_stays_when_history_agrees():
+    rs = [row(2, "Beta & Sons, Inc", number="1"), row(3, "Beta & Sons, Inc", number="2")]
+    files = [pdf(r, "Beta & Sons, Inc") for r in rs]
+    m = only(build(rs, files, folders=["Beta & Sons, Inc", "Gamma (US)"]))
+    assert (m.how, m.folder) == ("exact", "Beta & Sons, Inc")
+
+
+def test_exact_name_but_history_points_elsewhere_needs_confirmation():
+    r = row(2, "Beta & Sons, Inc")
+    m = only(build([r], [pdf(r, "Gamma (US)")], folders=["Beta & Sons, Inc", "Gamma (US)"]))
+    assert (m.how, m.folder, m.usable) == ("confirm", "Beta & Sons, Inc", False)
+    assert "Gamma (US)" in m.detail
+
+
+def test_a_mistyped_spelling_never_gives_an_exact_folder():
+    rows = [row(n, "Alpha Holdings", number=str(n)) for n in range(2, 7)]
+    rows.append(row(7, "Beta Corp", number="9"))
+    files = [pdf(r, "Alpha Holdings LLC") for r in rows[:5]]
+    m = only(build(rows, files, folders=["Alpha Holdings LLC", "Beta Corp"]))
+    assert m.vendor_name == "Alpha Holdings"
+    assert (m.how, m.folder, m.usable) == ("confirm", "Alpha Holdings LLC", False)
+    assert "Beta Corp" in m.detail or "less common" in m.detail
+    # and without any history: the odd spelling's folder is only a proposal
+    m = only(build(rows, [], folders=["Beta Corp"]))
+    assert (m.how, m.folder, m.usable) == ("confirm", "Beta Corp", False)
+
+
+def test_tied_spellings_are_never_exact():
+    rows = [row(2, "Alpha Holdings"), row(3, "Beta Corp", number="2")]
+    m = only(build(rows, [], folders=["Alpha Holdings"]))
+    assert m.how == "confirm" and not m.usable
+
+
+def test_two_folders_with_the_exact_name_are_not_exact():
+    m = only(build([row(2, "Acme")], folders=["ACME", "acme"]))
+    assert m.how == "confirm" and m.folder is None and "ACME" in m.detail
 
 
 def test_nested_duplicate_folder_does_not_make_a_second_top_folder():
@@ -73,6 +103,24 @@ def test_nested_duplicate_folder_does_not_make_a_second_top_folder():
     nested = pdf(r, "Gamma/Delta")
     m = only(build([r], [nested], folders=["Delta", "Gamma"]))
     assert (m.how, m.folder) == ("exact", "Delta")
+
+
+def test_files_at_other_depths_do_not_count_as_history():
+    rs = [row(2, "Zeta", number="1"), row(3, "Zeta", number="2")]
+    shallow = [pdf(r, "Zed Folder", sub="") for r in rs]
+    deep = [pdf(r, "Zed Folder", sub="Inner/2026/03 2026") for r in rs]
+    wrong_month = [pdf(r, "Zed Folder", sub="2026/March") for r in rs]
+    wrong_style = [pdf(r, "Zed Folder", sub="2026/03") for r in rs]  # 1391 uses "MM YYYY"
+    for files in (shallow, deep, wrong_month, wrong_style):
+        assert only(build(rs, files, folders=["Zed Folder"])).how == "none"
+
+
+def test_month_folder_style_follows_the_company():
+    r = row(2, "Zeta", company="1280")
+    r2 = row(3, "Zeta", company="1280", number="2")
+    files = [pdf(x, "Zed Folder", company="1280", sub="2026/03") for x in (r, r2)]
+    d = build_directory([r, r2], files, {"1280": ("Zed Folder",)}, (), naming=NAMING)
+    assert only(d).how == "history"
 
 
 def test_history_when_all_paid_files_sit_in_one_folder():
@@ -85,11 +133,26 @@ def test_history_when_all_paid_files_sit_in_one_folder():
 
 def test_history_name_with_slash_in_invoice_number_and_case():
     r = row(2, "Müller & Söhne", number="12/34")
+    r2 = row(3, "Müller & Söhne", number="5")
     f = pdf(r, "Muller Soehne")
     f = f.model_copy(update={"name": f.name.upper().replace(".PDF", ".pdf")})
     assert "-" in f.name and "/" not in f.name
-    m = only(build([r], [f], folders=["Muller Soehne"]))
+    m = only(build([r, r2], [f, pdf(r2, "Muller Soehne")], folders=["Muller Soehne"]))
     assert m.how == "history"
+
+
+def test_a_single_file_is_only_a_proposal():
+    r = row(2, "Acme")
+    m = only(build([r], [pdf(r, "Acme X")], folders=["Acme X"]))
+    assert (m.how, m.folder, m.usable) == ("confirm", "Acme X", False)
+
+
+def test_a_tie_between_folders_proposes_none():
+    rs = [row(2, "Acme", number="1"), row(3, "Acme", number="2")]
+    files = [pdf(rs[0], "Acme A"), pdf(rs[1], "Acme B")]
+    m = only(build(rs, files, folders=["Acme A", "Acme B"]))
+    assert (m.how, m.folder, m.usable) == ("confirm", None, False)
+    assert "'Acme A' (1 file(s))" in m.detail and "'Acme B' (1 file(s))" in m.detail
 
 
 def test_files_in_several_folders_need_confirmation_and_name_them():
@@ -171,14 +234,44 @@ def test_approval_for_a_folder_that_is_gone_does_not_count(tmp_path):
     assert only(d).how == "none"
 
 
-def test_approval_names_the_folder(tmp_path):
+def test_approval_names_the_folder_and_holds_while_it_exists(tmp_path):
     store = LocalFileStore(tmp_path)
     approve(store, confirm_match(), TODAY)
     approvals, _ = load_approvals(store)
-    # now two close folders: the proposal becomes "Widgets Corp" (first sorted) -> not approved
-    d = build([row(2, "Widgets, Inc.")], folders=["Widgets Corp", "Widgets LLC"],
-              approvals=approvals)
-    assert only(d).folder == "Widgets Corp" and not only(d).approved
+    rows = [row(2, "Widgets, Inc.")]
+    d = build(rows, folders=["Widgets Corp", "Widgets LLC"], approvals=approvals)
+    assert only(d).folder == "Widgets LLC" and only(d).approved and only(d).usable
+
+
+def test_approve_a_named_folder_for_a_tie_or_a_none(tmp_path):
+    store = LocalFileStore(tmp_path)
+    rs = [row(2, "Acme", number="1"), row(3, "Acme", number="2")]
+    files = [pdf(rs[0], "Acme A"), pdf(rs[1], "Acme B")]
+    tie = only(build(rs, files, folders=["Acme A", "Acme B"]))
+    with pytest.raises(ValueError):
+        approve(store, tie, TODAY)  # nothing proposed
+    assert approve(store, tie, TODAY, folder="Acme B") is True
+    assert approve(store, tie, TODAY, folder="acme b") is False
+    approvals, _ = load_approvals(store)
+    d = build(rs, files, folders=["Acme A", "Acme B"], approvals=approvals)
+    assert (only(d).how, only(d).folder, only(d).approved) == ("confirm", "Acme B", True)
+    # a vendor with no folder at all
+    none = only(build([row(4, "Nobody")], folders=["Other"]))
+    assert approve(store, none, TODAY, folder="Other") is True
+    d = build([row(4, "Nobody")], folders=["Other"], approvals=load_approvals(store)[0])
+    assert only(d).usable and only(d).folder == "Other"
+    # an exact match has nothing to approve
+    exact = only(build([row(5, "Acme")], folders=["Acme"]))
+    with pytest.raises(ValueError):
+        approve(store, exact, TODAY, folder="Acme")
+
+
+def test_resolve_folder_uses_the_disks_spelling():
+    from apagent.vendor_folders import resolve_folder
+    assert resolve_folder("acme  tools", ("Acme Tools", "Other")) == "Acme Tools"
+    assert resolve_folder("nope", ("Acme Tools",)) is None
+    assert resolve_folder("ACME", ("ACME", "acme")) == "ACME"  # exact spelling wins
+    assert resolve_folder("Acme", ("ACME", "acme")) is None  # ambiguous
 
 
 def test_damaged_line_is_reported_and_skipped(tmp_path):

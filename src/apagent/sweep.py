@@ -124,6 +124,18 @@ def sweep(
         wanted = {expected_by_status[_key(r.status or "")] for r in group}
         wanted_text = " or ".join(sorted(labels[w] for w in wanted))
         found = by_key.get((company, _key(safe_name(file_name, naming))), [])
+        if len(wanted) > 1:
+            rows_text = ", ".join(f"{r.row} ({r.status})" for r in group)
+            there = "; ".join(where(f) for f in found) if found else "no PDF was found"
+            items.append(ForYouItem(
+                source="sweep", kind="duplicate_file_name", company=company,
+                subject=file_name, tracker_row=first.row,
+                path=found[0].path if found else None,
+                text=(f"Tracker rows {rows_text} have the same File Name but their statuses "
+                      f"call for different folders ({wanted_text}). The PDF: {there}. "
+                      "Fix the duplicate row; the folder was not checked."),
+            ))
+            continue
         if not found:
             if "not_recorded" in wanted:
                 items.append(ForYouItem(

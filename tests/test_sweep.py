@@ -167,9 +167,6 @@ def test_two_rows_with_the_same_file_name_do_not_crash_or_double_report():
     assert run([r1, r2], [pdf(r1, "awaiting_payment")]).count("file_out_of_place") == 1
     assert kinds(run([r1, r2], [])) == ["row_without_file"]
     assert run([r1, r2], [pdf(r1, "not_recorded")]).items == ()
-    # different statuses: a file in either wanted folder is accepted
-    r3 = row(31, "Recorded", file_name=r1.file_name)
-    assert run([r1, r3], [pdf(r1, "awaiting_payment")]).items == ()
 
 
 def test_names_with_odd_characters_and_pdf_in_capitals():
@@ -193,3 +190,13 @@ def test_sweep_is_pure():
     files = [pdf(r, "awaiting_payment")]
     a, b = run([r], files), run([r], files)
     assert a == b
+
+
+def test_same_file_name_with_different_statuses_is_one_item_not_a_silent_pass():
+    r1, r3 = row(2, "Review"), row(31, "Recorded", file_name=row(2, "Review").file_name)
+    for files in ([pdf(r1, "awaiting_payment")], [pdf(r1, "not_recorded")], []):
+        rep = run([r1, r3], files)
+        assert kinds(rep) == ["duplicate_file_name"]
+        assert "2" in rep.items[0].text and "31" in rep.items[0].text
+    rep = run([r1, r3], [pdf(r1, "awaiting_payment")])
+    assert F.awaiting_payment in rep.items[0].text

@@ -28,7 +28,7 @@ from apagent.io.files import FileStore
 from apagent.io.tracker import TrackerRow
 from apagent.naming import UnsafeNameError, safe_name
 from apagent.review_items import ForYouItem
-from apagent.rules import CompanyRules, NamingRules, load_naming
+from apagent.rules import CompanyRules, NamingRules, load_companies, load_naming
 from apagent.vendors import _supplier_key
 
 How = Literal["exact", "history", "confirm", "none"]
@@ -157,20 +157,29 @@ def approve(
     match: FolderMatch,
     today: date,
     approvals: Sequence[Approval] | None = None,
+    *,
+    folder: str | None = None,
 ) -> bool:
-    """Record Arko's approval of a "confirm" match. True when a line was added, False
-    when the same approval is already there. Only the one .jsonl file is added to."""
-    if match.how != "confirm" or match.folder is None:
-        raise ValueError("only a match that needs confirming can be approved")
+    """Record Arko's approval. Without ``folder`` the match must be a "confirm" that
+    proposes a folder, and that folder is approved. With ``folder`` (the disk's spelling
+    of an existing folder, see ``resolve_folder``) a "confirm" or "none" match gets that
+    folder. True when a line was added, False when the same approval is already there.
+    Only the one .jsonl file is added to."""
+    if folder is None:
+        if match.how != "confirm" or match.folder is None:
+            raise ValueError("only a match that proposes a folder can be approved without --folder")
+        folder = match.folder
+    elif match.how not in ("confirm", "none"):
+        raise ValueError("this vendor's folder is already settled; there is nothing to approve")
     if approvals is None:
         approvals, _ = load_approvals(agent_store)
-    if _approved(match, approvals, None):
+    if _approved(match.model_copy(update={"folder": folder}), approvals, None):
         return False
     line = Approval(
         company=match.company,
         supplier_id=(match.supplier_id or "").strip() or None,
         vendor_name=match.vendor_name,
-        folder=match.folder,
+        folder=folder,
         approved_on=today,
     )
     agent_store.append_text(
@@ -260,10 +269,40 @@ def _stem(name: str) -> str:
     return stem.strip().casefold()
 
 
-def _top_folder(path: str) -> str | None:
-    """<company folder>/<AP folder>/<Vendors' Files>/<vendor folder>/...: the fourth part."""
+def _top_folder(path: str, month_style: str) -> str | None:
+    """The vendor folder of a paid file that sits exactly at
+    <company folder>/<AP folder>/<Vendors' Files>/<vendor folder>/<YYYY>/<month folder>/<file>,
+    the month folder in the company's style; None for a file anywhere else."""
     parts = path.split("/")
-    return parts[3] if len(parts) >= 5 else None
+    if len(parts) != 7:
+        return None
+    year, month = parts[4], parts[5]
+    if not re.fullmatch(r"[0-9]{4}", year):
+        return None
+    pattern = rf"(0[1-9]|1[0-2]) {year}" if month_style == "MM YYYY" else r"0[1-9]|1[0-2]"
+    return parts[3] if re.fullmatch(pattern, month) else None
+
+
+def resolve_folder(name: str, folders: Sequence[str]) -> str | None:
+    """The disk's spelling of a folder a person named (case and repeated spaces do not
+    count); None when it is not there or the name could mean two folders."""
+    exact = [f for f in folders if f == name]
+    if exact:
+        return exact[0]
+    found = [f for f in folders if _name_key(f) == _name_key(name)]
+    return found[0] if len(found) == 1 else None
+
+
+def _approved_folder(
+    match: FolderMatch, approvals: Sequence[Approval], folders: Sequence[str]
+) -> str | None:
+    """The folder of the latest approval for this vendor that still exists."""
+    for a in reversed(approvals):
+        if _same_vendor(a, match):
+            found = resolve_folder(a.folder, folders)
+            if found is not None:
+                return found
+    return None
 
 
 def build_directory(
@@ -274,10 +313,13 @@ def build_directory(
     *,
     naming: NamingRules | None = None,
     folder_rules: FolderRules | None = None,
+    companies: CompanyRules | None = None,
 ) -> FolderDirectory:
     """One FolderMatch per (company, vendor) in the tracker rows (plan §12.1 #6)."""
     naming = naming or load_naming()
     folder_rules = folder_rules or load_folder_rules()
+    companies = companies or load_companies()
+    styles = {c.code: c.paid_month_folder for c in companies.company}
     vendors = _group(rows)
     for row in rows:
         if not row.company or not row.file_name or not row.file_name.strip():
@@ -291,34 +333,71 @@ def build_directory(
                 v.file_names.add(stem)
     by_company: dict[str, list[tuple[str, str]]] = {}
     for f in files:
-        if f.folder != "vendor_files":
+        if f.folder != "vendor_files" or f.company not in styles:
             continue
-        top = _top_folder(f.path)
+        top = _top_folder(f.path, styles[f.company])
         if top is not None:
             by_company.setdefault(f.company, []).append((_stem(f.name), top))
 
     matches: list[FolderMatch] = []
     for v in vendors:
-        name = sorted(v.names.items(), key=lambda kv: (-kv[1], kv[0]))[0][0]
+        ranked_names = sorted(v.names.items(), key=lambda kv: (-kv[1], kv[0]))
+        name = ranked_names[0][0]
+        tied_spelling = len(ranked_names) > 1 and ranked_names[0][1] == ranked_names[1][1]
         folders = vendor_folders.get(v.company, ())
         found = Counter(top for stem, top in by_company.get(v.company, []) if stem in v.file_names)
+        ranked = sorted(found.items(), key=lambda kv: (-kv[1], kv[0]))
+        listed = ", ".join(f"'{f}' ({c} file(s))" for f, c in ranked)
         base = {"company": v.company, "supplier_id": v.supplier_id, "vendor_name": name}
-        exact = sorted(f for f in folders if any(_name_key(f) == _name_key(n) for n in v.names))
-        if exact:
-            match = FolderMatch(
-                **base, folder=exact[0], how="exact", detail="The folder has the vendor's name."
-            )
+
+        top_names = {_name_key(name)} if not tied_spelling else set()
+        primary = sorted(f for f in folders if _name_key(f) in top_names)
+        all_names = {_name_key(n) for n in v.names}
+        by_any_name = sorted(f for f in folders if _name_key(f) in all_names)
+
+        match: FolderMatch
+        if by_any_name:
+            history_elsewhere = [f for f in found if f not in by_any_name]
+            if len(primary) == 1 and not history_elsewhere:
+                match = FolderMatch(
+                    **base, folder=primary[0], how="exact",
+                    detail="The folder has the vendor's name.",
+                )
+            else:
+                reasons = []
+                if tied_spelling:
+                    reasons.append("the tracker spells the vendor's name two ways equally often")
+                elif not primary:
+                    reasons.append("the folder matches a less common spelling of the name")
+                elif len(primary) > 1:
+                    reasons.append(f"several folders have the name ({', '.join(by_any_name)})")
+                if history_elsewhere:
+                    reasons.append(f"paid invoices are filed elsewhere: {listed}")
+                proposal = by_any_name[0] if len(by_any_name) == 1 else None
+                clear_history = (len(ranked) == 1
+                    or (len(ranked) > 1 and ranked[0][1] > ranked[1][1]))
+                if history_elsewhere and not primary and clear_history:
+                    proposal = ranked[0][0]  # where the team files this vendor's invoices
+                match = FolderMatch(
+                    **base, folder=proposal, how="confirm",
+                    detail="Not certain: " + "; ".join(reasons or ["several folders match"]) + ".",
+                )
         elif len(found) == 1:
             ((folder, count),) = found.items()
-            match = FolderMatch(
-                **base, folder=folder, how="history",
-                detail=f"{count} paid invoice(s) of this vendor are already filed there.",
-            )
+            if count >= 2:
+                match = FolderMatch(
+                    **base, folder=folder, how="history",
+                    detail=f"{count} paid invoices of this vendor are already filed there.",
+                )
+            else:
+                match = FolderMatch(
+                    **base, folder=folder, how="confirm",
+                    detail="Only one paid invoice of this vendor is filed there.",
+                )
         elif len(found) > 1:
-            ranked = sorted(found.items(), key=lambda kv: (-kv[1], kv[0]))
-            listed = ", ".join(f"'{f}' ({c} file(s))" for f, c in ranked)
+            tie = ranked[0][1] == ranked[1][1]
             match = FolderMatch(
-                **base, folder=ranked[0][0], how="confirm",
+                **base, folder=None if tie else ranked[0][0], how="confirm",
                 detail=f"Paid invoices of this vendor are in several folders: {listed}.",
             )
         else:
@@ -334,8 +413,13 @@ def build_directory(
                     **base, folder=None, how="none",
                     detail="No folder has this vendor's name and no paid invoice is filed.",
                 )
-        if match.how == "confirm" and _approved(match, approvals, folders):
-            match = match.model_copy(update={"approved": True})
+        if match.how in ("confirm", "none"):
+            chosen = _approved_folder(match, approvals, folders)
+            if chosen is not None:
+                match = match.model_copy(update={
+                    "how": "confirm", "folder": chosen, "approved": True,
+                    "detail": f"Approved: '{chosen}'. " + match.detail,
+                })
         matches.append(match)
     return FolderDirectory(matches=tuple(matches))
 
@@ -371,8 +455,11 @@ def folder_items(directory: FolderDirectory, rows: Sequence[TrackerRow]) -> tupl
                     subject=m.vendor_name,
                     text=(
                         f"Which vendor folder do {m.vendor_name}'s paid invoices go to? "
-                        f"Proposed: '{m.folder}'. {m.detail} It is not used until you "
-                        f"approve it: run  apagent folders --approve {key}"
+                        + (f"Proposed: '{m.folder}'. {m.detail} It is not used until you "
+                           f"approve it: run  apagent folders --approve {key}"
+                           if m.folder else
+                           f"No folder is proposed. {m.detail} Choose one: run  "
+                           f"apagent folders --approve {key} --folder \"FOLDER NAME\"")
                     ),
                 )
             )
@@ -385,8 +472,10 @@ def folder_items(directory: FolderDirectory, rows: Sequence[TrackerRow]) -> tupl
                     subject=m.vendor_name,
                     text=(
                         f"No vendor folder was found for {m.vendor_name}. {m.detail} "
-                        "Make the folder in Vendors' Files (the program never makes one) "
-                        "or file this vendor's paid invoices by hand."
+                        "If a folder exists, choose it: run  apagent folders --approve "
+                        f"{key} --folder \"FOLDER NAME\". Otherwise make the folder in "
+                        "Vendors' Files (the program never makes one) or file this vendor's "
+                        "paid invoices by hand."
                     ),
                 )
             )

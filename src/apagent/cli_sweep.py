@@ -35,7 +35,7 @@ def run(args: argparse.Namespace) -> int:
     try:
         tracker = read_tracker(cfg.tracker_path, companies)
         existing = list_existing(ap_store, companies)
-    except (OutsideRootError, FileBusyError, TrackerError) as exc:
+    except (OutsideRootError, FileBusyError, PermissionError, TrackerError) as exc:
         print(f"Something could not be read just now ({type(exc).__name__}: {exc}). Try again.")
         return 1
     for folder in existing.missing:
