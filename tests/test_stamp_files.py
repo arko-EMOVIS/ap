@@ -154,8 +154,11 @@ def test_a_job_stamps_the_pdf_keeps_the_original_and_logs_it(env: Env) -> None:
     changed = {p for p in before if before[p] != after.get(p)}
     created = set(after) - set(before)
     assert changed == {f"sandbox/{PDF}"}
-    assert created == {kept.relative_to(env.root.parent).as_posix(), "agent/ledger.jsonl"}
-    assert not any((env.agent / "stamp_tmp").iterdir())  # no temporary file is left
+    scratch = {p for p in created if p.startswith("agent/stamp_tmp/")}
+    assert created - scratch == {kept.relative_to(env.root.parent).as_posix(),
+                                 "agent/ledger.jsonl"}
+    assert len(scratch) == 1 and report.tmp_files == 1  # the scratch copy: never deleted
+    assert stamped.startswith(env.original)  # an added revision: the original bytes stay
     ledger = Ledger(LocalFileStore(env.agent))
     assert [a.phase for a in ledger.actions("stamp_pdf")] == ["done"]
 
@@ -241,8 +244,11 @@ def test_a_backup_that_is_already_there_with_other_bytes_stops_the_job(env: Env)
     kept.parent.mkdir(parents=True)
     kept.write_bytes(b"something else")
     report = run(env, plan)
-    assert [i.kind for i in report.items] == ["stamp_blocked"]
-    assert env.pdf.read_bytes() == env.original
+    assert report.items == ()  # the next free name is used; the bad copy is left alone
+    assert kept.read_bytes() == b"something else"
+    second = env.agent / backup_path(plan.jobs[0].sha256, 1)
+    assert second.read_bytes() == env.original
+    assert read_stamp(env.pdf.read_bytes()) == expected()
 
 
 def test_a_backup_that_is_already_there_with_the_same_bytes_is_fine(env: Env) -> None:
@@ -304,8 +310,8 @@ def test_the_ledger_says_done_but_the_file_is_as_before(env: Env) -> None:
     report = run(env, make_plan(env))
     assert [i.kind for i in report.items] == ["stamp_blocked"]
     assert env.pdf.read_bytes() == env.original
-    assert {p for p in snapshot(env.root.parent) if snapshot(env.root.parent)[p] != before.get(p)} \
-        == set()
+    after = snapshot(env.root.parent)
+    assert {p for p in after if after[p] != before.get(p)} == set()
 
 
 def test_a_replaced_file_that_reads_back_wrong_is_never_stamped_again(

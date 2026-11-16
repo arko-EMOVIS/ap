@@ -29,15 +29,9 @@ pad = 2.0                 # clear space kept around the stamp, and the margin ch
 ink_threshold = 245       # a grey value (0-255) below this counts as ink on the page
 
 [font]
-# Genuine Arial if one of these files is there (and the font tools needed to
-# embed only the few letters used are installed); otherwise Helvetica, which
-# is built into every PDF reader and has the same letter widths.
-files = [
-    "C:/Windows/Fonts/arial.ttf",
-    "/usr/share/fonts/truetype/msttcorefonts/Arial.ttf",
-    "/usr/share/fonts/truetype/msttcorefonts/arial.ttf",
-]
-fallback = "helv"
+# Helvetica is built into every PDF reader, so nothing is embedded in the invoice
+# (it has the same letter widths as Arial).
+name = "helv"
 
 [numbers]
 # The shape of the two numbers: 10 digits each.

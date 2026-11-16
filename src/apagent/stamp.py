@@ -17,8 +17,10 @@ tracker; it never invents or changes one, and a number already on a PDF is never
 from __future__ import annotations
 
 import hashlib
-import importlib.util
 import re
+import tempfile
+import unicodedata
+import uuid
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -30,6 +32,7 @@ from pydantic import BaseModel, ConfigDict
 from apagent.filing import ExistingFile
 from apagent.io.files import FileBusyError, LocalFileStore, OutsideRootError
 from apagent.io.stamp_files import (
+    TMP_FOLDER,
     ChangedError,
     DifferentDriveError,
     NotAPdfError,
@@ -97,8 +100,10 @@ class _Line:
 
 
 def _open(data: bytes):
-    """The PDF, or None when it cannot be opened, is protected, is empty or had to be
-    repaired (a cut-off or damaged file is never stamped)."""
+    """The PDF, or None when it cannot be opened, needs a password to be read, is empty or
+    had to be repaired (a cut-off or damaged file is never stamped). A PDF that has only
+    an owner password (anyone can read it) is opened. MuPDF repairs some files lazily,
+    when a page is first used, so page 1's text is read before the file is called sound."""
     import pymupdf
 
     if not data:
@@ -111,16 +116,23 @@ def _open(data: bytes):
         ok = (
             doc.is_pdf
             and not doc.needs_pass
-            and not doc.is_encrypted
             and doc.page_count >= 1
             and not doc.is_repaired
         )
+        if ok:
+            doc[0].get_text()
+            ok = not doc.is_repaired
     except Exception:
         ok = False
     if not ok:
         doc.close()
         return None
     return doc
+
+
+def _clean(c: str) -> str:
+    """Every kind of space (a no-break space, a thin space, ...) is a plain space."""
+    return " " if c.isspace() or unicodedata.category(c) == "Zs" else c
 
 
 def _page_chars(page) -> list[_Ch]:
@@ -135,7 +147,7 @@ def _page_chars(page) -> list[_Ch]:
                 for ch in span["chars"]:
                     r = pymupdf.Rect(ch["bbox"]) * m
                     o = pymupdf.Point(ch["origin"]) * m
-                    out.append(_Ch(ch["c"], r.x0, r.y0, r.x1, r.y1, o.x, o.y))
+                    out.append(_Ch(_clean(ch["c"]), r.x0, r.y0, r.x1, r.y1, o.x, o.y))
     return out
 
 
@@ -157,7 +169,7 @@ def _page_lines(page) -> list[_Line]:
                 for ch in span["chars"]:
                     r = pymupdf.Rect(ch["bbox"]) * m
                     o = pymupdf.Point(ch["origin"]) * m
-                    chars.append(_Ch(ch["c"], r.x0, r.y0, r.x1, r.y1, o.x, o.y))
+                    chars.append(_Ch(_clean(ch["c"]), r.x0, r.y0, r.x1, r.y1, o.x, o.y))
             if chars:
                 pieces.append(chars)
     pieces.sort(key=lambda p: (round(p[0].oy), p[0].ox))
@@ -278,8 +290,9 @@ def read_stamp(data: bytes) -> StampInfo:
 
 
 def is_signed(data: bytes) -> bool:
-    """True when the PDF has a digital signature or a signature field. Such a file is
-    never rewritten (that would break the signature). When it cannot be told: True."""
+    """True when the PDF has a digital signature, a signature field or a /Perms entry
+    (a certified document or one with extended Reader rights). Such a file is not stamped
+    (an added revision could break the signature). When it cannot be told: True."""
     import pymupdf
 
     doc = _open(data)
@@ -288,6 +301,8 @@ def is_signed(data: bytes) -> bool:
     try:
         kind, value = doc.xref_get_key(doc.pdf_catalog(), "AcroForm/SigFlags")
         if kind != "null" and value.strip() not in ("0", ""):
+            return True
+        if doc.xref_get_key(doc.pdf_catalog(), "Perms")[0] != "null":
             return True
         for page in doc:
             for w in page.widgets() or ():
@@ -303,22 +318,10 @@ def is_signed(data: bytes) -> bool:
 # --- making the stamp ----------------------------------------------------------------
 
 
-def _font(rules: StampRules) -> tuple[str, str | None]:
-    """(font name, font file or None): Arial when its file is there and the font tools
-    that embed only the few letters used are installed; else the built-in Helvetica
-    (the same letter widths, nothing embedded)."""
-    if importlib.util.find_spec("fontTools") is not None:
-        for name in rules.font.files:
-            if Path(name).is_file():
-                return "arial", name
-    return rules.font.fallback, None
-
-
 def _text_length(text: str, rules: StampRules) -> float:
     import pymupdf
 
-    name, file = _font(rules)
-    font = pymupdf.Font(fontfile=file) if file else pymupdf.Font(fontname=name)
+    font = pymupdf.Font(fontname=rules.font.name)
     return font.text_length(text, fontsize=rules.layout.font_size)
 
 
@@ -334,11 +337,27 @@ def _stamp_box(x: float, baseline: float, width: float, n_lines: int, rules: Sta
     )
 
 
+def _occupied(page) -> list:
+    """The rectangles of the page's annotations and form fields (comments, text boxes,
+    stamps, whiteouts). Their position is taken both as given and turned with the page,
+    because it is not sure in which of the two a PDF library reports it."""
+    import pymupdf
+
+    rects = []
+    m = page.rotation_matrix
+    for item in (*(page.annots() or ()), *(page.widgets() or ())):
+        r = pymupdf.Rect(item.rect)
+        rects.append(r)
+        rects.append(pymupdf.Rect(r) * m)
+    return rects
+
+
 def _find_spot(page, width: float, n_lines: int, rules: StampRules) -> tuple[float, float] | None:
     """(x, first baseline) of the first clear place: the layout's corner, else as HIGH as
     possible and then as far LEFT as possible, no lower than the layout allows. A place is
     clear when nothing is drawn in the stamp's box on the page as it looks (text, pictures,
-    lines, annotations)."""
+    lines) and no annotation or form field lies over it (a white box there would hide the
+    stamp)."""
     import numpy as np
     import pymupdf
 
@@ -353,9 +372,12 @@ def _find_spot(page, width: float, n_lines: int, rules: StampRules) -> tuple[flo
     ]
     total = np.pad((grey < lay.ink_threshold).astype(np.int64).cumsum(0).cumsum(1),
                    ((1, 0), (1, 0)))
+    occupied = _occupied(page)
 
     def clear(box) -> bool:
         if box.x0 < 0 or box.y0 < 0 or box.x1 > w or box.y1 > h:
+            return False
+        if any(r.intersects(box) for r in occupied):
             return False
         x0, y0 = int(box.x0), int(box.y0)
         x1, y1 = min(int(box.x1) + 1, pix.width), min(int(box.y1) + 1, pix.height)
@@ -380,24 +402,86 @@ def _check_shapes(sap_doc: str, sap_payment: str | None, rules: StampRules) -> N
 
 
 def _write_text(page, x: float, y: float, text: str, rules: StampRules) -> None:
-    """Print ``text`` with its baseline at the visible point (x, y), upright as seen."""
+    """Print ``text`` with its baseline at the visible point (x, y), upright as seen. The
+    font is the built-in Helvetica: nothing is embedded in the invoice."""
     import pymupdf
 
-    name, file = _font(rules)
-    kwargs: dict[str, Any] = {"fontfile": file} if file else {}
     page.insert_text(
         pymupdf.Point(x, y) * page.derotation_matrix,
         text,
         fontsize=rules.layout.font_size,
-        fontname=name,
+        fontname=rules.font.name,
         color=rules.layout.color,
         rotate=page.rotation,
-        **kwargs,
     )
 
 
-def apply_stamp(data: bytes, sap_doc: str, sap_payment: str | None, rules: StampRules) -> bytes:
-    """New PDF bytes with the stamp on page 1. Pure: nothing is written anywhere.
+def _protection_changed(before: bytes, after: bytes, old, new) -> bool:
+    """An owner-password PDF stays protected only if the added revision carries the same
+    /Encrypt entry (its own trailer) and the permissions are the same."""
+    if old.permissions != new.permissions:
+        return True
+    return (
+        after != before
+        and b"/Encrypt" in before
+        and b"/Encrypt" not in after[len(before) :]
+    )
+
+
+def _incremental(data: bytes, writes: list, rules: StampRules, work_dir: Path) -> bytes:
+    """Put the texts on page 1 as an added revision at the end of the file: the original
+    bytes stay exactly as they were (encryption, earlier revisions, fonts, everything)."""
+    import pymupdf
+
+    work_dir.mkdir(parents=True, exist_ok=True)
+    path = work_dir / f"{uuid.uuid4().hex}.work.pdf"
+    with path.open("xb") as fh:  # a scratch copy; MuPDF saves an added revision only to a file
+        fh.write(data)
+    doc = None
+    try:
+        doc = pymupdf.open(str(path))
+        if doc.needs_pass or doc.is_repaired or not doc.can_save_incrementally():
+            raise StampError("the PDF cannot be stamped without rewriting it")
+        page = doc[0]
+        for x, y, text in writes:
+            _write_text(page, x, y, text, rules)
+        if doc.is_repaired:
+            raise StampError("the PDF had to be repaired; it is not stamped")
+        doc.saveIncr()
+    except StampError:
+        raise
+    except Exception as exc:
+        raise StampError(f"the stamp could not be made ({type(exc).__name__})") from exc
+    finally:
+        if doc is not None:
+            doc.close()
+    result = path.read_bytes()
+    kept = _open(result)
+    original = _open(data)
+    try:
+        if kept is None or original is None:
+            raise StampError("the PDF could not be read back after the stamp was added")
+        if _protection_changed(data, result, original, kept):
+            raise StampError(
+                "adding the stamp would change the PDF's protection (permissions), so it is "
+                "not stamped"
+            )
+    finally:
+        for d in (kept, original):
+            if d is not None:
+                d.close()
+    return result
+
+
+def apply_stamp(
+    data: bytes,
+    sap_doc: str,
+    sap_payment: str | None,
+    rules: StampRules,
+    work_dir: Path | None = None,
+) -> bytes:
+    """New PDF bytes with the stamp on page 1: the original bytes followed by one added
+    revision (an incremental save, like Arko's skills). Nothing of the invoice is rewritten.
 
     * no stamp yet: "SAP <doc>" and below it a blank "SAP " (or "SAP <payment>" when a
       payment number is given too: both lines in one go);
@@ -405,14 +489,21 @@ def apply_stamp(data: bytes, sap_doc: str, sap_payment: str | None, rules: Stamp
       after the blank "SAP ";
     * the same numbers are already there: the very same bytes come back.
 
+    MuPDF can save an added revision only to a file, so a scratch copy of the PDF is made in
+    ``work_dir`` (the program's ``stamp_tmp`` folder; a scratch file is never deleted
+    there). Without ``work_dir`` the operating system's temporary folder is used and
+    cleaned up again.
+
     Raises ``StampError`` when it cannot be done safely: a number on the PDF is
-    different (it is never replaced), the stamp is not as expected, or there is no clear
-    place. Nothing but the stamp is added; nothing already on the page is changed.
+    different (it is never replaced), the stamp is not as expected, there is no clear
+    place (annotations and form fields count as occupied), the PDF had to be repaired or
+    cannot be added to. Nothing but the stamp is added.
     """
     _check_shapes(sap_doc, sap_payment, rules)
     doc = _open(data)
     if doc is None:
         raise StampError("the PDF cannot be opened (damaged, protected or empty)")
+    writes: list[tuple[float, float, str]] = []
     try:
         page = doc[0]
         lines = _stamp_lines(page, rules)
@@ -430,8 +521,8 @@ def apply_stamp(data: bytes, sap_doc: str, sap_payment: str | None, rules: Stamp
             spot = _find_spot(page, width, 2, rules)
             if spot is None:
                 raise StampError("there is no clear place for the stamp at the top of page 1")
-            _write_text(page, spot[0], spot[1], first, rules)
-            _write_text(page, spot[0], spot[1] + rules.layout.line_height, second, rules)
+            writes.append((spot[0], spot[1], first))
+            writes.append((spot[0], spot[1] + rules.layout.line_height, second))
         else:
             if have_doc != sap_doc:
                 raise StampError(
@@ -448,17 +539,24 @@ def apply_stamp(data: bytes, sap_doc: str, sap_payment: str | None, rules: Stamp
             if len(blank) != 1:
                 raise StampError("the stamp has no single blank SAP line to fill")
             ln = blank[0]
-            _write_text(page, ln.ox + _text_length(ln.raw.rstrip() + " ", rules), ln.oy,
-                        sap_payment, rules)
-        if _font(rules)[1] is not None:
-            doc.subset_fonts()
-        return doc.tobytes(garbage=0, clean=False)
+            x = ln.ox + _text_length(ln.raw.rstrip() + " ", rules)
+            box = _stamp_box(x, ln.oy, _text_length(sap_payment, rules), 1, rules)
+            if any(r.intersects(box) for r in _occupied(page)):
+                raise StampError(
+                    "a comment, text box or form field lies over the place for the payment "
+                    "number, so it would be hidden"
+                )
+            writes.append((x, ln.oy, sap_payment))
     except StampError:
         raise
     except Exception as exc:
         raise StampError(f"the stamp could not be made ({type(exc).__name__})") from exc
     finally:
         doc.close()
+    if work_dir is None:
+        with tempfile.TemporaryDirectory(prefix="apagent-stamp-") as scratch:
+            return _incremental(data, writes, rules, Path(scratch))
+    return _incremental(data, writes, rules, work_dir)
 
 
 # --- checking the result -------------------------------------------------------------
@@ -533,8 +631,13 @@ def verify_stamp(
     if new is None:
         old.close()
         return ("the stamped PDF cannot be opened (or had to be repaired)",)
+    kept = (
+        []
+        if after[: len(before)] == before
+        else ["the original bytes are not kept unchanged at the start of the file"]
+    )
     try:
-        return tuple(_verify(old, new, expected, rules))
+        return tuple(kept + _verify(old, new, expected, rules, before, after))
     except Exception as exc:  # a check that cannot run is a failed check
         return (f"the stamped PDF could not be checked ({type(exc).__name__})",)
     finally:
@@ -542,7 +645,9 @@ def verify_stamp(
         new.close()
 
 
-def _verify(old, new, expected: StampInfo, rules: StampRules) -> list[str]:
+def _verify(
+    old, new, expected: StampInfo, rules: StampRules, before: bytes, after: bytes
+) -> list[str]:
     import pymupdf
 
     lay = rules.layout
@@ -554,6 +659,8 @@ def _verify(old, new, expected: StampInfo, rules: StampRules) -> list[str]:
             problems.append(f"page {i + 1} changed its size or rotation")
     if problems:
         return problems
+    if _protection_changed(before, after, old, new):
+        problems.append("the PDF's protection or permissions changed")
 
     old_lines, new_lines = _stamp_lines(old[0], rules), _stamp_lines(new[0], rules)
     old_doc, old_pay = _numbers(old_lines)
@@ -656,6 +763,10 @@ def _verify(old, new, expected: StampInfo, rules: StampRules) -> list[str]:
             cx1, cy1 = int(tight.x1 * s) + 1, int(tight.y1 * s) + 1
             if (a[cy0:cy1, cx0 * n : cx1 * n] < lay.ink_threshold).any():
                 problems.append("something was already drawn where the stamp now is")
+            if not (b[cy0:cy1, cx0 * n : cx1 * n] < lay.ink_threshold).any():
+                problems.append("the stamp cannot be seen on the page (it is hidden or blank)")
+            if (a[cy0:cy1, cx0 * n : cx1 * n] == b[cy0:cy1, cx0 * n : cx1 * n]).all():
+                problems.append("page 1 looks the same where the stamp should be")
             a[y0:y1, x0 * n : x1 * n] = 0
             b[y0:y1, x0 * n : x1 * n] = 0
         if not (a == b).all():
@@ -679,14 +790,62 @@ class SeenFile(BaseModel):
     sha256: str
     stamp: StampInfo
     signed: bool = False
+    # A comment, note, text box or form field on page 1 mentions SAP (a stamp made as a
+    # comment cannot be read as a stamp, so a second one must not be added beside it).
+    annotated_sap: bool = False
+    # Numbers of the shape of an SAP document or payment number printed on page 1 (or in
+    # its comments) that are not the stamp the reader recognised.
+    stray_numbers: tuple[str, ...] = ()
+
+
+def _annotation_texts(page) -> list[str]:
+    texts: list[str] = []
+    for a in page.annots() or ():
+        texts.append(a.info.get("content", "") or "")
+        try:
+            texts.append(a.get_textpage().extractText())
+        except Exception:
+            pass
+    for w in page.widgets() or ():
+        texts.append(str(w.field_value or ""))
+    return ["".join(_clean(c) for c in t) for t in texts]
+
+
+def _scan_page1(data: bytes, rules: StampRules) -> tuple[bool, tuple[str, ...]]:
+    """(an annotation mentions SAP, SAP-shaped numbers on page 1 that are not the stamp)."""
+    doc = _open(data)
+    if doc is None:
+        return False, ()
+    try:
+        page = doc[0]
+        notes = _annotation_texts(page)
+        mention = any(re.search(r"(?<![A-Za-z0-9])SAP(?![A-Za-z0-9])", t) for t in notes)
+        text = " ".join(["".join(_clean(c) for c in page.get_text()), *notes])
+        shape = re.compile(
+            f"(?<![0-9])(?:{rules.numbers.invoice}|{rules.numbers.payment})(?![0-9])"
+        )
+        found = Counter(m.group(0) for m in shape.finditer(text))
+        for number in _numbers(_stamp_lines(page, rules)):
+            if number is not None and found[number] > 0:
+                found[number] -= 1
+        stray = tuple(sorted(n for n, count in found.items() if count > 0))
+    except Exception:
+        return True, ("?",)  # cannot tell: a person looks
+    finally:
+        doc.close()
+    return mention, stray
 
 
 def seen_file(path: str, data: bytes) -> SeenFile:
+    rules = default_stamp_rules()
+    mention, stray = _scan_page1(data, rules)
     return SeenFile(
         path=path,
         sha256=hashlib.sha256(data).hexdigest(),
         stamp=read_stamp(data),
         signed=is_signed(data),
+        annotated_sap=mention,
+        stray_numbers=stray,
     )
 
 
@@ -703,12 +862,23 @@ class StampJob(BaseModel):
     sap_payment: str | None = None  # "payment" jobs only
 
 
+class SettledFile(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    path: str
+    sap_doc: str
+    sap_payment: str | None = None
+
+
 class StampPlan(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     jobs: tuple[StampJob, ...] = ()
     items: tuple[ForYouItem, ...] = ()
     already: int = 0  # rows whose PDF already carries the stamp the tracker calls for
+    # Those PDFs: what the stamp on them was found to be (used to close a stopped run's
+    # ledger entry that a person or a later run has made obsolete).
+    settled: tuple[SettledFile, ...] = ()
     not_applicable: int = 0  # rows without an SAP Doc # (legacy rows): never stamped
 
 
@@ -814,6 +984,7 @@ def plan_stamps(
     jobs: list[StampJob] = []
     items: list[ForYouItem] = []
     already = 0
+    settled: list[SettledFile] = []
     legacy = 0
     for row in rows:
         if _blank(row.sap_doc):
@@ -895,6 +1066,8 @@ def plan_stamps(
             )
             if full:
                 already += 1
+                settled.append(SettledFile(path=file.path, sap_doc=sap_doc,
+                                           sap_payment=sap_payment if pay_ok else None))
             else:
                 item("stamp_only_in_vendor_files",
                      "The PDF is only in Vendors' Files and does not carry the stamp the "
@@ -911,8 +1084,18 @@ def plan_stamps(
             continue
         if seen.signed:
             item("stamp_signed",
-                 "The PDF is digitally signed; stamping it would break the signature. "
+                 "The PDF is digitally signed or certified; stamping it could break that. "
                  "Stamp it by hand if it must be stamped.", file.path)
+            continue
+        if seen.annotated_sap:
+            item("stamp_in_comment",
+                 "A comment, note, text box or form field on page 1 mentions SAP, perhaps a "
+                 "stamp made as a comment. A person looks.", file.path)
+            continue
+        if seen.stray_numbers:
+            item("stamp_number_elsewhere",
+                 f"Page 1 shows {', '.join(seen.stray_numbers)}, which looks like an SAP "
+                 "number but is not part of a stamp. A person looks.", file.path)
             continue
 
         have_doc, have_pay = seen.stamp.sap_doc, seen.stamp.sap_payment
@@ -941,14 +1124,18 @@ def plan_stamps(
                                  sha256=seen.sha256, sap_doc=sap_doc))
         else:
             already += 1
+            settled.append(SettledFile(path=file.path, sap_doc=sap_doc,
+                                       sap_payment=sap_payment if pay_ok else None))
     return StampPlan(jobs=tuple(jobs), items=tuple(items), already=already,
-                     not_applicable=legacy)
+                     settled=tuple(settled), not_applicable=legacy)
 
 
 # --- carrying it out -----------------------------------------------------------------
 
 KIND = "stamp_pdf"
+SUPERSEDED_KIND = "stamp_superseded"
 BACKUP_FOLDER = "stamp_backups"
+MAX_BACKUPS = 20
 
 
 class Stamped(BaseModel):
@@ -966,14 +1153,35 @@ class StampReport(BaseModel):
     items: tuple[ForYouItem, ...] = ()
     stopped: str | None = None  # why the run stopped early, in plain words
     write: bool = False
+    # Scratch files in the program's stamp_tmp folder. The program never deletes a file;
+    # a person can clear that folder.
+    tmp_files: int = 0
 
 
-def backup_path(sha256: str) -> str:
-    return f"{BACKUP_FOLDER}/{sha256}.pdf"
+def backup_path(sha256: str, n: int = 0) -> str:
+    """Where the untouched original is kept: ``stamp_backups/<sha>.pdf``, or
+    ``<sha>.1.pdf``, ``<sha>.2.pdf`` when an earlier name holds something else (a copy a
+    stopped run left half written; the program never deletes it)."""
+    return f"{BACKUP_FOLDER}/{sha256}.pdf" if n == 0 else f"{BACKUP_FOLDER}/{sha256}.{n}.pdf"
+
+
+def find_backup(agent_store: LocalFileStore, sha256: str) -> str | None:
+    """The kept copy of the original with this sha256, or None."""
+    for n in range(MAX_BACKUPS):
+        path = backup_path(sha256, n)
+        try:
+            if agent_store.exists(path) and (
+                hashlib.sha256(agent_store.read_bytes(path)).hexdigest() == sha256
+            ):
+                return path
+        except (OSError, FileBusyError):
+            continue
+    return None
 
 
 def stamp_action_id(job: StampJob) -> str:
-    where = hashlib.sha256(job.path.casefold().encode("utf-8")).hexdigest()[:8]
+    # The exact path (not its lower-case form): it is what the ledger keeps in the params.
+    where = hashlib.sha256(job.path.encode("utf-8")).hexdigest()[:8]
     what = hashlib.sha256(f"{job.sap_doc}|{job.sap_payment}".encode()).hexdigest()[:8]
     return f"stamp-{job.sha256}-{where}-{what}"
 
@@ -998,43 +1206,51 @@ def _state(
 ) -> State:
     """The ledger's look at the real file: ABSENT = still the PDF as it was before the
     stamp; PRESENT = it carries the expected stamp (and, when the untouched original is
-    kept, nothing else changed); UNCLEAR = anything else, or locked."""
+    kept, nothing else changed); UNCLEAR = anything else, or locked or unreadable."""
     try:
         data = read_pdf_file(ap_root, path, retries=rules.replace.retries,
                              wait=rules.replace.wait_seconds)
-    except (FileNotFoundError, FileBusyError, NotAPdfError, OutsideRootError):
+    except (FileBusyError, NotAPdfError, OutsideRootError, OSError):
         return UNCLEAR
     if hashlib.sha256(data).hexdigest() == before_sha:
         return ABSENT
     if _read(data, rules) != expected:
         return UNCLEAR
-    kept = backup_path(before_sha)
-    if agent_store.exists(kept):
+    kept = find_backup(agent_store, before_sha)
+    if kept is not None:
         try:
             original = agent_store.read_bytes(kept)
-        except FileBusyError:
+        except (FileBusyError, OSError):
             return UNCLEAR
         if verify_stamp(original, data, expected, rules):
             return UNCLEAR
     return PRESENT
 
 
-def _keep_original(agent_store: LocalFileStore, sha256: str, original: bytes) -> str | None:
-    """Keep the untouched PDF in the state folder. None when done; else why not."""
-    kept = backup_path(sha256)
-    try:
+def _keep_original(
+    agent_store: LocalFileStore, sha256: str, original: bytes
+) -> tuple[str | None, str | None]:
+    """Keep the untouched PDF in the state folder: (its path, None), or (None, why not).
+    A name that holds other bytes (a copy a stopped run left half written) is skipped:
+    the next free name is used."""
+    found = find_backup(agent_store, sha256)
+    if found is not None:
+        return found, None
+    for n in range(MAX_BACKUPS):
+        path = backup_path(sha256, n)
         try:
-            agent_store.write_new(kept, original)
+            if agent_store.exists(path):
+                continue  # holds other bytes (find_backup found no good copy)
+            agent_store.write_new(path, original)
+            if agent_store.read_bytes(path) == original:
+                return path, None
         except FileExistsError:
-            pass
-        stored = agent_store.read_bytes(kept)
-    except FileBusyError:
-        return "the backup copy could not be written just now (locked)"
-    except OSError as exc:
-        return f"the backup copy could not be written ({type(exc).__name__})"
-    if stored != original:
-        return f"a different file is already kept as {kept}"
-    return None
+            continue
+        except FileBusyError:
+            return None, "the backup copy could not be written just now (locked)"
+        except OSError as exc:
+            return None, f"the backup copy could not be written ({type(exc).__name__})"
+    return None, "no free name for the backup copy"
 
 
 def _stamp_one(
@@ -1045,8 +1261,17 @@ def _stamp_one(
     rules: StampRules,
     write: bool,
 ) -> tuple[Stamped, ForYouItem | None]:
+    kept: str | None = None
+    replaced = False  # True once the PDF has been replaced: from then on it is not "unchanged"
+
     def stop(kind: str, why: str) -> tuple[Stamped, ForYouItem]:
-        text = f"{why} Nothing was changed on this PDF."
+        if replaced:
+            kind = "stamp_blocked"
+            where = kept or backup_path(job.sha256)
+            text = (f"{why} The PDF was replaced; the kept original is {where} in the "
+                    "program's folder; a person checks it.")
+        else:
+            text = f"{why} Nothing was changed on this PDF."
         return Stamped(job=job, outcome="not_stamped", detail=why), _job_item(job, kind, text)
 
     expected = _expected(job)
@@ -1057,17 +1282,30 @@ def _stamp_one(
         return stop("stamp_busy", "The PDF is locked just now (syncing?). Try again later.")
     except (FileNotFoundError, NotAPdfError, OutsideRootError):
         return stop("stamp_changed", "The PDF is no longer where the list saw it.")
+    except OSError as exc:
+        return stop("stamp_busy", f"The PDF could not be read just now ({type(exc).__name__}"
+                    "; a file that is only in the cloud?). Try again later.")
     if hashlib.sha256(original).hexdigest() != job.sha256:
         return stop("stamp_changed", "The PDF changed after the list was made. Run it again.")
 
+    action_id = stamp_action_id(job)
     if write:
-        why = _keep_original(agent_store, job.sha256, original)
+        known = ledger.action(action_id)
+        if known is not None and known.phase == "done":
+            return stop("stamp_blocked", "The ledger says this PDF was stamped, yet it is as "
+                        "it was before. A person needs to look at it.")
+        kept, why = _keep_original(agent_store, job.sha256, original)
         if why:
             return stop("stamp_blocked", why + ".")
     try:
-        stamped = apply_stamp(original, job.sap_doc, job.sap_payment, rules)
+        stamped = apply_stamp(
+            original, job.sap_doc, job.sap_payment, rules,
+            work_dir=agent_store.root / TMP_FOLDER if write else None,
+        )
     except StampError as exc:
         return stop("stamp_failed", f"The stamp could not be made: {exc}.")
+    except OSError as exc:
+        return stop("stamp_failed", f"The stamp could not be made ({type(exc).__name__}).")
     problems = verify_stamp(original, stamped, expected, rules)
     if problems:
         return stop("stamp_failed", "The stamped copy failed its check: " + "; ".join(problems)
@@ -1077,16 +1315,13 @@ def _stamp_one(
     if not write:
         return Stamped(job=job, outcome="would_stamp", detail="the stamp checks out"), None
 
-    action_id = stamp_action_id(job)
-    known = ledger.action(action_id)
-    if known is not None and known.phase == "done":
-        return stop("stamp_blocked", "The ledger says this PDF was stamped, yet it is as it "
-                    "was before. A person needs to look at it.")
     new_sha = hashlib.sha256(stamped).hexdigest()
 
     def do() -> dict[str, Any]:
+        nonlocal replaced
         replace_pdf(ap_root, job.path, job.sha256, stamped, agent_store.root,
                     retries=rules.replace.retries, wait=rules.replace.wait_seconds)
+        replaced = True
         back = read_pdf_file(ap_root, job.path, retries=rules.replace.retries,
                              wait=rules.replace.wait_seconds)
         if hashlib.sha256(back).hexdigest() != new_sha:
@@ -1100,16 +1335,17 @@ def _stamp_one(
             action_id, KIND, _params(job), do,
             lambda: _state(ap_root, agent_store, job.path, job.sha256, expected, rules),
         )
-    except (LedgerUnavailableError, LedgerCorruptError, LedgerConflictError):
+    except (LedgerUnavailableError, LedgerCorruptError):
         raise
+    except LedgerConflictError:
+        return stop("stamp_blocked", "The ledger holds a different action under this PDF's "
+                    "id. A person needs to look at the ledger.")
     except ActionBlockedError:
         return stop("stamp_blocked", "What is on disk is neither the PDF as it was nor "
-                    f"the stamped PDF. The untouched original is kept as {backup_path(job.sha256)}"
-                    " in the program's folder.")
+                    "the stamped PDF.")
     except ActionNotVerifiedError:
-        return stop("stamp_blocked", "The PDF was replaced but does not check out. The "
-                    f"untouched original is kept as {backup_path(job.sha256)} in the "
-                    "program's folder.")
+        replaced = True
+        return stop("stamp_blocked", "The PDF was replaced but does not check out.")
     except ChangedError:
         return stop("stamp_changed", "The PDF changed while it was being stamped; it was "
                     "left as it was.")
@@ -1119,16 +1355,39 @@ def _stamp_one(
         return stop("stamp_blocked", "The PDF and the program's folder are on different "
                     "drives; the file is not replaced that way.")
     except Exception as exc:
-        return stop("stamp_blocked", f"Stamping stopped ({type(exc).__name__}). The untouched "
-                    f"original is kept as {backup_path(job.sha256)} in the program's folder.")
+        return stop("stamp_blocked", f"Stamping stopped ({type(exc).__name__}).")
     return Stamped(job=job, outcome="stamped", detail="stamped and read back"), None
 
 
+def _superseded(
+    p: dict[str, Any], ledger: Ledger, ap_root: Path, settled: Sequence[SettledFile],
+    rules: StampRules,
+) -> bool:
+    """A stopped run's entry that has become obsolete: the PDF at that path now carries the
+    stamp the tracker calls for (a corrected number, a payment added, or a person stamped
+    it), or the PDF is gone from that path and a newer action has dealt with the same file."""
+    path = p["path"]
+    if any(s.path.casefold() == path.casefold() for s in settled):
+        return True
+    try:
+        read_pdf_file(ap_root, path, retries=1, wait=0)
+    except (FileNotFoundError, NotAPdfError):
+        return any(
+            a.phase == "done" and a.params.get("before_sha") == p["before_sha"]
+            for a in ledger.actions(KIND)
+        )
+    except (FileBusyError, OutsideRootError, OSError):
+        return False
+    return False
+
+
 def _recover(
-    ap_root: Path, agent_store: LocalFileStore, ledger: Ledger, rules: StampRules
+    ap_root: Path, agent_store: LocalFileStore, ledger: Ledger, rules: StampRules,
+    settled: Sequence[SettledFile],
 ) -> list[ForYouItem]:
-    """Finish what a stopped run left in the ledger: a PDF that carries its stamp gets
-    its ledger entry closed; a PDF that is neither as before nor stamped is reported."""
+    """Finish what a stopped run left in the ledger: a PDF that carries its stamp gets its
+    entry closed; an entry that has become obsolete is closed as superseded (with a note);
+    a PDF that is neither as before nor stamped is reported."""
     found: list[ForYouItem] = []
     for action in ledger.unfinished():
         if action.kind != KIND:
@@ -1138,6 +1397,21 @@ def _recover(
         state = _state(ap_root, agent_store, p["path"], p["before_sha"], expected, rules)
         if state == ABSENT:
             continue  # untouched: the plan makes the job again if it is still due
+        if state == UNCLEAR and _superseded(p, ledger, ap_root, settled, rules):
+            noted = [False]
+
+            def note(action_id: str = action.action_id, noted: list[bool] = noted) -> dict:
+                noted[0] = True
+                return {
+                    "superseded": action_id,
+                    "note": "the PDF now carries the stamp the tracker calls for, or a newer "
+                    "action dealt with it; this stopped run's entry is closed",
+                }
+
+            ledger.run(f"superseded-{action.action_id}", SUPERSEDED_KIND,
+                       {"action": action.action_id}, note,
+                       lambda noted=noted: PRESENT if noted[0] else ABSENT)
+            state = PRESENT
 
         def never() -> dict[str, Any]:
             raise AssertionError("recovery must not stamp")
@@ -1145,17 +1419,25 @@ def _recover(
         try:
             ledger.run(action.action_id, KIND, p, never, lambda s=state: s)
         except ActionBlockedError:
+            kept = find_backup(agent_store, p["before_sha"]) or "(no kept copy was found)"
             found.append(
                 ForYouItem(
                     source="stamp", kind="stamp_blocked", company=None,
                     subject=p["path"].rsplit("/", 1)[-1],
                     text="A stopped run left this PDF neither as it was nor stamped as "
-                    f"planned. The untouched original is kept as {backup_path(p['before_sha'])}"
-                    " in the program's folder. A person needs to look at it.",
+                    f"planned. The untouched original is kept as {kept} in the program's "
+                    "folder. A person needs to look at it.",
                     path=p["path"],
                 )
             )
     return found
+
+
+def _count_tmp(agent_store: LocalFileStore) -> int:
+    try:
+        return sum(1 for p in (agent_store.root / TMP_FOLDER).iterdir() if p.is_file())
+    except OSError:
+        return 0
 
 
 def stamp_files(
@@ -1169,20 +1451,22 @@ def stamp_files(
     """Carry out the plan's jobs one at a time; each stops at the first thing not right.
 
     For each job: read the PDF (its sha256 must be the one the plan saw); keep the
-    untouched original in the state folder; build the stamped copy and check it in memory;
-    ledger intent; replace the PDF in one step (``io.stamp_files.replace_pdf``); read it
-    back (same bytes, expected stamp); ledger done. A run stopped anywhere is finished or
-    reported by the next one; a PDF is never stamped twice.
+    untouched original in the state folder; build the stamped copy (an added revision at
+    the end of the file) and check it in memory; ledger intent; replace the PDF in one step
+    (``io.stamp_files.replace_pdf``); read it back (same bytes, expected stamp); ledger
+    done. A run stopped anywhere is finished or reported by the next one; a PDF is never
+    stamped twice.
 
-    ``write=False`` is a trial: it builds and checks in memory, and changes nothing
-    anywhere (no backup, no ledger line, no file).
+    ``write=False`` is a trial: it builds and checks in memory (the scratch copy MuPDF
+    needs is made in the operating system's temporary folder and cleaned up again) and
+    changes nothing in the sandbox or the state folder (no backup, no ledger line).
     """
     results: list[Stamped] = []
     items: list[ForYouItem] = []
     stopped = None
     try:
         if write:
-            items.extend(_recover(ap_root, agent_store, ledger, rules))
+            items.extend(_recover(ap_root, agent_store, ledger, rules, plan.settled))
         for job in plan.jobs:
             result, item = _stamp_one(job, ap_root, agent_store, ledger, rules, write)
             results.append(result)
@@ -1190,4 +1474,5 @@ def stamp_files(
                 items.append(item)
     except (LedgerUnavailableError, LedgerCorruptError, LedgerConflictError) as exc:
         stopped = f"the ledger could not be used ({exc}); a person needs to look at it"
-    return StampReport(results=tuple(results), items=tuple(items), stopped=stopped, write=write)
+    return StampReport(results=tuple(results), items=tuple(items), stopped=stopped, write=write,
+                       tmp_files=_count_tmp(agent_store))

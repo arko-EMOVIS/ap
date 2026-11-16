@@ -42,6 +42,11 @@ def report_lines(plan, report, *, show_list: bool) -> list[str]:
     lines.append(f"  {payment:>4}  need the payment number added (1500...)")
     lines.append(f"  {len(plan.items):>4}  not stamped: a person has to look (listed below)")
     lines.append(f"  {plan.not_applicable:>4}  rows without an SAP Doc # (never stamped)")
+    if report.tmp_files:
+        lines.append(
+            f"{report.tmp_files} scratch files sit in the program's stamp_tmp folder (the "
+            "program never deletes a file): a person can clear that folder."
+        )
     if report.results:
         done = [r for r in report.results if r.outcome in ("stamped", "recovered")]
         ok = [r for r in report.results if r.outcome == "would_stamp"]
@@ -108,8 +113,8 @@ def run(args: argparse.Namespace) -> int:
                 read_pdf_file(cfg.sandbox_root, path, retries=rules.replace.retries,
                               wait=rules.replace.wait_seconds),
             )
-        except (FileBusyError, FileNotFoundError, NotAPdfError, OutsideRootError):
-            continue  # the planner reports a PDF it was not shown
+        except (FileBusyError, NotAPdfError, OutsideRootError, OSError):
+            continue  # the planner reports a PDF it was not shown (e.g. a cloud-only file)
     plan = plan_stamps(rows, existing.files, seen, companies, naming, rules)
     report = stamp_files(plan, cfg.sandbox_root, agent_store, ledger or Ledger(agent_store),
                          rules, write=write) if write else stamp_files(

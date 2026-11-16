@@ -32,8 +32,7 @@ class Layout(BaseModel):
 class FontRules(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    files: tuple[str, ...]
-    fallback: str
+    name: str
 
 
 class NumberRules(BaseModel):
