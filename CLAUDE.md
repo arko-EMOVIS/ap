@@ -113,6 +113,9 @@ M5 adds `apagent exceptions` (PO suggestion questions for unclear rows)
 and `apagent run [--write] [--today]`, which does a whole run in order
 and stops when question files wait for answers. Every command that can
 write takes the lock on `_agent\run.lock`; a second writer is refused.
+M6 adds `apagent score [--write] [--today] [--list]`: it compares what the program made from
+the sandbox emails with the team's own tracker rows, field by field, and says per criterion
+pass, fail or not measured (`--write` creates a new *Scorecard* workbook in `Scoring`).
 
 ## Code conventions
 
