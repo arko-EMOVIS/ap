@@ -9,6 +9,11 @@ left_alone = ["n/a"]
 paid_status = "paid"
 legacy_reviewed_by = "legacy"
 
+# Companies whose Recorded invoices may already sit in Vendors' Files: their
+# card purchases are filed under their own vendor once recorded (Arko,
+# November 16, 2026). Such a file is counted, not reported.
+recorded_in_vendor_files = ["1280"]
+
 # Status -> folder key: not_recorded, awaiting_payment or vendor_files
 # (the real folder names are in companies.toml).
 [expected]

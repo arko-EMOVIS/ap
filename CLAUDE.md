@@ -32,7 +32,12 @@ If a task seems to require breaking one, stop and ask.
    Reading the live tracker or live folders needs Arko's explicit OK each
    time.
 2. **Never delete a file.** Never overwrite one, except to add a stamp to a
-   PDF, verified before and after (§4.1 #12). Moves go through generated
+   PDF, verified before and after (§4.1 #12), and, once that piece is
+   built and reviewed, to update *AP Review.xlsx* (Arko, November 16,
+   2026: "Ideally one file that's updated. The program should read what I
+   wrote beforehand"; `docs/STATUS.md`, Decisions 32). The update must
+   read what Arko typed first, keep the previous version, and never lose
+   his input; until it is built, each run writes a new dated workbook. Moves go through generated
    `Moves - <company>.bat` files that a person runs (§6.3). Arko has
    agreed (November 14, 2026) that the program may move files itself,
    in two steps: new invoices go to a review folder, and only after he
