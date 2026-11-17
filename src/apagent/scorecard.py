@@ -811,8 +811,8 @@ def score(
     unmeasured = sum(c.result == NOT_MEASURED for c in measured)
     ready = fails == 0 and unmeasured == 0
     if ready:
-        overall = ("Ready for Stage B on every criterion this scorecard can measure; the "
-                   "PR -> PO / stamps / Moves criterion and Arko's own call are still open")
+        overall = ("Every criterion this scorecard measures passes. NOT yet ready for Stage B: "
+                   "the PR -> PO / stamps / Moves criterion and Arko's own call are still open")
     else:
         overall = f"Not yet: {fails} fail, {unmeasured} not measured"
 

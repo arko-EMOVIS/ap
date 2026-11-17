@@ -609,7 +609,7 @@ def test_ready_only_when_every_measured_criterion_passes():
     docs = [pdoc(new_row=new_row("No", "No"), name="Northwind Inv. INV-1.pdf")]
     card = run(rows, docs, emails=[accounted()])
     assert [c for c in card.criteria if c.result == "fail"] == []
-    assert card.ready and card.overall.startswith("Ready for Stage B")
+    assert card.ready and card.overall.startswith("Every criterion this scorecard measures passes")
     docs = [pdoc(new_row=new_row("No", "No"), name="Northwind Inv. INV-1.pdf", currency="CAD")]
     card = run(rows, docs, emails=[accounted()])
     assert not card.ready and card.overall.startswith("Not yet: 1 fail")

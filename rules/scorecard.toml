@@ -7,8 +7,9 @@ strict_fields = ["company", "vendor_id", "invoice_number", "amount", "currency",
 # At least this share RIGHT (a flagged value does not count here: the cautious reading).
 high_fields = ["vendor_name", "invoice_date", "tax", "gst", "qst", "pr_po", "file_name", "gr"]
 high_percent = "98"
-# Every email must end in one of these triage outcomes (a person was told or Claude answered).
-accounted_outcomes = ["answered", "flagged"]
+# Every email must end in one of these triage outcomes: Claude answered, a person was told, or
+# the code settled it as not an email (not_mail).
+accounted_outcomes = ["answered", "flagged", "not_mail"]
 
 [hints]
 # An unpaired tracker row is looked for in the emails by its invoice number, if it has at
