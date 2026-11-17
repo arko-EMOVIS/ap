@@ -127,7 +127,18 @@ def new_row_outs(book: ReviewBook, items: Sequence, rules: ReviewRules,
                 f"New Rows does not line up with the invoices: row for {row[number]!r} where "
                 f"{item.invoice_number!r} was expected; nothing was scored.")
         gr_text = None if row[gr] in (None, "") else str(row[gr])
-        checked, flagged = facts.get(item.sha256, (False, False))
+        if item.sha256 not in facts:
+            raise ScoreInputError(
+                f"No GR facts for invoice {item.invoice_number!r}; nothing was scored.")
+        checked, flagged = facts[item.sha256]
+        # The facts repeat the review's own GR logic. If they ever disagree with what the
+        # workbook wrote, a GR could go unscored (a wrong Yes hidden): refuse instead.
+        written = (gr_text or "").casefold()
+        if (written in ("yes", "partial") and not checked) or (gr_text is None and checked):
+            raise ScoreInputError(
+                f"New Rows wrote GR {gr_text!r} for invoice {item.invoice_number!r}, but the "
+                f"scorecard's own GR check says {'checked' if checked else 'not checked'}; "
+                "nothing was scored.")
         out[item.sha256] = NewRowOut(
             pr_po=None if row[pr_po] in (None, "") else str(row[pr_po]),
             gr=gr_text, gr_flagged=flagged and gr_text is not None and gr_text.casefold() == "no",

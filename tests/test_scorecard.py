@@ -835,11 +835,22 @@ def test_found_and_paired_criterion():
     assert criterion(card, "found and paired").result == "not measured"
 
 
-def test_found_and_paired_counts_documents_with_no_tracker_row():
+def test_found_and_paired_fails_on_an_ordinary_new_document_with_no_tracker_row():
+    # a misread invoice (number and amount both wrong) pairs with nothing: it must not pass
     card = run([krow(1)], [pdoc(), pdoc("NEW-9", sha=sha_of("n"), amount=D("7.00"))],
                emails=[accounted()])
     c = criterion(card, "found and paired")
-    assert c.result == "pass" and "1 document(s) with no tracker row" in c.detail
+    assert c.result == "fail" and "1 document(s) with no tracker row" in c.detail
+    assert "1 of them put forward as ordinary new invoices" in c.detail
+
+
+def test_found_and_paired_a_stopped_or_held_document_with_no_row_only_explains():
+    stop = (flag("stop", "billed to a group company", code="bill_to_other_group"),)
+    for extra in (pdoc("NEW-9", sha=sha_of("n"), amount=D("7.00"), flags=stop),
+                  pdoc("NEW-9", sha=sha_of("n"), amount=D("7.00"), status="hold")):
+        card = run([krow(1)], [pdoc(), extra], emails=[accounted()])
+        c = criterion(card, "found and paired")
+        assert c.result == "pass" and "0 of them put forward" in c.detail
 
 
 def test_a_number_too_short_to_search_is_not_called_not_in_the_sample():

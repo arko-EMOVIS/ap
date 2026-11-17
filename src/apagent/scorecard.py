@@ -735,7 +735,7 @@ def _split(s: FieldStats) -> str:
 def _criteria(stats: Mapping[str, FieldStats], wrong_yes: int, emails: Sequence[EmailSeen],
               unaccounted: Sequence[EmailSeen], rules: ScorecardRules, *, unchecked_yes: int,
               key_rows: int, paired: int, ambiguous: int, missed: int, not_in_sample: int,
-              no_row_docs: int) -> list[Criterion]:
+              no_row_docs: int, unexplained_docs: int = 0) -> list[Criterion]:
     out: list[Criterion] = []
     for field in rules.strict_fields:
         s = stats[field]
@@ -777,10 +777,12 @@ def _criteria(stats: Mapping[str, FieldStats], wrong_yes: int, emails: Sequence[
     counts = (f"{key_rows} team rows: {paired} paired, {ambiguous} ambiguous group(s), "
               f"{missed} unpaired that an email mentions (triage may have missed them), "
               f"{not_in_sample} unpaired that no email mentions (not in the sample); "
-              f"{no_row_docs} document(s) with no tracker row at all (explains, not a fail)")
+              f"{no_row_docs} document(s) with no tracker row at all, {unexplained_docs} of them "
+              "put forward as ordinary new invoices (perhaps misread: a fail), the rest held "
+              "or stopped for a person")
     if key_rows == 0:
         out.append(Criterion(name=name, result=NOT_MEASURED, detail="there are no team rows"))
-    elif ambiguous or missed:
+    elif ambiguous or missed or unexplained_docs:
         out.append(Criterion(name=name, result=FAIL, detail=counts))
     else:
         out.append(Criterion(name=name, result=PASS, detail=counts))
@@ -907,7 +909,14 @@ def score(
         key_rows=len(key_rows), paired=len(pairing.pairs), ambiguous=len(pairing.ambiguous),
         missed=sum(not u.not_in_sample for u in unpaired_rows),
         not_in_sample=sum(u.not_in_sample for u in unpaired_rows),
-        no_row_docs=sum(u.why.startswith("no tracker row") for u in unpaired_docs))
+        no_row_docs=sum(u.why.startswith("no tracker row") for u in unpaired_docs),
+        # A document with no team row at all that the program would put forward as an ordinary
+        # new invoice (not held, no stop for a person) may be a misread one: it fails the
+        # criterion. One held or stopped was put before a person: it only explains.
+        unexplained_docs=sum(
+            u.why.startswith("no tracker row") and d.item.status == "new"
+            and not any(f.severity == "stop" for f in d.item.flags)
+            for u, d in zip(unpaired_docs, pairing.unpaired_docs, strict=True)))
     measured = [c for c in criteria if c.result in (PASS, FAIL, NOT_MEASURED)]
     fails = sum(c.result == FAIL for c in measured)
     unmeasured = sum(c.result == NOT_MEASURED for c in measured)

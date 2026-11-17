@@ -76,6 +76,20 @@ def test_a_row_for_another_invoice_number_is_refused():
         new_row_outs(b, other, RULES, facts_of(other, [po(PO1)], []))
 
 
+def test_gr_facts_that_disagree_with_the_workbook_are_refused():
+    items = [item("INV-1", status="new", printed_pos=(PO1,))]
+    lines, rows = [po(PO1, delivered="1000.00")], []
+    b = book(items=items, lines=lines, rows=rows)
+    facts = facts_of(items, lines, rows)
+    with pytest.raises(ScoreInputError, match="No GR facts"):
+        new_row_outs(b, items, RULES, {})
+    sha = items[0].sha256
+    written = new_row_outs(b, items, RULES, facts)[sha].gr
+    assert written == "Yes"
+    with pytest.raises(ScoreInputError, match="GR check says"):
+        new_row_outs(b, items, RULES, {sha: (False, False)})
+
+
 def test_gr_not_checked_when_the_exports_are_not_from_today():
     items = [item("INV-1")]
     out = outs(items, [po(PO1)], [trow(1)], saved=date(2026, 11, 10))[items[0].sha256]
