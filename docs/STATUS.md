@@ -18,8 +18,16 @@ in `DATA_PROFILE.md`.
   1. **One review workbook, updated each run** (Decisions 32): its own
      piece, file safety. Design first (what Arko types where, how it is
      carried forward, the previous version kept), then build and review.
-  2. Draft the reminder macro change (read Owner and What to do) for
-     Arko to paste into `AP Reminder Emails.xlsm` (Decisions 32).
+  2. Reminder macro change (Decisions 32): **drafted** (November 17), in
+     the sandbox at `Automation\Reminder macro update\`
+     (`APReminderEmails_new.bas` and `CHANGES.md`: install, use, undo).
+     Rows pasted from the Chase List go to their Owner, the email gets a
+     "What to do" column, credit memos and "Check" owners are never
+     sent; plain tracker rows behave as before. Checked line by line
+     and its formulas checked for balance; NOT run in Excel yet: Arko
+     tries it on a copy, in Test mode. Not in git (it is Arko's macro).
+     Of the 75 PO receivers in SAP's PO list, 10 are in the reminder
+     Directory; Check Rows looks the rest up in Outlook.
   3. M4's done test needs Arko: paste New Rows into a copy of the Beta
      tracker, and type an SAP Doc # then an SAP Payment # on a few rows
      so a recorded → paid cycle (stamp, move, stamp, move) can run.
