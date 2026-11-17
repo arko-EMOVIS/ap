@@ -34,10 +34,12 @@ in `DATA_PROFILE.md`.
   4. M5's done test: Arko pastes the Chase List into the reminder tool
      (after step 2) and checks the drafts. M4 and M5 are built,
      reviewed and on `main` (PRs 43-56); the first real run is done.
-  5. M6, the backtest: needs input 7 (the backtest emails and rows).
+  5. M6, the backtest: the scorecard is built and run (PR 59, "M6:
+     where it stands"). Next: Arko answers Open questions 1-6, then
+     fix the rules the misses point at and score again.
 - **How to work from here:** `CLAUDE.md`, "Keep usage down": one piece
   per session, one review pass per piece, builders on Sonnet.
-- **State of the repo:** `main` has PRs 1-54; tests and ruff pass;
+- **State of the repo:** `main` has PRs 1-59; tests and ruff pass;
   nothing in progress. Merged `m2-*` to `m5-*` branches on GitHub
   (also the stale `m4-stamp`, `m4-stamp-rebased`, `m5-run`,
   `m5-chase-list`, `m5-exceptions`) can be deleted by Arko.
@@ -93,7 +95,7 @@ after the §6.6 criteria are met.
 | M3 | Intake | Done; seen by Arko (Decisions 28, 29) |
 | M4 | Review spreadsheet, stamps, moves | Built, reviewed, on `main`. Not yet seen by Arko; the recorded → paid cycle waits for SAP numbers typed into the Beta tracker |
 | M5 | Reminders and the run loop | Built, reviewed, on `main`; first real run done. Not yet seen by Arko; the Chase List not yet pasted into the reminder tool |
-| M6 | Backtest | Blocked on input 7 |
+| M6 | Backtest | Scorecard built, reviewed, on `main` (PR 59); first score: not yet (8 criteria fail, no wrong GR = Yes) |
 
 ## M1: what was built (November 14, 2026)
 
@@ -190,6 +192,72 @@ nothing). No real data is in git; the result below is from the sandbox.
   updates (run loop, M5); "a service PO without GR documents" (§4.1 #8)
   is not recognised as its own case, such a PO simply has no open GR;
   goods-receipt lines are loaded but the calculation uses the PO list.
+
+## M6: where it stands (November 17, 2026)
+
+`apagent score [--write] [--today YYYY-MM-DD] [--list]`. Without
+`--write` it prints the summary; with it, a NEW workbook
+`Automation\Scoring\Scorecard <date> <time>.xlsx` (Summary, Misses,
+Unpaired). The tracker is only read.
+
+- **Answer key** (Decisions 18): the Beta tracker rows received in the
+  emails' date range (October 18 to November 13, 2026): 157 rows.
+- **The program's side:** the checked invoices, the filing plan and New
+  Rows, built on the tracker *as it was before the first email* (1,486
+  rows), so a new invoice does not compete with its own team row for
+  the goods receipt.
+- **Pairing:** by invoice number; then a probable number with the same
+  amount; then vendor, amount and date. One team row, one document.
+  When an invoice came first as new and again later in a reminder, the
+  first arrival is paired and the later copy is listed. Ambiguous
+  groups are listed and not scored.
+- **Verdicts per field:** right, flagged (wrong or missing but a flag
+  put it before a person; codes per field in `rules/scorecard.toml`),
+  wrong, missing. Every miss has a first-guess cause (program wrong,
+  Claude wrong, answer key wrong, rule unclear) Arko can overwrite.
+- **Read unaided:** 4 pairs saw their own team row among the vendor
+  examples (3 Cole Schotz, 1 VLP); their read fields are not scored.
+
+**First score** (exports of November 14; workbook `Scorecard
+2026-11-17 0938.xlsx`): 350 emails, 174 documents, 100 team rows
+paired, 1 ambiguous (CASI-11995: two team rows, rows 79 and 648).
+
+| Criterion (§6.6) | Result |
+|---|---|
+| Company, Vendor ID, Invoice #, Currency, Sign: 100% right or flagged | pass (invoice number 96 of 96 right) |
+| Amount: 100% right or flagged | **fail**: 1 of 96 (Batteries Plus P95666286: team 82.80, invoice 802.76; 82.80 is its tax) |
+| Vendor name 80%, Invoice date 97%, Tax 93%, PR/PO 42%, File name 67%, GR 98% (40 of 41) right | **fail** (98% needed) |
+| GST, QST | pass |
+| No wrong GR = Yes | pass (41 scored) |
+| Every invoice found and paired | **fail**: 13 team rows an email mentions but no document; 6 new invoices with no team row (not entered yet?) |
+| Every email accounted for | pass (350) |
+| PR → PO, stamps, Moves | not measured (no SAP numbers typed yet) |
+
+What the misses say (details on the Misses sheet):
+- **PR/PO** (37 missing, 8 wrong): the program writes "No" when the
+  invoice prints no PO or only a requisition the team writes as
+  "PR 2000…"; 8 times it took the PO printed on the invoice where the
+  team used a newer one (AceApplications 5787: printed 4500921521, team
+  4500943389).
+- **Vendor name / ID** (19 / 18 flagged, none wrong): the printed name
+  differs from the team's spelling (SICK Ltd. = Sick Sensor
+  Intelligence, Commercial Design Services = CDS). All flagged, so safe;
+  short names learned would make them right.
+- **File name** (18 wrong): follows the vendor name, or keeps the
+  printed dashes (ASAP 6695-7777 vs 66957777).
+- **Tax** (7 wrong): the team typed 0 where the invoice prints US sales
+  tax (Lumen 257.95, CDS 314.72, FedEx 1.30).
+- **Invoice date** (3 wrong): AceApplications 5793 and Cornerstone
+  printed November 2, team November 1.
+- **GR** (1): AWS 2884258973, team Partial, program No.
+- **Unpaired team rows:** 42 no email in the sample mentions (their
+  emails are not in the sample); 13 are mentioned, 9 of them only in
+  AP's own chase mails ("Invoices Awaiting Goods Receipt").
+- **Reviews** (top model, two passes): found ways to a wrong pass (a
+  wrong GR = Yes hidden when the team's GR is blank or the pair was set
+  aside; unpaired invoices counting toward nothing; Claude's notes text
+  deciding whether GR was checked; a hold hiding a wrong amount); all
+  fixed with tests.
 
 ## M5: where it stands (November 16, 2026)
 
@@ -1319,9 +1387,46 @@ Answers from Arko to questions raised during the build, with the date.
     - **Tracker row 79:** SAP is the true books; the tracker is probably
       wrong. Arko corrects the tracker (the program never writes it).
 
+33. (Nov 17, 2026) **M6 scorecard: Claude's readings, not confirmed.**
+    - "At least 98%" counts only right values; a flagged one does not
+      (the stricter reading). The 100% fields count right or flagged,
+      as §6.6 says.
+    - A team GR left blank on a Pending row counts as "No" (missing GR).
+    - An ordinary new invoice (not held, no stop) with no team row at
+      all fails "every invoice found": it may be misread.
+    - The scorecard never says "ready for Stage B": the PR → PO /
+      stamps / Moves criterion and Arko's own call stay open.
+
 ## Open questions for Arko
 
-None open. Next steps that need Arko: paste the Chase List into the
-reminder tool once the macro reads Owner (M5's done test), type SAP
-numbers on a few Beta tracker rows for a recorded → paid cycle (M4's
-done test), and provide the backtest emails and their tracker rows (M6).
+From the first scorecard (M6). Each with Claude's pick.
+
+1. **Tax on US invoices.** The team typed Tax 0 where the invoice
+   prints sales tax (Lumen 808059005: 257.95; CDS 25603: 314.72). Should
+   the program also leave US sales tax out of Tax? Pick: follow the team
+   if that is the rule, since Amount already includes it.
+2. **Batteries Plus P95666286, row 504:** Amount 82.80, but the invoice
+   total is 802.76 and 82.80 is its tax. Pick: a typo in the tracker;
+   Arko corrects it.
+3. **PR/PO.** 37 times the program wrote "No" where the team wrote a
+   PO or "PR 2000…". Should the program write "PR <number>" when the
+   invoice prints a requisition the Requisition export confirms? Pick:
+   yes. And when the printed PO is used up and the vendor has a newer
+   open PO (AceApplications 5787), suggest the newer one in Agent
+   Suggestion only, never in PR/PO.
+4. **Invoice date.** AceApplications 5793 and Cornerstone EMOVIS-1126
+   print November 2; the team typed November 1. Pick: the printed date
+   is right unless the team's rule is the first of the month.
+5. **Vendor short names.** 19 printed names differ from the team's
+   spelling (SICK Ltd. = Sick Sensor Intelligence, Commercial Design
+   Services = CDS, NCC Group Software Resilience = NCC Group Escrow).
+   Pick: Arko approves the list once; the scorecard then counts them
+   right.
+6. **AP's own chase mails.** 9 of the 13 team rows "an email mentions"
+   are mentioned only in AP's own "Invoices Awaiting Goods Receipt"
+   mails, not in an invoice email. Pick: those mails should not count
+   as mentions (the invoice email is simply not in the sample).
+
+Other next steps that need Arko: paste the Chase List into the reminder
+tool once the macro reads Owner (M5's done test), and type SAP numbers
+on a few Beta tracker rows for a recorded → paid cycle (M4's done test).
