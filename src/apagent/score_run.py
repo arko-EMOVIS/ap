@@ -37,12 +37,6 @@ from apagent.scorecard import (
 )
 
 SCORING_FOLDER = "Scoring"
-# For You texts that mean "the program wrote GR No and told a person": the receipt may be
-# counted already, or could not be decided (review_sheet: gr_unclear, gr_maybe_counted,
-# gr_not_given). Matched on the item's subject; kept here so a test can catch a drift.
-GR_FLAGGED_MARKERS = ("goods receipt before pasting", "gr is written as no",
-                      "could not decide the gr")
-GR_NOT_CHECKED_MARKER = "gr not checked"
 
 
 class ScoreInputError(Exception):
@@ -68,10 +62,55 @@ def _col(headers: Sequence[str], name: str) -> int:
     raise ScoreInputError(f"The review workbook has no column {name!r}; nothing was scored.")
 
 
-def new_row_outs(book: ReviewBook, items: Sequence, rules: ReviewRules) -> dict[str, NewRowOut]:
+def gr_facts(
+    *, tracker, exports, items: Sequence, planned: Sequence, companies, matching,
+    rules: ReviewRules, today: date, pos_read: bool, exception_rules: str = "",
+) -> dict[str, tuple[bool, bool]]:
+    """(gr_checked, gr_flagged) for each "new" item (by sha256), from the same structured facts
+    ``review_sheet`` uses, never from the workbook's text.
+
+    gr_checked: the exports are fresh and the invoice had a match result (what ``gr_cell``
+    sees). gr_flagged: the program wrote GR No and told a person: the result was undecided, or a
+    blocking flag stopped a Yes or Partial, or a tracker row may already count the receipt
+    (``lone_po_holds``). These are the conditions of ``review_sheet._new_rows_sheet``."""
+    from apagent.exports import summarize_pos
+    from apagent.match_run import run_match
+    from apagent.review_sheet import gr_cell, lone_po_holds, prepare_new
+
+    fresh = exports.is_fresh(today)
+    pos = None
+    if fresh and pos_read:
+        try:
+            pos = summarize_pos(exports.po_lines)
+        except ValueError:
+            pos = None
+    news = prepare_new(items, planned, pos, companies)
+    run = run_match(tracker.rows, exports, companies, matching, today, exception_rules)
+    combined = run_match(tracker.rows, exports, companies, matching, today, exception_rules,
+                         extra_invoices=[n.invoice for n in news if n.invoice is not None])
+    keys = [n.invoice.key for n in news if n.invoice is not None]
+    results = dict(zip(keys, combined.extra, strict=True))
+    held = lone_po_holds(tracker.rows, run, combined, news, matching, exports.conversions)
+    blockers_codes = set(rules.new_rows.no_yes_flags)
+    out: dict[str, tuple[bool, bool]] = {}
+    for n in news:
+        result = results.get(n.invoice.key) if n.invoice else None
+        gr, _, undecided = gr_cell(result, combined.fresh)
+        checked = combined.fresh and result is not None and gr is not None
+        flagged = False
+        if checked:
+            blocked = any(f.severity == "stop" or f.code in blockers_codes for f in n.item.flags)
+            flagged = undecided or (gr in ("Yes", "Partial") and (
+                blocked or (n.invoice is not None and n.invoice.key in held)))
+        out[n.item.sha256] = (checked, flagged)
+    return out
+
+
+def new_row_outs(book: ReviewBook, items: Sequence, rules: ReviewRules,
+                 facts: dict[str, tuple[bool, bool]]) -> dict[str, NewRowOut]:
     """What New Rows says for each "new" item (by sha256). The sheet holds one row per new
-    item in the order of ``items``; any other count is refused (a row could be read as another
-    invoice's)."""
+    item in the order of ``items``; a different count, or a row whose Invoice # is not the
+    item's, is refused (a row could be read as another invoice's). ``facts``: ``gr_facts``."""
     news = [i for i in items if i.status == "new"]
     sheet = book.sheet(rules.sheets.new_rows)
     heads = [c.header for c in sheet.columns]
@@ -79,25 +118,20 @@ def new_row_outs(book: ReviewBook, items: Sequence, rules: ReviewRules) -> dict[
         raise ScoreInputError(
             f"New Rows has {len(sheet.rows)} rows for {len(news)} new invoices; nothing was "
             "scored.")
-    pr_po, gr, notes = _col(heads, "PR/PO"), _col(heads, "GR"), _col(heads, "Agent Notes")
-    for_you = book.sheet(rules.sheets.for_you)
-    told: dict[str, list[str]] = {}
-    for row in for_you.rows:
-        told.setdefault(str(row[2]), []).append(str(row[3]).casefold())
-    blockers = set(rules.new_rows.no_yes_flags)
+    pr_po, gr = _col(heads, "PR/PO"), _col(heads, "GR")
+    number = _col(heads, "Invoice #")
     out: dict[str, NewRowOut] = {}
     for item, row in zip(news, sheet.rows, strict=True):
+        if str(row[number] or "").strip() != (item.invoice_number or "").strip():
+            raise ScoreInputError(
+                f"New Rows does not line up with the invoices: row for {row[number]!r} where "
+                f"{item.invoice_number!r} was expected; nothing was scored.")
         gr_text = None if row[gr] in (None, "") else str(row[gr])
-        note = str(row[notes] or "").casefold()
-        subject = f"{item.vendor_name or '(no vendor)'} Inv. {item.invoice_number or '(no number)'}"
-        texts = told.get(subject, [])
-        stopped = any(f.severity == "stop" or f.code in blockers for f in item.flags)
-        flagged = (gr_text is not None and gr_text.casefold() == "no"
-                   and (stopped or any(m in t for t in texts for m in GR_FLAGGED_MARKERS)))
+        checked, flagged = facts.get(item.sha256, (False, False))
         out[item.sha256] = NewRowOut(
             pr_po=None if row[pr_po] in (None, "") else str(row[pr_po]),
-            gr=gr_text, gr_flagged=flagged,
-            gr_checked=gr_text is not None and GR_NOT_CHECKED_MARKER not in note)
+            gr=gr_text, gr_flagged=flagged and gr_text is not None and gr_text.casefold() == "no",
+            gr_checked=checked and gr_text is not None)
     return out
 
 
@@ -240,7 +274,11 @@ def collect_score(config_path: Path, today: date, show_list: bool) -> Scored:
         companies=companies, matching=load_matching(), rules=review_rules, today=today,
         pos_read=pos_read, exception_rules=rules_text,
     )
-    outs = new_row_outs(book, checks.items, review_rules)
+    facts = gr_facts(
+        tracker=earlier, exports=exports, items=checks.items, planned=planned,
+        companies=companies, matching=load_matching(), rules=review_rules, today=today,
+        pos_read=pos_read, exception_rules=rules_text)
+    outs = new_row_outs(book, checks.items, review_rules, facts)
     name_of = {p.sha256: p.name for p in planned}
     answers = {i.sha256: i for i in read_report.items if i.answer is not None}
     docs: list[ProgramDoc] = []

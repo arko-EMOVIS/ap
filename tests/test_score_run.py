@@ -9,25 +9,51 @@ import openpyxl
 import pytest
 
 from apagent.answers import EmailType, TriageAnswer
+from apagent.rules import load_matching
 from apagent.score_run import (
     ScoreFileExistsError,
     ScoreFolderMissingError,
     ScoreInputError,
     emails_seen,
+    gr_facts,
     new_row_outs,
     write_scorecard,
 )
 from apagent.scorecard import scorecard_book
 from apagent.triage import Carrier, TriageItem
-from review_fixtures import PO1, RULES, book, flag, item, po, trow
+from review_fixtures import (
+    COMPANIES,
+    PO1,
+    RULES,
+    TODAY,
+    book,
+    exports,
+    flag,
+    item,
+    planned_for,
+    po,
+    tracker,
+    trow,
+)
 
 WHEN = datetime(2026, 11, 17, 9, 30)
 
 
+def facts_of(items, lines, rows, saved=TODAY):
+    return gr_facts(
+        tracker=tracker(rows), exports=exports(lines, saved=saved), items=items,
+        planned=[planned_for(i) for i in items], companies=COMPANIES, matching=load_matching(),
+        rules=RULES, today=TODAY, pos_read=True)
+
+
+def outs(items, lines, rows, saved=TODAY):
+    b = book(items=items, lines=lines, rows=rows, saved=saved)
+    return new_row_outs(b, items, RULES, facts_of(items, lines, rows, saved))
+
+
 def test_new_row_outs_reads_pr_po_and_gr_by_header():
     items = [item("INV-1", status="new", printed_pos=(PO1,))]
-    b = book(items=items, lines=[po(PO1, delivered="1000.00")], rows=[])
-    out = new_row_outs(b, items, RULES)[items[0].sha256]
+    out = outs(items, [po(PO1, delivered="1000.00")], [])[items[0].sha256]
     assert out.pr_po == PO1
     assert out.gr in ("Yes", "Partial", "No")
     assert out.gr_checked and not out.gr_flagged
@@ -36,32 +62,50 @@ def test_new_row_outs_reads_pr_po_and_gr_by_header():
 def test_only_new_items_get_a_row_and_a_count_mismatch_is_refused():
     items = [item("INV-1"), item("INV-2", status="known", tracker_row=1)]
     b = book(items=items, lines=[po(PO1)], rows=[trow(1)])
-    assert list(new_row_outs(b, items, RULES)) == [items[0].sha256]
+    facts = facts_of(items, [po(PO1)], [trow(1)])
+    assert list(new_row_outs(b, items, RULES, facts)) == [items[0].sha256]
     with pytest.raises(ScoreInputError):
-        new_row_outs(b, [item("INV-1"), item("INV-3")], RULES)
+        new_row_outs(b, [item("INV-1"), item("INV-3")], RULES, facts)
+
+
+def test_a_row_for_another_invoice_number_is_refused():
+    items = [item("INV-1")]
+    b = book(items=items, lines=[po(PO1)], rows=[])
+    other = [item("INV-2")]
+    with pytest.raises(ScoreInputError, match="line up"):
+        new_row_outs(b, other, RULES, facts_of(other, [po(PO1)], []))
 
 
 def test_gr_not_checked_when_the_exports_are_not_from_today():
     items = [item("INV-1")]
-    b = book(items=items, lines=[po(PO1)], rows=[trow(1)], saved=date(2026, 11, 10))
-    out = new_row_outs(b, items, RULES)[items[0].sha256]
+    out = outs(items, [po(PO1)], [trow(1)], saved=date(2026, 11, 10))[items[0].sha256]
     assert out.gr == "No" and not out.gr_checked
 
 
-def test_a_stop_flag_with_gr_no_is_flagged():
+def test_gr_checked_ignores_agent_notes_text():
+    # Claude's reading notes land in Agent Notes; they must never decide gr_checked
+    items = [item("INV-1", read_notes="GR not checked, please look")]
+    out = outs(items, [po(PO1)], [])[items[0].sha256]
+    assert out.gr_checked
+
+
+def test_a_stop_flag_that_stops_a_yes_is_flagged():
     items = [item("INV-1", flags=(flag("stop", "bad company", code="company_unclear"),))]
-    b = book(items=items, lines=[po(PO1)], rows=[trow(1)])
-    out = new_row_outs(b, items, RULES)[items[0].sha256]
+    out = outs(items, [po(PO1)], [])[items[0].sha256]
     assert out.gr == "No" and out.gr_flagged
 
 
-def test_a_blocking_flag_that_forces_gr_no_is_told_in_for_you():
-    # delivered enough for Yes, but a probable duplicate stops Yes: the program says so
+def test_a_blocking_flag_that_forces_gr_no_is_flagged():
     copy = flag("flag", "maybe a copy", code="duplicate_tracker_probable")
     items = [item("INV-1", flags=(copy,))]
-    b = book(items=items, lines=[po(PO1, delivered="1000.00")], rows=[trow(1)])
-    out = new_row_outs(b, items, RULES)[items[0].sha256]
+    out = outs(items, [po(PO1, delivered="1000.00")], [trow(1)])[items[0].sha256]
     assert out.gr_flagged and out.gr == "No"
+
+
+def test_a_plain_no_is_not_flagged():
+    items = [item("INV-1")]
+    out = outs(items, [po(PO1, delivered="0.00")], [])[items[0].sha256]
+    assert out.gr == "No" and out.gr_checked and not out.gr_flagged
 
 
 def _triage(record_id, outcome, subject, email_type=None, sent="2026-11-12T09:00:00"):

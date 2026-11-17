@@ -317,10 +317,10 @@ def test_whole_invoice_flag_counts_for_every_field():
     assert verdicts(card, "company").verdict == "flagged"
 
 
-def test_hold_flags_every_field():
+def test_hold_flags_only_missing_values():
     card = run([krow(1)], [pdoc(status="hold", currency="CAD", amount=None)])
-    assert verdicts(card, "currency").verdict == "flagged"
-    assert verdicts(card, "amount").verdict == "flagged"
+    assert verdicts(card, "currency").verdict == "wrong"  # present but wrong: still wrong
+    assert verdicts(card, "amount").verdict == "flagged"  # missing: a person was told
 
 
 def test_a_right_value_stays_right_whatever_the_flags():
@@ -582,8 +582,9 @@ def test_98_percent_boundary():
 
 def test_a_flagged_value_does_not_count_for_the_98_percent_criteria():
     rows, docs = many(50)
-    docs[0] = pdoc("NUM-1000", vendor="Other Co", status="hold")
-    docs[1] = pdoc("NUM-1001", vendor="Other Co", status="hold")
+    told = (flag("flag", "check", code="vendor_new"),)
+    docs[0] = pdoc("NUM-1000", vendor="Other Co", flags=told)
+    docs[1] = pdoc("NUM-1001", vendor="Other Co", flags=told)
     card = run(rows, docs)
     s = stat(card, "vendor_name")
     assert s.flagged == 2 and s.pct_right == D("96.0") and s.pct_right_or_flagged == D("100.0")
@@ -598,7 +599,7 @@ def test_percent_is_shown_rounded_down_so_97_96_is_not_98():
 
 
 def test_strict_criteria_pass_with_flagged_and_fail_on_wrong_or_missing():
-    docs = [pdoc(status="hold", currency="CAD")]
+    docs = [pdoc(status="hold", currency=None)]
     card = run([krow(1)], docs)
     assert criterion(card, "Currency").result == "pass"
     card = run([krow(1)], [pdoc(currency="CAD")])
@@ -785,3 +786,128 @@ def test_misses_put_wrong_gr_yes_first():
     card = run(rows, docs)
     first = scorecard_book(card).sheet("Misses").rows[0]
     assert first[0] == 2 and "gr" in first
+
+
+# --- review fixes -----------------------------------------------------------------------------
+
+
+def test_blank_key_gr_on_a_pending_row_reads_as_no():
+    card = run([krow(1, gr=None)], [pdoc(new_row=new_row(gr="No"))])
+    assert stat(card, "gr").right == 1
+    card = run([krow(1, gr="")], [pdoc(new_row=new_row(gr="Yes"))])
+    assert verdicts(card, "gr").verdict == "wrong" and len(card.wrong_gr_yes) == 1
+    card = run([krow(1, gr=None, status="Ready")], [pdoc(new_row=new_row(gr="Yes"))])
+    assert stat(card, "gr").scored == 0
+
+
+def test_excluded_pair_still_scores_company_pr_po_and_gr():
+    docs = [pdoc("INV-1", currency="CAD", company="1280", examples=("INV-1",),
+                 new_row=new_row(pr_po="4500000009", gr="Yes"))]
+    card = run([krow(1, pr_po="4500000001", gr="No")], docs)
+    assert len(card.excluded) == 1
+    assert stat(card, "currency").scored == 0 and stat(card, "file_name").scored == 0
+    assert verdicts(card, "company").verdict == "wrong"
+    assert verdicts(card, "pr_po").verdict == "wrong"
+    assert len(card.wrong_gr_yes) == 1
+    assert any("saw their own team row: read fields not scored" in line
+               for line in summary_lines(card, False))
+
+
+def test_found_and_paired_criterion():
+    emails = [accounted()]
+    card = run([krow(1)], [pdoc()], emails=emails)
+    c = criterion(card, "found and paired")
+    assert c.result == "pass" and "1 paired" in c.detail
+    card = run([krow(1, "INV-1"), krow(2, "ZZ-777777", amount=D("3.00"))], [pdoc()],
+               emails=emails)
+    c = criterion(card, "found and paired")
+    assert c.result == "pass" and "1 unpaired that no email mentions" in c.detail
+    mention = EmailSeen(record_id="m", sent=DAY, subject="re ZZ-777777", attachment_names=(),
+                        outcome="answered", email_type="reminder")
+    card = run([krow(1, "INV-1"), krow(2, "ZZ-777777", amount=D("3.00"))], [pdoc()],
+               emails=[*emails, mention])
+    assert criterion(card, "found and paired").result == "fail"
+    card = run([krow(1, "A-1001")], [pdoc("A-1001", sha=sha_of("1")),
+                                      pdoc("A-1001", sha=sha_of("2"))], emails=emails)
+    assert criterion(card, "found and paired").result == "fail"
+    assert criterion(card, "found and paired").detail
+    card = run([], [], emails=emails)
+    assert criterion(card, "found and paired").result == "not measured"
+
+
+def test_found_and_paired_counts_documents_with_no_tracker_row():
+    card = run([krow(1)], [pdoc(), pdoc("NEW-9", sha=sha_of("n"), amount=D("7.00"))],
+               emails=[accounted()])
+    c = criterion(card, "found and paired")
+    assert c.result == "pass" and "1 document(s) with no tracker row" in c.detail
+
+
+def test_a_number_too_short_to_search_is_not_called_not_in_the_sample():
+    card = run([krow(1, "12")], [], emails=[accounted()])
+    assert criterion(card, "found and paired").result == "fail"
+
+
+def test_gr_yes_that_cannot_be_checked_makes_the_criterion_not_measured():
+    rows = [krow(1, "A-1")]
+    docs = [pdoc("A-1", new_row=new_row(gr="No")),
+            pdoc("Z-9", sha=sha_of("z"), amount=D("9.00"), new_row=new_row(gr="Yes"))]
+    card = run(rows, docs)
+    c = criterion(card, "GR = Yes")
+    assert c.result == "not measured" and "1 new document" in c.detail
+    assert len(card.gr_yes_unchecked) == 1
+    kinds = [r[0] for r in scorecard_book(card).sheet("Unpaired").rows]
+    assert "GR = Yes that could not be checked" in kinds
+    # a wrong Yes found elsewhere is still a fail
+    card = run([krow(1, "A-1", gr="No")], [pdoc("A-1", new_row=new_row(gr="Yes")), docs[1]])
+    assert criterion(card, "GR = Yes").result == "fail"
+
+
+def test_ambiguous_leftovers_when_narrowing_leaves_both_sides():
+    rows = [krow(1, "A-1001", vendor_id="100")]
+    docs = [pdoc("A-1001", sha=sha_of("1"), supplier_id="200"),
+            pdoc("A-1001", sha=sha_of("2"), supplier_id="300")]
+    p = pair(rows, docs)
+    assert not p.pairs and len(p.ambiguous) == 1
+    assert not p.unpaired_rows and not p.unpaired_docs
+
+
+def test_leftovers_on_one_side_only_stay_unpaired():
+    rows = [krow(1, "A-1001", vendor_id="100"), krow(2, "A-1001", vendor_id="200")]
+    p = pair(rows, [pdoc("A-1001", supplier_id="100")])
+    assert len(p.pairs) == 1 and not p.ambiguous
+    assert [r.row for r in p.unpaired_rows] == [2]
+
+
+def test_later_copy_steps_aside_but_suppliers_must_agree():
+    rows = [krow(1, "A-1001", vendor_id="100")]
+    copy = pdoc("A-1001", sha=sha_of("c"), status="known", tracker_row=1)
+    p = pair(rows, [pdoc("A-1001", sha=sha_of("f"), supplier_id="100"), copy])
+    assert len(p.pairs) == 1 and len(p.unpaired_docs) == 1
+    p = pair(rows, [pdoc("A-1001", sha=sha_of("f"), supplier_id="999"), copy])
+    assert not p.pairs and len(p.ambiguous) == 1
+    # a single document that disagrees about the supplier still pairs (a wrong vendor shows up)
+    p = pair(rows, [pdoc("A-1001", supplier_id="999")])
+    assert len(p.pairs) == 1
+
+
+def test_rules_refuse_a_bad_percent_and_a_field_in_no_or_two_lists():
+    import copy
+    import tomllib
+    from pathlib import Path
+
+    from apagent.rules import RULES_DIR
+
+    data = tomllib.loads(Path(RULES_DIR / "scorecard.toml").read_text(encoding="utf-8"))
+    for bad in ("101", "-1"):
+        d = copy.deepcopy(data)
+        d["criteria"]["high_percent"] = bad
+        with pytest.raises(ValueError):
+            parse_rules(d)
+    d = copy.deepcopy(data)
+    d["criteria"]["high_fields"].remove("gr")
+    with pytest.raises(ValueError):
+        parse_rules(d)
+    d = copy.deepcopy(data)
+    d["criteria"]["strict_fields"].append("gr")
+    with pytest.raises(ValueError):
+        parse_rules(d)

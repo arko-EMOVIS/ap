@@ -40,6 +40,9 @@ Field = Literal[
 Verdict = Literal["right", "flagged", "wrong", "missing", "not_scored"]
 Cause = Literal["program wrong", "Claude wrong", "answer key wrong", "rule unclear"]
 FIELDS: tuple[str, ...] = get_args(Field)
+# A pair that saw its own team row while being read is still scored on these (not read from
+# the PDF): the company, the PR/PO and the GR.
+UNAIDED_FIELDS = frozenset({"company", "pr_po", "gr"})
 READ_FIELDS = frozenset(
     {"invoice_number", "invoice_date", "currency", "amount", "sign", "tax", "gst", "qst"})
 TEXT_FIELDS = frozenset({"invoice_number", "amount", "tax", "gst", "qst"})
@@ -83,6 +86,15 @@ def parse_rules(data: Mapping) -> ScorecardRules:
     unknown = sorted(set(codes) - set(FIELDS) - {WHOLE_INVOICE})
     if unknown:
         raise ValueError(f"flag_codes names no such field: {unknown}")
+    strict, high = list(criteria["strict_fields"]), list(criteria["high_fields"])
+    percent = Decimal(str(criteria["high_percent"]))
+    if not Decimal(0) <= percent <= Decimal(100):
+        raise ValueError(f"high_percent must be between 0 and 100, not {percent}")
+    listed = strict + high
+    if sorted(listed) != sorted(FIELDS):
+        bad = set(listed) ^ set(FIELDS) | {f for f in listed if listed.count(f) > 1}
+        raise ValueError("every field must be in exactly one of strict_fields and "
+                         f"high_fields; problem with: {sorted(bad)}")
     return ScorecardRules(
         strict_fields=tuple(criteria["strict_fields"]),
         high_fields=tuple(criteria["high_fields"]),
@@ -221,10 +233,7 @@ def pair(key_rows: Sequence[TrackerRow], docs: Sequence[ProgramDoc]) -> Pairing:
             take(rids[0], dids[0], how)
             return
         if depth == len(steps):
-            ambiguous.append(AmbiguousGroup(
-                number, tuple(rows[r] for r in rids), tuple(docs[d] for d in dids)))
-            free_rows.difference_update(rids)
-            free_docs.difference_update(dids)
+            report_ambiguous(number, rids, dids)
             return
         name, key = steps[depth]
         by_r: dict[Hashable, list[int]] = defaultdict(list)
@@ -250,6 +259,13 @@ def pair(key_rows: Sequence[TrackerRow], docs: Sequence[ProgramDoc]) -> Pairing:
         if normalise(docs[d].item.invoice_number):
             num_docs[normalise(docs[d].item.invoice_number)].append(d)
     copies: set[int] = set()  # later copies of an invoice the team had already entered
+
+    def report_ambiguous(number: str, rids: list[int], dids: list[int]) -> None:
+        ambiguous.append(AmbiguousGroup(
+            number, tuple(rows[r] for r in rids), tuple(docs[d] for d in dids)))
+        free_rows.difference_update(rids)
+        free_docs.difference_update(dids)
+
     for number in sorted(set(num_rows) & set(num_docs)):
         rids, dids = num_rows[number], num_docs[number]
         # A document the checks call "known" because its tracker row is one of these rows came
@@ -259,11 +275,24 @@ def pair(key_rows: Sequence[TrackerRow], docs: Sequence[ProgramDoc]) -> Pairing:
         row_numbers = {rows[r].row for r in rids}
         later = [d for d in dids
                  if docs[d].item.status == "known" and docs[d].item.tracker_row in row_numbers]
+        many_docs = len(dids) > 1
         if later and len(later) < len(dids):
             copies.update(later)
             free_docs.difference_update(later)
             dids = [d for d in dids if d not in later]
+        if many_docs and len(rids) == 1 and len(dids) == 1:
+            # one row and one document are left of a group that had several documents: they
+            # must not disagree about the supplier
+            a, b = vendor(rids[0]), vendor(rids[0], dids[0])
+            if a and b and a != b:
+                report_ambiguous(number, rids, dids)
+                continue
         resolve(number, rids, dids, 0, "number")
+        # what narrowing left on both sides is ambiguous; one side only stays unpaired
+        left_r = [r for r in rids if r in free_rows]
+        left_d = [d for d in dids if d in free_docs]
+        if left_r and left_d:
+            report_ambiguous(number, left_r, left_d)
 
     def unique_pairs(related: Callable[[int, int], bool], how: str) -> None:
         cand_d: dict[int, list[int]] = defaultdict(list)
@@ -437,10 +466,11 @@ def _read_shown(field: str, read: ReadAnswer | None) -> str:
     return ""
 
 
-def _held(item: CheckedInvoice, field: str, rules: ScorecardRules) -> bool:
-    """A person was told about this field: the invoice is held, or it has a flag (severity
-    flag or stop) whose code is on the field's list or on the whole-invoice list."""
-    if item.status == "hold":
+def _held(item: CheckedInvoice, field: str, rules: ScorecardRules, verdict: str) -> bool:
+    """A person was told about this field: the invoice is held and the value is missing (a
+    held invoice with a wrong value present stays wrong), or it has a flag (severity flag or
+    stop) whose code is on the field's list or on the whole-invoice list."""
+    if item.status == "hold" and verdict == "missing":
         return True
     wanted = set(rules.flag_codes.get(field, ())) | set(rules.flag_codes.get(WHOLE_INVOICE, ()))
     return any(f.severity in ("flag", "stop") and f.code in wanted for f in item.flags)
@@ -493,11 +523,12 @@ def _cause(field: str, k: Val, p: Val, r: Val, doc: ProgramDoc) -> Cause:
 
 def _gr_outcome(row: TrackerRow, doc: ProgramDoc, rules: ScorecardRules,
                 gr_measurable: bool) -> _Outcome:
-    shown_key = (row.gr or "").strip()
     nr = doc.new_row
     if ((row.status or "").strip().casefold() != "pending" or nr is None or not nr.gr_checked
-            or not gr_measurable or not shown_key):
-        return _Outcome("gr", "not_scored", shown_key, nr.gr or "" if nr else "")
+            or not gr_measurable):
+        return _Outcome("gr", "not_scored", (row.gr or "").strip(), nr.gr or "" if nr else "")
+    # On a Pending row a blank GR is the ordinary "no goods receipt yet": it reads as No.
+    shown_key = (row.gr or "").strip() or "No"
     prog = (nr.gr or "").strip()
     key_c, prog_c = shown_key.casefold(), prog.casefold()
     if prog_c == key_c:
@@ -507,7 +538,7 @@ def _gr_outcome(row: TrackerRow, doc: ProgramDoc, rules: ScorecardRules,
                         "WRONG GR = YES: the program gave a goods receipt the team did not.",
                         wrong_gr_yes=True)
     verdict: Verdict = "missing" if not prog else "wrong"
-    if (prog_c == "no" and nr.gr_flagged) or _held(doc.item, "gr", rules):
+    if (prog_c == "no" and nr.gr_flagged) or _held(doc.item, "gr", rules, verdict):
         verdict = "flagged"
     return _Outcome("gr", verdict, shown_key, prog, "program wrong")
 
@@ -525,7 +556,7 @@ def _pr_po_outcome(row: TrackerRow, doc: ProgramDoc, rules: ScorecardRules) -> _
                             else "wrong")
     else:
         verdict = "right" if prog_blank and not progs else "wrong"
-    if verdict in ("wrong", "missing") and _held(doc.item, "pr_po", rules):
+    if verdict in ("wrong", "missing") and _held(doc.item, "pr_po", rules, verdict):
         verdict = "flagged"
     return _Outcome("pr_po", verdict, key_text, prog_text,
                     None if verdict == "right" else "program wrong")
@@ -543,7 +574,7 @@ def _plain_outcome(field: str, row: TrackerRow, doc: ProgramDoc,
         key_fn, prog_fn, _ = SPECS[field]
         k, p = key_fn(row), prog_fn(doc.item)
     verdict = _compare(k, p, field in BLANK_IS_ZERO)
-    if verdict in ("wrong", "missing") and _held(doc.item, field, rules):
+    if verdict in ("wrong", "missing") and _held(doc.item, field, rules, verdict):
         verdict = "flagged"
     cause = None
     if verdict in ("wrong", "missing", "flagged"):
@@ -625,6 +656,7 @@ class UnpairedRow(_M):
     invoice_date: date | None
     amount: Decimal | None
     hint: str
+    not_in_sample: bool = False  # no email mentions its number
 
 
 class UnpairedDoc(_M):
@@ -665,6 +697,7 @@ class Scorecard(_M):
     unpaired_rows: tuple[UnpairedRow, ...]
     unpaired_docs: tuple[UnpairedDoc, ...]
     emails_unaccounted: tuple[EmailSeen, ...]
+    gr_yes_unchecked: tuple[UnpairedDoc, ...] = ()
     gr_measurable: bool
     stats: tuple[FieldStats, ...]
     findings: tuple[Finding, ...]
@@ -700,7 +733,9 @@ def _split(s: FieldStats) -> str:
 
 
 def _criteria(stats: Mapping[str, FieldStats], wrong_yes: int, emails: Sequence[EmailSeen],
-              unaccounted: Sequence[EmailSeen], rules: ScorecardRules) -> list[Criterion]:
+              unaccounted: Sequence[EmailSeen], rules: ScorecardRules, *, unchecked_yes: int,
+              key_rows: int, paired: int, ambiguous: int, missed: int, not_in_sample: int,
+              no_row_docs: int) -> list[Criterion]:
     out: list[Criterion] = []
     for field in rules.strict_fields:
         s = stats[field]
@@ -728,11 +763,27 @@ def _criteria(stats: Mapping[str, FieldStats], wrong_yes: int, emails: Sequence[
     if wrong_yes:
         out.append(Criterion(name=name, result=FAIL,
                              detail=f"{wrong_yes} invoice(s) got GR = Yes the team did not give"))
+    elif unchecked_yes:
+        out.append(Criterion(
+            name=name, result=NOT_MEASURED,
+            detail=f"{unchecked_yes} new document(s) with GR = Yes are unpaired, ambiguous or "
+                   "a repeat, so their GR could not be checked (listed on Unpaired)"))
     elif gr.scored == 0:
         out.append(Criterion(name=name, result=NOT_MEASURED, detail="no GR was scored"))
     else:
         out.append(Criterion(name=name, result=PASS,
                              detail=f"none of the {gr.scored} scored GR values is a wrong Yes"))
+    name = "Every invoice found and paired"
+    counts = (f"{key_rows} team rows: {paired} paired, {ambiguous} ambiguous group(s), "
+              f"{missed} unpaired that an email mentions (triage may have missed them), "
+              f"{not_in_sample} unpaired that no email mentions (not in the sample); "
+              f"{no_row_docs} document(s) with no tracker row at all (explains, not a fail)")
+    if key_rows == 0:
+        out.append(Criterion(name=name, result=NOT_MEASURED, detail="there are no team rows"))
+    elif ambiguous or missed:
+        out.append(Criterion(name=name, result=FAIL, detail=counts))
+    else:
+        out.append(Criterion(name=name, result=PASS, detail=counts))
     out.append(Criterion(
         name="Every PR -> PO replacement right; no wrong stamps, folders or Moves lines",
         result=OUTSIDE, detail="no SAP numbers are typed yet, so this cannot be checked here"))
@@ -758,19 +809,22 @@ def _alnum(text: str) -> str:
     return "".join(ch for ch in text.upper() if ch.isalnum())
 
 
-def _hint(row: TrackerRow, emails: Sequence[EmailSeen], rules: ScorecardRules) -> str:
+def _hint(row: TrackerRow, emails: Sequence[EmailSeen],
+          rules: ScorecardRules) -> tuple[str, bool]:
+    """(the hint, True when no email mentions the number). A number that cannot be searched
+    for is not "not in the sample": it may be there."""
     number = normalise(row.invoice_number)
     if len(number) < rules.min_number_chars:
-        return ("the invoice number is too short to look for in the emails"
-                if number else "the team's row has no invoice number to look for")
+        return (("the invoice number is too short to look for in the emails"
+                 if number else "the team's row has no invoice number to look for"), False)
     found = [e for e in emails
              if number in _alnum(" ".join([e.subject, *e.attachment_names]))]
     if not found:
-        return "no email mentions it (perhaps not in the sample)"
+        return "no email mentions it (perhaps not in the sample)", True
     shown = "; ".join(f"{e.subject[:50]!r} (triage: {e.email_type or e.outcome})"
                       for e in found[:3])
     more = f" and {len(found) - 3} more" if len(found) > 3 else ""
-    return f"triage may have missed it: {shown}{more}"
+    return f"triage may have missed it: {shown}{more}", False
 
 
 def _why_unpaired(doc: ProgramDoc, all_rows: Sequence[TrackerRow], key_rows: set[int],
@@ -813,8 +867,12 @@ def score(
             excluded.append(ExcludedPair(tracker_row=row.row, company=row.company,
                                          vendor=row.vendor_name, number=row.invoice_number,
                                          sha12=_sha12(doc)))
-            continue
+            unaided = True
+        else:
+            unaided = False
         for o in _outcomes(row, doc, rules, gr_measurable):
+            if unaided and o.field not in UNAIDED_FIELDS:
+                continue  # read from a PDF that came with the team's own row as an example
             counts[o.field][o.verdict] += 1
             if o.verdict in ("wrong", "missing", "flagged"):
                 findings.append(Finding(
@@ -828,7 +886,28 @@ def score(
     stats = {f: _stats(f, counts[f]) for f in FIELDS}
 
     unaccounted = tuple(e for e in emails if e.outcome not in rules.accounted_outcomes)
-    criteria = _criteria(stats, len(wrong_yes), emails, unaccounted, rules)
+    unpaired_rows = tuple(
+        UnpairedRow(tracker_row=r.row, company=r.company, vendor=r.vendor_name,
+                    number=r.invoice_number, invoice_date=r.invoice_date, amount=r.amount,
+                    hint=(h := _hint(r, emails, rules))[0], not_in_sample=h[1])
+        for r in pairing.unpaired_rows)
+    unpaired_docs = tuple(
+        UnpairedDoc(sha12=_sha12(d), company=d.item.company, vendor=d.item.vendor_name,
+                    number=d.item.invoice_number, invoice_date=d.item.invoice_date,
+                    amount=d.item.amount,
+                    why=_why_unpaired(d, all_tracker_rows, {r.row for r in key_rows},
+                                      {p.row.row for p in pairing.pairs}))
+        for d in pairing.unpaired_docs)
+    unchecked = [d for d in (*pairing.unpaired_docs, *(x for a in pairing.ambiguous
+                                                       for x in a.docs), *pairing.repeats)
+                 if d.item.status == "new" and d.new_row is not None
+                 and (d.new_row.gr or "").strip().casefold() == "yes"]
+    criteria = _criteria(
+        stats, len(wrong_yes), emails, unaccounted, rules, unchecked_yes=len(unchecked),
+        key_rows=len(key_rows), paired=len(pairing.pairs), ambiguous=len(pairing.ambiguous),
+        missed=sum(not u.not_in_sample for u in unpaired_rows),
+        not_in_sample=sum(u.not_in_sample for u in unpaired_rows),
+        no_row_docs=sum(u.why.startswith("no tracker row") for u in unpaired_docs))
     measured = [c for c in criteria if c.result in (PASS, FAIL, NOT_MEASURED)]
     fails = sum(c.result == FAIL for c in measured)
     unmeasured = sum(c.result == NOT_MEASURED for c in measured)
@@ -839,8 +918,6 @@ def score(
     else:
         overall = f"Not yet: {fails} fail, {unmeasured} not measured"
 
-    key_set = {r.row for r in key_rows}
-    paired_rows = {p.row.row for p in pairing.pairs}
     start_end = email_range(emails)
     how: Counter[str] = Counter(p.how for p in pairing.pairs)
     return Scorecard(
@@ -853,17 +930,12 @@ def score(
                                      docs=tuple(_sha12(d) for d in a.docs))
                         for a in pairing.ambiguous),
         excluded=tuple(excluded),
-        unpaired_rows=tuple(
-            UnpairedRow(tracker_row=r.row, company=r.company, vendor=r.vendor_name,
-                        number=r.invoice_number, invoice_date=r.invoice_date, amount=r.amount,
-                        hint=_hint(r, emails, rules))
-            for r in pairing.unpaired_rows),
-        unpaired_docs=tuple(
+        unpaired_rows=unpaired_rows, unpaired_docs=unpaired_docs,
+        gr_yes_unchecked=tuple(
             UnpairedDoc(sha12=_sha12(d), company=d.item.company, vendor=d.item.vendor_name,
                         number=d.item.invoice_number, invoice_date=d.item.invoice_date,
-                        amount=d.item.amount,
-                        why=_why_unpaired(d, all_tracker_rows, key_set, paired_rows))
-            for d in pairing.unpaired_docs),
+                        amount=d.item.amount, why="GR = Yes could not be checked")
+            for d in unchecked),
         emails_unaccounted=unaccounted, gr_measurable=gr_measurable,
         stats=tuple(stats[f] for f in FIELDS), findings=tuple(findings),
         wrong_gr_yes=wrong_yes, criteria=tuple(criteria), ready=ready, overall=overall,
@@ -895,8 +967,8 @@ def summary_lines(card: Scorecard, show_list: bool) -> list[str]:
     how = ", ".join(f"{n} by {h}" for h, n in sorted(card.pairs_by_how.items())) or "none"
     lines.append(f"Paired with a team row: {len(card.pairs)} ({how}).")
     lines.append(
-        f"Not scored: {len(card.excluded)} paired but the program saw its own team row while "
-        f"reading; {len(card.ambiguous)} ambiguous group(s); {card.repeats} repeat(s).")
+        f"{len(card.excluded)} pair(s) saw their own team row: read fields not scored; "
+        f"{len(card.ambiguous)} ambiguous group(s) not scored; {card.repeats} repeat(s).")
     lines.append(
         f"Unpaired: {len(card.unpaired_rows)} team row(s) with no document (the email may not "
         f"have been taken as an invoice); {len(card.unpaired_docs)} document(s) with no team "
@@ -941,7 +1013,10 @@ def summary_lines(card: Scorecard, show_list: bool) -> list[str]:
         lines.append(f"Ambiguous groups ({len(card.ambiguous)}):")
         lines += [f"  number {a.number}: team rows {list(a.rows)}, documents {list(a.docs)}"
                   for a in card.ambiguous]
-        lines.append(f"Read their own team row, not scored ({len(card.excluded)}):")
+        lines.append(f"GR = Yes that could not be checked ({len(card.gr_yes_unchecked)}):")
+        lines += [f"  {u.sha12} {u.vendor or '(no vendor)'} Inv. {u.number or '(none)'}"
+                  for u in card.gr_yes_unchecked]
+        lines.append(f"Saw their own team row, read fields not scored ({len(card.excluded)}):")
         lines += [f"  row {x.tracker_row} {x.vendor or '(no vendor)'} Inv. {x.number}"
                   for x in card.excluded]
     return lines
@@ -970,7 +1045,7 @@ def scorecard_book(card: Scorecard) -> ReviewBook:
         ("Pairs", str(len(card.pairs))),
         *((f"  paired by {h}", str(n)) for h, n in sorted(card.pairs_by_how.items())),
         ("Ambiguous groups (not scored)", str(len(card.ambiguous))),
-        ("Excluded: the program saw its own team row", str(len(card.excluded))),
+        ("Pairs that saw their own team row: read fields not scored", str(len(card.excluded))),
         ("Repeats", str(card.repeats)),
         ("Team rows with no document", str(len(card.unpaired_rows))),
         ("Documents with no team row", str(len(card.unpaired_docs))),
@@ -1007,7 +1082,9 @@ def scorecard_book(card: Scorecard) -> ReviewBook:
     un += [blank_row("Ambiguous group (not scored)", None, None, None, a.number, None, None,
                      ", ".join(a.docs), f"team rows {list(a.rows)}; {len(a.docs)} documents "
                      "share the number, vendor, amount and date") for a in card.ambiguous]
-    un += [blank_row("Read unaided: saw its own team row (not scored)", x.tracker_row,
+    un += [blank_row("GR = Yes that could not be checked", None, u.company, u.vendor, u.number,
+                     u.invoice_date, u.amount, u.sha12, u.why) for u in card.gr_yes_unchecked]
+    un += [blank_row("Saw its own team row (read fields not scored)", x.tracker_row,
                      x.company, x.vendor, x.number, None, None, x.sha12,
                      "the invoice number was among the vendor examples shown while reading")
            for x in card.excluded]
