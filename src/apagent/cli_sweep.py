@@ -60,6 +60,8 @@ def collect(config_path, show_list: bool = False) -> Collected:
                  f"Legacy paid rows (month folder not checked) "
                  f"{report.paid_month_not_checked_legacy}, "
                  f"paid rows with no invoice date {report.paid_month_not_checked_no_date}, "
+                 f"Recorded card purchases already in their vendor folder "
+                 f"{report.recorded_in_vendor_files}, "
                  f"rows with an unknown status {report.rows_unknown_status}, "
                  f"rows with no company or File Name {report.rows_unusable}")
     if show_list:

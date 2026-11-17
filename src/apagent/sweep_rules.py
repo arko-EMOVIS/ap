@@ -18,6 +18,8 @@ class SweepRules(BaseModel):
     left_alone: tuple[str, ...]
     paid_status: str
     legacy_reviewed_by: str
+    # Companies whose Recorded PDFs may already be in Vendors' Files (card purchases).
+    recorded_in_vendor_files: tuple[str, ...] = ()
 
 
 def load_sweep_rules(path: Path | None = None) -> SweepRules:

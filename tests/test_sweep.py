@@ -56,6 +56,26 @@ def test_right_folder_is_quiet(status, key):
     assert rep.items == () and rep.in_place == 1
 
 
+def test_1280_recorded_card_purchase_in_its_vendor_folder_is_counted_not_reported():
+    # Arko, November 16, 2026: 1280's card purchases are filed under their own vendor
+    # as soon as they are recorded.
+    r = row(5, "Recorded", company="1280")
+    rep = run([r], [pdf(r, "vendor_files", sub="Acme/2026/03")])
+    assert rep.items == () and rep.in_place == 1 and rep.recorded_in_vendor_files == 1
+
+
+def test_recorded_in_vendor_files_is_still_reported_for_other_companies():
+    r = row(5, "Recorded", company="1391")
+    rep = run([r], [pdf(r, "vendor_files", sub="Acme/2026/03 2026")])
+    assert kinds(rep) == ["file_out_of_place"] and rep.recorded_in_vendor_files == 0
+
+
+def test_1280_recorded_in_not_recorded_is_still_reported():
+    r = row(5, "Recorded", company="1280")
+    rep = run([r], [pdf(r, "not_recorded")])
+    assert kinds(rep) == ["file_out_of_place"]
+
+
 def test_paid_in_right_month_folder_is_quiet():
     r = row(2, "Paid")
     rep = run([r], [pdf(r, "vendor_files", sub="Acme/2026/03 2026")])

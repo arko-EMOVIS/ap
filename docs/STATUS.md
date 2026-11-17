@@ -15,17 +15,18 @@ in `DATA_PROFILE.md`.
   14-15, 2026, with the backtest (M6) started as soon as its emails are
   in. See "Weekend plan" below.
 - **Next action, each in its own fresh session:**
-  1. M4 (November 16): all six pieces built, reviewed and on `main`
-     (PRs 43-50; see "M4: where it stands"). The first review workbook
-     is in the sandbox's Automation folder (`AP Review 2026-11-16
-     1603.xlsx`). Arko looks at it and answers questions 1-4 and 8.
-  2. M4's done test needs Arko: paste New Rows into a copy of the Beta
+  1. **One review workbook, updated each run** (Decisions 32): its own
+     piece, file safety. Design first (what Arko types where, how it is
+     carried forward, the previous version kept), then build and review.
+  2. Draft the reminder macro change (read Owner and What to do) for
+     Arko to paste into `AP Reminder Emails.xlsm` (Decisions 32).
+  3. M4's done test needs Arko: paste New Rows into a copy of the Beta
      tracker, and type an SAP Doc # then an SAP Payment # on a few rows
      so a recorded → paid cycle (stamp, move, stamp, move) can run.
-  3. M5 (November 16): built, reviewed, on `main` (PRs 52-54); the
-     first real run is done (see "M5: where it stands"). Next: Arko
-     pastes the Chase List into the reminder tool to see the drafts
-     (M5's done test), answers questions 1-9; then M6, the backtest.
+  4. M5's done test: Arko pastes the Chase List into the reminder tool
+     (after step 2) and checks the drafts. M4 and M5 are built,
+     reviewed and on `main` (PRs 43-56); the first real run is done.
+  5. M6, the backtest: needs input 7 (the backtest emails and rows).
 - **How to work from here:** `CLAUDE.md`, "Keep usage down": one piece
   per session, one review pass per piece, builders on Sonnet.
 - **State of the repo:** `main` has PRs 1-54; tests and ruff pass;
@@ -1280,40 +1281,39 @@ Answers from Arko to questions raised during the build, with the date.
     - Only Pending rows are chased; a row the calculation says is
       received is left off (the Updates sheet proposes GR Yes for it).
 
+32. (Nov 16, 2026) **Arko's answers to questions on M4 and M5.**
+    - **One review workbook, updated each run.** "Ideally one file
+      that's updated. The program should read what I wrote
+      beforehand." This changes Decisions 30 and needs an exception to
+      hard rule 2 (never overwrite) for *AP Review.xlsx*, added to
+      `CLAUDE.md`. **Not built yet:** its own piece (to design: what
+      Arko types where, how the program carries it forward, the
+      previous version kept before each update). Until then each run
+      writes a new dated workbook.
+    - **1280 card purchases** are filed under their own vendor once
+      recorded. Built: the sweep counts a 1280 Recorded PDF in Vendors'
+      Files and does not report it (`rules/sweep.toml`,
+      `recorded_in_vendor_files`). On the sandbox the findings went from
+      33 to 25.
+    - **GR Variance when nothing is received:** blank. Confirmed as built.
+    - **New invoices sharing a PO** get GR = No and a For You line.
+      Confirmed as built.
+    - **The reminder macro reads Owner and What to do.** Confirmed. The
+      macro is Arko's (`AP Reminder Emails.xlsm`); Claude can draft the
+      change for him to paste in. Not done yet.
+    - **Extra Chase List kinds** (PR not yet a PO, New PO needed, GR
+      Partial, credit memos): keep them; a "New PO needed" row is chased
+      even when the tracker says GR Yes. Confirmed as built.
+    - **ADP 734497468** (copied into 1280's *Not Recorded* by the first
+      run): "don't worry about it for now". Left as it is.
+    - **Learned vendor names** (Regus → *Regus CTIO*; Scopes Facility
+      Services → *Building Maintenance*): keep as they are for now.
+    - **Tracker row 79:** SAP is the true books; the tracker is probably
+      wrong. Arko corrects the tracker (the program never writes it).
+
 ## Open questions for Arko
 
-Numbered once, in one list; answer by number. (Vendor short names,
-asked earlier, is built: Decisions 29, PR 44.)
-
-1. **One new workbook and batch file per run** (Decisions 30). Fine, or
-   do you want one file that the program replaces each run (which
-   would need an exception to "never overwrite")? Claude's pick: one
-   per run.
-2. **1280 card purchases:** 10 Recorded rows of 1280 (Home Depot,
-   Autoexpreso, Galco ...) already have their PDFs in vendor folders,
-   one under *Visa*. Is that the normal filing for card purchases, so
-   the sweep should leave them alone?
-3. **GR Variance when nothing is received** (Decisions 30): blank, as
-   built, or the whole invoice as the shortfall (e.g. Ace 5788 would
-   show (13,428.00))? Claude's pick: blank.
-4. **New invoices sharing a PO** with an open tracker row get GR = No
-   and a For You line, even when the receipt would cover both. Fine for
-   now? Claude's pick: yes.
-5. **The reminder macro and the Owner column** (Decisions 31): for
-   Missing GR the email should go to the PO's receiver, but the macro
-   reads only Requestor. Change the macro to read the Chase List's Owner
-   column (and its "What to do"), or keep Requestor for now? Claude's
-   pick: the macro reads Owner and What to do.
-6. **Extra kinds on the Chase List** (PR not yet a PO, New PO needed,
-   GR Partial, credit memos): keep them, as Decisions 18 asked? And a
-   "New PO needed" row where the tracker says GR Yes: chase it?
-7. **ADP 734497468** (1280, $3,338.49, October 23) was copied into
-   *Not Recorded* by the first run: the tracker has no row with that
-   number. Is it a real new invoice?
-8. **Two learned vendor names:** "Regus" → *Regus CTIO* (are there other
-   Regus suppliers?); *Scopes Facility Services* → one supplier the team
-   writes as *Building Maintenance (Metro)* or *(Tampa)*: which name
-   should a new file get?
-9. **Tracker row 79** (1320, CASI-11995, 1,746.61): SAP shows it posted
-   October 29 and paid November 10; the tracker says Pending. To
-   update in the tracker if SAP is right.
+None open. Next steps that need Arko: paste the Chase List into the
+reminder tool once the macro reads Owner (M5's done test), type SAP
+numbers on a few Beta tracker rows for a recorded → paid cycle (M4's
+done test), and provide the backtest emails and their tracker rows (M6).

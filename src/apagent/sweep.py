@@ -35,6 +35,7 @@ class SweepReport(BaseModel):
     vendor_files_without_row: int = 0
     paid_month_not_checked_legacy: int = 0
     paid_month_not_checked_no_date: int = 0
+    recorded_in_vendor_files: int = 0  # card purchases filed under their vendor (1280)
 
     def count(self, kind: str) -> int:
         return sum(1 for i in self.items if i.kind == kind)
@@ -108,7 +109,7 @@ def sweep(
         by_key[(f.company, _stem(f.name))].append(f)
 
     items: list[ForYouItem] = []
-    in_place = waiting_n = closed_no_file = legacy_n = no_date_n = 0
+    in_place = waiting_n = closed_no_file = legacy_n = no_date_n = card_n = 0
 
     def where(f: ExistingFile) -> str:
         label = labels[f.folder]
@@ -160,6 +161,10 @@ def sweep(
         f = found[0]
         if f.path in waiting_set:
             waiting_n += 1
+        elif (f.folder == "vendor_files" and wanted == {"awaiting_payment"}
+              and company in rules.recorded_in_vendor_files):
+            card_n += 1
+            in_place += 1
         elif f.folder not in wanted:
             items.append(ForYouItem(
                 source="sweep", kind="file_out_of_place", company=company,
@@ -231,4 +236,5 @@ def sweep(
         vendor_files_without_row=without_row_vendor_files,
         paid_month_not_checked_legacy=legacy_n,
         paid_month_not_checked_no_date=no_date_n,
+        recorded_in_vendor_files=card_n,
     )
