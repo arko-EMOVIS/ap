@@ -170,6 +170,48 @@ def test_ambiguous_group_is_reported_and_not_scored():
     assert len(card.ambiguous) == 1
 
 
+def test_later_known_copy_steps_aside_for_the_first_arrival():
+    # The invoice came first as new (row 1 not yet entered), then again in a reminder after the
+    # team had entered it: the checks call the second "known" with tracker_row 1.
+    rows = [krow(1, "A-1001")]
+    first = pdoc("A-1001", sha=sha_of("1"))
+    later = pdoc("A-1001", sha=sha_of("2"), status="known", tracker_row=1)
+    p = pair(rows, [later, first])
+    assert [(x.row.row, x.doc.item.sha256) for x in p.pairs] == [(1, sha_of("1"))]
+    assert not p.ambiguous and [d.item.sha256 for d in p.unpaired_docs] == [sha_of("2")]
+    card = run(rows, [later, first])
+    assert "already known" in card.unpaired_docs[0].why
+
+
+def test_known_copy_of_another_row_still_makes_the_group_ambiguous():
+    rows = [krow(1, "A-1001")]
+    docs = [pdoc("A-1001", sha=sha_of("1")),
+            pdoc("A-1001", sha=sha_of("2"), status="known", tracker_row=7)]
+    p = pair(rows, docs)
+    assert not p.pairs and len(p.ambiguous) == 1
+
+
+def test_only_known_copies_left_pair_as_before():
+    # every document of the group is a known copy: nothing steps aside, the narrowing decides
+    rows = [krow(1, "A-1001")]
+    docs = [pdoc("A-1001", sha=sha_of("1"), status="known", tracker_row=1)]
+    p = pair(rows, docs)
+    assert len(p.pairs) == 1
+
+
+def test_file_name_not_scored_for_a_known_invoice():
+    card = run([krow(1, file_name="Northwind Inv. INV-1.pdf")],
+               [pdoc(name=None, status="known", tracker_row=1)])
+    assert stat(card, "file_name").not_scored == 1 and verdicts(card, "file_name") is None
+
+
+def test_file_name_note_does_not_follow_pr_po_or_company():
+    card = run([krow(1, file_name="Northwind Inv. INV-1.pdf", company="1279")],
+               [pdoc(name="Northwind Inv. INV-l.pdf")])
+    f = verdicts(card, "file_name")
+    assert f.verdict == "wrong" and f.note == ""
+
+
 def test_probable_number_with_same_amount_pairs():
     p = pair([krow(1, "INV-2025-142844")], [pdoc("142844")])
     assert [x.how for x in p.pairs] == ["probable number+amount"]

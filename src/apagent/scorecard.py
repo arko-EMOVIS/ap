@@ -249,8 +249,21 @@ def pair(key_rows: Sequence[TrackerRow], docs: Sequence[ProgramDoc]) -> Pairing:
     for d in sorted(free_docs):
         if normalise(docs[d].item.invoice_number):
             num_docs[normalise(docs[d].item.invoice_number)].append(d)
+    copies: set[int] = set()  # later copies of an invoice the team had already entered
     for number in sorted(set(num_rows) & set(num_docs)):
-        resolve(number, num_rows[number], num_docs[number], 0, "number")
+        rids, dids = num_rows[number], num_docs[number]
+        # A document the checks call "known" because its tracker row is one of these rows came
+        # in after the team had entered the invoice (a reminder, a re-send). When another
+        # document of the group is left, that one is the invoice's first arrival: pair it, and
+        # list the later copy as unpaired ("already known").
+        row_numbers = {rows[r].row for r in rids}
+        later = [d for d in dids
+                 if docs[d].item.status == "known" and docs[d].item.tracker_row in row_numbers]
+        if later and len(later) < len(dids):
+            copies.update(later)
+            free_docs.difference_update(later)
+            dids = [d for d in dids if d not in later]
+        resolve(number, rids, dids, 0, "number")
 
     def unique_pairs(related: Callable[[int, int], bool], how: str) -> None:
         cand_d: dict[int, list[int]] = defaultdict(list)
@@ -302,7 +315,7 @@ def pair(key_rows: Sequence[TrackerRow], docs: Sequence[ProgramDoc]) -> Pairing:
         ambiguous=tuple(ambiguous),
         repeats=repeats,
         unpaired_rows=tuple(rows[r] for r in sorted(free_rows)),
-        unpaired_docs=tuple(docs[d] for d in sorted(free_docs)),
+        unpaired_docs=tuple(docs[d] for d in sorted(free_docs | copies)),
     )
 
 
@@ -522,6 +535,10 @@ def _plain_outcome(field: str, row: TrackerRow, doc: ProgramDoc,
                    rules: ScorecardRules) -> _Outcome:
     if field == "file_name":
         k, p = _file_val(row.file_name), _file_val(doc.planned_name)
+        if doc.item.status == "known":
+            # The invoice was already in the tracker when its email came: the program rightly
+            # names and files nothing, so there is no file name to score.
+            return _Outcome(field, "not_scored", k[1] if k else "", "")
     else:
         key_fn, prog_fn, _ = SPECS[field]
         k, p = key_fn(row), prog_fn(doc.item)
@@ -536,6 +553,11 @@ def _plain_outcome(field: str, row: TrackerRow, doc: ProgramDoc,
     return _Outcome(field, verdict, k[1] if k else "", p[1] if p else "", cause)
 
 
+# The fields the house file name is made of: a file name miss "follows" a miss of one of these.
+NAME_PARTS = frozenset({"vendor_id", "vendor_name", "invoice_number", "invoice_date", "currency",
+                        "amount", "sign"})
+
+
 def _outcomes(row: TrackerRow, doc: ProgramDoc, rules: ScorecardRules,
               gr_measurable: bool) -> list[_Outcome]:
     out: list[_Outcome] = []
@@ -547,7 +569,8 @@ def _outcomes(row: TrackerRow, doc: ProgramDoc, rules: ScorecardRules,
         else:
             o = _plain_outcome(field, row, doc, rules)
         if field == "file_name" and o.verdict in ("wrong", "missing", "flagged"):
-            earlier = [x.field for x in out if x.verdict in ("wrong", "missing", "flagged")]
+            earlier = [x.field for x in out if x.verdict in ("wrong", "missing", "flagged")
+                       and x.field in NAME_PARTS]
             if earlier:
                 o = _Outcome(o.field, o.verdict, o.key_shown, o.prog_shown, o.cause,
                              f"(follows {earlier[0]})")
