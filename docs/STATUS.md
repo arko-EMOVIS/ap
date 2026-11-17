@@ -18,14 +18,14 @@ in `DATA_PROFILE.md`.
   1. M4 (November 16): all six pieces built, reviewed and on `main`
      (PRs 43-50; see "M4: where it stands"). The first review workbook
      is in the sandbox's Automation folder (`AP Review 2026-11-16
-     1603.xlsx`). Arko looks at it and answers questions 3-7.
+     1603.xlsx`). Arko looks at it and answers questions 1-4 and 8.
   2. M4's done test needs Arko: paste New Rows into a copy of the Beta
      tracker, and type an SAP Doc # then an SAP Payment # on a few rows
      so a recorded → paid cycle (stamp, move, stamp, move) can run.
   3. M5 (November 16): built, reviewed, on `main` (PRs 52-54); the
      first real run is done (see "M5: where it stands"). Next: Arko
      pastes the Chase List into the reminder tool to see the drafts
-     (M5's done test), answers questions 3-10; then M6, the backtest.
+     (M5's done test), answers questions 1-9; then M6, the backtest.
 - **How to work from here:** `CLAUDE.md`, "Keep usage down": one piece
   per session, one review pass per piece, builders on Sonnet.
 - **State of the repo:** `main` has PRs 1-54; tests and ruff pass;
@@ -1250,7 +1250,7 @@ Answers from Arko to questions raised during the build, with the date.
       vendor names, so it lives in the sandbox, not in git.
 
 30. (Nov 16, 2026) **M4: Claude's readings, not confirmed** (each the
-    cautious one; questions 3-7 below ask about them).
+    cautious one; questions 1-4 below ask about them).
     - Each run writes a NEW review workbook and NEW batch files (dated
       names) instead of rewriting *AP Review.xlsx* and *Moves -
       <company>.bat*, because the program never overwrites (hard rule
@@ -1269,7 +1269,7 @@ Answers from Arko to questions raised during the build, with the date.
       and only its own.
 
 31. (Nov 16, 2026) **M5: Claude's readings, not confirmed** (questions
-    8-10 ask about them).
+    5-6 ask about them).
     - The Chase List also lists "PR not yet a PO", "New PO needed", "GR
       Partial" and credit memos (Decisions 18), which the macro skips
       today; and for GR rows the owner is the PO's receiver, not the
@@ -1282,44 +1282,38 @@ Answers from Arko to questions raised during the build, with the date.
 
 ## Open questions for Arko
 
-3. **One new workbook and batch file per run** (Decisions 30). Fine, or
+Numbered once, in one list; answer by number. (Vendor short names,
+asked earlier, is built: Decisions 29, PR 44.)
+
+1. **One new workbook and batch file per run** (Decisions 30). Fine, or
    do you want one file that the program replaces each run (which
    would need an exception to "never overwrite")? Claude's pick: one
    per run.
-4. **1280 card purchases:** 10 Recorded rows of 1280 (Home Depot,
+2. **1280 card purchases:** 10 Recorded rows of 1280 (Home Depot,
    Autoexpreso, Galco ...) already have their PDFs in vendor folders,
    one under *Visa*. Is that the normal filing for card purchases, so
    the sweep should leave them alone?
-5. **GR Variance when nothing is received** (Decisions 30): blank, as
+3. **GR Variance when nothing is received** (Decisions 30): blank, as
    built, or the whole invoice as the shortfall (e.g. Ace 5788 would
-   show (13,428.00))?
-6. **New invoices sharing a PO** with an open tracker row get GR = No
+   show (13,428.00))? Claude's pick: blank.
+4. **New invoices sharing a PO** with an open tracker row get GR = No
    and a For You line, even when the receipt would cover both. Fine for
-   now?
-8. **The reminder macro and the Owner column** (Decisions 31): for
+   now? Claude's pick: yes.
+5. **The reminder macro and the Owner column** (Decisions 31): for
    Missing GR the email should go to the PO's receiver, but the macro
    reads only Requestor. Change the macro to read the Chase List's Owner
    column (and its "What to do"), or keep Requestor for now? Claude's
    pick: the macro reads Owner and What to do.
-9. **Extra kinds on the Chase List** (PR not yet a PO, New PO needed,
+6. **Extra kinds on the Chase List** (PR not yet a PO, New PO needed,
    GR Partial, credit memos): keep them, as Decisions 18 asked? And a
    "New PO needed" row where the tracker says GR Yes: chase it?
-10. **ADP 734497468** (1280, $3,338.49, October 23) was copied into
-    *Not Recorded* by the first run: the tracker has no row with that
-    number. Is it a real new invoice?
-7. **Two learned vendor names:** "Regus" → *Regus CTIO* (are there other
+7. **ADP 734497468** (1280, $3,338.49, October 23) was copied into
+   *Not Recorded* by the first run: the tracker has no row with that
+   number. Is it a real new invoice?
+8. **Two learned vendor names:** "Regus" → *Regus CTIO* (are there other
    Regus suppliers?); *Scopes Facility Services* → one supplier the team
    writes as *Building Maintenance (Metro)* or *(Tampa)*: which name
    should a new file get?
-
-2. **Vendor aliases, later** (Decisions 26). 29 printed vendor names
-   match no tracker spelling (Amazon Web Services, Inc.; A.S.N. INC.;
-   Microsoft Canada Inc.; SICK Ltd.; Computacenter United States Inc.
-   and others). Claude proposes "printed name = supplier ID" pairs from
-   the backtest rows for Arko to confirm once (the plan's Vendor
-   Master, §8.3 #4). Now wanted, and to be remembered by the program
-   itself: Decisions 29.
-
-1. **Tracker row 79** (1320, CASI-11995, 1,746.61): SAP shows it posted
+9. **Tracker row 79** (1320, CASI-11995, 1,746.61): SAP shows it posted
    October 29 and paid November 10; the tracker says Pending. To
    update in the tracker if SAP is right.
