@@ -1,8 +1,24 @@
 # AP App: does it meet the goal, and the alternatives
 
 November 19, 2026. Arko asked, before any building: does the AP App plan
-(`AP_App_Plan.md`) meet the end goal, and what are the other ways? Nothing
-here is decided. The questions are at the end (§6).
+(`AP_App_Plan.md`) meet the end goal, and what are the other ways? The
+questions are at the end (§6).
+
+**Outcome (Arko, the same day):** the recommendation in §5 was taken, with
+one change: **stage 1 never writes the spreadsheet.** It is a helper where
+he pastes rows in and matches visually; the spreadsheet stays the record
+until stage 2. Also agreed:
+- the SAP entry helper, on the bank rec app's principles but mapped to
+  SAP's invoice screens;
+- *Make AP Spreadsheet* on demand, and the dashboard.
+
+Other answers:
+- SAP's AP integration has no date;
+- the shared database waits until stage 1 has proved itself;
+- the SAP exports stay a manual download.
+
+The build order is now `AP_App_Plan.md` §10 (stage 1 S1.0 to S1.6, stage
+2 S2.0 to S2.6). The A0 to A8 names below are the earlier numbering.
 
 ---
 

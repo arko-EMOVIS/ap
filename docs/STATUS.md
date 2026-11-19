@@ -7,20 +7,25 @@ in `DATA_PROFILE.md`.
 
 ## Now
 
-- **November 19, 2026: direction change proposed.** Azure hosting and
-  the Claude API are off for now (Decisions 34), so Production (§7) is off.
-  Arko is considering an **AP App** in its place: a GUI for three-way
-  matching that holds every invoice, replaces the tracker, records SAP
-  numbers, stamps and moves PDFs, sends reminders, and is used by one
-  editor and several viewers. The plan is in `docs/AP_App_Plan.md`
-  (draft, not approved), with its questions in its §12; Arko's first
-  answers are Decisions 35. **No building yet** (Arko, November 19):
-  first the analysis in `docs/AP_App_Options.md` (does the plan meet the
-  goal; alternatives B to G; recommendation: the same app, built in two
-  stages, on top of the tracker first). Next: Arko's answers to its
-  questions 14 to 18, then the build order is fixed. **Until then,** Next
-  actions 1 and 2 below are paused (the app would replace both). The rest
-  stands.
+- **November 19, 2026: new direction agreed, nothing built yet.** Azure
+  hosting and the Claude API are off (Decisions 34), so Production (§7) is
+  off. In its place: an **AP App**, a native Windows app drawn in Arko's S4
+  Orion design language, built in **two stages** (Decisions 35, 36):
+  - **Stage 1, a helper app** beside the tracker, which stays the record:
+    paste rows in, match visually, get the SAP entry and the tracker values
+    as copy boxes. It never writes the tracker.
+  - **Stage 2:** the app becomes the record, with spreadsheets as backups.
+
+  Plan: `docs/AP_App_Plan.md` (stage 1 is §14 and §15; the build order is
+  §10). Why: `docs/AP_App_Options.md`. Arko said "no need to start
+  building yet".
+
+  **Next:** Arko answers plan §12 questions 19 to 25 (19, mapping SAP's
+  invoice screens, is needed before S1.4; 21 to 23 before S1.0). Then
+  **S1.0, the shell prototype**, in its own session. Next action 1 (one
+  review workbook) is dropped for the helper app; Next action 2 (reminder
+  macro change) stays for Arko to try, since the macro keeps sending in
+  stage 1. The rest below stands.
 - **Phase:** Local Phase, Stage A (sandbox).
 - **Milestone:** M0, M1 done. M2 built, run on the sandbox and seen by
   Arko (November 14, 2026), including the exact-amount rule for
@@ -1441,13 +1446,34 @@ Answers from Arko to questions raised during the build, with the date.
       an analysis of whether the plan meets the end goal, with
       alternatives (`docs/AP_App_Options.md`).
 
+36. (Nov 19, 2026) **Arko's answers to the options analysis** (plan §12,
+    14 to 18).
+    - **Two stages, agreed,** with one change: **stage 1 never writes the
+      spreadsheet** ("that will overwrite the file"). Stage 1 is a helper
+      where he pastes tracker rows and matches visually; stage 2 moves to
+      the app, with the spreadsheets as backups to view quickly. Hard
+      rule 3 stays as it is.
+    - **SAP entry helper: yes.** On the bank rec app's JE helper
+      principles (`arko-EMOVIS/bank-reconciliation-app`, `src/core/je.ts`),
+      but SAP's invoice screens differ from the JE screen. Their exact
+      fields and column placements are mapped with Arko in live SAP
+      first (plan §15, question 19). PO invoices: copy boxes plus the PO
+      numbers.
+    - **Make AP Spreadsheet** on demand (a new dated workbook in the
+      tracker's layout) and **a dashboard: yes.**
+    - SAP's AP integration: no date ("a future idea"). Shared database:
+      "most likely" from IT, but after stage 1 (designed in plan §16).
+      SAP exports: Arko downloads them by hand; no schedule.
+    - Power Apps: Arko asked what it would add; answered in plan §17.
+    - Found while reading the bank rec app: it is React + TypeScript built
+      into one HTML file, styled with S4 Glass and Emovis pink, and its
+      Electron Windows installer was finished then parked on November 5
+      (branch `windows-app`; reason not recorded, question 22).
+
 ## Open questions for Arko
 
 The AP App plan's own questions are in `docs/AP_App_Plan.md`, §12:
-1 to 4 and 10 to 13 answered (Decisions 35); 5 to 9 open. The options
-analysis (`docs/AP_App_Options.md`, §6) adds 14 to 18. The ones that
-decide the build order are 14 (when SAP's AP integration comes) and 18
-(build on top of the tracker first, the AP book second).
+1 to 4 and 10 to 18 answered (Decisions 35, 36); 5 to 9 and 19 to 25 open.
 
 From the first scorecard (M6). Each with Claude's pick.
 

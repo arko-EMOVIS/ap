@@ -1,15 +1,22 @@
 # AP App: plan (draft for Arko, November 19, 2026)
 
-**Status: proposal, revised the same day with Arko's answers 1 to 4
-(§12). Nothing in it is built or approved.** It replaces the
+**Status: direction agreed, nothing built** (Arko, November 19, 2026:
+"no need to start building yet"). Revised the same day with his answers
+1 to 4, 10 to 18 (§12). It replaces the
 Production Phase of `AP_Automation_Plan.md` (§7), which is off: no Azure
 hosting and no Claude API for now (Arko, November 19, 2026). The Local Phase
 engine (M1 to M6) is kept and becomes the engine under the app.
 
-Questions for Arko are at the end (§12), each with Claude's pick. Whether
-this plan meets the end goal, and the alternatives to it (including
-building it in two stages), are in `AP_App_Options.md`. Read that before
-building.
+**Built in two stages** (§10):
+
+- **Stage 1** is a helper app beside the spreadsheet, which stays the
+  record: paste rows in, match visually, get the SAP entry and the tracker
+  values as copy boxes (§14, §15).
+- **Stage 2** moves the record into the app (§3 to §9, §16).
+
+Sections 1 to 9 describe the end state. What stage 1 builds is in §14.
+Why this shape, and the alternatives weighed, are in `AP_App_Options.md`.
+Open questions are in §12, each with Claude's pick.
 
 ---
 
@@ -145,6 +152,9 @@ look like Windows instead of Orion. (Confirmed by Arko, November 19,
 
 ## 3. Two editors, one at a time; anyone can view
 
+*Stage 2.* If IT provides a shared database (§16), it replaces the file
+publishing and hand-over below. The editing rules stay the same.
+
 Arko (November 19, 2026): **one editor at a time.** Arko is the main
 editor; **his manager must be able to edit and view readily** too. IT
 allows installing the app on their laptops.
@@ -213,6 +223,15 @@ each for All, Pending, Ready to Record, Awaiting Payment and Chase List. It
 is a *view*: changes typed into it are ignored, and a banner row says so.
 Arko agreed on November 19, 2026 that the published book and this file may
 be replaced on each publish, with the daily backup kept.
+
+**Make AP Spreadsheet** (Arko, November 19): at any time, a button makes a
+**new, dated** workbook in the tracker's own layout. It has the
+`APInvoices` table, columns A to AK in order, the same dropdown lists,
+the Status, Age, Aging Range and File Name formulas, and the GR Variance
+format. It is a full copy of the record to open, filter, send or keep.
+Slicers and pivots cannot be created by a file library, so the workbook is
+made from a template that already has them, filled in through Excel, and
+saved as a new file. It never overwrites anything.
 ---
 
 ## 4. What the AP book holds
@@ -425,12 +444,12 @@ Outlook can send as (the shared AP mailbox, as the macro does). **The
 sending falls back to saving `.msg` drafts in a folder for you to send
 (§12, question 6).
 
-### 7.2 Sending reminders (milestone A6)
+### 7.2 Sending reminders (stage 2, S2.4)
 
 As in §5.6. Test mode and Draft mode first, Send only after you have seen
 it work.
 
-### 7.3 Reading the mailbox (later, milestone A8)
+### 7.3 Reading the mailbox (later)
 
 The app can read the AP mailbox's folder through the same Outlook route,
 so no one saves `.msg` files by hand. Each email is read once (remembered
@@ -481,42 +500,60 @@ This needs IT's OK first.
 
 ## 10. Build order
 
-One milestone per piece; each piece in its own session, branch and PR,
-tests first for arithmetic and file safety, independent review for
-anything that touches money, stamps, moves, the record or updates.
+**Two stages** (Arko, November 19, 2026; `AP_App_Options.md` §5).
+
+- **Stage 1:** a helper app beside the spreadsheet, which stays the record
+  (§14).
+- **Stage 2:** the move to the app as the record, with the spreadsheets as
+  backups to view quickly.
+
+Stage 2 is decided after stage 1 has been in daily use. One piece per
+session, branch and PR, tests first for arithmetic and file safety, and an
+independent review for anything that touches money, stamps, moves, the
+record or updates.
+
+### Stage 1: the helper app
 
 | # | Piece | Done when | Review |
 |---|---|---|---|
-| **A0** | **Foundations:** the book's tables, history, migrations; store interface; importer from the tracker copy | The sandbox book holds all 1,643 rows; counts and statuses equal the tracker's; tests pass | yes (the record) |
-| **A0b** | **Shell prototype**, in parallel with A0: an app window with the pinned Orion files, the Desktop App shell (title bar, nav rail, light and dark), a list of made-up invoices and a PDF beside it, built into an installer | Arko installs it on his laptop and says whether it feels like the Windows app he wants. If not, §2 is decided again before A1 | no (made-up data, writes nothing) |
-| **A1** | **Viewing:** Invoices list, invoice page with PDF, publish and view mode, Excel view | Arko browses the sandbox book; a second laptop (or a second copy of the app on a stand-in folder) sees each change within a minute | yes (publishing) |
-| **A1b** | **Installer and updates** (§13): release build, update check with the GitHub key, install, roll back | An update from version 0.1 to 0.2 on Arko's laptop, then a roll back, with the book untouched | yes (updates) |
-| **A2** | **Match screen:** candidates, pick PO lines, GR check live, edit fields, mark reviewed, history | Arko matches 20 Pending invoices in the app and agrees with every GR result | yes (GR) |
-| **A3** | **Inbox:** intake from `00 Inbox`, checks, Accept / Not an invoice / Duplicate / Split, naming and copy into *Not Recorded* | The 350 sandbox emails all accounted for; accepted PDFs named and copied, never overwriting | yes (files) |
-| **A4** | **Record:** Ready list, SAP Doc # typed or pasted, stamp, check, move, undo | A recorded → awaiting payment cycle on 10 sandbox invoices, every file checked | yes (stamps, moves) |
-| **A5** | **Payments:** batch file or typed numbers, second stamp, move to vendor folder, folder approvals | A paid cycle on the same 10 invoices | yes (stamps, moves) |
-| **A6** | **Reminders:** chase list, drafts, Outlook send, log, Directory | Test mode sends to Arko only; drafts match what the macro would send | yes (who gets emailed) |
-| **A7** | **Two editors:** Ask to Edit, Hand Over, idle release, Take Over, the old editor switching to view mode, daily backups | Hand-over tested both ways between Arko's and his manager's laptops | yes (the record) |
-| **A8** | **Later:** reading the Outlook mailbox; Claude pre-fill button; go-live (§9 step 3) | One at a time, each with Arko's OK | as needed |
+| **S1.0** | **Shell prototype:** an app window with the pinned Orion files, the Desktop App shell (title bar, nav rail, light and dark), made-up invoices and a PDF beside them, built into an installer | Arko installs it and says it feels like the Windows app he wants. If not, §2 is decided again | no (made-up data) |
+| **S1.1** | **Paste and Work List:** paste tracker rows, load the SAP exports, find each row's PDF (read only), the laptop database, daily backup | Arko pastes the sandbox Beta tracker's open rows; every row shows with its PDF, or says why not | yes (reading the tracker's columns right) |
+| **S1.2** | **Installer and updates** (§13), so later pieces reach the laptop by *Update Now* | An update from 0.1 to 0.2 and a roll back on Arko's laptop | yes (updates) |
+| **S1.3** | **Match screen** with *Copy for Tracker* | Arko matches 20 Pending invoices and agrees with every GR result and every copied block | yes (GR) |
+| **S1.4** | **SAP entry helper** (§15): PO copy boxes; non-PO lines with suggestions and *Remember This* | Starts only after the screens are mapped in live SAP (question 19). Done when 5 PO and 5 non-PO invoices are entered in SAP from it without retyping | yes (amounts, layout) |
+| **S1.5** | **Dashboard** from the last full paste, with Excel export | Arko and his manager agree the numbers with the tracker's pivots | no |
+| **S1.6** | *Optional, with Arko's OK:* **stamp and move on the SAP number** (§14.4), sandbox first | A recorded → paid cycle on 10 sandbox invoices, every file checked | yes (stamps, moves) |
 
-A0b comes first so Arko can judge the look and feel within days, before
-anything depends on it. A1 comes before the match screen on purpose: a
-read-only app is safe to put in front of his manager early, and it tests
-publishing on real laptops.
+### Stage 2: the app becomes the record
 
-**Before the first screen (A0b):** the repo has no screens yet. The
+Built only if Arko decides to go on after stage 1. The design is in §3 to
+§9, §13 and §16 of this plan.
+
+| # | Piece |
+|---|---|
+| **S2.0** | The AP book: tables, history, migrations, import of the whole tracker; on the shared database (§16) if IT provides one, otherwise the laptop with the OneDrive publishing in §3 |
+| **S2.1** | Viewing and the manager: every screen in view mode, *Make AP Spreadsheet* (§3.5) |
+| **S2.2** | Inbox (§5.1): email intake, accept, name and file |
+| **S2.3** | Record and Payments inside the app (§5.4, §5.5), replacing the tracker typing |
+| **S2.4** | Reminders through Outlook (§5.6, §7), replacing the macro |
+| **S2.5** | Two editors: Ask to Edit, Hand Over, Take Over (§3.3) |
+| **S2.6** | Go-live (§9): side by side, then the tracker archived |
+
+**Before the first screen (S1.0):** the repo has no screens yet. The
 pattern for every screen is S4 Orion itself: its Desktop App template, its
-components and its rules (the `s4-orion` skill). The first UI piece starts
-by writing down how Orion builds that kind of page (layout, components,
-tokens, wording) and agreeing the page with Arko before any screen code.
-Each later screen follows the screens already built, and a separate
-checker compares each new screen with them before its PR.
+components and its rules (the `s4-orion` skill). The bank rec app shows
+how Arko works with copy boxes, the SAP Document box and *Remember This*:
+its behaviour is followed, but drawn in Orion. Its look is not copied,
+since it uses S4 Glass. The first UI piece starts by writing down how Orion
+builds that kind of page and agreeing the page with Arko before any screen
+code. A separate checker compares each new screen with the ones already
+built before its PR.
 
 **What pauses:** the "one review workbook" piece (STATUS, Next action 1)
-is replaced by the app; the reminder macro change (Next action 2) is
-replaced by A6. Neither is built further unless Arko wants them as a
-stop-gap. The M6 open questions 1-6 still matter: their answers become
-the app's rules.
+is replaced by the helper app. The reminder macro change (Next action 2)
+stays drafted for Arko to try, since the macro keeps sending in stage 1.
+The M6 open questions 1-6 still matter: their answers become the app's
+rules.
 
 ---
 
@@ -553,9 +590,21 @@ These need Arko's OK before `CLAUDE.md` changes:
 12. **Code signing:** not needed; don't worry about it. The
    app checks each download against its published checksum (§13.2).
 13. **Release builds:** GitHub Actions.
+14. **SAP's AP integration** (`AP_App_Options.md` question 14): no date;
+    a future idea for management to explore. Stage 2 is decided after
+    stage 1, not by that date.
+15. **Power Apps:** Arko asked what it would add; see §17.
+16. **A shared database:** most likely possible from IT, "but let's see
+    how this goes first". Designed in §16; asked for when stage 2 starts.
+17. **Scheduled SAP exports:** no. Arko downloads the four exports by hand.
+18. **Stages:** agreed, with one change: stage 1 never writes the
+    spreadsheet (writing it would overwrite the file). Stage 1 is a helper
+    beside the spreadsheet; stage 2 moves to the app, with spreadsheets as
+    backups to view quickly (§10, §14). Also agreed: the SAP entry helper
+    (§15), *Make AP Spreadsheet* on demand (§3.5) and the dashboard.
 
-Questions 5 to 9 are below; 10 to 13 were added and answered on the same
-day.
+Questions 5 to 9 are below; 10 to 18 were added and answered on the same
+day (14 to 18 come from `AP_App_Options.md`).
 
 ### Still open (each with Claude's pick)
 
@@ -576,6 +625,35 @@ day.
 9. **Going live.** Is the plan in §9 right: side by side on the sandbox
    first, then one day the app becomes the record and the tracker is
    archived? *Pick:* yes, because two records kept by hand drift apart.
+
+19. **SAP invoice entry screens.** Which screens do you use: for PO
+    invoices (MIRO, or Fiori's *Create Supplier Invoice*) and for
+    invoices without a PO? *Pick:* before S1.4, we map them together in
+    live SAP: a screenshot of each screen with made-up values, the field
+    order, the line grid's columns, then a test paste. That is how the
+    bank rec app's FB50 layout was confirmed.
+20. **Stamp and move in stage 1** (§14.4). Should the helper stamp and
+    move PDFs when you type an SAP number, or should that wait for stage
+    2? *Pick:* include it as S1.6, the last stage 1 piece, sandbox first.
+    The engine is built and reviewed (M4).
+21. **Colour.** S4 Orion is monochrome unless a seed colour is set; the
+    bank rec app uses Emovis pink (#ce0057). Should the AP app use the
+    Emovis pink as its seed? *Pick:* yes, so the two apps read as one
+    family; Orion generates every shade from it.
+22. **The bank rec Windows app.** Its Electron installer was finished and
+    then parked on November 5 (branch `windows-app`). Why was it parked?
+    *Pick:* if the reason (IT, SmartScreen, updating, or preference)
+    applies here too, tell me before S1.0.
+23. **Name.** What should the app be called on the Start menu and title
+    bar? *Pick:* "AP Helper" for stage 1, renamed "Accounts Payable" in
+    stage 2.
+24. **Live folders, read only.** Once stage 1 is in daily use it reads
+    the live *Not Recorded In SAP* folders to show PDFs. May it do that
+    under a standing OK (read only, never writing)? *Pick:* yes, after
+    S1.1 passes on the sandbox.
+25. **Power Automate** (§17). Is it allowed in your Microsoft 365? If so,
+    one flow could save AP mailbox attachments to `00 Inbox` by itself.
+    *Pick:* ask IT. It needs no Azure and helps both stages.
 ---
 
 ## 13. Installing and updating
@@ -625,3 +703,210 @@ The repo is private, so the app needs a key to see its releases.
   older version cannot read the newer book).
 - **Without the key or offline:** the app works normally and just doesn't
   offer updates.
+
+---
+
+## 14. Stage 1: the helper app (decided November 19, 2026)
+
+**The spreadsheet stays the record.** The app is a helper beside it: you
+paste rows in, it shows the PDF and the SAP candidates, does the
+arithmetic, and gives you the values to type into SAP and to paste back into
+the tracker. **It never writes the tracker** (hard rule 3 unchanged): Arko,
+November 19, "writing to Excel will overwrite the file".
+
+### 14.1 What goes in
+
+- **Tracker rows, pasted.** Copy rows from the tracker (columns A to AK,
+  any number of rows, or all of them) and paste into the app, the way the
+  reminder tool takes them. The app reads the columns by the header row
+  when one is pasted, otherwise by the tracker's order. It keeps the last
+  paste, so the dashboard and the duplicate check see every row you gave
+  it.
+- **The four SAP exports,** downloaded by Arko as today (question 17:
+  SAP cannot save them by itself). The app takes the newest of each kind
+  from `SAP Exports` and shows their date on every screen. When they are
+  older than today, every GR result says "as of <date>".
+- **The PDFs, read only.** For each row, the app finds the PDF in the
+  company's *Not Recorded In SAP* folder by the tracker's File Name, then
+  by invoice number (as the reminder macro does), and shows it.
+
+### 14.2 What it does
+
+| Screen | What you see | What you get out |
+|---|---|---|
+| **Work List** | The pasted rows: status, age, vendor, amount, PR/PO, GR, with filters. A dot on rows where the exports now say something different from the tracker (GR now covers it, a PR has become a PO) | A list of what to work on |
+| **Match** (§5.3) | The PDF beside the vendor's PO lines, open GR, receipts and the GR check | A **"Copy for Tracker"** box holding PR/PO, GR and GR Variance as three cells. Paste it into column N of that row, since those three columns sit side by side. Notes as its own copy box |
+| **SAP Entry** (§15) | Everything SAP's invoice entry asks for, as copy boxes; for invoices without a PO, the GL lines like the bank rec app's JE helper | What to type or paste into SAP |
+| **Dashboard** | From the last full paste: open invoices by status and age, pending by owner, oldest, GR variances, received-not-recorded total | A picture for Arko and his manager (also exportable to Excel) |
+
+### 14.3 What it keeps
+
+A small database **on Arko's laptop, outside OneDrive**: the last paste,
+the matches made, coding rules learned with *Remember This* (§15.2), notes
+and the history of what was copied when. One person, one laptop, so nothing
+is passed through OneDrive. Each day a dated backup goes to `AP App\Backups`
+in SharePoint (a new file each day, never overwriting).
+
+### 14.4 Later in stage 1, each only with Arko's OK
+
+- **Stamp and move on the SAP number:** you type the SAP Doc # or Payment
+  # in the helper; the app stamps the PDF and moves it (§6, M4's engine).
+  You still type the number into the tracker yourself. This writes to the
+  AP folders, so it is tested in the sandbox first and comes to the live
+  folders only after the criteria in the first plan's §6.6 are met
+  (question 20).
+- **Chase List:** the reminder rows from the pasted tracker rows, in the
+  reminder tool's paste layout. The macro still sends.
+
+### 14.5 Safety in stage 1
+
+- Reads pasted text, the SAP exports and the PDFs; **writes only its own
+  database and its daily backup.** Until 14.4 is approved, it moves and
+  stamps nothing.
+- Live data: once stage 1 is used for real work, it reads the live *Not
+  Recorded In SAP* folders to show PDFs. Hard rule 1 says reading live
+  folders needs Arko's OK each time, so a standing OK is asked for (read
+  only, question 24).
+
+---
+
+## 15. The SAP entry helper
+
+The same principles as the bank rec app's JE helper, applied to SAP's
+**invoice** entry screens, whose fields and column placements differ from the
+JE screen and are mapped first (question 19). Built on the bank rec app's pattern (`bank-reconciliation-app`,
+`src/core/je.ts`, `JeSection.tsx`): you fill in the entry in two steps, *Fill
+In the Entry* and then *Copy It into SAP*. The *SAP Document* box sits under
+the entry; a typed number stays grey as *Pending Match* until an export
+shows it posted (M2's `posted` check on the Vendor Items export), and then
+turns *Matched*. The copy boxes look and behave the same.
+
+### 15.1 Invoices with a PO
+
+One copy box per field, in the order SAP's invoice entry asks for them:
+company code, vendor ID, invoice date, reference (invoice #), amount,
+currency, tax, and text. Then **the PO numbers with their line items and
+the amount for each line**, one copy box each, for the PO reference in
+SAP. Amounts are copied without signs or currency symbols, as `1,234.56`,
+the same format as the bank rec app. Credit memos say so in large type,
+since the transaction differs.
+
+The exact screen and order are confirmed against live SAP before this is
+built (question 19), the way the bank rec app's FB50 layout was confirmed
+(its `OPEN-ITEMS.md` item 1).
+
+### 15.2 Invoices without a PO
+
+Like the bank rec app's JE helper:
+
+- **Lines:** GL, amount, text, cost center **or** WBS (never both),
+  assignment, and tax jurisdiction where the GL needs it. *Add Line*
+  splits the invoice, and the bar shows Invoice Total / Allocated / Left to
+  Allocate. It cannot be copied until it adds up.
+- **Copy into SAP:** one row per line in the column layout SAP's line grid
+  accepts, so it pastes in one go. This is the bank rec app's approach,
+  but **not its layout**. The bank rec's 29 columns are for the JE entry
+  screen (FB50); the invoice entry screen is different (Arko, November 19).
+  Before this piece is built, Arko and Claude map the invoice screen's
+  columns in live SAP: which column holds GL, amount, text, cost center,
+  WBS, assignment and tax, whether a header row or Dr/Cr is needed, and
+  which fields go on the header rather than the lines. Then a test paste
+  of one line, and of a split invoice. The result is recorded the way the
+  bank rec app records its FB50 layout (question 19).
+- **Suggested coding, never silent:** the app proposes GL and cost center
+  or WBS from that vendor's earlier rows in the pasted tracker (its GL and
+  WBS/Cost Center columns). It also uses rules Arko made with *Remember
+  This*. Anything a suggestion filled in carries a mark and a tint until
+  you change or accept it, as in the bank rec app. Nothing is applied by
+  itself.
+- The same checks as the bank rec app: an expense GL needs a cost
+  object; the lines must add up to the invoice amount including tax.
+
+---
+
+## 16. A shared database for stage 2
+
+Arko, November 19, 2026: IT can most likely provide one, but stage 1
+comes first (question 16). This section is the design to ask IT for when
+the time comes.
+
+### 16.1 Options
+
+| Option | Several people | Who runs it | Verdict |
+|---|---|---|---|
+| **SQL Server database on a company server** | Real multi-user, locks, transactions | IT (backups, access) | **Pick.** Most companies on SAP and Microsoft already run SQL Server; one small database is a routine request |
+| PostgreSQL on a company server | Same | IT | Equal technically; take whichever IT already runs |
+| The book passed through OneDrive (§3 of this plan) | One editor, by hand-over | Nobody | The fallback if IT says no. Works, with the sync risk in `AP_App_Options.md` §2.2 |
+| SQLite or Access on a network file share | Unreliable over a network for writes | IT (the share) | No: these files are not built for being written over a network |
+| SharePoint lists or Dataverse | Real multi-user | Microsoft | Out for the app: reaching them from a program needs an Azure app registration. Only through Power Apps (§17) |
+| A cloud database outside Azure | Real multi-user | A third party | Out: the same approval problem as Azure, with AP data outside the company |
+
+### 16.2 How the app would use SQL Server
+
+- **The store interface** (§2.3) gets a second implementation. Tables,
+  history and rules are written once (SQLAlchemy Core), so the same code
+  runs on the laptop's SQLite in stage 1 and on SQL Server in stage 2, and
+  the tests run on SQLite. Moving stage 1's data across is one import.
+- **Who can do what:** two database roles, *AP editor* (Arko, his
+  manager) and *AP viewer*. The single-editor rule becomes one row in the
+  database (who holds editing, since when, heartbeat). Ask to Edit and
+  Hand Over work as in §3.3, with no files to sync.
+- **Sign-in:** with their Windows sign-in if the laptops can use it to
+  reach the server (IT will know). Otherwise a database login whose
+  password is kept in Windows Credential Manager, never in a file.
+- **Away from the office:** through the VPN. With no connection the app
+  opens the last copy it saw, view only, and says so.
+- **Backups:** IT's nightly backups, plus the app's own daily export to
+  `AP App\Backups`, so Arko always holds a copy he can open.
+- **PDFs** stay in the SharePoint AP folders. Only the record moves to the
+  database.
+
+### 16.3 What to ask IT (draft, for when stage 2 starts)
+
+> We are building a small accounts-payable app for the AP team. Could we
+> have one database on a company SQL Server (or PostgreSQL), under 1 GB,
+> reachable from two or three AP laptops in the office and over VPN? We
+> need two access groups, editors (two people) and viewers, ideally with
+> Windows sign-in. Your normal nightly backups would be enough. The data
+> is our AP tracker: vendor, invoice and PO details, with no bank account
+> details.
+
+---
+
+## 17. What Power Apps would add (question 15)
+
+Power Apps and Power Automate are Microsoft's low-code tools inside
+Microsoft 365. What they would bring:
+
+- **A shared record run by Microsoft:** a SharePoint list or Dataverse
+  table that several people edit at once, with permissions, version
+  history and nothing to install or update.
+- **Phone and browser access** for the manager anywhere.
+- **Robots that run in the cloud even when the laptops are off**
+  (Power Automate):
+  - save every attachment that arrives in the AP mailbox into a
+    SharePoint folder;
+  - send reminders on a schedule;
+  - send approval buttons in Outlook or Teams to requestors ("Approve" /
+    "Give a PO");
+  - notify someone when an invoice becomes Ready.
+- **IT support and continuity:** if Arko is away or leaves, it is a
+  platform IT and others know.
+
+What it would cost here:
+
+- not a native Windows app and not Orion;
+- the tested Python engine would be rewritten in Power Fx;
+- stamping PDFs needs a paid add-on;
+- Power Apps handles large lists (9,000 PO lines, 19,000 receipts) awkwardly;
+- Claude cannot build in the Power Apps studio for you.
+
+Microsoft has been adding ways to run custom web code inside Power Apps,
+which could in principle carry Orion. Those need premium licences; check
+with IT before counting on them.
+
+**Where it could help anyway:** one Power Automate flow, "save AP mailbox
+attachments to `00 Inbox`", would end the hand-saving of emails for both
+stages. It only needs Microsoft's standard connectors, which most
+Microsoft 365 plans include, but IT must allow Power Automate (question
+25).
