@@ -13,7 +13,9 @@ in `DATA_PROFILE.md`.
   matching that holds every invoice, replaces the tracker, records SAP
   numbers, stamps and moves PDFs, sends reminders, and is used by one
   editor and several viewers. The plan is in `docs/AP_App_Plan.md`
-  (draft, not approved), with its questions in its §12. **Until Arko
+  (draft, not approved), with its questions in its §12; Arko's first
+  answers are Decisions 35. Next: A0 (the book) and A0b (a shell
+  prototype in S4 Orion for Arko to try), once he approves the plan. **Until Arko
   answers,** Next actions 1 and 2 below are paused (the app would replace
   both). The rest stands.
 - **Phase:** Local Phase, Stage A (sandbox).
@@ -1413,10 +1415,28 @@ Answers from Arko to questions raised during the build, with the date.
     the hard rules are unchanged until he approves it (the changes it
     would need are in its §11).
 
+35. (Nov 19, 2026) **Arko's answers on the AP App plan (§12, 1 to 4).**
+    - **A native Windows app** in his own design language, S4 Orion
+      (`github.com/4RK0S4H4/s4-orion`, public; the bank rec app is plain
+      HTML). Claude's reading, not confirmed (plan §2.2, question 10): an
+      installed Windows app (pywebview + WebView2, PyInstaller, Inno
+      Setup) that draws S4 Orion's own CSS and JS unchanged, rather than
+      Fluent controls or a rebuild of Orion in another toolkit. A0b, a
+      shell prototype, lets him try it first.
+    - **One editor at a time.** Arko is the main editor; his manager can
+      edit and view readily (Ask to Edit, Hand Over, 15-minute idle
+      release, Take Over; plan §3.3).
+    - **IT allows installing the app** on their laptops.
+    - **Published book and Excel view may be replaced on each publish,**
+      with a dated daily backup. He would also like **self-update from
+      GitHub releases with a key**: planned as a read-only fine-grained
+      token kept in Windows Credential Manager (plan §13).
+
 ## Open questions for Arko
 
-The AP App plan's own questions (1 to 9) are in `docs/AP_App_Plan.md`,
-§12; 1 to 4 are needed before its first piece (A0).
+The AP App plan's own questions are in `docs/AP_App_Plan.md`, §12:
+1 to 4 answered (Decisions 35); 5 to 13 open. Question 10 ("native" means
+option A) is the one to settle before A0b.
 
 From the first scorecard (M6). Each with Claude's pick.
 

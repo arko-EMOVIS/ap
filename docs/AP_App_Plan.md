@@ -1,6 +1,7 @@
 # AP App: plan (draft for Arko, November 19, 2026)
 
-**Status: proposal. Nothing in it is built or approved.** It replaces the
+**Status: proposal, revised the same day with Arko's answers 1 to 4
+(§12). Nothing in it is built or approved.** It replaces the
 Production Phase of `AP_Automation_Plan.md` (§7), which is off: no Azure
 hosting and no Claude API for now (Arko, November 19, 2026). The Local Phase
 engine (M1 to M6) is kept and becomes the engine under the app.
@@ -24,8 +25,10 @@ tracker spreadsheet, the AP folders and the reminder workbook:
 5. **Reminders:** the chase list, the emails and the send log, sent
    through Outlook on the laptop. This replaces the *AP Reminder Emails*
    macro.
-6. **Several people:** one person edits at a time, everyone else views
-   (§3).
+6. **Several people:** Arko or his manager edits, one at a time; anyone
+   with the app views (§3).
+7. **A Windows app** in Arko's S4 Orion design language, installed and
+   updated from GitHub releases (§2, §13).
 
 What it never does (unchanged from the plan's §1.3): post in SAP, pay,
 invent an SAP number, or decide GR = Yes any way except by the calculation.
@@ -39,7 +42,7 @@ invent an SAP number, or decide GR = Yes any way except by the calculation.
 | Speed | A run takes minutes; then review | Instant; the exports are loaded once |
 | Same answer twice | Not always | Always |
 | Where the record lives | The tracker (the program never writes it) | The app's AP book |
-| Several people | Through the tracker | Built in: one editor, many viewers |
+| Several people | Through the tracker | Built in: one editor at a time, anyone views |
 | What the backtest says | Reading invoices: good. PR/PO: 42% | Puts you on PR/PO, the weak spot |
 
 ### 1.2 What carries over from M1 to M6
@@ -57,34 +60,91 @@ Most of the engine is kept; the app is a new front end and a new store.
 
 ---
 
-## 2. How it is built
+## 2. How it is built: a Windows app drawn in S4 Orion
 
-- **A local web app.** A small Python server on the laptop
-  (`apagent app`) that opens in the browser at `http://127.0.0.1:<port>`.
-  It listens on the laptop only; nobody on the network can reach it.
-  The screens are web pages, so a PDF shows in the browser's own viewer
-  and the tables can sort and filter.
-  - Server: FastAPI. Pages: server-rendered HTML with htmx for the live
-    parts, plus one table library (Tabulator) saved in the repo. No
-    Node.js, no build step, nothing to install beyond Python packages.
-  - **If the bank rec app uses another stack,** we use that one instead,
-    so the two apps look and work alike (§12, question 1). Its screens are
-    also the pattern the new screens follow (§10, "Before the first
-    screen").
-- **The AP book is a SQLite database:** one file, no server, the
-  Python standard library reads it. Every change is a transaction with an
-  entry in a history table: who, when, which field, old value, new value.
-  Nothing is ever deleted: a voided invoice gets status N/A.
+Arko's wishes (November 19, 2026): a **native Windows app**, not a generic
+web app, in **his own design language, S4 Orion**
+(`github.com/4RK0S4H4/s4-orion`). The two pull in different directions, so
+the choice is written out here.
+
+### 2.1 What S4 Orion is, technically
+
+S4 Orion is Material 3 Expressive with Arko's own layer on top: Inter, Solar
+icons, monochrome by default, glass on floating chrome only, and springy
+motion. It is **written in HTML, CSS and JavaScript**: about 80 components
+(`orion.css`, `orion.js`), with its values kept as platform-neutral design
+tokens (`tokens/src/*.tokens.json`). It already has a **desktop layer** for
+exactly this case (decision 0043, `components/desktop`, template
+`desktop-app.html`): the window never scrolls as a page, a title bar drags
+the window, controls are mouse-sized (`data-density="auto"`), rows have
+right-click menus and actions have keyboard shortcuts. Its own docs name
+installed desktop apps as a target.
+
+### 2.2 The three ways to make it a Windows app
+
+| | **A. Windows app shell, Orion inside (pick)** | B. Fully native controls (WinUI 3, C#) | C. Qt / QML (Python) |
+|---|---|---|---|
+| What you get | An installed app with its own window, icon, Start menu entry, taskbar, installer and updater. The inside is drawn by WebView2, the Edge engine built into Windows 11 (how the new Outlook, Teams and VS Code are built) | Windows' own Fluent controls | Qt's own controls, drawn by Qt |
+| Looks like S4 Orion | **Exactly**: the real `orion.css` and `orion.js`, with every component, motion and glass | No. Fluent controls look like Windows. Orion would have to be redrawn control by control in XAML, fighting Fluent | Only after rebuilding all ~80 components in QML. A second copy of Orion that drifts from the first |
+| The Python engine (M1 to M6) | Runs inside the app, as is | Rewritten in C#, or run as a separate helper program | Runs inside the app, as is |
+| Cost | Lowest | Highest (engine rewrite plus Orion rebuild) | High (Orion rebuild) |
+| Runs offline, no browser, no web address | Yes | Yes | Yes |
+
+**Claude's pick: A.** It is the only way to get S4 Orion as it is, because
+Orion *is* CSS and JavaScript, and it keeps the engine we already tested.
+"Native" here means everything you touch as a Windows user:
+- its own window and icon, pinned to the taskbar, in the Start menu;
+- installed and updated like any program;
+- no browser, no tabs and no address bar, and it works offline;
+- Windows' own file dialogs, notifications and Credential Manager;
+- Outlook on the same laptop;
+- the Windows title bar (or Orion's own title bar, `.s4-titlebar`, which
+  makes room for the window buttons).
+
+What it does not do is use Windows' Fluent controls. Those would make it
+look like Windows instead of Orion. (Claude's reading, not confirmed; §12,
+question 10.)
+
+### 2.3 The pieces
+
+- **Shell:** `pywebview`, a Python library that opens a real Windows
+  window with WebView2 inside and lets the page call Python functions
+  directly. There is no web server for anyone to reach and nothing on the
+  network. The app is packaged with PyInstaller and installed with an Inno
+  Setup installer, per user, so no admin rights are needed (§13).
+- **Screens:** plain HTML with S4 Orion's built files (`orion.css`,
+  `orion.js`, `icons.js`, `m3color.js`, `inter-variable.woff2`), copied
+  into the app at a pinned Orion version (`ui/vendor/orion/`, with the
+  version and the licences: Inter OFL, Solar icons CC BY 4.0, credited on
+  the About screen). They are **never edited for this app.** The app's own
+  CSS uses Orion's tokens only. A change Orion needs is made in the Orion
+  repo, and the app takes the new version.
+- **Look:** Orion's Desktop App template (`data-window`,
+  `data-density="auto"`, title bar, nav rail, panes that scroll on their
+  own), monochrome unless Arko picks a seed colour, light and dark
+  following Windows.
+- **PDFs:** shown by WebView2's built-in PDF viewer inside the match
+  screen.
+- **The AP book is a SQLite database:** one file, no server, read by the
+  Python standard library. Every change is a transaction with an entry in
+  a history table: who, when, which field, old value, new value. Nothing is
+  ever deleted: a voided invoice gets status N/A.
 - **Business logic stays plain data (pydantic) with no I/O,** as today.
-  The store, the files, Outlook and the SAP exports each sit behind a small
-  interface in `apagent/io/`, so the future SAP integration or a shared
-  server can replace one piece without rewriting the rest.
-- **The engine and the CLI stay.** Every action the app performs is also a
-  tested function, so it can be tested without a browser.
+  The store, the files, Outlook, the SAP exports and the updater each sit
+  behind a small interface in `apagent/io/`, so the future SAP integration
+  or a shared server can replace one piece without rewriting the rest.
+- **The engine and the CLI stay.** Every action a screen performs is a
+  tested Python function first, so it can be tested without the window.
+  The screens are checked with Playwright against WebView2's engine
+  (Chromium), the way Orion checks its own pages.
 
 ---
 
-## 3. Several people: one editor, many viewers
+## 3. Two editors, one at a time; anyone can view
+
+Arko (November 19, 2026): **one editor at a time.** Arko is the main
+editor; **his manager must be able to edit and view readily** too. IT
+allows installing the app on their laptops.
 
 ### 3.1 Why not just put the database on SharePoint
 
@@ -95,66 +155,61 @@ whole design, so the app never writes a database inside a synced folder.
 ### 3.2 The design
 
 ```
-Editor's laptop (outside OneDrive)          SharePoint (synced to everyone)
-  AP Book\ap-book.sqlite   ── publish ──▶   AP App\Published\ap-book.sqlite
-  (the only copy anyone writes)                       \published.json  (who, when, version)
-                                                      \AP Status.xlsx  (Excel view, §3.4)
-                                            AP App\Backups\ap-book <date>.sqlite (one a day)
+Editing laptop (outside OneDrive)            SharePoint (synced to everyone)
+  AP Book\ap-book.sqlite   ── publish ──▶    AP App\Published\ap-book.sqlite
+  (the only copy anyone writes)                        \published.json   (version, who, when, editing lock)
+                                                       \AP Status.xlsx   (Excel view, §3.5)
+                                             AP App\Requests\            (edit requests, §3.3)
+                                             AP App\Backups\ap-book <date>.sqlite (one a day)
 ```
 
-- **The editor** (Arko, or whoever holds editing) works on the AP book on
-  their own laptop, outside OneDrive.
-- **Publishing:** within a minute of a change, and when the app closes,
-  the app makes a consistent copy of the book (SQLite's backup function),
-  writes it under a temporary name in `AP App\Published`, and only then
-  renames it into place. A half-synced file is never presented as the
-  book. `published.json` records the version number, the time and who
-  published it.
-- **Viewers** run the same app in view mode (`apagent app --view`). It copies
-  the published book to a temporary folder, opens it read-only and shows
-  the same screens without the edit buttons. It checks `published.json`
-  every 30 seconds and refreshes when there is a newer version. PDFs open
-  from each viewer's own synced copy of the AP folders.
-- **Handing over editing** (vacation, sick day):
-  - *Release editing* on the editor's laptop publishes a final version
-    marked "released".
-  - *Take editing* on another laptop copies that version to its own
-    laptop and becomes the editor. The app refuses to take editing from a
-    book that is not released, unless the person chooses *Take over
-    anyway* and confirms. That is for a laptop that died; it is written
-    to the history.
-  - If an old editor's app starts after a take-over, it sees a newer
-    version by someone else, switches to view mode, and saves any changes
-    it never published to a separate file for review. It never merges
-    them by itself.
-- **Backups:** one dated copy a day in `AP App\Backups`, never deleted,
-  plus the full change history inside the book. Any invoice can be shown
-  as it was on any day.
+- **The editor** works on the AP book on their own laptop, outside
+  OneDrive.
+- **Publishing:** after every saved change, the app makes a consistent
+  copy of the book (SQLite's backup function), writes it under a
+  temporary name in `AP App\Published`, and only then renames it into
+  place. A half-synced file is never presented as the book.
+  `published.json` records the version number, who holds editing, and a
+  heartbeat the editor's app updates every minute.
+- **Everyone else** opens the app in view mode (the default when someone
+  else holds editing). It copies the published book to a temporary
+  folder, opens it read-only, and shows the same screens with the edit
+  buttons greyed out and a line saying who is editing. It refreshes when a
+  newer version arrives.
 
-### 3.3 What viewers need
+### 3.3 Passing editing between Arko and his manager
 
-- **Option A (Claude's pick to start):** nothing to install. Viewers open
-  `AP Status.xlsx` (§3.4) from SharePoint. It has the invoice list with
-  links to the PDFs.
-- **Option B (later):** the app in view mode on their laptops: the same
-  screens, PDFs side by side, live refresh. This needs Python and the app
-  installed, or a packaged `.exe` that IT may need to approve (§12,
-  question 3).
-- **Option C (if IT offers a machine that stays on):** the editor's app
-  is served on the office network so viewers use a browser. This needs
-  IT's OK for the firewall, and the laptop must be on. Not planned unless
-  IT offers it.
+| Situation | What happens |
+|---|---|
+| Nobody is editing | *Start Editing* takes it at once. |
+| Arko is editing; his manager wants to | Manager clicks *Ask to Edit*. Arko's app shows "<name> asks to edit" with *Hand Over* and *Not Now*. *Hand Over* saves, publishes and releases; the manager's app takes editing as soon as that version has synced (usually under a minute; the app waits for the exact version, never an older copy). |
+| Arko's app is idle | Editing is released by itself after **15 minutes** without use, and when the app closes. A waiting request is answered by this. |
+| Arko's laptop is asleep or off with the app open | The heartbeat stops. After **15 minutes** without one, the manager can *Take Over*, with a confirmation, written to the history. |
+| Arko's app wakes after a take-over | It sees a newer version by someone else and switches to view mode. Because every change is published as it is saved, there is normally nothing left over. Anything that is left over is saved to a separate file for review, never merged by itself. |
 
-### 3.4 The Excel view
+Only people on the editors list (Arko and his manager, kept in the book)
+can edit. Anyone else with the app only views. Recorder, Paid By and
+Reviewed By are filled from whoever is editing, for them to confirm (§11).
 
-`AP Status.xlsx`, written fresh with each publish. It has the tracker's
-columns in the tracker's order plus Status, SAP Doc #, SAP Payment # and a
-link to the PDF, with one sheet each for All, Pending, Ready to Record,
-Awaiting Payment and Chase List. It is a *view*: changes typed into it are
-ignored, and a banner row says so. It is overwritten on each publish, which
-needs an exception to hard rule 2 like the one for *AP Review.xlsx* (§12,
-question 4).
+**What the manager's laptop needs:** the app, and the AP folders synced
+by OneDrive as on Arko's laptop, because stamping and moving PDFs happens
+on the editing laptop (§12, question 11).
 
+### 3.4 Backups
+
+One dated copy a day in `AP App\Backups`, never deleted, plus the full
+change history inside the book. Any invoice can be shown as it was on any
+day. A copy is also taken before every app update (§13).
+
+### 3.5 The Excel view
+
+`AP Status.xlsx`, written fresh with each publish, for anyone without the
+app and for Excel work. It has the tracker's columns in the tracker's order
+plus Status, SAP Doc #, SAP Payment # and a link to the PDF, with one sheet
+each for All, Pending, Ready to Record, Awaiting Payment and Chase List. It
+is a *view*: changes typed into it are ignored, and a banner row says so.
+Arko agreed on November 19, 2026 that the published book and this file may
+be replaced on each publish, with the daily backup kept.
 ---
 
 ## 4. What the AP book holds
@@ -425,29 +480,34 @@ This needs IT's OK first.
 
 One milestone per piece; each piece in its own session, branch and PR,
 tests first for arithmetic and file safety, independent review for
-anything that touches money, stamps, moves or the record.
+anything that touches money, stamps, moves, the record or updates.
 
 | # | Piece | Done when | Review |
 |---|---|---|---|
-| **A0** | **Foundations:** decisions in §12 settled; the book's tables, history, migrations; store interface; importer from the tracker copy | The sandbox book holds all 1,643 rows; counts and statuses equal the tracker's; tests pass | yes (the record) |
-| **A1** | **Viewing:** app shell, Invoices list, invoice page with PDF, publish and view mode, Excel view | Arko browses the sandbox book; a second laptop (or a second window in view mode) sees each change within a minute | yes (publishing) |
+| **A0** | **Foundations:** the book's tables, history, migrations; store interface; importer from the tracker copy | The sandbox book holds all 1,643 rows; counts and statuses equal the tracker's; tests pass | yes (the record) |
+| **A0b** | **Shell prototype**, in parallel with A0: an app window with the pinned Orion files, the Desktop App shell (title bar, nav rail, light and dark), a list of made-up invoices and a PDF beside it, built into an installer | Arko installs it on his laptop and says whether it feels like the Windows app he wants. If not, §2 is decided again before A1 | no (made-up data, writes nothing) |
+| **A1** | **Viewing:** Invoices list, invoice page with PDF, publish and view mode, Excel view | Arko browses the sandbox book; a second laptop (or a second copy of the app on a stand-in folder) sees each change within a minute | yes (publishing) |
+| **A1b** | **Installer and updates** (§13): release build, update check with the GitHub key, install, roll back | An update from version 0.1 to 0.2 on Arko's laptop, then a roll back, with the book untouched | yes (updates) |
 | **A2** | **Match screen:** candidates, pick PO lines, GR check live, edit fields, mark reviewed, history | Arko matches 20 Pending invoices in the app and agrees with every GR result | yes (GR) |
 | **A3** | **Inbox:** intake from `00 Inbox`, checks, Accept / Not an invoice / Duplicate / Split, naming and copy into *Not Recorded* | The 350 sandbox emails all accounted for; accepted PDFs named and copied, never overwriting | yes (files) |
 | **A4** | **Record:** Ready list, SAP Doc # typed or pasted, stamp, check, move, undo | A recorded → awaiting payment cycle on 10 sandbox invoices, every file checked | yes (stamps, moves) |
 | **A5** | **Payments:** batch file or typed numbers, second stamp, move to vendor folder, folder approvals | A paid cycle on the same 10 invoices | yes (stamps, moves) |
 | **A6** | **Reminders:** chase list, drafts, Outlook send, log, Directory | Test mode sends to Arko only; drafts match what the macro would send | yes (who gets emailed) |
-| **A7** | **Several people:** release / take editing, take over anyway, old-editor switch to view mode, daily backups | Hand-over tested between two laptops (or two folders standing in for them) | yes (the record) |
-| **A8** | **Later:** reading the Outlook mailbox; viewer `.exe`; Claude pre-fill button; go-live (§9 step 3) | One at a time, each with Arko's OK | as needed |
+| **A7** | **Two editors:** Ask to Edit, Hand Over, idle release, Take Over, the old editor switching to view mode, daily backups | Hand-over tested both ways between Arko's and his manager's laptops | yes (the record) |
+| **A8** | **Later:** reading the Outlook mailbox; Claude pre-fill button; go-live (§9 step 3) | One at a time, each with Arko's OK | as needed |
 
-A1 comes before the match screen on purpose: a read-only app is safe to
-put in front of the team early, and it tests publishing on real laptops
-before anything depends on it.
+A0b comes first so Arko can judge the look and feel within days, before
+anything depends on it. A1 comes before the match screen on purpose: a
+read-only app is safe to put in front of his manager early, and it tests
+publishing on real laptops.
 
-**Before the first screen (A1):** the repo has no screens yet, so there
-is nothing in it to copy a look from. The bank rec app's screens are
-the pattern: their layout, tables, buttons, colours and wording. Claude
-reads it (with Arko's OK), writes down how its pages are built, and agrees
-the A1 page layout with Arko before any screen code.
+**Before the first screen (A0b):** the repo has no screens yet. The
+pattern for every screen is S4 Orion itself: its Desktop App template, its
+components and its rules (the `s4-orion` skill). The first UI piece starts
+by writing down how Orion builds that kind of page (layout, components,
+tokens, wording) and agreeing the page with Arko before any screen code.
+Each later screen follows the screens already built, and a separate
+checker compares each new screen with them before its PR.
 
 **What pauses:** the "one review workbook" piece (STATUS, Next action 1)
 is replaced by the app; the reminder macro change (Next action 2) is
@@ -463,44 +523,40 @@ These need Arko's OK before `CLAUDE.md` changes:
 
 | Rule | Today | With the app |
 |---|---|---|
-| 2. Never overwrite | Only stamps and (later) *AP Review.xlsx* | Also the published book and `AP Status.xlsx` in `AP App\Published`, each kept as a dated daily backup |
+| 2. Never overwrite | Only stamps and (later) *AP Review.xlsx* | Also the published book and `AP Status.xlsx` in `AP App\Published`, each kept as a dated daily backup (agreed November 19, 2026) |
 | 2. Moves | Batch files; program moves only after the review-folder design | The app moves on a person's click (Accept, Record, Pay), with the checks in §6 |
 | 3. The tracker | Read, never written | Unchanged; at go-live it is archived and the book is the record |
-| 8. Never automate Recorder, Date Recorded, Paid By, Payment Date, SAP numbers | The program leaves them blank | The person types the SAP numbers; the app pre-fills Recorder / Paid By with the person's name and today's date, and nothing is saved until they confirm |
+| 8. Never automate Recorder, Date Recorded, Paid By, Payment Date, SAP numbers | The program leaves them blank | The person types the SAP numbers; the app pre-fills Recorder / Paid By with the editor's name and today's date, and nothing is saved until they confirm |
+| Updates (new) | n/a | The app updates only from this repo's releases, only when a person clicks, after a backup, never while editing is held with unsaved work (§13) |
+| 7. No secrets in git (new detail) | n/a | The GitHub key lives in Windows Credential Manager on each laptop, never in the code, the repo, the book or a log |
 | Production §7 | Planned | Off. The app is the product; storage and email sit behind interfaces for a later SAP integration or server |
 
 ---
 
 ## 12. Questions for Arko
 
-Each with Claude's pick and why. Only 1 to 4 are needed before A0 starts;
-the rest can wait for their milestone.
+### Answered (November 19, 2026)
 
-1. **The bank rec app.** What is it built with, and where is its code
-   (a GitHub repo I can be given access to, or a folder)? *Pick:* use its
-   stack and its look, so the team learns one style. If it is not Python,
-   say so: the engine is Python, so we may keep Python and copy only the
-   look.
-2. **Who edits and who views.** Who are the viewers, and does anyone
-   besides you ever need to edit (for example when you are away)? *Pick:*
-   you edit; the others view; hand-over (§3.2) for absences.
-3. **What viewers install.** Is it OK to start viewers on the Excel view
-   (nothing to install) and add the app's view mode later? Would IT allow
-   Python or a packaged `.exe` on their laptops? *Pick:* Excel view first.
-4. **Overwritten published files.** May the app replace the published
-   book and `AP Status.xlsx` each time it publishes, with a dated backup
-   kept each day? *Pick:* yes, because without it viewers would face a
-   pile of dated files.
+1. **Stack:** the bank rec app is plain HTML. Arko wants a native Windows
+   app in his S4 Orion design language; Claude to recommend how (§2).
+2. **Editors:** one at a time; Arko is the main editor, his manager must
+   be able to edit and view readily (§3.3).
+3. **Installing:** IT allows installing the app on their laptops.
+4. **Overwritten published files:** yes. And Arko would like the app to
+   update itself from GitHub releases using a key (§13).
+
+### Still open (each with Claude's pick)
+
 5. **Originals.** Keep an unstamped copy of every PDF in `AP App\Originals`?
    It roughly doubles the space the PDFs take. *Pick:* yes, because it
    makes every stamp undoable.
-6. **Outlook.** Do you use classic desktop Outlook (the one the reminder
-   macro needs), and is the team likely to be moved to the new Outlook?
-   *Pick:* build on classic Outlook as the macro does, with a "save
-   drafts to a folder" fallback.
-7. **Recorder and Date Recorded.** May the app pre-fill your name and
-   today's date when you enter an SAP number, for you to confirm? *Pick:*
-   yes, nothing is saved without your click.
+6. **Outlook.** Do you and your manager use classic desktop Outlook (the
+   one the reminder macro needs), and are you likely to be moved to the
+   new Outlook? *Pick:* build on classic Outlook as the macro does, with a
+   "save drafts to a folder" fallback.
+7. **Recorder and Date Recorded.** May the app pre-fill the editor's name
+   and today's date when an SAP number is entered, for them to confirm?
+   *Pick:* yes, nothing is saved without the click.
 8. **Inbox review step.** Is the *Accept* click in the Inbox the review
    step from Decisions 19 (new invoices reach *Not Recorded In SAP* only
    once accepted), or do you want a separate review folder as well?
@@ -508,3 +564,71 @@ the rest can wait for their milestone.
 9. **Going live.** Is the plan in §9 right: side by side on the sandbox
    first, then one day the app becomes the record and the tracker is
    archived? *Pick:* yes, because two records kept by hand drift apart.
+10. **"Native" (§2.2).** Is option A what you mean: a real installed
+    Windows app whose inside is drawn by S4 Orion, rather than Windows'
+    own Fluent controls? *Pick:* A. Only A shows Orion exactly, and A0b
+    lets you try it before anything else depends on it.
+11. **Your manager's laptop.** Does it sync the same four AP folders
+    through OneDrive (needed when they edit, since stamping and moving
+    happen on the editing laptop)? *Pick:* set it up so it does. If it
+    can't, your manager can still edit the book, and the app holds that
+    invoice's stamp and move for your laptop to finish.
+12. **Code signing.** Does IT have a code-signing certificate to sign the
+    installer? *Pick:* yes if they have one, so Windows trusts each update
+    without warnings. Until then the app checks every download against
+    its published checksum.
+13. **Where releases are built.** On a clean Windows machine in GitHub
+    Actions when a version is tagged (it also runs all the tests, which
+    the repo has never had on GitHub; on a private repo it uses some of
+    the free monthly Actions minutes), or on your laptop with a script?
+    *Pick:* GitHub Actions.
+
+---
+
+## 13. Installing and updating
+
+### 13.1 Installing
+
+- **A per-user installer** (Inno Setup): it goes into
+  `%LOCALAPPDATA%\Programs\AP App`, needs no admin rights, and adds a
+  Start menu entry and an uninstaller. The book and settings live
+  separately (`%LOCALAPPDATA%\AP App`), so reinstalling or updating never
+  touches them.
+- **First start:** asks for the SharePoint `AP App` folder, each
+  company's synced AP folder, and the GitHub key, then opens in view mode.
+
+### 13.2 Self-update from GitHub releases
+
+The repo is private, so the app needs a key to see its releases.
+
+- **The key:** a GitHub *fine-grained personal access token* that can
+  only **read** the contents of `arko-EMOVIS/ap-agent`: no other repo, no
+  writing, with an expiry date. Arko makes it once and types it into each
+  laptop's app. The app stores it in **Windows Credential Manager**, never
+  in a file, the repo or the book. Thirty days before it expires the app
+  says so. Replacing it is a paste in Settings.
+- **Releases:** each version is a GitHub release (tag `v0.3.0`) with the
+  installer and its SHA-256 checksum attached, and release notes in plain
+  words. Built by GitHub Actions on a clean Windows machine after all
+  tests and ruff pass (§12, question 13).
+- **Checking:** at start and once a day the app asks GitHub for the
+  newest release. If there is one, a banner says "Version 0.3.0 is ready:
+  <what's new>" with *Update Now* and *Later*. It never updates by itself.
+- **Updating:**
+  1. the app saves, publishes and releases editing;
+  2. it backs up the book;
+  3. it downloads the installer and checks its checksum (and its
+     signature, once signed);
+  4. it runs the installer and starts the new version.
+
+  A failed check stops the update and changes nothing.
+- **The book's version:** the new version upgrades the book on its first
+  start (after the backup). An older app that finds a newer book opens it
+  view-only and asks to be updated, so Arko's and his manager's apps never
+  write the book in two different ways.
+- **Roll back:** the previous installer is kept, and *Go Back to 0.2.0*
+  restores it together with the book backup taken before the update. Any
+  change made after the update is listed so it can be entered again (the
+  older version cannot read the newer book).
+- **Without the key or offline:** the app works normally and just doesn't
+  offer updates.
