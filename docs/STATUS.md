@@ -7,6 +7,15 @@ in `DATA_PROFILE.md`.
 
 ## Now
 
+- **November 19, 2026: direction change proposed.** Azure hosting and
+  the Claude API are off for now (Decisions 34), so Production (§7) is off.
+  Arko is considering an **AP App** in its place: a GUI for three-way
+  matching that holds every invoice, replaces the tracker, records SAP
+  numbers, stamps and moves PDFs, sends reminders, and is used by one
+  editor and several viewers. The plan is in `docs/AP_App_Plan.md`
+  (draft, not approved), with its questions in its §12. **Until Arko
+  answers,** Next actions 1 and 2 below are paused (the app would replace
+  both). The rest stands.
 - **Phase:** Local Phase, Stage A (sandbox).
 - **Milestone:** M0, M1 done. M2 built, run on the sandbox and seen by
   Arko (November 14, 2026), including the exact-amount rule for
@@ -1397,7 +1406,17 @@ Answers from Arko to questions raised during the build, with the date.
     - The scorecard never says "ready for Stage B": the PR → PO /
       stamps / Moves criterion and Arko's own call stay open.
 
+34. (Nov 19, 2026) **No Azure hosting and no Claude API for now** (Arko).
+    A deeper SAP integration for AP is planned by the company later.
+    Production (§7) is off. Arko proposes an AP App (GUI) instead; plan
+    drafted in `docs/AP_App_Plan.md`, not yet approved. `CLAUDE.md` and
+    the hard rules are unchanged until he approves it (the changes it
+    would need are in its §11).
+
 ## Open questions for Arko
+
+The AP App plan's own questions (1 to 9) are in `docs/AP_App_Plan.md`,
+§12; 1 to 4 are needed before its first piece (A0).
 
 From the first scorecard (M6). Each with Claude's pick.
 
