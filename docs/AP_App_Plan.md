@@ -6,7 +6,10 @@ Production Phase of `AP_Automation_Plan.md` (§7), which is off: no Azure
 hosting and no Claude API for now (Arko, November 19, 2026). The Local Phase
 engine (M1 to M6) is kept and becomes the engine under the app.
 
-Questions for Arko are at the end (§12), each with Claude's pick.
+Questions for Arko are at the end (§12), each with Claude's pick. Whether
+this plan meets the end goal, and the alternatives to it (including
+building it in two stages), are in `AP_App_Options.md`. Read that before
+building.
 
 ---
 
@@ -102,8 +105,8 @@ Orion *is* CSS and JavaScript, and it keeps the engine we already tested.
   makes room for the window buttons).
 
 What it does not do is use Windows' Fluent controls. Those would make it
-look like Windows instead of Orion. (Claude's reading, not confirmed; §12,
-question 10.)
+look like Windows instead of Orion. (Confirmed by Arko, November 19,
+2026; §12, question 10.)
 
 ### 2.3 The pieces
 
@@ -544,6 +547,15 @@ These need Arko's OK before `CLAUDE.md` changes:
 3. **Installing:** IT allows installing the app on their laptops.
 4. **Overwritten published files:** yes. And Arko would like the app to
    update itself from GitHub releases using a key (§13).
+10. **Native:** yes, option A (§2.2).
+11. **Manager's laptop:** yes, the AP folders are saved in
+   SharePoint and synced by OneDrive, as on Arko's laptop.
+12. **Code signing:** not needed; don't worry about it. The
+   app checks each download against its published checksum (§13.2).
+13. **Release builds:** GitHub Actions.
+
+Questions 5 to 9 are below; 10 to 13 were added and answered on the same
+day.
 
 ### Still open (each with Claude's pick)
 
@@ -564,25 +576,6 @@ These need Arko's OK before `CLAUDE.md` changes:
 9. **Going live.** Is the plan in §9 right: side by side on the sandbox
    first, then one day the app becomes the record and the tracker is
    archived? *Pick:* yes, because two records kept by hand drift apart.
-10. **"Native" (§2.2).** Is option A what you mean: a real installed
-    Windows app whose inside is drawn by S4 Orion, rather than Windows'
-    own Fluent controls? *Pick:* A. Only A shows Orion exactly, and A0b
-    lets you try it before anything else depends on it.
-11. **Your manager's laptop.** Does it sync the same four AP folders
-    through OneDrive (needed when they edit, since stamping and moving
-    happen on the editing laptop)? *Pick:* set it up so it does. If it
-    can't, your manager can still edit the book, and the app holds that
-    invoice's stamp and move for your laptop to finish.
-12. **Code signing.** Does IT have a code-signing certificate to sign the
-    installer? *Pick:* yes if they have one, so Windows trusts each update
-    without warnings. Until then the app checks every download against
-    its published checksum.
-13. **Where releases are built.** On a clean Windows machine in GitHub
-    Actions when a version is tagged (it also runs all the tests, which
-    the repo has never had on GitHub; on a private repo it uses some of
-    the free monthly Actions minutes), or on your laptop with a script?
-    *Pick:* GitHub Actions.
-
 ---
 
 ## 13. Installing and updating

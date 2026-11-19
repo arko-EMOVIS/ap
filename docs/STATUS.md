@@ -14,10 +14,13 @@ in `DATA_PROFILE.md`.
   numbers, stamps and moves PDFs, sends reminders, and is used by one
   editor and several viewers. The plan is in `docs/AP_App_Plan.md`
   (draft, not approved), with its questions in its §12; Arko's first
-  answers are Decisions 35. Next: A0 (the book) and A0b (a shell
-  prototype in S4 Orion for Arko to try), once he approves the plan. **Until Arko
-  answers,** Next actions 1 and 2 below are paused (the app would replace
-  both). The rest stands.
+  answers are Decisions 35. **No building yet** (Arko, November 19):
+  first the analysis in `docs/AP_App_Options.md` (does the plan meet the
+  goal; alternatives B to G; recommendation: the same app, built in two
+  stages, on top of the tracker first). Next: Arko's answers to its
+  questions 14 to 18, then the build order is fixed. **Until then,** Next
+  actions 1 and 2 below are paused (the app would replace both). The rest
+  stands.
 - **Phase:** Local Phase, Stage A (sandbox).
 - **Milestone:** M0, M1 done. M2 built, run on the sandbox and seen by
   Arko (November 14, 2026), including the exact-amount rule for
@@ -1431,12 +1434,20 @@ Answers from Arko to questions raised during the build, with the date.
       with a dated daily backup. He would also like **self-update from
       GitHub releases with a key**: planned as a read-only fine-grained
       token kept in Windows Credential Manager (plan §13).
+    - Later the same day (plan §12, 10 to 13): **option A confirmed**;
+      his manager's laptop syncs the same AP folders through OneDrive;
+      **no code signing** (checksum check only); **releases built by
+      GitHub Actions**. Not to start building yet: Arko asked first for
+      an analysis of whether the plan meets the end goal, with
+      alternatives (`docs/AP_App_Options.md`).
 
 ## Open questions for Arko
 
 The AP App plan's own questions are in `docs/AP_App_Plan.md`, §12:
-1 to 4 answered (Decisions 35); 5 to 13 open. Question 10 ("native" means
-option A) is the one to settle before A0b.
+1 to 4 and 10 to 13 answered (Decisions 35); 5 to 9 open. The options
+analysis (`docs/AP_App_Options.md`, §6) adds 14 to 18. The ones that
+decide the build order are 14 (when SAP's AP integration comes) and 18
+(build on top of the tracker first, the AP book second).
 
 From the first scorecard (M6). Each with Claude's pick.
 
