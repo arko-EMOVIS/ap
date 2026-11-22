@@ -9,7 +9,7 @@
    - Inside pywebview the orionShell shim is installed, then Orion's shell-bridge.js is loaded, so the bridge sees it. */
 (function () {
   var AP = window.AP = window.AP || {};
-  var METHODS = ['app_info', 'window_action', 'pdf', 'open_external'];
+  var METHODS = ['app_info', 'window_action', 'pdf', 'open_external', 'invoices', 'invoice', 'update_notes'];
 
   /* ---------- events ---------- */
   var handlers = {};
