@@ -35,3 +35,11 @@ def test_backup_then_status(tmp_path, capsys):
     assert main(["--config", str(cfg), "db", "status"]) == 0
     out = capsys.readouterr().out
     assert "Invoices: 0" in out and "Ready to Record: 0" in out
+
+
+def test_a_database_option_in_a_synced_folder_is_refused(tmp_path, capsys):
+    cfg, root, _ = _config(tmp_path)
+    target = root / "AP.sqlite"
+    assert main(["--config", str(cfg), "db", "status", "--database", str(target)]) == 1
+    assert "REFUSED" in capsys.readouterr().out
+    assert not target.exists()

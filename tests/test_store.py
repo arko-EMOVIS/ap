@@ -304,3 +304,92 @@ def test_no_backup_in_the_middle_of_a_change(store, tmp_path):
 def test_a_clock_without_time_zone_is_refused(tmp_path):
     with pytest.raises(StoreError):
         SQLiteStore.open(tmp_path / "x.sqlite", clock=lambda: datetime(2026, 1, 1))
+
+
+# -- from the independent review -----------------------------------------------------------
+
+def test_a_failed_commit_keeps_nothing_and_the_store_stays_usable(store, tmp_path):
+    inv = store.add_invoice(aws(), by="Arko")
+    reader = sqlite3.connect(tmp_path / "AP.sqlite", timeout=0)
+    reader.execute("BEGIN")
+    reader.execute("SELECT COUNT(*) FROM invoices").fetchone()  # holds a shared lock
+    store._conn.execute("PRAGMA busy_timeout = 0")
+    with pytest.raises(sqlite3.OperationalError):
+        store.update_invoice(inv.id, {"vendor_name": "B"}, by="Arko")
+    reader.rollback()
+    reader.close()
+    assert store.get_invoice(inv.id).vendor_name == "Made Up Cloud"
+    assert len(store.history(inv.id)) == 1
+    assert store.update_invoice(inv.id, {"vendor_name": "C"}, by="Arko").vendor_name == "C"
+
+
+def test_a_failed_inner_block_is_undone_even_when_the_error_is_caught(store):
+    inv = store.add_invoice(aws(), by="Arko")
+    with store.transaction():
+        store.update_invoice(inv.id, {"notes": "kept"}, by="Arko")
+        try:
+            with store.transaction():
+                store.update_invoice(inv.id, {"gl": "600100"}, by="Arko")
+                raise ValueError("inner step failed")
+        except ValueError:
+            pass
+    after = store.get_invoice(inv.id)
+    assert after.notes == "kept" and after.gl is None
+    assert [h.field for h in store.history(inv.id)][1:] == ["notes"]
+
+
+def test_a_backup_that_fails_partway_leaves_no_dated_file(store, tmp_path, monkeypatch):
+    store.add_invoice(aws(), by="Arko")
+    folder = tmp_path / "Backups"
+    import ap.io.store_sqlite as mod
+
+    def broken(src, dst):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(mod.shutil, "copyfileobj", broken)
+    with pytest.raises(OSError):
+        store.daily_backup(folder, date(2026, 11, 22))
+    assert not (folder / "AP Backup 2026-11-22.sqlite").exists()
+    assert not [p for p in tmp_path.iterdir() if p.name.endswith(".tmp")]  # local temp gone
+    monkeypatch.undo()
+    path, made = store.daily_backup(folder, date(2026, 11, 22))
+    assert made and path.name == "AP Backup 2026-11-22.sqlite"
+
+
+def test_a_damaged_daily_backup_is_kept_and_a_new_one_made(store, tmp_path):
+    folder = tmp_path / "Backups"
+    folder.mkdir()
+    damaged = folder / "AP Backup 2026-11-22.sqlite"
+    damaged.write_bytes(b"half a file")
+    path, made = store.daily_backup(folder, date(2026, 11, 22))
+    assert made and path.name == "AP Backup 2026-11-22 (2).sqlite"
+    assert damaged.read_bytes() == b"half a file"
+    assert store.daily_backup(folder, date(2026, 11, 22)) == (path, False)
+
+
+def test_duplicate_flags_are_kept_once_and_can_be_cleared(store):
+    flag = FlagFields(code=FlagCode.NO_GR)
+    inv = store.add_invoice(aws(flags=(flag, flag)), by="AP")
+    assert len(inv.flags) == 1
+    assert store.set_flags(inv.id, [], by="AP").flags == ()
+
+
+def test_negative_zero_is_stored_as_zero(store, tmp_path):
+    inv = store.add_invoice(aws(tax=Decimal("-0.00")), by="Arko")
+    raw = sqlite3.connect(tmp_path / "AP.sqlite")
+    assert raw.execute("SELECT tax FROM invoices WHERE id = ?", (inv.id,)).fetchone()[0] == "0.00"
+    raw.close()
+
+
+def test_an_empty_database_file_is_refused(tmp_path):
+    path = tmp_path / "AP.sqlite"
+    path.write_bytes(b"")
+    with pytest.raises(StoreError):
+        SQLiteStore.open(path)
+    assert path.read_bytes() == b""
+
+
+def test_who_is_kept_in_history_and_imports(store):
+    inv = store.add_invoice(aws(), by="Arko")
+    assert store.history(inv.id)[0].by == "Arko"
+    assert store.add_import(NewImport(source="t.xlsx", rows_read=0), by="Arko").by == "Arko"

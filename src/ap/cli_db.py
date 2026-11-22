@@ -36,7 +36,7 @@ def run(args: argparse.Namespace) -> int:
 
     cfg = load_config(args.config)
     try:
-        path = args.database or cfg.database_path
+        path = cfg.check_database_path(args.database) if args.database else cfg.database_path
     except SyncedDatabaseError as exc:
         print(f"REFUSED: {exc}")
         return 1

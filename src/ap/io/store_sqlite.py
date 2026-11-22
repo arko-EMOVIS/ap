@@ -12,6 +12,8 @@
 from __future__ import annotations
 
 import json
+import os
+import shutil
 import sqlite3
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -60,7 +62,7 @@ _V1: list[str] = [
     """CREATE TABLE imports (
         id INTEGER PRIMARY KEY,
         at TEXT NOT NULL,
-        by TEXT NOT NULL,
+        changed_by TEXT NOT NULL,
         source TEXT NOT NULL,
         source_modified TEXT,
         source_sha256 TEXT,
@@ -114,7 +116,7 @@ _V1: list[str] = [
         id INTEGER PRIMARY KEY,
         invoice_id INTEGER NOT NULL REFERENCES invoices (id),
         at TEXT NOT NULL,
-        by TEXT NOT NULL,
+        changed_by TEXT NOT NULL,
         action TEXT NOT NULL,
         field TEXT, old TEXT, new TEXT, note TEXT)""",
     "CREATE INDEX invoice_lines_invoice ON invoice_lines (invoice_id)",
@@ -137,6 +139,24 @@ MIGRATIONS: tuple[tuple[str, ...], ...] = (tuple(_V1),)
 BACKUP_PREFIX = "AP Backup"
 
 
+def _rename_no_overwrite(src: Path, dst: Path) -> None:
+    """Give ``src`` the name ``dst``; raises FileExistsError if ``dst`` exists."""
+    if os.name == "nt":
+        os.rename(src, dst)  # Windows refuses an existing target
+    else:
+        os.link(src, dst)  # refuses an existing target
+        os.unlink(src)
+
+
+def _remove_own_temp(path: Path) -> None:
+    """Remove a temporary file this store made itself (never a record or backup file)."""
+    for p in (path, path.with_name(path.name + "-journal")):
+        try:
+            p.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
 def _now() -> datetime:
     return datetime.now().astimezone()
 
@@ -154,7 +174,7 @@ def _db(value: Any) -> Any:
     if value is None or isinstance(value, bool | int | str):
         return int(value) if isinstance(value, bool) else value
     if isinstance(value, Decimal):
-        return format(value, "f")
+        return format(value + 0 if value.is_zero() else value, "f")  # never "-0.00"
     if isinstance(value, datetime | date):
         return value.isoformat()
     if isinstance(value, dict):
@@ -207,6 +227,8 @@ class SQLiteStore:
         migrations: Sequence[Sequence[str]] = MIGRATIONS,
     ) -> SQLiteStore:
         path = Path(path)
+        if path.exists() and path.stat().st_size == 0:
+            raise StoreError(f"The database file is empty (not synced, or damaged): {path}")
         path.parent.mkdir(parents=True, exist_ok=True)
         conn = sqlite3.connect(path, isolation_level=None, check_same_thread=False)
         conn.row_factory = sqlite3.Row
@@ -262,21 +284,45 @@ class SQLiteStore:
                     (version, self._stamp().isoformat()),
                 )
 
+    def _rollback(self) -> None:
+        """Roll back if SQLite has not already done so itself (never hides the first error)."""
+        if self._conn.in_transaction:
+            try:
+                self._conn.execute("ROLLBACK")
+            except sqlite3.Error:
+                pass
+
     @contextmanager
     def transaction(self) -> Iterator[None]:
-        if self._depth == 0:
+        """All or nothing. A nested block is a savepoint: if it fails, its own changes are
+        undone even when the caller catches the error and carries on."""
+        depth = self._depth
+        if depth == 0:
+            if self._conn.in_transaction:  # left open by a failure we could not undo
+                self._rollback()
             self._conn.execute("BEGIN IMMEDIATE")
-        self._depth += 1
+        else:
+            self._conn.execute(f"SAVEPOINT sp{depth}")
+        self._depth = depth + 1
         try:
             yield
         except BaseException:
-            self._depth -= 1
-            if self._depth == 0:
-                self._conn.execute("ROLLBACK")
+            self._depth = depth
+            if depth == 0:
+                self._rollback()
+            elif self._conn.in_transaction:
+                self._conn.execute(f"ROLLBACK TO sp{depth}")
+                self._conn.execute(f"RELEASE sp{depth}")
             raise
-        self._depth -= 1
-        if self._depth == 0:
-            self._conn.execute("COMMIT")
+        self._depth = depth
+        if depth == 0:
+            try:
+                self._conn.execute("COMMIT")
+            except BaseException:
+                self._rollback()
+                raise
+        else:
+            self._conn.execute(f"RELEASE sp{depth}")
 
     def _exec(self, sql: str, params: Sequence[Any] = ()) -> sqlite3.Cursor:
         try:
@@ -361,7 +407,7 @@ class SQLiteStore:
     def history(self, invoice_id: int) -> list[HistoryEntry]:
         self.get_invoice(invoice_id)
         return [
-            HistoryEntry(**dict(r))
+            HistoryEntry(**{("by" if k == "changed_by" else k): v for k, v in dict(r).items()})
             for r in self._conn.execute(
                 "SELECT * FROM history WHERE invoice_id = ? ORDER BY id", (int(invoice_id),)
             )
@@ -372,7 +418,7 @@ class SQLiteStore:
                  field: str | None = None, old: Any = None, new: Any = None,
                  note: str | None = None) -> None:
         self._exec(
-            "INSERT INTO history (invoice_id, at, by, action, field, old, new, note) "
+            "INSERT INTO history (invoice_id, at, changed_by, action, field, old, new, note) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (invoice_id, at.isoformat(), by, action.value, field, history_text(old),
              history_text(new), note),
@@ -426,7 +472,7 @@ class SQLiteStore:
             self._history(invoice_id, at, by, HistoryAction.CREATED, "status", None,
                           new.status, note or source)
             self._insert_lines(invoice_id, new.lines, at, by)
-            for flag in new.flags:
+            for flag in dict.fromkeys(new.flags):  # the same flag once
                 self._insert_flag(invoice_id, flag, at, by)
             for doc in new.documents:
                 self._insert_document(invoice_id, doc, at, by)
@@ -507,9 +553,15 @@ class SQLiteStore:
             f = FlagFields.model_validate(f.model_dump())
             if f not in wanted:
                 wanted.append(f)
-        have = {(f.code, f.note, f.manual): f for f in current.flags}
         want = {(f.code, f.note, f.manual): f for f in wanted}
-        gone = [have[k] for k in have if k not in want]
+        have: dict[tuple[Any, ...], Flag] = {}
+        gone = []
+        for f in current.flags:  # a duplicate left by an older version is cleared too
+            key = (f.code, f.note, f.manual)
+            if key in want and key not in have:
+                have[key] = f
+            else:
+                gone.append(f)
         added = [want[k] for k in want if k not in have]
         if not gone and not added:
             return current
@@ -545,7 +597,7 @@ class SQLiteStore:
         r = self._conn.execute("SELECT * FROM imports WHERE id = ?", (int(import_id),)).fetchone()
         if r is None:
             raise NotFoundError(f"There is no import {import_id}.")
-        data = dict(r)
+        data = {("by" if k == "changed_by" else k): v for k, v in dict(r).items()}
         data.pop("finished_at")
         return ImportRecord(**data)
 
@@ -553,7 +605,8 @@ class SQLiteStore:
         by = _by(by)
         new = NewImport.model_validate(new.model_dump())
         cur = self._exec(
-            "INSERT INTO imports (at, by, source, source_modified, source_sha256, rows_read, note)"
+            "INSERT INTO imports (at, changed_by, source, source_modified, source_sha256,"
+            " rows_read, note)"
             " VALUES (?, ?, ?, ?, ?, ?, ?)",
             (self._stamp().isoformat(), by, new.source, _db(new.source_modified),
              new.source_sha256, new.rows_read, new.note),
@@ -573,36 +626,88 @@ class SQLiteStore:
         return [self._import(i) for i in ids]
 
     # -- backups ---------------------------------------------------------------------------
+    def _check_copy(self, path: Path) -> bool:
+        """True when the file at ``path`` is a whole, sound copy of this database."""
+        try:
+            conn = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)
+        except sqlite3.Error:
+            return False
+        try:
+            if conn.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+                return False
+            if not self.schema_version():
+                return True
+            theirs = conn.execute("SELECT COUNT(*) FROM history").fetchone()[0]
+            return theirs == self._conn.execute("SELECT COUNT(*) FROM history").fetchone()[0]
+        except sqlite3.Error:
+            return False
+        finally:
+            conn.close()
+
+    def _is_sound(self, path: Path) -> bool:
+        """An existing backup file reads as a whole SQLite database of the record."""
+        try:
+            conn = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)
+            try:
+                return conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok" and bool(
+                    conn.execute("SELECT COUNT(*) FROM sqlite_master WHERE name = 'history'")
+                    .fetchone()[0])
+            finally:
+                conn.close()
+        except sqlite3.Error:
+            return False
+
     def backup_to(self, path: Path) -> Path:
+        """Copy the database to ``path``, which must not exist.
+
+        The copy is made in the database's own (local, unsynced) folder, checked, copied next
+        to ``path`` as ``<name>.partial``, checked again, and only then given its name by a
+        rename that cannot overwrite. So a file under the final name is always a whole,
+        checked copy; a failure leaves at most a ``.partial`` or local temp file."""
         if self._depth:
             raise StoreError("A backup cannot be taken in the middle of a change.")
         path = Path(path)
         if path.resolve() == self._path.resolve():
             raise BackupExistsError("A backup cannot be the database itself.")
+        if path.exists():
+            raise BackupExistsError(f"A file is already there: {path}")
         path.parent.mkdir(parents=True, exist_ok=True)
+        stamp = self._stamp().strftime("%Y%m%d-%H%M%S-%f")
+        local = self._path.with_name(f"{self._path.name}.backup-{stamp}.tmp")
+        partial = path.with_name(f"{path.name}.{stamp}.partial")
         try:
-            with path.open("xb"):  # claims the name; fails if anything is there
-                pass
+            dest = sqlite3.connect(local)
+            try:
+                self._conn.backup(dest)
+            finally:
+                dest.close()
+            if not self._check_copy(local):
+                raise StoreError("The backup copy did not check out; nothing was saved.")
+            with local.open("rb") as src, partial.open("xb") as out:
+                shutil.copyfileobj(src, out)
+                out.flush()
+                os.fsync(out.fileno())
+            if not self._check_copy(partial):
+                raise StoreError(f"The backup at {partial} did not check out; it is left "
+                                 "for a look.")
+            _rename_no_overwrite(partial, path)
         except FileExistsError:
             raise BackupExistsError(f"A file is already there: {path}") from None
-        dest = sqlite3.connect(path)
-        try:
-            self._conn.backup(dest)
-            ok = dest.execute("PRAGMA integrity_check").fetchone()[0]
-            ours = self._conn.execute("SELECT COUNT(*) FROM history").fetchone()[0]
-            theirs = dest.execute("SELECT COUNT(*) FROM history").fetchone()[0] \
-                if self.schema_version() else 0
         finally:
-            dest.close()
-        if ok != "ok" or ours != theirs:
-            raise StoreError(f"The backup at {path} did not check out; it is left for a look.")
+            _remove_own_temp(local)
         return path
 
     def daily_backup(self, folder: Path, today: date) -> tuple[Path, bool]:
-        path = Path(folder) / f"{BACKUP_PREFIX} {today.isoformat()}.sqlite"
-        if path.exists():
-            return path, False
-        return self.backup_to(path), True
+        """Today's backup. An existing one counts only if it reads as sound; otherwise (a
+        damaged file is never touched) the next free name ``… (2).sqlite`` is used."""
+        base = f"{BACKUP_PREFIX} {today.isoformat()}"
+        for n in range(1, 100):
+            path = Path(folder) / (f"{base}.sqlite" if n == 1 else f"{base} ({n}).sqlite")
+            if not path.exists():
+                return self.backup_to(path), True
+            if self._is_sound(path):
+                return path, False
+        raise StoreError(f"Too many damaged backups for {today.isoformat()} in {folder}.")
 
     def close(self) -> None:
         self._conn.close()

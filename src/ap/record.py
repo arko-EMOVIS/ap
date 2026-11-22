@@ -11,11 +11,13 @@ screens and *Make AP Spreadsheet*. They hold plain data and do no I/O.
   that flags and reminders work from (P4, P7).
 - ``status`` is never typed by a person (hard rule 4). It is set by code: the tracker import
   (from the tracker's own Status formula) and, from P4, the flags engine. Void is a status:
-  nothing is ever deleted.
+  nothing is ever deleted. The store's ``set_status`` and ``NewInvoice.status`` are for code
+  only and are never offered to the page (``ap.app.bridge``): a person cannot type Ready.
 """
 
 from __future__ import annotations
 
+import json
 from datetime import date, datetime
 from decimal import Decimal
 from enum import StrEnum
@@ -296,5 +298,5 @@ def history_text(value: Any) -> str | None:
     if isinstance(value, date):
         return value.isoformat()
     if isinstance(value, dict):
-        return ", ".join(f"{k}: {v}" for k, v in sorted(value.items())) or None
+        return json.dumps(value, sort_keys=True, ensure_ascii=False) if value else None
     return str(value)

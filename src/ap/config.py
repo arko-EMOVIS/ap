@@ -129,16 +129,27 @@ class Config(BaseModel):
 
     @property
     def database_path(self) -> Path:
-        """The database file; refused when it sits inside the (OneDrive-synced) sandbox."""
-        path = Path(os.path.abspath(self.store.database or app_data_dir() / "AP.sqlite"))
-        roots = [Path(self.paths.sandbox_root), *_synced_roots()]
-        inside = any(
-            Path(os.path.normcase(path)).is_relative_to(os.path.normcase(os.path.abspath(r)))
-            for r in roots
-        )
+        """The database file; refused when it sits in a synced folder."""
+        return self.check_database_path(self.store.database or app_data_dir() / "AP.sqlite")
+
+    def check_database_path(self, path: Path) -> Path:
+        """``path`` as an absolute path, or ``SyncedDatabaseError`` when it is in the sandbox,
+        a OneDrive folder, or anywhere in the Windows profile outside %LOCALAPPDATA% (where
+        SharePoint libraries sync, e.g. ``%USERPROFILE%\\<Org>\\<Site> - Documents``)."""
+        path = Path(os.path.abspath(path))
+
+        def under(root: str | Path) -> bool:
+            return Path(os.path.normcase(path)).is_relative_to(
+                os.path.normcase(os.path.abspath(root)))
+
+        inside = any(under(r) for r in [Path(self.paths.sandbox_root), *_synced_roots()])
+        profile, local = os.environ.get("USERPROFILE"), os.environ.get("LOCALAPPDATA")
+        if profile and under(profile) and not (local and under(local)):
+            inside = True
         if inside or any(part.casefold().startswith("onedrive") for part in path.parts):
             raise SyncedDatabaseError(
-                f"the database must not be in a synced folder (OneDrive, the sandbox): {path}"
+                "the database must not be in a synced folder (OneDrive, SharePoint, the "
+                f"sandbox, or the Windows profile outside AppData\\Local): {path}"
             )
         return path
 
