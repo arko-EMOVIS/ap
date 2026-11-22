@@ -2,7 +2,8 @@
 
 The spec for **AP**, a Windows app for Emovis NA's accounts payable (company
 codes 1279, 1280, 1320, 1391). Decided by Arko on November 22, 2026. The
-build order and done criteria are in `HANDOFF.md`; progress is in
+build order and done criteria are in `HANDOFF.md`; how each screen is
+drawn in S4 Orion is in `AP_Design.md`; progress is in
 `STATUS.md`.
 
 This replaces the AP Agent plan (`AP_Automation_Plan.md`), which stays
@@ -401,8 +402,10 @@ From the database at any time, each exportable to Excel:
   - Title Case labels and the `s4-orion` skill's rules.
 
   The app's own CSS uses Orion tokens only. A change Orion needs is made
-  in the Orion repo, and the app takes the new version. The seed colour is
-  **to settle** (Emovis pink, or Orion's monochrome).
+  in the Orion repo, and the app takes the new version. The accent is the
+  bank rec app's Emovis pink, seed `#ce0057`, variant `fidelity`, as an
+  Orion brand file (Arko, November 22). How every screen is drawn is in
+  `AP_Design.md`.
 - **PDF.js** for the viewer, inside the WebView, styled with Orion.
 - **Python engine:** the M1 to M6 modules (exports, matching, GR, naming,
   checks, stamps, vendor folders, sweep, posted, ledger), kept and tested.
@@ -451,8 +454,8 @@ From the database at any time, each exportable to Excel:
    Before P5.
 6. **Batch payment file:** a sample with made-up numbers, for the layout
    (§8). Before P6.
-7. **Seed colour:** Emovis pink (#ce0057) or Orion monochrome (§11).
-   Before P1. *Pick:* Emovis pink, like the bank rec app.
+7. ~~Seed colour~~ **Settled** (November 22): the bank rec app's pink,
+   `#ce0057`, variant `fidelity` (`AP_Design.md` §2.1).
 8. **Originals:** keep an unstamped copy of each PDF before its first
    stamp? Before P5. *Pick:* yes, in `AP App\Originals`, never deleted.
 9. **Going live:** from which day the app is the record and the

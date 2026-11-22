@@ -14,6 +14,7 @@ incoming invoice:
 | Document | What it is |
 |---|---|
 | `docs/AP_Plan.md` | The spec: what the app does and why |
+| `docs/AP_Design.md` | How every screen is drawn in S4 Orion |
 | `docs/HANDOFF.md` | Build order (P0 to P10) and done criteria |
 | `docs/STATUS.md` | Where the build stands, decisions, open questions |
 | `docs/DATA_PROFILE.md` | What the real files look like (names and counts only) |

@@ -20,6 +20,9 @@ language.
 - **Where the build stands: `docs/STATUS.md`.** Read it at the start of every
   session and update it before you finish. It holds the milestones, Arko's
   decisions and the open questions.
+- **How every screen is drawn in S4 Orion: `docs/AP_Design.md`** (window,
+  screens, the app's own elements, the Python bridge, checks). Read the
+  screen's section before building it.
 - **Build order and done criteria: `docs/HANDOFF.md`** (P0 to P10).
 - **What the real files look like: `docs/DATA_PROFILE.md`** (sandbox
   inventory, tracker columns, SAP exports, the reminder workbook). Read the
@@ -144,8 +147,10 @@ covers what they do. The package is renamed `apagent` → `ap` in P1.
   app and the tests use the same interfaces.
 - **App:** a `pywebview` window (WebView2). Screens are HTML in `ui/` using the
   pinned S4 Orion files in `ui/vendor/orion/` and PDF.js in `ui/vendor/pdfjs/`;
-  the page calls Python through the pywebview API, never over a network
-  port. Every action a screen offers is a tested Python function first.
+  the page calls Python through the pywebview API (`js_api`). Data never
+  goes over a network port; at most pywebview's own loopback server serves
+  the static `ui/` files (`AP_Design.md` §7). Every action a screen offers
+  is a tested Python function first.
 - **Screens follow Orion:** start from its Desktop App template; one filled
   button per area; Title Case labels; status shown as a word, never colour
   alone; tokens, never literal colours, sizes or durations. Each new screen

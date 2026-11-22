@@ -28,9 +28,8 @@ Done: merged.
 - An Inno Setup installer built by GitHub Actions on Windows, uploaded as
   a run artifact.
 
-Before the first screen, write down how Orion builds a desktop app (its
-`desktop-app.html` template, components, tokens, wording rules) and agree
-the shell with Arko. Every later screen follows the screens already
+The design is `AP_Design.md` (§3 the window, §14 what P1 draws, §15 the
+picks Arko confirms first). Every later screen follows the screens already
 built, and a separate checker compares each new screen with them before
 its PR.
 
@@ -133,10 +132,6 @@ Claude pre-fill (`AP_Plan.md` §12).
 
 ## Known risks to settle early
 
-- **PyMuPDF is AGPL.** Installing it inside an app given to colleagues
-  needs a licence check, or a switch to another PDF library for stamping
-  (for example `pypdf` with `reportlab`). Settle in P1, before the first
-  installer is shared.
 - **WebView2** must be present (it is on Windows 11). The installer
   checks it.
 - **Classic Outlook** may be replaced by the new Outlook (§11 of the plan);
