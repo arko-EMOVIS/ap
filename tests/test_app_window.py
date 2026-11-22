@@ -53,3 +53,15 @@ def test_importing_the_app_modules_does_not_import_pywebview():
             "print('webview' in sys.modules)")
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
     assert out.stdout.strip() == "False"
+
+
+def test_pdfjs_modules_are_served_as_javascript(monkeypatch):
+    import mimetypes
+
+    from ap.app.window import fix_mime_types
+
+    mimetypes.add_type("text/plain", ".mjs")  # as a PC's registry may say
+    fix_mime_types()
+    assert mimetypes.guess_type("ui/vendor/pdfjs/pdf.min.mjs")[0] == "text/javascript"
+    assert mimetypes.guess_type("pdf.worker.min.mjs")[0] == "text/javascript"
+    assert mimetypes.guess_type("x.wasm")[0] == "application/wasm"

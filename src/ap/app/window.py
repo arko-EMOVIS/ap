@@ -68,6 +68,30 @@ def window_options(*, framed: bool = False) -> dict[str, Any]:
     }
 
 
+# What pywebview's local server must send for these files. It guesses from Python's
+# ``mimetypes``, which on Windows also reads the registry; on many PCs ``.mjs`` is missing or
+# mapped to something else, and WebView2 then refuses PDF.js (a JavaScript module): "The Viewer
+# Didn't Start". These are set after the registry is read, so they always win.
+MIME_TYPES = {
+    ".mjs": "text/javascript",
+    ".js": "text/javascript",
+    ".wasm": "application/wasm",
+    ".css": "text/css",
+    ".woff2": "font/woff2",
+    ".json": "application/json",
+    ".svg": "image/svg+xml",
+}
+
+
+def fix_mime_types() -> None:
+    """Make the local server send PDF.js and the page's other files with their right types."""
+    import mimetypes
+
+    mimetypes.init()
+    for ext, kind in MIME_TYPES.items():
+        mimetypes.add_type(kind, ext)
+
+
 def start_options(*, debug: bool = False) -> dict[str, Any]:
     """The arguments for ``webview.start``. Pure: tested."""
     return {
@@ -97,5 +121,6 @@ def open_window(*, framed: bool = False, debug: bool = False) -> int:
     api._attach(window)
     wire_window_events(window, api)
     storage_dir().mkdir(parents=True, exist_ok=True)
+    fix_mime_types()
     webview.start(**start_options(debug=debug))
     return 0
