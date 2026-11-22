@@ -684,6 +684,10 @@ def main(argv: list[str] | None = None) -> int:
                       help="WRITES: really copy the PDFs (in the ledger before and after)")
     file.add_argument("--list", action="store_true",
                       help="also list the invoices that are already in the tracker or filed")
+    app = sub.add_parser("app", help="open the AP window (the desktop app)")
+    app.add_argument("--framed", action="store_true",
+                     help="use Windows' own title bar instead of AP's (the fallback)")
+    app.add_argument("--debug", action="store_true", help="allow the web inspector")
     commands = {}
     for module in _command_modules():
         commands[module.add_parser(sub).prog.rsplit(" ", 1)[-1]] = module
@@ -704,7 +708,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 # Commands that only read: they need no lock.
-_READ_ONLY = frozenset({"check", "match", "posted", "sweep"})
+_READ_ONLY = frozenset({"check", "match", "posted", "sweep", "app"})
 
 
 def _writes_state(args: argparse.Namespace) -> bool:
@@ -721,6 +725,10 @@ def _writes_state(args: argparse.Namespace) -> bool:
 def _dispatch(args: argparse.Namespace, commands: dict, parser: argparse.ArgumentParser) -> int:
     if args.command in commands:
         return commands[args.command].run(args)
+    if args.command == "app":
+        from ap.app.window import open_window
+
+        return open_window(framed=args.framed, debug=args.debug)
     if args.command == "file":
         return _file(args.config, args.write, args.list)
     if args.command == "checks":

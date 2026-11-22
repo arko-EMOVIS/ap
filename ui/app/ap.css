@@ -1,0 +1,77 @@
+/* AP's own elements and layout (AP_Design.md §6). Tokens only: no literal colours, sizes or durations, no
+   !important, no bare element selectors. Nothing here restyles an Orion component. */
+
+/* ---------- title bar ---------- */
+.ap-brand { display: inline-flex; align-items: center; gap: var(--s4-space-2); padding-inline: var(--s4-space-2); color: var(--md-sys-color-primary); }
+.ap-brand > .ap-brand-name { color: var(--md-sys-color-on-surface); font-weight: var(--md-sys-typescale-emphasized-title-medium-weight); }
+
+/* ---------- sidebar: the Inbox Files group says when it is empty ---------- */
+.ap-rail-empty { margin: 0; padding: var(--s4-space-1) var(--s4-space-4) var(--s4-space-2); color: var(--md-sys-color-on-surface-variant); font-size: var(--md-sys-typescale-body-small-size); line-height: var(--md-sys-typescale-body-small-line-height); }
+.s4-nav-rail:not([data-expanded]) .ap-rail-empty { display: none; }
+
+/* ---------- views: an empty state sits in the middle of the pane ---------- */
+.ap-empty-wrap { display: grid; place-items: center; min-block-size: calc(var(--s4-space-16) * 7); padding-block: var(--s4-space-8); }
+.ap-empty-wrap .s4-empty { max-inline-size: calc(var(--s4-space-16) * 9); }
+.ap-milestone { color: var(--md-sys-color-on-surface-variant); font-size: var(--md-sys-typescale-label-medium-size); }
+
+/* ---------- Settings: categories and a pane (Desktop App template) ---------- */
+.ap-settings { --s4-split-list: calc(var(--s4-space-16) * 5); }
+.ap-set-head { display: flex; flex-direction: column; gap: var(--s4-space-3); }
+.ap-set-sec { display: flex; flex-direction: column; gap: var(--s4-space-2); max-inline-size: calc(var(--s4-space-16) * 14); }
+.ap-set-sec > h2 { margin: 0 0 var(--s4-space-2); }
+.ap-set-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); align-items: start; gap: var(--s4-space-2) var(--s4-space-6); padding-block: var(--s4-space-3); }
+.ap-set-row > :first-child > p { margin: var(--s4-space-1) 0 0; color: var(--md-sys-color-on-surface-variant); font-size: var(--md-sys-typescale-body-small-size); line-height: var(--md-sys-typescale-body-small-line-height); }
+.ap-set-row > :first-child > b { font-weight: var(--md-sys-typescale-emphasized-title-small-weight); }
+@container s4-app (width < 1100px) { .ap-set-row { grid-template-columns: minmax(0, 1fr); } }
+.ap-set-none { color: var(--md-sys-color-on-surface-variant); }
+.ap-credits { margin: 0; padding-inline-start: var(--s4-space-5); color: var(--md-sys-color-on-surface-variant); font-size: var(--md-sys-typescale-body-medium-size); line-height: var(--md-sys-typescale-body-medium-line-height); }
+
+/* ---------- the Sample PDF page ---------- */
+.ap-sample-note { margin: 0 0 var(--s4-space-3); color: var(--md-sys-color-on-surface-variant); }
+
+/* ---------- PDF viewer (.ap-viewer, §6.6): a solid docked toolbar over the pages ---------- */
+.ap-viewer { container: ap-viewer / inline-size; display: flex; flex-direction: column; min-inline-size: 0; border-radius: var(--md-sys-shape-corner-large); background: var(--md-sys-color-surface-container); }
+.ap-viewer:focus-visible { outline: var(--s4-focus-ring-width) solid var(--md-sys-color-secondary); outline-offset: var(--s4-focus-ring-width); }
+.ap-viewer-bar {
+  position: sticky; inset-block-start: var(--s4-size-top-app-bar); z-index: 1;
+  display: flex; flex-wrap: nowrap; align-items: center; gap: var(--s4-space-1);
+  padding: var(--s4-space-2); border-start-start-radius: inherit; border-start-end-radius: inherit;
+  background: var(--md-sys-color-surface-container-high);
+}
+.ap-viewer-bar > .ap-viewer-gap { flex: 0 0 var(--s4-space-2); }
+.ap-viewer-bar > .ap-viewer-grow { flex: 1 1 0; min-inline-size: 0; }
+.ap-viewer-bar > .s4-button-group { flex: 0 0 auto; }
+.ap-viewer-bar > .s4-search { flex: 0 1 calc(var(--s4-space-16) * 4); min-inline-size: calc(var(--s4-space-16) * 2); }
+.ap-viewer-bar > .s4-button { flex: 0 0 auto; }
+.ap-viewer-pageno, .ap-viewer-zoom, .ap-viewer-hits { flex: 0 0 auto; color: var(--md-sys-color-on-surface-variant); font-size: var(--md-sys-typescale-label-large-size); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ap-viewer-pageno { min-inline-size: calc(var(--s4-space-16) + var(--s4-space-2)); text-align: center; }
+.ap-viewer-zoom { min-inline-size: calc(var(--s4-space-10) + var(--s4-space-2)); text-align: center; }
+/* a narrower viewer (the Inbox split in P3) keeps one row: the button labels step back to icons */
+@container ap-viewer (width < 900px) {
+  .ap-viewer-bar .ap-viewer-label { display: none; }
+  .ap-viewer-zoom { display: none; }
+}
+@container ap-viewer (width < 640px) { .ap-viewer-bar > .s4-button-group { display: none; } }
+
+.ap-viewer-pages { display: flex; flex-direction: column; align-items: safe center; gap: var(--s4-space-4); padding: var(--s4-space-6) var(--s4-space-4); overflow-x: auto; }
+.ap-viewer-pages:focus-visible { outline: var(--s4-focus-ring-width) solid var(--md-sys-color-secondary); outline-offset: calc(var(--s4-focus-ring-width) * -1); }
+/* the paper keeps its own white in both modes (a scoped light theme); the PDF is never inverted */
+.ap-viewer-page { position: relative; flex: 0 0 auto; background: var(--md-sys-color-surface-container-lowest); color: var(--md-sys-color-on-surface); }
+.ap-viewer-page > canvas { display: block; }
+.ap-viewer-skeleton { inline-size: min(100%, calc(var(--s4-space-16) * 13)); aspect-ratio: 8.5 / 11; }
+.ap-viewer-state { padding: var(--s4-space-10) var(--s4-space-4); }
+
+/* PDF.js's text layer, drawn over the canvas: transparent text that can be selected, searched and copied
+   (the rules pdf_viewer.css gives it, in tokens) */
+.ap-viewer-text { position: absolute; inset: 0; overflow: clip; line-height: 1; text-align: initial; transform-origin: 0 0; text-size-adjust: none; forced-color-adjust: none; caret-color: var(--md-sys-color-on-surface); z-index: 0; --min-font-size: 1; --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size)); --min-font-size-inv: calc(1 / var(--min-font-size)); }
+.ap-viewer-text :is(span, br) { position: absolute; color: transparent; white-space: pre; cursor: text; transform-origin: 0% 0%; }
+.ap-viewer-text > :not(.markedContent), .ap-viewer-text .markedContent span:not(.markedContent) { z-index: 1; --font-height: 0; font-size: calc(var(--text-scale-factor) * var(--font-height)); --scale-x: 1; --rotate: 0deg; transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv)); }
+.ap-viewer-text .markedContent { display: contents; }
+.ap-viewer-text span[role="img"] { user-select: none; cursor: default; }
+.ap-viewer-text ::selection { background: color-mix(in srgb, var(--md-sys-color-primary) 28%, transparent); }
+.ap-viewer-text[data-main-rotation="90"] { transform: rotate(90deg) translateY(-100%); }
+.ap-viewer-text[data-main-rotation="180"] { transform: rotate(180deg) translate(-100%, -100%); }
+.ap-viewer-text[data-main-rotation="270"] { transform: rotate(270deg) translateX(-100%); }
+/* search hits: a see-through mark over the printed text, the current one stronger */
+.ap-viewer-text .ap-hit { position: static; border-radius: var(--md-sys-shape-corner-extra-small); background: color-mix(in srgb, var(--md-sys-color-tertiary) 30%, transparent); color: transparent; }
+.ap-viewer-text .ap-hit[data-current] { background: color-mix(in srgb, var(--md-sys-color-primary) 45%, transparent); }

@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en" data-density="auto" data-corners="firm" data-energy="calm" data-buttons="tonal">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>AP</title>
+<!-- AP, the accounts-payable app for Emovis NA, drawn in S4 Orion (docs/AP_Design.md). The shell of P1: title bar
+     with the menu bar, the sidebar, one empty view per destination, Settings, the status bar and the PDF viewer on a
+     made-up invoice. Inside the AP window it talks to Python through pywebview; in a browser it uses ui/app/mock/. -->
+<script>(function (k) { try { var t = JSON.parse(localStorage.getItem(k) || 'null'); if (t && t.mode && t.mode !== 'system') document.documentElement.dataset.theme = t.mode; } catch (e) {} })('ap-theme');</script>
+<link rel="preload" href="vendor/orion/assets/inter-variable.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="vendor/orion/orion.css">
+<link rel="stylesheet" href="vendor/orion/brand.css">
+<link rel="stylesheet" href="app/ap.css">
+</head>
+<body>
+<div class="s4-app" data-window>
+  <header class="s4-titlebar pywebview-drag-region">
+    <span class="ap-brand"><span class="s4-icon" data-icon="bills"></span><span class="ap-brand-name">AP</span></span>
+    <div class="s4-menubar" aria-label="Application" data-menus="ap"></div>
+    <span class="s4-titlebar-spacer pywebview-drag-region"></span>
+    <button class="s4-icon-button" type="button" aria-label="Search and Commands" data-tooltip="Search and Commands (Ctrl+K)" data-palette><span class="s4-icon" data-icon="search"></span></button>
+    <div class="s4-window-controls">
+      <button class="s4-window-control" type="button" data-window-action="minimize" aria-label="Minimize"><span class="s4-icon" data-icon="minus"></span></button>
+      <button class="s4-window-control" type="button" data-window-action="maximize" aria-label="Maximize"><span class="s4-icon" data-icon="ap-maximize"></span></button>
+      <button class="s4-window-control" type="button" data-window-action="close" aria-label="Close"><span class="s4-icon" data-icon="close"></span></button>
+    </div>
+  </header>
+
+  <nav class="s4-nav-rail" aria-label="AP" id="rail" data-resizable data-resize-key="ap-rail" data-expanded>
+    <div class="s4-nav-rail-header">
+      <button class="s4-icon-button" type="button" data-rail-toggle aria-expanded="true" aria-label="Collapse Sidebar" data-label-expand="Expand Sidebar" data-label-collapse="Collapse Sidebar"><span class="s4-icon" data-icon="menu"></span></button>
+      <button class="s4-fab" type="button" aria-label="New Invoice" data-cmd="invoice.new"><span class="s4-icon" data-icon="add"></span><span class="s4-fab-label">New Invoice</span></button>
+    </div>
+    <div class="s4-nav-rail-items">
+      <a class="s4-nav-item" href="#overview" data-view="overview" aria-current="page"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="dashboard"></span></span><span class="s4-nav-label">Overview</span></a>
+      <a class="s4-nav-item" href="#inbox" data-view="inbox"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="inbox"></span></span><span class="s4-nav-label">Inbox</span></a>
+      <a class="s4-nav-item" href="#invoices" data-view="invoices"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="bills"></span></span><span class="s4-nav-label">Invoices</span></a>
+      <a class="s4-nav-item" href="#record" data-view="record"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="check"></span></span><span class="s4-nav-label">Record in SAP</span></a>
+      <a class="s4-nav-item" href="#payments" data-view="payments"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="wallet"></span></span><span class="s4-nav-label">Payments</span></a>
+      <a class="s4-nav-item" href="#reminders" data-view="reminders"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="mail"></span></span><span class="s4-nav-label">Reminders</span></a>
+      <a class="s4-nav-item" href="#metrics" data-view="metrics"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="chart"></span></span><span class="s4-nav-label">Metrics</span></a>
+      <div class="s4-nav-rail-group">
+        <button class="s4-nav-rail-title" type="button" aria-expanded="true">Inbox Files</button>
+        <div class="s4-nav-rail-group-items">
+          <ul class="s4-tree" aria-label="Inbox files" id="inbox-files" data-density="compact"></ul>
+          <p class="ap-rail-empty" id="inbox-files-empty">No files waiting. PDFs in the inbox folder show here (from P3).</p>
+        </div>
+      </div>
+    </div>
+    <div class="s4-nav-rail-footer">
+      <a class="s4-nav-item" href="#sapdata" data-view="sapdata"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="refresh"></span></span><span class="s4-nav-label">SAP Data</span></a>
+      <a class="s4-nav-item" href="#settings" data-view="settings"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="settings"></span></span><span class="s4-nav-label">Settings</span></a>
+    </div>
+  </nav>
+
+  <div class="s4-app-body">
+    <header class="s4-top-app-bar">
+      <div class="s4-app-bar-title-group"><h1 class="s4-app-bar-title">Overview</h1></div>
+    </header>
+    <main class="s4-content">
+      <section class="s4-view" data-view="overview" data-title="Overview"></section>
+      <section class="s4-view" data-view="inbox" data-title="Inbox" hidden></section>
+      <section class="s4-view" data-view="invoices" data-title="Invoices" hidden></section>
+      <section class="s4-view" data-view="record" data-title="Record in SAP" hidden></section>
+      <section class="s4-view" data-view="payments" data-title="Payments" hidden></section>
+      <section class="s4-view" data-view="reminders" data-title="Reminders" hidden></section>
+      <section class="s4-view" data-view="metrics" data-title="Metrics" hidden></section>
+      <section class="s4-view" data-view="sapdata" data-title="SAP Data" hidden></section>
+      <section class="s4-view" data-view="settings" data-title="Settings" hidden></section>
+
+      <!-- Help → Show Sample PDF: the viewer on a made-up invoice -->
+      <section class="s4-subpage" data-page="sample-pdf" data-title="Sample PDF" data-width="wide" hidden>
+        <p class="ap-sample-note">A made-up invoice for trying the viewer: search, select text, zoom, rotate. Nothing in it is real.</p>
+        <div id="sample-viewer"></div>
+      </section>
+    </main>
+  </div>
+
+  <footer class="s4-statusbar" aria-label="Status">
+    <span class="s4-statusbar-item" id="sb-preview" hidden><span class="s4-statusbar-dot" data-tone="info"></span>Browser Preview: Made-Up Data</span>
+    <span class="s4-statusbar-item"><span class="s4-icon" data-icon="save"></span>No Database Yet</span>
+    <span class="s4-statusbar-item"><span class="s4-icon" data-icon="person"></span>Editing: Not Set Up</span>
+    <span class="s4-statusbar-item"><span class="s4-icon" data-icon="refresh"></span>SAP Exports: None Loaded</span>
+    <span class="s4-statusbar-item">No Checkpoint Yet</span>
+    <span class="s4-statusbar-spacer"></span>
+    <span class="s4-statusbar-item" role="status" aria-live="polite" id="sb-position"></span>
+    <button class="s4-statusbar-item" type="button" id="sb-version" aria-label="About AP">AP</button>
+  </footer>
+</div>
+
+<script src="vendor/orion/icons.js"></script>
+<script src="vendor/orion/orion.js"></script>
+<script src="app/api.js"></script>
+<script src="app/mock/sample-pdf.js"></script>
+<script src="app/mock/mock.js"></script>
+<script src="app/elements/viewer.js"></script>
+<script src="app/views/views.js"></script>
+<script src="app/views/overview.js"></script>
+<script src="app/views/inbox.js"></script>
+<script src="app/views/invoices.js"></script>
+<script src="app/views/record.js"></script>
+<script src="app/views/payments.js"></script>
+<script src="app/views/reminders.js"></script>
+<script src="app/views/metrics.js"></script>
+<script src="app/views/sapdata.js"></script>
+<script src="app/views/settings.js"></script>
+<script src="app/commands.js"></script>
+<script src="app/ap.js"></script>
+</body>
+</html>
