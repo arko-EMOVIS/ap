@@ -227,3 +227,17 @@ def test_cli_makes_a_workbook_and_refuses_outside_folder(tmp_path, capsys):
                  str(tmp_path / "elsewhere")]) == 1
     assert "REFUSED" in capsys.readouterr().out
     assert not (tmp_path / "elsewhere").exists()
+
+
+def test_cli_refuses_a_database_option_in_the_sandbox(tmp_path, capsys):
+    from ap.__main__ import main
+
+    root = tmp_path / "AP Folders"
+    (root / "a" / "_agent").mkdir(parents=True)
+    cfg = tmp_path / "local.toml"
+    cfg.write_text(f"[paths]\nsandbox_root = '{root}'\nautomation = 'a'\ntracker = 't.xlsx'\n",
+                   encoding="utf-8")
+    target = root / "AP.sqlite"
+    assert main(["--config", str(cfg), "make-spreadsheet", "--database", str(target)]) == 1
+    assert "REFUSED" in capsys.readouterr().out
+    assert not target.exists()
