@@ -320,6 +320,8 @@
     /* first widths for the columns whose cells are wider than their numbers; a width the person set is kept */
     var saved = (cols.saved && cols.saved.widths) || {};
     { var DEFAULTS = { invoice_number: 108, vendor_name: 144, company_label: 76, invoice_date: 124, date_received: 124, amount: 140, pr_po: 132, status: 164, requestor: 112, sap_doc: 96 };
+      /* on the 1440p monitor there is room: names and PR numbers on one line (AP_Design §13) */
+      if (window.innerWidth >= 2200) { DEFAULTS.requestor = 176; DEFAULTS.pr_po = 168; DEFAULTS.status = 184; }
       Object.keys(DEFAULTS).forEach(function (f) { if (!saved[f]) cols.width(f, DEFAULTS[f]); }); }
     AP.invoices.reload = load;
     AP.invoices.columns = cols;
