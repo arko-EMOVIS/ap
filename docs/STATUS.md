@@ -20,10 +20,11 @@ in `DATA_PROFILE.md`.
 
   **Next:** P1, the shell in Orion, in its own session: first the package
   rename `apagent` → `ap` as its own PR, then the window, the Orion shell
-  and the PDF viewer, and the installer from GitHub Actions. Before P1,
-  Arko settles `AP_Plan.md` §13 item 7 (seed colour). The PyMuPDF licence
-  question (HANDOFF, risks) is settled in P1. The other §13 items are
-  settled before their pieces.
+  and the PDF viewer, and the installer from GitHub Actions, as
+  `docs/AP_Design.md` §14 describes. Before P1, Arko confirms the design
+  picks in `AP_Design.md` §15 (frameless window, dials, intake queue,
+  pages, second monitor). The other `AP_Plan.md` §13 items are settled
+  before their pieces.
 - **The engine (AP Agent phase, M1 to M6, November 13 to 17):** built,
   reviewed and on `main` (PRs 1 to 60). It covers:
   - SAP export loaders, PR/PO reading, GR calculation (M2);
@@ -1486,6 +1487,27 @@ Answers from Arko to questions raised during the build, with the date.
     - The two-stage helper-first plan of November 19 is replaced by this.
       The app is the record from its first version, with a side-by-side
       period before go-live (P10). Earlier drafts are in `docs/history/`.
+
+
+38. (Nov 22, 2026) **Arko's answers before P1.**
+    - **PyMuPDF's AGPL licence:** "Don't worry about the risk." PyMuPDF
+      stays for stamping; the risk is dropped from `HANDOFF.md`.
+    - **Repo renamed** on GitHub to `arko-EMOVIS/ap`. The old address
+      still works through GitHub's redirect.
+    - **Accent:** the bank rec app's colour. It is drawn as an Orion brand
+      file with seed `#ce0057` and variant `fidelity`, which keeps #ce0057
+      exactly as `primary-container`, with `primary` #a10042 in light mode
+      and #ffb2bf in dark. The default variant would shift it to #af1e4e.
+    - **Design plan:** Arko asked for a detailed design plan from the
+      latest Orion (read at `3de4c64`, November 22, decisions up to 0064).
+      Written as `docs/AP_Design.md`. Its picks (§15) are Claude's
+      readings, not confirmed:
+      - a frameless window;
+      - firm corners, calm motion, tonal buttons, neutral grey;
+      - the intake queue in the sidebar;
+      - invoices as pages;
+      - no editing inside the register table;
+      - the whole app on the second monitor at first.
 
 ## Open questions for Arko
 
