@@ -207,7 +207,7 @@
 
   function wire(section) {
     var tableEl = section.querySelector('#inv-table'), states = section.querySelector('#inv-states'), filterEl = section.querySelector('#inv-filter');
-    var cellDate = function (v) { return esc(dateText(v)); };
+    var cellDate = function (v) { return '<span class="ap-nowrap">' + esc(dateText(v)) + '</span>'; };
     var table = state.table = S4.table(tableEl, {
       id: 'id', noun: 'invoice', nouns: 'invoices',
       cell: {
@@ -217,8 +217,9 @@
         },
         vendor_name: function (v) { return esc(v || ''); },
         invoice_date: cellDate, date_recorded: cellDate, payment_date: cellDate,
+        pr_po: function (v) { return String(v == null ? '' : v).split(' ').map(function (p) { return p === '/' ? p : '<span class="ap-nowrap">' + esc(p) + '</span>'; }).join(' '); },
         company_label: function (v, r) { return '<span title="' + esc(v || '') + '">' + esc(r.company || v || '') + '</span>'; },
-        date_received: function (v, r) { return esc(dateText(v)) + (r.age != null ? '<span class="ap-age">' + r.age + ' days</span>' : ''); },
+        date_received: function (v, r) { return cellDate(v) + (r.age != null ? '<span class="ap-age">' + r.age + ' days</span>' : ''); },
         amount: function (v, r) { return money(r); },
         status: function (v, r) {
           return AP.invoices.statusPill(v) + (r.flags.length ? '<span class="ap-flags" title="' + esc(r.flag_all) + '">' + esc(r.flag_all) + '</span>' : '');
@@ -326,7 +327,7 @@
 
     /* first widths for the columns whose cells are wider than their numbers; a width the person set is kept */
     var saved = (cols.saved && cols.saved.widths) || {};
-    { var DEFAULTS = { invoice_number: 100, vendor_name: 150, company_label: 76, invoice_date: 112, date_received: 112, amount: 150, pr_po: 128, status: 176, requestor: 120, sap_doc: 100 };
+    { var DEFAULTS = { invoice_number: 108, vendor_name: 144, company_label: 76, invoice_date: 124, date_received: 124, amount: 140, pr_po: 132, status: 164, requestor: 112, sap_doc: 96 };
       Object.keys(DEFAULTS).forEach(function (f) { if (!saved[f]) cols.width(f, DEFAULTS[f]); }); }
     AP.invoices.reload = load;
     AP.invoices.columns = cols;

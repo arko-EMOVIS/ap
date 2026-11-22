@@ -125,3 +125,4 @@
 .ap-credit { color: var(--md-sys-color-error); }
 .ap-money { display: block; }
 .ap-register th.s4-num .s4-table-sort { margin-inline-start: auto; }
+.ap-nowrap { white-space: nowrap; }
