@@ -169,10 +169,23 @@ page; each pane scrolls on its own.
 - **Pages** (going into one thing) are `.s4-subpage` siblings, opened by
   `data-page-open` or `S4.pages.open`. They have Back in the top app bar
   and a stack.
-- Invoices open as **pages**, not document tabs **(pick)**: AP works one
-  invoice at a time, and pages keep Back and the register's scroll place.
-  Document tabs can be added later if Arko wants several invoices open
-  side by side.
+- Invoices open as **pages** (confirmed by Arko, November 22): AP works
+  one invoice at a time, and pages keep Back and the register's scroll
+  place.
+- **Seeing several PDFs at once** (Arko: "a quick button to view it in
+  Adobe and multiple at once in case I need to compare stuff"):
+  - **Open in Acrobat** (command `pdf.openExternal`, Ctrl+Shift+O) opens
+    the invoice's PDF in Windows' default PDF app (Adobe), read-only use,
+    nothing moved. It is a visible button on the viewer toolbar, the
+    invoice page header, the Ready to Record helper and every row's
+    right-click menu.
+  - **Open Selected in Acrobat:** select several rows in Invoices or
+    Payments and open all their PDFs at once, each in its own Acrobat
+    window or tab, for comparing.
+  - **To explore** after P2, with Arko: document tabs (Orion's
+    `.s4-doc-tabs`, several invoices open in the app) or a **Compare**
+    page that shows two invoices' PDFs side by side. Decided once he has
+    used the app.
 
 ### 3.3 Frameless window (pick)
 
@@ -391,8 +404,9 @@ Every invoice. Linnea's pattern (Orion's data-table template).
 - **Bulk actions** (selection bar in the top app bar): *Mark Paid…* (opens
   Pay a Batch with the selection), *Send Reminders* (the selection's
   people), *Export to Excel*.
-- **Right-click a row:** Open, Copy Invoice No., Copy Text (`AWS Inv.
-  82737`), Show in Folder, Mark Paid…, Void, History.
+- **Right-click a row:** Open, Open in Acrobat, Copy Invoice No., Copy
+  Text (`AWS Inv. 82737`), Show in Folder, Mark Paid…, Void, History. With
+  several rows selected: Open Selected in Acrobat.
 - **Inspector** (right, toggleable): the selected row's summary as an
   `.s4-dl`, its flags with what each needs, the last reminder, and the
   PDF's first page as a small thumbnail.
@@ -431,7 +445,8 @@ One invoice, everything about it.
   the invoice is Ready, and the payment box once it is Recorded. Recording
   works from any invoice found by search (`AP_Plan.md` §7).
 - **More** menu: Copy Invoice No., Copy Text, Show in Folder, Void (with
-  Undo; no dialog), Add Flag…, Open PDF in Default App.
+  Undo; no dialog), Add Flag…, Open in Acrobat (also a button in the
+  page header).
 
 ### 5.5 Ready to Record (the SAP helper)
 
@@ -701,13 +716,13 @@ if a second app would want it.
   - rotate (a Solar icon added with `S4.icon.add`; rotation is for viewing
     only, never saved);
   - search (an `.s4-search` that highlights matches);
-  - *Open in Default App*.
+  - **Open in Acrobat** (the default PDF app).
 - **Surfaces:** the canvas area is `surface-container`, and pages sit on
   it with the paper's own white in both modes. The viewer never inverts
   the PDF.
 - **States:** loading (skeleton page), a file still syncing ("Waiting for
   OneDrive…" with Retry), a password-protected or broken PDF (an empty
-  state with *Open in Default App*).
+  state with *Open in Acrobat*).
 - **Keyboard:** PageUp / PageDown, Home / End, Ctrl+F (search in the
   PDF while the viewer has focus).
 
@@ -821,6 +836,7 @@ Orion's standard keys, plus AP's own. All are in Help → Keyboard Shortcuts
 | Ctrl+comma | Settings |
 | Ctrl+E | Make AP Spreadsheet |
 | Ctrl+Shift+C | Copy Text (`Vendor Inv. #`) |
+| Ctrl+Shift+O | Open in Acrobat (the selected invoices) |
 | Alt+1 … Alt+9 | Copy box 1 … 9 (Ready to Record, while AP is in front) |
 | F5 | Load Newest SAP Exports |
 | Shift+F10 | Right-click menu of what is focused |
@@ -870,7 +886,7 @@ All in `ui/app/commands.js`, one `S4.commands.add([...])`. The menu bar is
 | **File** | New Invoice · Make AP Spreadsheet · Make Month-End Register… · Load Newest SAP Exports · Open Intake Folder · Hand Over Editing · Settings · Exit |
 | **Edit** | Undo · Redo · Cut · Copy · Paste · Find |
 | **View** | Show Sidebar · Show Inspector · Show Status Bar · Zoom (PDF) · Theme ▸ |
-| **Invoice** | Add Invoice · Not an Invoice ▸ · Use Selection as ▸ (Invoice No., Invoice Date, Amount, PO) · Copy Invoice No. · Copy Text · Show in Folder · Confirm Recorded · Mark Paid… · Void · Add Flag… |
+| **Invoice** | Add Invoice · Open in Acrobat · Open Selected in Acrobat · Not an Invoice ▸ · Use Selection as ▸ (Invoice No., Invoice Date, Amount, PO) · Copy Invoice No. · Copy Text · Show in Folder · Confirm Recorded · Mark Paid… · Void · Add Flag… |
 | **Go** | Dashboard · Intake · Invoices · Ready to Record · Payments · Reminders · Metrics · SAP Exports · Next · Previous |
 | **Help** | Keyboard Shortcuts · Check for Updates · About AP |
 
@@ -934,7 +950,11 @@ screen is compared with.
 
 ---
 
-## 15. Picks to confirm (Arko)
+## 15. Picks (all confirmed by Arko, November 22)
+
+All seven picks below were confirmed. On 4 Arko added: a quick way to open
+a PDF in Adobe, several at once for comparing, and tabs to explore later
+(§3.2).
 
 1. **Frameless window** with Orion's title bar and window buttons (§3.3).
    *Pick:* yes, falling back to Windows' own title bar if dragging or

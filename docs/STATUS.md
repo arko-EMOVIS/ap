@@ -21,10 +21,9 @@ in `DATA_PROFILE.md`.
   **Next:** P1, the shell in Orion, in its own session: first the package
   rename `apagent` → `ap` as its own PR, then the window, the Orion shell
   and the PDF viewer, and the installer from GitHub Actions, as
-  `docs/AP_Design.md` §14 describes. Before P1, Arko confirms the design
-  picks in `AP_Design.md` §15 (frameless window, dials, intake queue,
-  pages, second monitor). The other `AP_Plan.md` §13 items are settled
-  before their pieces.
+  `docs/AP_Design.md` §14 describes. The design picks are confirmed
+  (Decisions 39), so P1 can start. The other `AP_Plan.md` §13 items are
+  settled before their pieces.
 - **The engine (AP Agent phase, M1 to M6, November 13 to 17):** built,
   reviewed and on `main` (PRs 1 to 60). It covers:
   - SAP export loaders, PR/PO reading, GR calculation (M2);
@@ -1508,6 +1507,24 @@ Answers from Arko to questions raised during the build, with the date.
       - invoices as pages;
       - no editing inside the register table;
       - the whole app on the second monitor at first.
+
+
+39. (Nov 22, 2026) **Design picks confirmed** (`AP_Design.md` §15, all
+    seven):
+    - a frameless window with Orion's title bar;
+    - firm corners, calm motion, tonal buttons, neutral grey;
+    - the intake queue in the sidebar;
+    - invoices as pages;
+    - no editing in the register table;
+    - the whole app on the second monitor;
+    - dark mode following Windows.
+
+    On pages Arko added: "something to explore regarding tabs or a quick
+    button to view it in adobe and multiple at once in case I need to
+    compare stuff." Planned in `AP_Design.md` §3.2:
+    - **Open in Acrobat** everywhere (Ctrl+Shift+O);
+    - **Open Selected in Acrobat** for several invoices;
+    - document tabs or a Compare page, to explore with Arko after P2.
 
 ## Open questions for Arko
 
