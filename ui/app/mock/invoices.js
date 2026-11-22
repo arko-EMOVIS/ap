@@ -78,7 +78,7 @@
     }
     /* PDFs: all but one (the one with no PDF carries the flag) */
     if (id === 9) { inv.has_pdf = false; flags = ['pdf_not_found']; if (inv.status !== 'Pending') { inv.status = 'Pending'; } }
-    if (inv.has_pdf) docs.push({ doc_id: 'doc-' + (++docSeq), name: inv.vendor_name + ' Inv. ' + inv.invoice_number + '.pdf', folder: inv.company + '/Vendors Invoices Not Recorded In SAP', role: 'invoice', size: 48213, added_at: received + 'T09:15:00+00:00', added_by: 'AP' });
+    if (inv.has_pdf) docs.push({ doc_id: 'doc-' + id + '-' + (++docSeq), name: inv.vendor_name + ' Inv. ' + inv.invoice_number + '.pdf', folder: inv.company + '/Vendors Invoices Not Recorded In SAP', role: 'invoice', size: 48213, added_at: received + 'T09:15:00+00:00', added_by: 'AP' });
     inv.flags = flags.map(function (c) { return { code: c, label: LABEL[c], note: NOTE[c], manual: c === 'manual' }; });
     inv.lines = lines; inv.documents = docs;
     inv.created_at = received + 'T09:15:00+00:00'; inv.updated_at = inv.created_at;

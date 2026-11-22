@@ -79,9 +79,8 @@
 /* ---------- Invoices: the register (§5.3), the inspector and the invoice page (§5.4) ---------- */
 .ap-register { display: flex; flex-direction: column; gap: var(--s4-space-3); min-inline-size: 0; }
 .ap-register .s4-table-wrap { --s4-table-max-height: max(calc(var(--s4-space-16) * 6), calc(100dvh - var(--s4-space-16) * 4 - var(--s4-space-12))); }
-.ap-age { margin-inline-start: var(--s4-space-2); color: var(--md-sys-color-on-surface-variant); font-size: var(--md-sys-typescale-label-medium-size); font-variant-numeric: tabular-nums; }
-.ap-flags { display: block; margin-block-start: var(--s4-space-1); color: var(--md-sys-color-on-surface-variant); font-size: var(--md-sys-typescale-label-medium-size); line-height: var(--md-sys-typescale-label-medium-line-height); }
-.ap-nopdf { margin-inline-start: var(--s4-space-2); color: var(--md-sys-color-on-surface-variant); font-size: var(--md-sys-typescale-label-medium-size); }
+.ap-age { display: block; margin-block-start: var(--s4-space-1); color: var(--md-sys-color-on-surface-variant); font-size: var(--md-sys-typescale-label-medium-size); font-variant-numeric: tabular-nums; }
+.ap-flags { display: block; max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-block-start: var(--s4-space-1); color: var(--md-sys-color-on-surface-variant); font-size: var(--md-sys-typescale-label-medium-size); line-height: var(--md-sys-typescale-label-medium-line-height); }
 
 /* the inspector only belongs to the register */
 .s4-app:not(:has(.s4-view[data-view="invoices"]:not([hidden]))) .s4-inspector { display: none; }
@@ -122,3 +121,7 @@
 .ap-history-change { font-size: var(--md-sys-typescale-body-medium-size); font-variant-numeric: tabular-nums; }
 .ap-history-who { color: var(--md-sys-color-on-surface-variant); font-size: var(--md-sys-typescale-body-small-size); line-height: var(--md-sys-typescale-body-small-line-height); }
 .ap-notes { margin-block-start: var(--s4-space-5); }
+.ap-money { white-space: nowrap; text-align: end; }
+.ap-credit { color: var(--md-sys-color-error); }
+.ap-money { display: block; }
+.ap-register th.s4-num .s4-table-sort { margin-inline-start: auto; }

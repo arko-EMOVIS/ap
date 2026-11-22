@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from ap.config import DEFAULT_CONFIG, Config, OutsideSandboxError, app_data_dir, load_config
-from ap.io.store import Store
+from ap.io.store import NotFoundError, Store
 from ap.io.store_sqlite import SQLiteStore
 from ap.record import (
     FLAG_LABELS,
@@ -47,13 +47,15 @@ def _text(value: Any) -> Any:
     return value
 
 
-def doc_id(document: Document) -> str:
-    return f"doc-{document.id}"
+def doc_id(invoice_id: int, document: Document) -> str:
+    return f"doc-{invoice_id}-{document.id}"
 
 
-def parse_doc_id(value: str) -> int | None:
-    if value.startswith("doc-") and value[4:].isdigit():
-        return int(value[4:])
+def parse_doc_id(value: str) -> tuple[int, int] | None:
+    """``doc-<invoice>-<document>`` -> (invoice id, document id)."""
+    parts = value.split("-")
+    if len(parts) == 3 and parts[0] == "doc" and parts[1].isdigit() and parts[2].isdigit():
+        return int(parts[1]), int(parts[2])
     return None
 
 
@@ -168,7 +170,7 @@ def invoice_detail(
     ]
     data["documents"] = [
         {
-            "doc_id": doc_id(d), "name": d.path.rsplit("/", 1)[-1],
+            "doc_id": doc_id(inv.id, d), "name": d.path.rsplit("/", 1)[-1],
             "folder": d.path.rsplit("/", 1)[0] if "/" in d.path else "",
             "role": d.role, "size": d.size, "added_at": d.added_at.isoformat(),
             "added_by": d.added_by,
@@ -184,33 +186,56 @@ def invoice_detail(
 class DocumentProblem(Exception):
     """A document that cannot be read now; the message is the sentence shown."""
 
-
-def find_document(store: Store, doc_number: int) -> Document | None:
-    for inv in store.iter_invoices():
-        for d in inv.documents:
-            if d.id == doc_number:
-                return d
-    return None
+    def __init__(self, message: str, code: str = "unreadable") -> None:
+        super().__init__(message)
+        self.code = code
 
 
-def document_path(config: Config, store: Store, doc_number: int) -> Path:
-    doc = find_document(store, doc_number)
+PDF_MAX_BYTES = 50 * 1024 * 1024
+_OUTSIDE = "That file is outside the AP folders, so AP will not open it."
+
+
+def _norm(path: Path) -> Path:
+    return Path(os.path.normcase(path))
+
+
+def document_path(config: Config, store: Store, invoice_id: int, doc_number: int) -> Path:
+    """The document's real file: a regular ``.pdf`` that, once links are followed, is still
+    inside the sandbox root. Raises ``DocumentProblem``."""
+    try:
+        inv = store.get_invoice(invoice_id)
+    except NotFoundError:
+        raise DocumentProblem("There is no document with that id.", "not_found") from None
+    doc = next((d for d in inv.documents if d.id == doc_number), None)
     if doc is None:
-        raise DocumentProblem("There is no document with that id.")
-    outside = DocumentProblem("That file is outside the AP folders, so AP will not open it.")
+        raise DocumentProblem("There is no document with that id.", "not_found")
     parts = doc.path.replace("\\", "/").split("/")
     if parts[0] == "" or ":" in parts[0] or ".." in parts:  # absolute, drive or parent path
-        raise outside
+        raise DocumentProblem(_OUTSIDE, "refused")
+    if Path(parts[-1]).suffix.casefold() != ".pdf":
+        raise DocumentProblem("AP only opens PDF files.", "refused")
     try:
-        return config.guard(config.sandbox_root.joinpath(*parts))
+        full = config.guard(config.sandbox_root.joinpath(*parts))
     except OutsideSandboxError:
-        raise outside from None
+        raise DocumentProblem(_OUTSIDE, "refused") from None
+    try:
+        real = full.resolve(strict=True)
+        root = config.sandbox_root.resolve(strict=True)
+    except OSError:
+        raise DocumentProblem(f"The PDF is not there any more: {full.name}.") from None
+    if not _norm(real).is_relative_to(_norm(root)):  # a link leading out
+        raise DocumentProblem(_OUTSIDE, "refused")
+    if real.suffix.casefold() != ".pdf" or not real.is_file():
+        raise DocumentProblem("AP only opens PDF files.", "refused")
+    return real
 
 
 def read_pdf(path: Path) -> bytes:
-    """The file's bytes, read only. A missing, locked or cloud-only file is a sentence."""
+    """The file's bytes, read only. A missing, locked, cloud-only, huge or non-PDF file is a
+    sentence."""
     try:
-        data = path.read_bytes()
+        with path.open("rb") as fh:
+            data = fh.read(PDF_MAX_BYTES + 1)
     except FileNotFoundError:
         raise DocumentProblem(f"The PDF is not there any more: {path.name}.") from None
     except PermissionError:
@@ -224,19 +249,22 @@ def read_pdf(path: Path) -> bytes:
             f"{path.name} is empty, which usually means OneDrive has not downloaded it yet. "
             "Try again in a moment."
         )
+    if len(data) > PDF_MAX_BYTES:
+        raise DocumentProblem(f"{path.name} is larger than 50 MB, so AP will not show it here. "
+                              "Open it in Acrobat instead.", "refused")
+    if not data.startswith(b"%PDF"):
+        raise DocumentProblem(f"{path.name} does not look like a PDF.", "refused")
     return data
 
 
 def open_in_default_app(path: Path, startfile: Callable[[str], None] | None) -> None:
     opener = startfile or getattr(os, "startfile", None)
     if opener is None:
-        raise DocumentProblem("Open in Acrobat works on Windows only.")
-    if not path.is_file():
-        raise DocumentProblem(f"The PDF is not there any more: {path.name}.")
+        raise DocumentProblem("Open in Acrobat works on Windows only.", "not_available")
     try:
         opener(str(path))
     except OSError:
-        raise DocumentProblem(f"Windows could not open {path.name}.") from None
+        raise DocumentProblem(f"Windows could not open {path.name}.", "not_available") from None
 
 
 # ---------- start-up (window.py) ----------

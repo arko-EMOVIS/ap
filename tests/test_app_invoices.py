@@ -119,7 +119,7 @@ def test_invoice_in_full_with_history(config, store, seeded):
     inv = out["invoice"]
     assert inv["amount"] == "13428.10" and inv["vendor_name"] == "Made Up Cloud"
     assert inv["lines"][0]["amount"] == "13428.10" and inv["lines"][0]["po"] == "4500000001"
-    assert inv["documents"][0]["doc_id"].startswith("doc-")
+    assert inv["documents"][0]["doc_id"] == f"doc-{seeded[0].id}-{seeded[0].documents[0].id}"
     assert inv["documents"][0]["name"] == "Made Up Cloud Inv. 82737.pdf"
     assert inv["flags"][0]["label"] == "No GR"
     assert out["history"] and out["history"][0]["action"] == "created"
@@ -158,8 +158,8 @@ def test_status_cannot_be_changed_through_the_bridge(config, store, seeded):
     api = make(config, store)
     assert not hasattr(api, "update_invoice") and not hasattr(api, "set_status")
     # a smuggled field is refused by the signature, not applied
-    with pytest.raises(TypeError):
-        api.update_notes(seeded[0].id, "n", status="Paid")  # type: ignore[call-arg]
+    out = api.update_notes(seeded[0].id, "n", status="Paid")  # type: ignore[call-arg]
+    assert out["error"]["code"] == "failed"
     assert store.get_invoice(seeded[0].id).status is Status.PENDING
 
 
@@ -171,7 +171,9 @@ def test_pdf_of_a_document(config, store, seeded):
     assert base64.b64decode(out["data_base64"]) == sample_pdf()
     assert out["name"] == "Made Up Cloud Inv. 82737.pdf"
     assert api.pdf("sample")["name"].endswith("(made up).pdf")
-    assert api.pdf("doc-999")["error"]["code"] == "not_found"
+    assert api.pdf("doc-999-1")["error"]["code"] == "not_found"
+    assert api.pdf(f"doc-{seeded[0].id}-999")["error"]["code"] == "not_found"
+    assert api.pdf("doc-12")["error"]["code"] == "not_found"
     assert api.pdf("doc-x")["error"]["code"] == "not_found"
     assert api.pdf("../x")["error"]["code"] == "invalid_input"
 
@@ -188,21 +190,21 @@ def test_pdf_outside_the_sandbox_is_refused(config, store, tmp_path):
         d = api.invoice(i.id)["invoice"]["documents"][0]["doc_id"]
         for call in (api.pdf, api.open_external):
             out = call(d)
-            assert out["error"]["code"] == "not_found" and "outside" in out["error"]["message"]
+            assert out["error"]["code"] == "refused" and "outside" in out["error"]["message"]
 
 
 def test_missing_locked_and_empty_files_are_sentences(config, store, seeded, monkeypatch):
     api = make(config, store)
     doc = api.invoice(seeded[0].id)["invoice"]["documents"][0]["doc_id"]
-    real = Path.read_bytes
+    real = Path.open
 
-    def locked(self):
+    def locked(self, *a, **k):
         raise PermissionError("locked")
 
-    monkeypatch.setattr(Path, "read_bytes", locked)
+    monkeypatch.setattr(Path, "open", locked)
     out = api.pdf(doc)
     assert out["error"]["code"] == "unreadable" and "locked" in out["error"]["message"]
-    monkeypatch.setattr(Path, "read_bytes", real)
+    monkeypatch.setattr(Path, "open", real)
 
     _pdf(config, "1391/Made Up Cloud Inv. 82737.pdf", b"")
     out = api.pdf(doc)
@@ -301,3 +303,120 @@ def test_every_result_is_json_safe(config, store, seeded):
     for out in (api.invoices(), api.invoice(seeded[1].id), api.update_notes(seeded[1].id, "n"),
                 api.pdf(doc), api.app_info(), api.invoice(0)):
         json.dumps(out)
+
+
+# ---------- review fixes: file safety, threads, catch-all ----------
+
+def _doc_of(api, inv):
+    return api.invoice(inv.id)["invoice"]["documents"][0]["doc_id"]
+
+
+def _with_doc(store, path):
+    return store.add_invoice(NewInvoice(documents=(DocumentFields(path=path),)), by="Pat Example")
+
+
+def test_only_pdf_files_open(config, store):
+    for name in ("run.bat", "tool.exe", "x.lnk", "a.pdf:x", "noext"):
+        _pdf(config, f"1391/{name.replace(':', '_')}")
+    opened: list[str] = []
+    api = make(config, store, startfile=opened.append)
+    for name in ("run.bat", "tool.exe", "x.lnk", "a.pdf:x", "noext"):
+        inv = _with_doc(store, f"1391/{name}")
+        d = _doc_of(api, inv)
+        for call in (api.pdf, api.open_external):
+            out = call(d)
+            assert out["error"]["code"] == "refused", name
+    assert opened == []
+
+
+def test_a_pdf_name_with_other_content_is_refused(config, store):
+    _pdf(config, "1391/fake.pdf", b"MZ not a pdf")
+    api = make(config, store)
+    out = api.pdf(_doc_of(api, _with_doc(store, "1391/fake.pdf")))
+    assert out["error"]["code"] == "refused" and "PDF" in out["error"]["message"]
+
+
+def test_a_huge_pdf_is_refused(config, store, monkeypatch):
+    _pdf(config, "1391/big.pdf")
+    monkeypatch.setattr(services, "PDF_MAX_BYTES", 10)
+    api = make(config, store)
+    out = api.pdf(_doc_of(api, _with_doc(store, "1391/big.pdf")))
+    assert out["error"]["code"] == "refused" and "50 MB" in out["error"]["message"]
+
+
+def test_a_pdf_name_that_is_a_folder_is_refused(config, store):
+    (config.sandbox_root / "1391" / "dir.pdf").mkdir(parents=True)
+    api = make(config, store)
+    out = api.pdf(_doc_of(api, _with_doc(store, "1391/dir.pdf")))
+    assert out["error"]["code"] == "refused"
+
+
+def test_a_link_leading_out_of_the_sandbox_is_refused(config, store, tmp_path):
+    target = tmp_path / "secret.pdf"
+    target.write_bytes(sample_pdf())
+    link = config.sandbox_root / "1391" / "link.pdf"
+    link.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        link.symlink_to(target)
+    except (OSError, NotImplementedError):
+        pytest.skip("this system cannot make symlinks")
+    opened: list[str] = []
+    api = make(config, store, startfile=opened.append)
+    d = _doc_of(api, _with_doc(store, "1391/link.pdf"))
+    assert api.pdf(d)["error"]["code"] == "refused"
+    assert api.open_external(d)["error"]["code"] == "refused"
+    assert opened == []
+
+
+def test_startfile_gets_the_resolved_path(config, store, seeded):
+    opened: list[str] = []
+    api = make(config, store, startfile=opened.append)
+    api.open_external(_doc_of(api, seeded[0]))
+    want = config.sandbox_root / "1391" / "Made Up Cloud Inv. 82737.pdf"
+    assert Path(opened[0]) == want.resolve()
+
+
+def test_concurrent_note_edits_keep_one_history_entry_each(config, store, seeded):
+    import threading
+
+    api = make(config, store)
+    errors: list[object] = []
+    ids = [seeded[0].id, seeded[1].id]
+
+    def work(n):
+        for i in range(50):
+            out = api.update_notes(ids[(n + i) % 2], f"note {n}-{i}")
+            if "error" in out:
+                errors.append(out)
+
+    threads = [threading.Thread(target=work, args=(n,)) for n in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert errors == []
+    for inv_id in ids:
+        history = [h for h in store.history(inv_id) if h.field == "notes"]
+        current = store.get_invoice(inv_id).notes
+        assert history and history[-1].new == current
+        assert [h.old for h in history[1:]] == [h.new for h in history[:-1]]  # an unbroken chain
+    assert sum(len([h for h in store.history(i) if h.field == "notes"]) for i in ids) == 200
+
+
+class _LockedStore:
+    def __getattr__(self, name):
+        def boom(*a, **k):
+            import sqlite3
+
+            raise sqlite3.OperationalError("database is locked")
+
+        return boom
+
+
+def test_an_unexpected_failure_is_a_sentence_not_a_crash(config):
+    api = Api(config=config, store=_LockedStore(), today=lambda: TODAY)
+    for out in (api.invoices(), api.invoice(1), api.update_notes(1, "x"), api.pdf("doc-1-1"),
+                api.open_external("doc-1-1"), api.app_info()):
+        json.dumps(out)
+        assert out["error"]["code"] == "failed"
+        assert "tell Arko" in out["error"]["message"]

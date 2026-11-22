@@ -51,7 +51,7 @@
     },
     pdf: function (id) {
       if (!validId(id)) return err('invalid_input', 'That doc_id is not valid.');
-      var isDoc = /^doc-\d+$/.test(id);
+      var isDoc = /^doc-\d+-\d+$/.test(id);
       if ((id !== 'sample' && !isDoc) || !(AP.mockData && AP.mockData.samplePdf)) return err('not_found', 'There is no document with that id.');
       return { name: 'Sample Vendor Ltd. INV-0001 (made up).pdf', data_base64: AP.mockData.samplePdf };
     },

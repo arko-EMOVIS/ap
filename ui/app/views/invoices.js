@@ -9,23 +9,30 @@
   var BANDS = ['0–9', '10–19', '20–29', '30+'];
   /* status is a word first; the tone only helps scanning (quiet for usual states, warm only for what needs action) */
   var TONE = { 'Ready to Record': 'success', 'Recorded': 'info' };
-  var nf = {};
 
   var state = { rows: [], byId: {}, current: null, table: null, filter: null, today: null };
 
-  function money(r) {
-    var f = nf[r.currency] || (nf[r.currency] = (function () {
-      try { return new Intl.NumberFormat('en-US', { style: 'currency', currency: r.currency || 'USD', currencyDisplay: 'code' }); }
-      catch (e) { return new Intl.NumberFormat('en-US', { minimumFractionDigits: 2 }); }
-    })());
-    var text = r.amount_text; if (text == null || text === '') return '';
-    var s; try { s = f.format(text); } catch (e) { s = f.format(Number(text)); }
-    return s.replace(/^([A-Z]{3})\s/, '$1 ').replace(/^-([A-Z]{3})\s/, '−$1 ').replace('-', '−');
-  }
+  /* Money as the tracker shows it (AP_Design §2.3): $6,112.40, CAD$3,947.29, €5,840.00, £1,200.00; a credit in brackets,
+     ($412.50), in the error tone. Python sends the exact string; it is only cut into digits here, never a float. */
+  var PREFIX = { USD: '$', CAD: 'CAD$', EUR: '€', GBP: '£' };
+  AP.money = function (amount, currency) {
+    var m = /^(-?)(\d+)(?:\.(\d+))?$/.exec(String(amount == null ? '' : amount).trim());
+    if (!m) return { text: '', credit: false };
+    var frac = ((m[3] || '') + '00').slice(0, 2), whole = m[2].replace(/^0+(?=\d)/, '').replace(/\B(?=(\d{3})+$)/g, ',');
+    var prefix = !currency ? '$' : (PREFIX[currency] != null ? PREFIX[currency] : currency + ' ');
+    var credit = m[1] === '-' && /[1-9]/.test(m[2] + frac);
+    var body = prefix + whole + '.' + frac;
+    return { text: credit ? '(' + body + ')' : body, credit: credit };
+  };
+  AP.moneyHtml = function (amount, currency) {
+    var r = AP.money(amount, currency);
+    return r.text ? '<span class="s4-num ap-money' + (r.credit ? ' ap-credit' : '') + '">' + esc(r.text) + '</span>' : '';
+  };
+  function money(r) { return AP.moneyHtml(r.amount_text, r.currency); }
+  /* dates as the tracker shows them, MM/DD/YYYY, cut from the ISO text (no time zones involved) */
   function dateText(iso) {
-    if (!iso) return '';
-    var d = new Date(iso + 'T00:00:00Z'); if (isNaN(d)) return iso;
-    return d.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' });
+    var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || '');
+    return m ? m[2] + '/' + m[3] + '/' + m[1] : (iso || '');
   }
   function band(age) { return age < 10 ? BANDS[0] : age < 20 ? BANDS[1] : age < 30 ? BANDS[2] : BANDS[3]; }
 
@@ -107,7 +114,7 @@
       '<p class="ap-inspector-name"><b>' + esc(label(r)) + '</b></p>' +
       '<details class="s4-inspector-group" open><summary>Summary</summary><div class="s4-inspector-fields">' +
         row('Status', AP.invoices.statusPill(r.status)) + row('Vendor', esc(r.vendor_name)) + row('Company', esc(r.company_label)) +
-        row('Amount', '<span class="s4-num">' + esc(money(r)) + '</span>') + row('PO / PR', esc(r.pr_po)) + row('Requestor', esc(r.requestor)) +
+        row('Amount', money(r)) + row('PO / PR', esc(r.pr_po)) + row('Requestor', esc(r.requestor)) +
         row('Invoice Date', esc(dateText(r.invoice_date))) + row('Received', esc(dateText(r.date_received)) + (r.age != null ? ' · ' + r.age + ' Days' : '')) +
         row('SAP Doc #', esc(r.sap_doc)) +
       '</div></details>' +
@@ -206,14 +213,15 @@
       cell: {
         invoice_number: function (v, r) {
           return '<button type="button" class="s4-table-link s4-num" data-page-open="invoice" data-page-id="' + r.id + '" data-page-title="' + esc(label(r)) + '">' + esc(v || 'No Number') + '</button>' +
-            (r.has_pdf ? '' : '<span class="ap-nopdf">No PDF</span>');
+            '';
         },
         vendor_name: function (v) { return esc(v || ''); },
         invoice_date: cellDate, date_recorded: cellDate, payment_date: cellDate,
-        date_received: function (v, r) { return esc(dateText(v)) + (r.age != null ? '<span class="ap-age">' + r.age + ' d</span>' : ''); },
-        amount: function (v, r) { return '<span class="s4-num">' + esc(money(r)) + '</span>'; },
+        company_label: function (v, r) { return '<span title="' + esc(v || '') + '">' + esc(r.company || v || '') + '</span>'; },
+        date_received: function (v, r) { return esc(dateText(v)) + (r.age != null ? '<span class="ap-age">' + r.age + ' days</span>' : ''); },
+        amount: function (v, r) { return money(r); },
         status: function (v, r) {
-          return AP.invoices.statusPill(v) + (r.flags.length ? '<span class="ap-flags">' + esc(r.flag_all) + '</span>' : '');
+          return AP.invoices.statusPill(v) + (r.flags.length ? '<span class="ap-flags" title="' + esc(r.flag_all) + '">' + esc(r.flag_all) + '</span>' : '');
         }
       },
       detail: null
@@ -318,7 +326,7 @@
 
     /* first widths for the columns whose cells are wider than their numbers; a width the person set is kept */
     var saved = (cols.saved && cols.saved.widths) || {};
-    { var DEFAULTS = { amount: 168, date_received: 176, invoice_date: 136, company_label: 168, status: 232, pr_po: 176, vendor_name: 232, requestor: 160, sap_doc: 136 };
+    { var DEFAULTS = { invoice_number: 100, vendor_name: 150, company_label: 76, invoice_date: 112, date_received: 112, amount: 150, pr_po: 128, status: 176, requestor: 120, sap_doc: 100 };
       Object.keys(DEFAULTS).forEach(function (f) { if (!saved[f]) cols.width(f, DEFAULTS[f]); }); }
     AP.invoices.reload = load;
     AP.invoices.columns = cols;

@@ -33,13 +33,12 @@
   }
 
   function details(inv) {
-    var money = AP.invoices.money({ amount_text: inv.amount, currency: inv.currency });
     var age = inv.age_days != null && AP.invoices.OPEN.indexOf(inv.status) >= 0 ? ' · ' + inv.age_days + ' Days' : '';
     var lines = inv.lines.length ? '<section class="ap-lines" aria-label="PO Lines"><h3 class="s4-title-small">PO Lines</h3><ul class="s4-list" data-density="compact">' +
       inv.lines.map(function (l) {
         return '<li><div class="s4-list-item"><span class="s4-list-content"><span class="s4-list-headline s4-num">' + esc(l.po || l.pr || 'No PO') + '</span>' +
           '<span class="s4-list-supporting">' + esc([l.requestor, l.note].filter(Boolean).join(' · ')) + '</span></span>' +
-          '<span class="s4-list-trailing"><span class="s4-list-amount s4-num">' + esc(l.amount ? AP.invoices.money({ amount_text: l.amount, currency: inv.currency }) : 'Not Split') + '</span></span></div></li>';
+          '<span class="s4-list-trailing"><span class="s4-list-amount s4-num">' + (l.amount ? AP.moneyHtml(l.amount, inv.currency) : 'Not Split') + '</span></span></div></li>';
       }).join('') + '</ul></section>' : '';
     var flags = inv.flags.length
       ? '<ul class="ap-flag-list">' + inv.flags.map(function (f) { return '<li><b>' + esc(f.label) + '</b>' + (f.note ? '<span>' + esc(f.note) + '</span>' : '') + '</li>'; }).join('') + '</ul>'
@@ -48,7 +47,7 @@
       dl([H('Status', AP.invoices.statusPill(inv.status), true), H('Flags', flags || 'None', true),
         R('Vendor', inv.vendor_name, true), R('Vendor ID', inv.vendor_id), R('Company', inv.company_label, true), R('Invoice No.', inv.invoice_number, true),
         R('Invoice Date', AP.invoices.dateText(inv.invoice_date), true), R('Received', AP.invoices.dateText(inv.date_received) + age, true),
-        H('Amount', '<span class="s4-num">' + esc(money) + '</span>', true), R('Tax', inv.tax), R('GST', inv.gst), R('QST', inv.qst),
+        H('Amount', AP.moneyHtml(inv.amount, inv.currency), true), H('Tax', AP.moneyHtml(inv.tax, inv.currency)), H('GST', AP.moneyHtml(inv.gst, inv.currency)), H('QST', AP.moneyHtml(inv.qst, inv.currency)),
         R('Description', inv.description), R('Requestor', inv.requestor), R('PO / PR', inv.pr_po, true), R('GR', inv.gr), R('GR Variance', inv.gr_variance)]) +
       lines +
       '<h3 class="s4-title-small ap-dl-head">Coding</h3>' +

@@ -8,9 +8,11 @@ never a traceback. Attributes whose names start with ``_`` are not exposed to th
 from __future__ import annotations
 
 import base64
+import functools
 import logging
 import platform
 import sys
+import threading
 from collections.abc import Callable
 from datetime import date
 from importlib import metadata
@@ -55,6 +57,31 @@ def _invalid(exc: ValidationError) -> dict[str, Any]:
     return error("invalid_input", f"That {where} is not valid.")
 
 
+FAILED = "AP could not do that. Try again; if it keeps happening, tell Arko."
+
+
+def _api(*, locked: bool = True):
+    """A public bridge method: serialised on the Api's lock (pywebview calls from many threads
+    and the store shares one connection) and never raises; anything unexpected is logged and
+    becomes a plain sentence. The specific errors a method returns come first."""
+
+    def wrap(fn):
+        @functools.wraps(fn)
+        def call(self, *args, **kwargs):
+            try:
+                if locked:
+                    with self._lock:
+                        return fn(self, *args, **kwargs)
+                return fn(self, *args, **kwargs)
+            except Exception:
+                log.exception("bridge call %s failed", fn.__name__)
+                return error("failed", FAILED)
+
+        return call
+
+    return wrap
+
+
 def _vendor_version(name: str) -> str:
     from ap.app.window import ui_root
 
@@ -91,6 +118,7 @@ class Api:
         self._today = today
         self._startfile = startfile
         self._notice = notice
+        self._lock = threading.RLock()  # one store connection, many pywebview threads
         self._window: Any = None
         self._maximized = False
 
@@ -102,6 +130,7 @@ class Api:
         self._maximized = on
 
     # -- the page's calls ------------------------------------------------------------------
+    @_api()
     def app_info(self) -> dict[str, Any]:
         """Name, versions and how the window is drawn (frameless or Windows' title bar)."""
         return {
@@ -117,6 +146,7 @@ class Api:
             "database": services.database_state(self._store, self._notice),
         }
 
+    @_api()
     def window_action(self, action: Any = None) -> dict[str, Any]:
         """Minimize, maximize, restore, toggle (maximize or restore) or close the window."""
         try:
@@ -147,6 +177,7 @@ class Api:
             return error("window_failed", "The window could not do that.")
         return {"ok": True, "action": act, "maximized": self._maximized}
 
+    @_api()
     def invoices(self) -> dict[str, Any]:
         """Every invoice as a register row, with the count per status (§5.3)."""
         try:
@@ -154,6 +185,7 @@ class Api:
         except StoreError as exc:
             return error("store_failed", str(exc))
 
+    @_api()
     def invoice(self, invoice_id: Any = None) -> dict[str, Any]:
         """One invoice in full, with its history (oldest first)."""
         try:
@@ -169,6 +201,7 @@ class Api:
         except StoreError as exc:
             return error("store_failed", str(exc))
 
+    @_api()
     def update_notes(self, invoice_id: Any = None, notes: Any = None) -> dict[str, Any]:
         """Change an invoice's Notes: the one field a person edits in P2. Written to the history."""
         try:
@@ -189,19 +222,22 @@ class Api:
             return error("store_failed", str(exc))
 
     def _document(self, doc_id: str):
-        """(path, None) for a ``doc-<id>``, or (None, error)."""
-        number = services.parse_doc_id(doc_id)
-        if number is None:
+        """(path, None) for a ``doc-<invoice>-<document>``, or (None, error). Holds the lock
+        for the store lookup only; the file is read outside it."""
+        ids = services.parse_doc_id(doc_id)
+        if ids is None:
             return None, error("not_found", "There is no document with that id.")
         if self._store is None or self._config is None:
             return None, error("no_database", "There is no database yet.")
         try:
-            return services.document_path(self._config, self._store, number), None
+            with self._lock:
+                return services.document_path(self._config, self._store, *ids), None
         except services.DocumentProblem as exc:
-            return None, error("not_found", str(exc))
+            return None, error(exc.code, str(exc))
 
+    @_api(locked=False)
     def pdf(self, doc_id: Any = None) -> dict[str, Any]:
-        """A document's PDF as base64: the made-up ``sample``, or ``doc-<id>`` read-only."""
+        """A PDF as base64: the made-up ``sample`` or ``doc-<invoice>-<id>`` (read-only)."""
         try:
             data = _DocIn(doc_id=doc_id)
         except ValidationError as exc:
@@ -213,7 +249,7 @@ class Api:
             try:
                 raw = services.read_pdf(path)
             except services.DocumentProblem as exc:
-                return error("unreadable", str(exc))
+                return error(exc.code, str(exc))
             return {"name": path.name, "data_base64": base64.b64encode(raw).decode("ascii")}
         from ap.app.sample import INVOICE_NO, VENDOR, sample_pdf
 
@@ -222,6 +258,7 @@ class Api:
             "data_base64": base64.b64encode(sample_pdf()).decode("ascii"),
         }
 
+    @_api(locked=False)
     def open_external(self, doc_id: Any = None) -> dict[str, Any]:
         """Open a document in Windows' default PDF app (read-only)."""
         try:
@@ -238,5 +275,5 @@ class Api:
         try:
             services.open_in_default_app(path, self._startfile)
         except services.DocumentProblem as exc:
-            return error("not_available", str(exc))
+            return error(exc.code, str(exc))
         return {"ok": True, "name": path.name}
