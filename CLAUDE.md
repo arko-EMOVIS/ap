@@ -258,5 +258,7 @@ Learned the hard way; they save a failed command each.
   tool and run the file. Long heredocs break in Git Bash.
 - Edit files with the Edit tool, not `sed`: Windows paths and `$` in
   amounts get mangled.
-- There is no CI on GitHub. "Tests pass" means run locally on the branch
-  head, and again on `main` after the merge.
+- "Tests pass" means run locally on the branch head, and again on `main`
+  after the merge. Since P1, GitHub Actions also runs ruff and pytest on
+  Windows in the *Windows installer* workflow (every PR and push to `main`),
+  then builds the installer (`packaging/`) as the run's artifact.
