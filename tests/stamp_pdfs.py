@@ -40,7 +40,9 @@ def black_pdf() -> bytes:
     p = d.new_page(width=612, height=792)
     pix = pymupdf.Pixmap(pymupdf.csGRAY, pymupdf.IRect(0, 0, 100, 100), False)
     pix.set_rect(pix.irect, (0,))
-    p.insert_image(p.rect, pixmap=pix)
+    # Stretched over the whole page: with its proportions kept, the square image would
+    # leave white bands at the top and bottom, and the top band is a clear place.
+    p.insert_image(p.rect, pixmap=pix, keep_proportion=False)
     return d.tobytes()
 
 
