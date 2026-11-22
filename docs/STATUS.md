@@ -55,12 +55,85 @@ in `DATA_PROFILE.md`.
   5. selecting text in the sample PDF; Ctrl+= / Ctrl+− zoom;
   6. any white flash on start in dark mode.
 
-  **Next:** P1 feedback from Arko (fix what he finds), then P2: the
-  database, the tracker import and the Invoices screen, in its own
-  session. Known for P2: `ap.config.REPO_ROOT` and `ap.rules.RULES_DIR`
-  assume the repo layout; the installed app has no `rules/` yet, so the
-  bundle must carry `rules/` and find it through `sys._MEIPASS`, as
-  `ui_root()` does for `ui/`.
+  **Next:** P1 feedback from Arko (fix what he finds). P2 was built
+  meanwhile (below).
+
+- **P2 built (November 22, PRs 69 to 72), on made-up data only.** The
+  cloud container has no sandbox; the run on the real Beta tracker is
+  Arko's (below). Not done until the counts are equal on his laptop.
+  - PR 69, **the store:**
+    - `ap.record` holds the shared models (invoice, lines, flags,
+      documents, history, imports; Status Pending, Ready to Record,
+      Recorded, Paid, Void);
+    - `ap.io.store` is the interface; `ap.io.store_sqlite` the SQLite
+      store;
+    - money is stored as exact text, dates as ISO dates;
+    - one history entry per changed field, in the same transaction;
+    - triggers refuse every DELETE and any change to the history;
+    - numbered migrations, with a backup before migrating a database
+      that holds data;
+    - daily backup `AP Backup YYYY-MM-DD.sqlite`, checked, renamed into
+      place, never overwritten;
+    - the database is `%LOCALAPPDATA%\AP\AP.sqlite` (refused inside
+      OneDrive, SharePoint, the sandbox or the profile outside
+      AppData\Local); backups go to `Automation\AP App\Backups`;
+    - `ap db status`, `ap db backup`.
+    - Independent review: 3 must-fix problems (a failed save looking
+      saved, a half-written backup counting as today's, nested changes),
+      fixed; second pass clean.
+  - PR 70, **Make AP Spreadsheet** (`ap make-spreadsheet`): a new dated
+    workbook in `Automation\AP App\Checkpoints`, in the tracker's
+    layout:
+    - `APInvoices`, A to AK, dropdown lists, formats;
+    - the Status and File Name formulas;
+    - Age and Aging Range as Claude's reading (Decisions 41);
+    - checked in LibreOffice, not yet in Excel.
+  - PR 71, **the tracker import** (`ap import-tracker`): read-only, one
+    invoice per row.
+    - Status comes from the tracker, checked against its own formula.
+    - PDFs are linked by File Name.
+    - Whatever cannot be read is flagged, never guessed.
+    - A round-trip test (made-up tracker → import → spreadsheet) gives
+      back every input column.
+    - Independent review: 4 must-fix problems (one PDF on two invoices,
+      MISSING INFORMATION matched as a file, Excel dates in ID cells,
+      unknown columns dropped), fixed; second pass clean.
+  - PR 72, **the Invoices screen and the invoice page** (see its entry).
+
+  **Arko runs on his laptop** (PowerShell in the repo, after `git pull`
+  and `.venv\Scripts\python -m pip install -e ".[dev]"`):
+  1. `.venv\Scripts\python -m ap import-tracker` (a trial run, writes
+     nothing). It reads the Beta copy named in `config\local.toml`
+     and the PDFs in the sandbox folders and prints the report.
+  2. If the report lists no unknown columns:
+     `.venv\Scripts\python -m ap import-tracker --write`. It fills
+     `%LOCALAPPDATA%\AP\AP.sqlite` in one step, then prints COUNTS EQUAL
+     or COUNTS DIFFER.
+  3. `.venv\Scripts\python -m ap db backup`, then
+     `.venv\Scripts\python -m ap make-spreadsheet`. Open the new
+     workbook in `Automation\AP App\Checkpoints` in Excel.
+  4. `.venv\Scripts\python -m ap app`: the Invoices screen shows the
+     1,643 invoices; open a few, check the PDF and the History tab.
+
+  **What "counts equal" means:**
+  - **Rows:** 1,643 rows read and 1,643 invoices added (nothing
+    skipped).
+  - **Statuses:** the database's counts equal the tracker's own Status
+    column: Paid 1,470, Pending 105, Recorded 38, Ready to Record 30
+    (the tracker's "Ready"), Void 0.
+  - **PDFs:** about 1,534 linked. The sandbox copy has 1,576 files and
+    109 rows had no file when it was made (DATA_PROFILE), so roughly
+    109 *PDF Not Found* flags are expected. *Several PDFs Match* and
+    *Could Not Read* should be few; each is a row to look at.
+  - **The exported spreadsheet:** matches the Beta copy column by column
+    (by header, same values in A to AG for every row). IDs typed as
+    numbers come back as the same digits stored as text; compare what
+    the cells show.
+  - **Formulas:** Status and File Name show the same as the tracker's
+    once Excel calculates. Age and Aging Range are to be compared and
+    corrected (Decisions 41).
+  If anything differs, the report names the rows; send Claude the
+  printed report, never the files.
 - **The engine (AP Agent phase, M1 to M6, November 13 to 17):** built,
   reviewed and on `main` (PRs 1 to 60). It covers:
   - SAP export loaders, PR/PO reading, GR calculation (M2);
@@ -1591,6 +1664,41 @@ Answers from Arko to questions raised during the build, with the date.
         (P3, rules in `rules/` as data, the engine's old names kept as
         recognised aliases). The live folders are renamed only at go-live
         (P10), with Arko's OK, by a checked rename that cannot overwrite.
+
+41. (Nov 22, 2026) **P2: Claude's readings, not confirmed.**
+    - **Status:**
+      - In the record, the tracker's Status is kept as it is (Ready →
+        Ready to Record, N/A → Void, Review → Pending with *Not
+        Reviewed*). It is checked against the tracker's own formula; a
+        difference is flagged, never changed.
+      - P4 recomputes status from the SAP exports.
+    - **Lines:** one per PO or PR in the PR/PO cell, carrying the row's
+      requestor, GL and cost center. A single line gets the invoice
+      amount; several lines are left unsplit until a person splits
+      them.
+    - **PDFs:**
+      - A PDF claimed by two rows, or two PDFs for one row, is linked to
+        none and flagged.
+      - A locked or zero-byte PDF is linked and flagged.
+    - **Unread cells:** a cell AP cannot read (including an invoice
+      number Excel turned into a date) is kept as typed and flagged.
+    - **Unknown columns:** the import refuses a tracker that has columns
+      it does not know, rather than drop them.
+    - **Age and Aging Range** in *Make AP Spreadsheet*: their real
+      formulas are not documented. Written as days since Date Received,
+      banded 0-9 / 10-19 / 20-29 / 30+; one constant each in
+      `src/ap/ap_spreadsheet.py`, to be matched to the tracker's.
+    - **Void in the spreadsheet:** a Void invoice is written as it is;
+      the command lists any whose Paid By is not N/A (the tracker's
+      formula shows N/A only from Paid By).
+    - **Editing in P2:** only Notes, on the invoice page (with history
+      and Undo). Every other field is edited from P3/P4, with intake's
+      checks.
+    - **Database:** in `%LOCALAPPDATA%\AP` (AP's own app folder, like
+      the page's settings since P1): outside the data folders, so hard
+      rule 1 holds. The backups and checkpoints go inside the sandbox.
+    - The window opens an existing database and makes the daily backup;
+      it never creates a database (the import does).
 
 ## Open questions for Arko
 
