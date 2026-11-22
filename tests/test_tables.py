@@ -6,9 +6,9 @@ from pathlib import Path
 import pytest
 from openpyxl import Workbook
 
-from apagent.io import tables
-from apagent.io.files import FileBusyError
-from apagent.io.tables import TableError, read_table
+from ap.io import tables
+from ap.io.files import FileBusyError
+from ap.io.tables import TableError, read_table
 
 
 def make(path: Path, rows, sheet="SAPUI5 Export", extra_sheet=None) -> Path:

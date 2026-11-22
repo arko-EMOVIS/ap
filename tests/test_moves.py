@@ -15,12 +15,12 @@ from pathlib import Path
 
 import pytest
 
-from apagent.cli_moves import execute, read_stamps
-from apagent.filing import ExistingFile, list_existing
-from apagent.io.files import LocalFileStore
-from apagent.io.tracker import TrackerRow
-from apagent.ledger import Ledger
-from apagent.moves import (
+from ap.cli_moves import execute, read_stamps
+from ap.filing import ExistingFile, list_existing
+from ap.io.files import LocalFileStore
+from ap.io.tracker import TrackerRow
+from ap.ledger import Ledger
+from ap.moves import (
     Move,
     batch_action_id,
     batch_file_name,
@@ -35,11 +35,11 @@ from apagent.moves import (
     with_signatures,
     write_batches,
 )
-from apagent.moves_rules import load_moves_rules
-from apagent.naming import safe_name
-from apagent.rules import load_companies, load_naming
-from apagent.stamp import StampInfo
-from apagent.vendor_folders import FolderDirectory, FolderMatch
+from ap.moves_rules import load_moves_rules
+from ap.naming import safe_name
+from ap.rules import load_companies, load_naming
+from ap.stamp import StampInfo
+from ap.vendor_folders import FolderDirectory, FolderMatch
 
 COMPANIES = load_companies()
 NAMING = load_naming()
@@ -532,7 +532,7 @@ def a_plan(codes=("1391",)):
     moves = []
     for code in codes:
         moves += moves_for_names(AWKWARD[:2], code)
-    from apagent.moves import MovePlan
+    from ap.moves import MovePlan
 
     return MovePlan(moves=tuple(moves), items=())
 
@@ -561,7 +561,7 @@ def test_write_batches_trial_writes_nothing(tmp_path):
 
 
 def test_write_batches_no_moves_no_file(tmp_path):
-    from apagent.moves import MovePlan
+    from ap.moves import MovePlan
 
     ap = make_ap(tmp_path)
     report = write_batches(
@@ -1042,7 +1042,7 @@ def test_a_signature_is_in_the_batch_text_and_empty_when_unknown():
 
 
 def test_with_signatures_fills_only_what_can_be_seen():
-    from apagent.moves import MovePlan
+    from ap.moves import MovePlan
 
     a, b = moves_for_names(AWKWARD[:2])
     plan = MovePlan(moves=(a, b), items=())
@@ -1282,7 +1282,7 @@ def test_a_batch_file_older_than_the_limit_refuses(tmp_path):
     scene.bat.unlink()
     log = scene.run(old_bat)
     assert "refused, nothing moved" in log and "too old" in log
-    assert "apagent moves --write" in log
+    assert "ap moves --write" in log
     assert scene.src.exists() and not scene.dst.exists()
 
 

@@ -10,10 +10,10 @@ from pathlib import Path
 import openpyxl
 import pytest
 
-from apagent.io import tracker as tracker_mod
-from apagent.io.files import FileBusyError
-from apagent.io.tracker import TrackerError, read_tracker
-from apagent.rules import load_companies
+from ap.io import tracker as tracker_mod
+from ap.io.files import FileBusyError
+from ap.io.tracker import TrackerError, read_tracker
+from ap.rules import load_companies
 
 COMPANIES = load_companies()
 

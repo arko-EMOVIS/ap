@@ -1,6 +1,6 @@
 """The run report is pure text built from what each step found."""
 
-from apagent.report import StepOutcome, build_report
+from ap.report import StepOutcome, build_report
 
 
 def build(steps, write=True, outcome="finished"):

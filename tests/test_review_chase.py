@@ -7,11 +7,11 @@ from decimal import Decimal as D
 
 import openpyxl
 
-from apagent.io.review_book import render
-from apagent.remind_rules import load_remind
-from apagent.review_run import assemble
-from apagent.review_sheet import new_key
-from apagent.rules import load_matching
+from ap.io.review_book import render
+from ap.remind_rules import load_remind
+from ap.review_run import assemble
+from ap.review_sheet import new_key
+from ap.rules import load_matching
 from review_fixtures import (
     COMPANIES,
     PO1,

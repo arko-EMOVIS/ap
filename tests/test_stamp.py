@@ -8,10 +8,10 @@ from datetime import date
 import pymupdf
 import pytest
 
-from apagent.filing import ExistingFile
-from apagent.io.tracker import TrackerRow
-from apagent.rules import load_companies, load_naming
-from apagent.stamp import (
+from ap.filing import ExistingFile
+from ap.io.tracker import TrackerRow
+from ap.rules import load_companies, load_naming
+from ap.stamp import (
     SeenFile,
     StampError,
     StampInfo,
@@ -23,7 +23,7 @@ from apagent.stamp import (
     verify_stamp,
     wanted_paths,
 )
-from apagent.stamp_rules import default_stamp_rules, load_stamp_rules
+from ap.stamp_rules import default_stamp_rules, load_stamp_rules
 from stamp_pdfs import (
     DOC,
     PAY,

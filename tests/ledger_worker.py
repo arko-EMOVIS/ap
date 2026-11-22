@@ -11,8 +11,8 @@ import os
 import sys
 from pathlib import Path
 
-from apagent.io.files import LocalFileStore
-from apagent.ledger import ABSENT, PRESENT, UNCLEAR, Ledger
+from ap.io.files import LocalFileStore
+from ap.ledger import ABSENT, PRESENT, UNCLEAR, Ledger
 
 
 def main() -> int:

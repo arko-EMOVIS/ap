@@ -2,7 +2,7 @@
 
 import pytest
 
-from apagent.invoice_number import compare, normalise
+from ap.invoice_number import compare, normalise
 
 
 @pytest.mark.parametrize(

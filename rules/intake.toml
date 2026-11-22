@@ -65,14 +65,14 @@ decimal = "."
 thousands = "."
 decimal = ","
 
-# What a triage question holds (apagent triage). The first page's text of
+# What a triage question holds (ap triage). The first page's text of
 # each PDF is cut after this many characters, and at most this many scanned
 # documents (first page without text) are attached for the answerer to look at.
 [triage]
 first_page_chars = 1500
 max_attached_pdfs = 6
 
-# What a read question holds (apagent read). The email's text is cut after
+# What a read question holds (ap read). The email's text is cut after
 # this many characters; at most this many earlier tracker rows of the vendor
 # found in the PDF are shown as examples of how the team words the vendor
 # name and the description; vendor names shorter than this are not looked

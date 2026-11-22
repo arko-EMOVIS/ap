@@ -8,9 +8,9 @@ from types import SimpleNamespace
 import openpyxl
 import pytest
 
-from apagent.answers import EmailType, TriageAnswer
-from apagent.rules import load_matching
-from apagent.score_run import (
+from ap.answers import EmailType, TriageAnswer
+from ap.rules import load_matching
+from ap.score_run import (
     ScoreFileExistsError,
     ScoreFolderMissingError,
     ScoreInputError,
@@ -19,8 +19,8 @@ from apagent.score_run import (
     new_row_outs,
     write_scorecard,
 )
-from apagent.scorecard import scorecard_book
-from apagent.triage import Carrier, TriageItem
+from ap.scorecard import scorecard_book
+from ap.triage import Carrier, TriageItem
 from review_fixtures import (
     COMPANIES,
     PO1,

@@ -5,12 +5,12 @@ from decimal import Decimal
 
 import pytest
 
-from apagent.filing import ExistingFile
-from apagent.io.tracker import TrackerRow
-from apagent.naming import safe_name
-from apagent.rules import load_companies, load_naming
-from apagent.sweep import sweep
-from apagent.sweep_rules import load_sweep_rules
+from ap.filing import ExistingFile
+from ap.io.tracker import TrackerRow
+from ap.naming import safe_name
+from ap.rules import load_companies, load_naming
+from ap.sweep import sweep
+from ap.sweep_rules import load_sweep_rules
 
 COMPANIES = load_companies()
 NAMING = load_naming()

@@ -7,9 +7,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from apagent.io import mail as mail_module
-from apagent.io.files import FileBusyError
-from apagent.io.mail import (
+from ap.io import mail as mail_module
+from ap.io.files import FileBusyError
+from ap.io.mail import (
     OLE_MARKER,
     UNOPENED_EMAIL,
     MailUnreadableError,

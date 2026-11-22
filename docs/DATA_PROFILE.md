@@ -168,7 +168,7 @@ Purchasing*. The column names the loader uses are in `rules/exports.toml`.
 Profiled read-only by a subagent. Eight files in `Automation\SAP Exports`,
 one sheet `Data` each: `<company> GL 11-14-2026.xlsx` and `Vendor Items`
 per company. The export loader picks files by words in the name and
-ignores them; `apagent match` is unchanged. No code reads them yet.
+ignores them; `ap match` is unchanged. No code reads them yet.
 
 - **Window:** the last 12 months only (posting dates 2025-11-14 to
   2026-11-13), not the whole ledger. Rows: GL 19,984 / 10,432 / 4,108 /
@@ -324,7 +324,7 @@ triage. Senders are given by domain only.
 - **Bodies:** plain text on 350 (one is empty). Median 1,800
   characters; 10 are over 20,000 (long reply threads, the new message
   on top).
-- **Attachments** (counted by `apagent collect`; the subagent's first
+- **Attachments** (counted by `ap collect`; the subagent's first
   count was higher and did not add up): 1,146 files and 13 attached
   emails. 740 files are inline signature images. Outlook's `hidden`
   flag tells them apart; size and content-id do not (42 logos are over

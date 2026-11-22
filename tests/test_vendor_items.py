@@ -6,8 +6,8 @@ from decimal import Decimal as D
 
 from openpyxl import Workbook
 
-from apagent.io.export_files import find_vendor_items_files, load_exports, load_vendor_items
-from apagent.rules import ExportRules, load_companies, load_export_rules
+from ap.io.export_files import find_vendor_items_files, load_exports, load_vendor_items
+from ap.rules import ExportRules, load_companies, load_export_rules
 
 RULES = load_export_rules()
 COMPANIES = load_companies()

@@ -1,4 +1,4 @@
-from apagent.vendor_folders import FolderDirectory, FolderMatch
+from ap.vendor_folders import FolderDirectory, FolderMatch
 
 
 def _m(**kw):

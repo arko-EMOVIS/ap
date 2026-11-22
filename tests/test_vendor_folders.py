@@ -5,11 +5,11 @@ from decimal import Decimal
 
 import pytest
 
-from apagent.filing import ExistingFile
-from apagent.io.files import LocalFileStore
-from apagent.io.tracker import TrackerRow
-from apagent.rules import load_companies, load_naming
-from apagent.vendor_folders import (
+from ap.filing import ExistingFile
+from ap.io.files import LocalFileStore
+from ap.io.tracker import TrackerRow
+from ap.rules import load_companies, load_naming
+from ap.vendor_folders import (
     APPROVALS_FILE,
     approve,
     build_directory,
@@ -34,7 +34,7 @@ def row(n, vendor, vid="100200", number="1", status="Paid", company="1391", **kw
 
 
 def pdf(rowobj, top, company="1391", ext=".pdf", folder="vendor_files", sub="2026/03 2026"):
-    from apagent.naming import safe_name
+    from ap.naming import safe_name
     name = safe_name(rowobj.file_name, NAMING) + ext
     base = f"{CO}/{COMPANIES.folders.ap}/{COMPANIES.folders.vendor_files}"
     return ExistingFile(company=company, folder=folder, name=name,
@@ -267,7 +267,7 @@ def test_approve_a_named_folder_for_a_tie_or_a_none(tmp_path):
 
 
 def test_resolve_folder_uses_the_disks_spelling():
-    from apagent.vendor_folders import resolve_folder
+    from ap.vendor_folders import resolve_folder
     assert resolve_folder("acme  tools", ("Acme Tools", "Other")) == "Acme Tools"
     assert resolve_folder("nope", ("Acme Tools",)) is None
     assert resolve_folder("ACME", ("ACME", "acme")) == "ACME"  # exact spelling wins
@@ -310,7 +310,7 @@ def test_nothing_but_the_one_jsonl_file_is_written(tmp_path):
     written = sorted(p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file())
     assert written == [APPROVALS_FILE]
     # the store cannot be used to write anything else
-    from apagent.io.files import NotALogError
+    from ap.io.files import NotALogError
     with pytest.raises(NotALogError):
         store.append_text("other.txt", "x")
 
@@ -346,13 +346,13 @@ def test_items_only_for_open_vendors_and_unsettled_matches():
         ("vendor_folder_confirm", "Widgets, Inc.", "folders"),
         ("vendor_folder_none", "Nobody", "folders"),
     ]
-    assert "Widgets LLC" in items[0].text and "apagent folders --approve 1391:1" in items[0].text
+    assert "Widgets LLC" in items[0].text and "ap folders --approve 1391:1" in items[0].text
 
 
 def test_approved_match_has_no_item():
     rows = [row(2, "Widgets, Inc.", vid="1", status="Review")]
     m = only(build(rows, folders=["Widgets LLC"]))
-    from apagent.vendor_folders import Approval
+    from ap.vendor_folders import Approval
     ap = Approval(company="1391", supplier_id="1", vendor_name=m.vendor_name,
                   folder="Widgets LLC", approved_on=TODAY)
     assert folder_items(build(rows, folders=["Widgets LLC"], approvals=[ap]), rows) == ()
@@ -386,7 +386,7 @@ def test_latest_approval_with_a_gone_folder_never_falls_back(tmp_path):
 
 
 def test_approvals_must_carry_the_same_supplier_id(tmp_path):
-    from apagent.vendor_folders import Approval
+    from ap.vendor_folders import Approval
     def ap(**kw):
         base = dict(company="1391", supplier_id="1", vendor_name="Widgets, Inc.",
                     folder="Widgets LLC", approved_on=TODAY)

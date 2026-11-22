@@ -5,15 +5,15 @@ from __future__ import annotations
 from datetime import date, datetime
 from decimal import Decimal as D
 
-from apagent.answers import Confidence
-from apagent.check import CheckedInvoice, Flag
-from apagent.exports import ExportSet, FileReport, PoLine
-from apagent.filing import Planned
-from apagent.io.tracker import TrackerRead, TrackerRow
-from apagent.review_rules import load_review
-from apagent.review_run import assemble
-from apagent.rules import load_companies, load_matching
-from apagent.triage import Carrier
+from ap.answers import Confidence
+from ap.check import CheckedInvoice, Flag
+from ap.exports import ExportSet, FileReport, PoLine
+from ap.filing import Planned
+from ap.io.tracker import TrackerRead, TrackerRow
+from ap.review_rules import load_review
+from ap.review_run import assemble
+from ap.rules import load_companies, load_matching
+from ap.triage import Carrier
 
 TODAY = date(2026, 11, 16)
 PO1, PO2 = "4500000001", "4500000002"

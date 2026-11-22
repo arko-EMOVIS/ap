@@ -7,12 +7,12 @@ from decimal import Decimal as D
 
 import pytest
 
-from apagent.aws_map import PoAmount, Split
-from apagent.exports import PrConversion
-from apagent.match_rules import MatchResult
-from apagent.review_items import ForYouItem
-from apagent.review_sheet import gr_cell
-from apagent.triage import Carrier
+from ap.aws_map import PoAmount, Split
+from ap.exports import PrConversion
+from ap.match_rules import MatchResult
+from ap.review_items import ForYouItem
+from ap.review_sheet import gr_cell
+from ap.triage import Carrier
 from review_fixtures import (
     BETA,
     PO1,

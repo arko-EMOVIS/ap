@@ -11,21 +11,21 @@ from pathlib import Path
 
 import pytest
 
-import apagent.io.stamp_files as sf
-import apagent.stamp as stamp_mod
-from apagent.filing import list_existing
-from apagent.io.files import FileBusyError, LocalFileStore, OutsideRootError
-from apagent.io.stamp_files import (
+import ap.io.stamp_files as sf
+import ap.stamp as stamp_mod
+from ap.filing import list_existing
+from ap.io.files import FileBusyError, LocalFileStore, OutsideRootError
+from ap.io.stamp_files import (
     ChangedError,
     DifferentDriveError,
     NotAPdfError,
     read_pdf_file,
     replace_pdf,
 )
-from apagent.io.tracker import TrackerRow
-from apagent.ledger import Ledger
-from apagent.rules import load_companies, load_naming
-from apagent.stamp import (
+from ap.io.tracker import TrackerRow
+from ap.ledger import Ledger
+from ap.rules import load_companies, load_naming
+from ap.stamp import (
     StampInfo,
     StampJob,
     StampPlan,
@@ -38,7 +38,7 @@ from apagent.stamp import (
     verify_stamp,
     wanted_paths,
 )
-from apagent.stamp_rules import default_stamp_rules
+from ap.stamp_rules import default_stamp_rules
 from stamp_pdfs import DOC, PAY, text_pdf
 
 R = default_stamp_rules()
@@ -531,7 +531,7 @@ def test_read_pdf_file_stays_inside_the_root(env: Env) -> None:
 def test_the_command_parses_and_prints_plain_words(env: Env) -> None:
     import argparse
 
-    from apagent.cli_stamp import add_parser, report_lines
+    from ap.cli_stamp import add_parser, report_lines
 
     parser = argparse.ArgumentParser()
     add_parser(parser.add_subparsers(dest="command"))

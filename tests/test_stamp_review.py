@@ -11,13 +11,13 @@ from pathlib import Path
 import pymupdf
 import pytest
 
-import apagent.stamp as stamp_mod
-from apagent.filing import ExistingFile, list_existing
-from apagent.io.files import LocalFileStore
-from apagent.io.tracker import TrackerRow
-from apagent.ledger import Ledger
-from apagent.rules import load_companies, load_naming
-from apagent.stamp import (
+import ap.stamp as stamp_mod
+from ap.filing import ExistingFile, list_existing
+from ap.io.files import LocalFileStore
+from ap.io.tracker import TrackerRow
+from ap.ledger import Ledger
+from ap.rules import load_companies, load_naming
+from ap.stamp import (
     StampError,
     StampInfo,
     apply_stamp,
@@ -31,7 +31,7 @@ from apagent.stamp import (
     verify_stamp,
     wanted_paths,
 )
-from apagent.stamp_rules import default_stamp_rules
+from ap.stamp_rules import default_stamp_rules
 from stamp_pdfs import (
     DOC,
     PAY,
@@ -365,7 +365,7 @@ def test_a_ledger_conflict_on_one_action_is_an_item_not_a_stop(env, monkeypatch)
     plan = make_plan(root, [row()])
 
     def conflict(self, *a, **k):
-        from apagent.ledger import LedgerConflictError
+        from ap.ledger import LedgerConflictError
 
         raise LedgerConflictError("same id, other action")
 
@@ -555,7 +555,7 @@ def test_a_stamped_file_changed_beyond_the_stamp_is_not_closed_as_superseded(
     d.saveIncr()
     d.close()
     changed = (root / PDF).read_bytes()
-    from apagent.stamp import SettledFile, StampPlan
+    from ap.stamp import SettledFile, StampPlan
 
     settled = (SettledFile(path=PDF, sap_doc=DOC),) if with_settled else ()
     report = run(root, agent, StampPlan(settled=settled, already=1 if with_settled else 0))
@@ -664,8 +664,8 @@ def test_a_scratch_folder_that_leads_outside_is_refused(tmp_path: Path) -> None:
     assert [i.kind for i in report.items] == ["stamp_blocked"]
     assert list(outside.iterdir()) == []  # nothing was written through the junction
     assert (root / PDF).read_bytes() == original
-    from apagent.io.files import OutsideRootError
-    from apagent.io.stamp_files import replace_pdf
+    from ap.io.files import OutsideRootError
+    from ap.io.stamp_files import replace_pdf
 
     with pytest.raises(OutsideRootError):
         replace_pdf(root, PDF, hashlib.sha256((root / PDF).read_bytes()).hexdigest(),

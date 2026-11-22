@@ -109,7 +109,7 @@ py -m venv .venv
 .venv\Scripts\python -m pip install -e ".[dev]"
 .venv\Scripts\python -m pytest -q
 .venv\Scripts\python -m ruff check .
-.venv\Scripts\python -m apagent --help
+.venv\Scripts\python -m ap --help
 ```
 
 Run `pytest` and `ruff` before every commit. There is no app yet (P1
@@ -119,30 +119,30 @@ works and is how the engine is tested by hand. It writes only with
 
 | Command | What it does |
 |---|---|
-| `apagent check` | Which sandbox folders are present |
-| `apagent match` | Open tracker rows against the SAP exports, compared with the team's GR column |
-| `apagent posted` | Tracker rows that SAP's Vendor Items export already shows as posted |
-| `apagent collect` | Reads the emails in `00 Inbox` |
-| `apagent checks` | Checks on what was read from each invoice |
-| `apagent file` | Names and files new PDFs into *Not Recorded In SAP* |
-| `apagent folders` | The vendor folder directory |
-| `apagent sweep` | PDF folders against status |
-| `apagent stamp` | The SAP stamp |
-| `apagent moves` | Move batch files |
-| `apagent review` | The *AP Review* workbook |
-| `apagent exceptions`, `run`, `score` | The agent's question files, whole runs and the backtest scorecard |
+| `ap check` | Which sandbox folders are present |
+| `ap match` | Open tracker rows against the SAP exports, compared with the team's GR column |
+| `ap posted` | Tracker rows that SAP's Vendor Items export already shows as posted |
+| `ap collect` | Reads the emails in `00 Inbox` |
+| `ap checks` | Checks on what was read from each invoice |
+| `ap file` | Names and files new PDFs into *Not Recorded In SAP* |
+| `ap folders` | The vendor folder directory |
+| `ap sweep` | PDF folders against status |
+| `ap stamp` | The SAP stamp |
+| `ap moves` | Move batch files |
+| `ap review` | The *AP Review* workbook |
+| `ap exceptions`, `run`, `score` | The agent's question files, whole runs and the backtest scorecard |
 
 `collect`, `file`, `review`, `moves`, `exceptions` and `run` belong to the
 agent workflow, which the app replaces. Keep them working until the app
-covers what they do. The package is renamed `apagent` → `ap` in P1.
+covers what they do. The package was renamed `apagent` → `ap` in P1.
 
 ## Code conventions
 
-- **Engine:** `src/apagent/` (renamed `ap` in P1), one module per job:
+- **Engine:** `src/ap/`, one module per job:
   `exports`, `match_rules`, `naming`, `check`, `stamp`, `vendor_folders`,
   `sweep`, `posted`, `remind`, `ledger`, `scorecard` and the rest. Business
   logic takes and returns plain data (pydantic models) and does no I/O.
-- **I/O behind small interfaces** in `apagent/io/`: files, PDFs, the tracker,
+- **I/O behind small interfaces** in `ap/io/`: files, PDFs, the tracker,
   SAP exports, Outlook and the **store** (SQLite now, SQL Server later). The
   app and the tests use the same interfaces.
 - **App:** a `pywebview` window (WebView2). Screens are HTML in `ui/` using the
@@ -211,7 +211,7 @@ ask each time.
   parallel, each by its own subagent or side session in its own worktree
   and branch. Two writers never edit the same files. The orchestrator
   settles shared contracts (pydantic models, the store and other
-  interfaces in `apagent/io/`, screen patterns, rule files) first, so the
+  interfaces in `ap/io/`, screen patterns, rule files) first, so the
   pieces fit.
 - **Searching, profiling, running checks.** Hand these down; keep only the
   conclusion.

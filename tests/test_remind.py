@@ -7,11 +7,11 @@ from decimal import Decimal as D
 
 import pytest
 
-from apagent.exports import PrConversion, summarize_pos
-from apagent.match_run import run_match
-from apagent.remind import ChaseList, chase_list
-from apagent.remind_rules import load_remind
-from apagent.rules import load_matching
+from ap.exports import PrConversion, summarize_pos
+from ap.match_run import run_match
+from ap.remind import ChaseList, chase_list
+from ap.remind_rules import load_remind
+from ap.rules import load_matching
 from review_fixtures import COMPANIES, PO1, PO2, TODAY, exports, po, trow
 
 RULES = load_remind()

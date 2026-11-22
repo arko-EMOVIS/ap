@@ -8,15 +8,15 @@ from decimal import Decimal as D
 import pytest
 from pydantic import ValidationError
 
-from apagent.answers import Confidence
-from apagent.check import CheckedInvoice
-from apagent.check_run import run_checks
-from apagent.exports import PoSummary
-from apagent.keep import EmailRecord
-from apagent.read import ReadItem, ReadReport
-from apagent.rules import load_checks, load_companies
-from apagent.triage import Carrier
-from apagent.vendor_items import VendorItems
+from ap.answers import Confidence
+from ap.check import CheckedInvoice
+from ap.check_run import run_checks
+from ap.exports import PoSummary
+from ap.keep import EmailRecord
+from ap.read import ReadItem, ReadReport
+from ap.rules import load_checks, load_companies
+from ap.triage import Carrier
+from ap.vendor_items import VendorItems
 from test_aws_map import A1, MAP
 from test_check import answer, codes, item, rd, row
 
@@ -344,7 +344,7 @@ def test_a_wrong_vendor_from_the_text_is_stopped():
 
 
 def test_stops_are_grouped_by_code_and_tracker_duplicates_by_row(capsys):
-    from apagent.__main__ import _print_stops
+    from ap.__main__ import _print_stops
 
     docs = [SHA["a"], SHA["b"], SHA["c"]]
     items = [read_item(d, f"r{n}", 10 + n, inv()) for n, d in enumerate(docs)]
@@ -366,7 +366,7 @@ def test_stops_are_grouped_by_code_and_tracker_duplicates_by_row(capsys):
 def test_checks_command_end_to_end(tmp_path, capsys, monkeypatch):
     import json
 
-    from apagent.__main__ import main
+    from ap.__main__ import main
     from test_read import _answer_triage, _kept_inbox, _read_questions, field, read_answer
 
     cfg, state = _kept_inbox(tmp_path, monkeypatch)

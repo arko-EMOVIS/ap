@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from apagent.io.files import FileBusyError, LocalFileStore, NotALogError, OutsideRootError
+from ap.io.files import FileBusyError, LocalFileStore, NotALogError, OutsideRootError
 
 
 def test_write_new_creates_folders_and_reads_back(tmp_path):

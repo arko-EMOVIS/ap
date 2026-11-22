@@ -5,10 +5,10 @@ from pathlib import Path
 
 import pytest
 
-from apagent.answers import TriageAnswer
-from apagent.io.files import FileBusyError, LocalFileStore
-from apagent.ledger import ActionBlockedError, Ledger
-from apagent.questions import NOTICE, Attachment, Question, QuestionDesk
+from ap.answers import TriageAnswer
+from ap.io.files import FileBusyError, LocalFileStore
+from ap.ledger import ActionBlockedError, Ledger
+from ap.questions import NOTICE, Attachment, Question, QuestionDesk
 
 FIXTURES = Path(__file__).parent / "fixtures" / "answers"
 

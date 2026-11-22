@@ -6,9 +6,9 @@ import re
 from datetime import date
 from decimal import Decimal
 
-from apagent.io.tracker import TrackerRow
-from apagent.match_exceptions import PastUse
-from apagent.vendors import past_pos, to_invoice, vendor_master
+from ap.io.tracker import TrackerRow
+from ap.match_exceptions import PastUse
+from ap.vendors import past_pos, to_invoice, vendor_master
 
 
 def row(n, **kw):

@@ -5,9 +5,9 @@ from decimal import Decimal as D
 
 import pytest
 
-from apagent.match_rules import credit_check, gr_amount, gr_check, gr_note, open_gr
-from apagent.naming import excel_amount_text
-from apagent.rules import GrTolerance, load_companies, load_matching
+from ap.match_rules import credit_check, gr_amount, gr_check, gr_note, open_gr
+from ap.naming import excel_amount_text
+from ap.rules import GrTolerance, load_companies, load_matching
 
 TOL = GrTolerance(percent_of_net=D("0.5"), cap=D("25.00"))
 

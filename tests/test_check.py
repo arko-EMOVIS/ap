@@ -7,8 +7,8 @@ from decimal import Decimal as D
 
 import pytest
 
-from apagent.answers import Confidence, ReadAnswer
-from apagent.check import (
+from ap.answers import Confidence, ReadAnswer
+from ap.check import (
     Flag,
     Prior,
     _flag,
@@ -36,11 +36,11 @@ from apagent.check import (
     fold,
     lowest_read_confidence,
 )
-from apagent.exports import PoSummary
-from apagent.io.tracker import TrackerRow
-from apagent.rules import load_checks
-from apagent.vendor_items import VendorItem
-from apagent.vendors import vendor_master
+from ap.exports import PoSummary
+from ap.io.tracker import TrackerRow
+from ap.rules import load_checks
+from ap.vendor_items import VendorItem
+from ap.vendors import vendor_master
 from test_aws_map import A1, A2, MAP, make_map
 
 RULES = load_checks()

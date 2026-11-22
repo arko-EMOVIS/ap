@@ -10,8 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from apagent.io.files import FileBusyError, LocalFileStore
-from apagent.ledger import (
+from ap.io.files import FileBusyError, LocalFileStore
+from ap.ledger import (
     ABSENT,
     PRESENT,
     UNCLEAR,

@@ -18,5 +18,5 @@ batch_prefix = "Moves - "
 no_pause_variable = "AP_MOVES_NO_PAUSE"
 
 # A batch file refuses to run when it was made more than this many days ago (by the
-# PC's UTC clock): run "apagent moves --write" again and use the new file.
+# PC's UTC clock): run "ap moves --write" again and use the new file.
 max_age_days = 3

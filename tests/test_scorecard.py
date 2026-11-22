@@ -7,11 +7,11 @@ from decimal import Decimal as D
 
 import pytest
 
-from apagent.answers import ReadAnswer
-from apagent.io.review_book import render
-from apagent.io.tracker import TrackerRow
-from apagent.review_rules import load_review
-from apagent.scorecard import (
+from ap.answers import ReadAnswer
+from ap.io.review_book import render
+from ap.io.tracker import TrackerRow
+from ap.review_rules import load_review
+from ap.scorecard import (
     EmailSeen,
     NewRowOut,
     ProgramDoc,
@@ -24,7 +24,7 @@ from apagent.scorecard import (
     scorecard_book,
     summary_lines,
 )
-from apagent.scorecard import load_scorecard_rules as load_rules
+from ap.scorecard import load_scorecard_rules as load_rules
 from review_fixtures import flag, item, sha_of
 
 RULES = load_rules()
@@ -754,8 +754,8 @@ def test_every_flag_code_listed_exists_in_the_checks():
     import re
     from pathlib import Path
 
-    import apagent.check as check_module
-    import apagent.check_run as check_run_module
+    import ap.check as check_module
+    import ap.check_run as check_run_module
 
     source = "".join(Path(m.__file__).read_text(encoding="utf-8")
                      for m in (check_module, check_run_module))
@@ -906,7 +906,7 @@ def test_rules_refuse_a_bad_percent_and_a_field_in_no_or_two_lists():
     import tomllib
     from pathlib import Path
 
-    from apagent.rules import RULES_DIR
+    from ap.rules import RULES_DIR
 
     data = tomllib.loads(Path(RULES_DIR / "scorecard.toml").read_text(encoding="utf-8"))
     for bad in ("101", "-1"):

@@ -5,7 +5,7 @@ from decimal import Decimal as D
 
 import pytest
 
-from apagent.naming import (
+from ap.naming import (
     MISSING_INFORMATION,
     MissingInformationError,
     UnsafeNameError,
@@ -15,7 +15,7 @@ from apagent.naming import (
     safe_name,
     tracker_file_name,
 )
-from apagent.rules import load_naming
+from ap.rules import load_naming
 
 RULES = load_naming()
 

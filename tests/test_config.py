@@ -3,8 +3,8 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from apagent.config import REPO_ROOT, Config, OutsideSandboxError, load_config
-from apagent.rules import load_companies
+from ap.config import REPO_ROOT, Config, OutsideSandboxError, load_config
+from ap.rules import load_companies
 
 
 def make_config(root: Path, **paths) -> Config:
@@ -67,7 +67,7 @@ def test_live_mode_is_refused(tmp_path):
 def test_check_rules_load_with_exact_decimals():
     from decimal import Decimal
 
-    from apagent.rules import load_checks
+    from ap.rules import load_checks
 
     rules = load_checks()
     assert rules.totals.qst_per_gst_min == Decimal("1.95")
@@ -82,7 +82,7 @@ def test_check_rules_load_with_exact_decimals():
 
 
 def test_check_rules_refuse_floats_and_unknown_keys(tmp_path):
-    from apagent.rules import load_checks
+    from ap.rules import load_checks
 
     text = (REPO_ROOT / "rules" / "checks.toml").read_text(encoding="utf-8")
     bad = tmp_path / "bad.toml"

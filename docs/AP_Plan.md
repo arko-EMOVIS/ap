@@ -325,7 +325,7 @@ It holds:
 **Nothing is deleted:** a voided invoice is status Void.
 
 The code reaches the database only through one store interface
-(`apagent/io/`), written so the same code runs on **SQL Server** later
+(`ap/io/`), written so the same code runs on **SQL Server** later
 (§9.4).
 
 ### 9.2 Checkpoints and backups

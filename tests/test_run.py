@@ -1,4 +1,4 @@
-"""``apagent run``: the order of the steps, the stops, the lock, trial versus real run.
+"""``ap run``: the order of the steps, the stops, the lock, trial versus real run.
 
 Every step is a fake; nothing reads a real folder. Only the run's own record (runs.jsonl) and
 the report file are written, into a temporary state folder."""
@@ -12,13 +12,13 @@ from pathlib import Path
 
 import pytest
 
-import apagent
-from apagent import cli_run
-from apagent.io.files import LocalFileStore
-from apagent.io.run_lock import RunLockedError, run_lock
-from apagent.report import StepOutcome
-from apagent.review_items import ForYouItem
-from apagent.run import (
+import ap
+from ap import cli_run
+from ap.io.files import LocalFileStore
+from ap.io.run_lock import RunLockedError, run_lock
+from ap.report import StepOutcome
+from ap.review_items import ForYouItem
+from ap.run import (
     EXIT_FAILED,
     EXIT_OK,
     EXIT_QUESTIONS,
@@ -31,7 +31,7 @@ from apagent.run import (
     run_all,
     save_report,
 )
-from apagent.run_rules import RunRules, load_run_rules
+from ap.run_rules import RunRules, load_run_rules
 
 NOW = datetime(2026, 11, 16, 9, 30, tzinfo=UTC)
 TODAY = date(2026, 11, 16)
@@ -247,7 +247,7 @@ def test_ctrl_c_writes_a_stopped_line_and_goes_on_up(store):
 HOLDER = """
 import sys
 from pathlib import Path
-from apagent.io.run_lock import run_lock
+from ap.io.run_lock import run_lock
 with run_lock(Path(sys.argv[1])):
     print("ready", flush=True)
     sys.stdin.read()
@@ -257,7 +257,7 @@ with run_lock(Path(sys.argv[1])):
 def _holder(tmp_path, agent=None):
     script = tmp_path / "holder.py"
     script.write_text(HOLDER, encoding="utf-8")
-    env = {**os.environ, "PYTHONPATH": str(Path(apagent.__file__).parent.parent)}
+    env = {**os.environ, "PYTHONPATH": str(Path(ap.__file__).parent.parent)}
     proc = subprocess.Popen(
         [sys.executable, str(script), str(agent or tmp_path / "_agent")],
         stdin=subprocess.PIPE,
@@ -540,9 +540,9 @@ def test_a_command_that_writes_is_refused_while_another_process_holds_the_lock(t
     cfg, agent = _config(tmp_path)
     proc = _holder(tmp_path, agent)
     try:
-        env = {**os.environ, "PYTHONPATH": str(Path(apagent.__file__).parent.parent)}
+        env = {**os.environ, "PYTHONPATH": str(Path(ap.__file__).parent.parent)}
         done = subprocess.run(
-            [sys.executable, "-m", "apagent", "--config", str(cfg), *command],
+            [sys.executable, "-m", "ap", "--config", str(cfg), *command],
             capture_output=True, text=True, env=env, timeout=60,
         )
         assert done.returncode == 1
@@ -555,7 +555,7 @@ def test_a_command_that_writes_is_refused_while_another_process_holds_the_lock(t
 def test_the_read_only_commands_need_no_lock():
     import argparse
 
-    from apagent.__main__ import _writes_state
+    from ap.__main__ import _writes_state
 
     def ns(command, **kw):
         return argparse.Namespace(command=command, **kw)

@@ -9,13 +9,13 @@ from pathlib import Path
 import openpyxl
 import pytest
 
-from apagent.io.review_book import (
+from ap.io.review_book import (
     ReviewFileExistsError,
     ReviewFolderMissingError,
     run_file_name,
     write_review,
 )
-from apagent.review_sheet import Column, ReviewBook, Sheet
+from ap.review_sheet import Column, ReviewBook, Sheet
 from review_fixtures import PO1, RULES, book, item, po
 
 WHEN = datetime(2026, 11, 16, 9, 30)

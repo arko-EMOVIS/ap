@@ -6,14 +6,14 @@ from decimal import Decimal as D
 
 import pytest
 
-from apagent.answers import CTX_CANDIDATE_POS, CTX_NET_AMOUNT
-from apagent.exports import PoLine, summarize_pos
-from apagent.io.files import LocalFileStore
-from apagent.ledger import Ledger
-from apagent.match_exceptions import PastUse, exception_question, shortlist
-from apagent.match_rules import Invoice, MatchResult
-from apagent.questions import QuestionDesk
-from apagent.rules import ShortlistRules
+from ap.answers import CTX_CANDIDATE_POS, CTX_NET_AMOUNT
+from ap.exports import PoLine, summarize_pos
+from ap.io.files import LocalFileStore
+from ap.ledger import Ledger
+from ap.match_exceptions import PastUse, exception_question, shortlist
+from ap.match_rules import Invoice, MatchResult
+from ap.questions import QuestionDesk
+from ap.rules import ShortlistRules
 
 RULES = ShortlistRules(max_candidates=8)
 PO1, PO2, PO3, PO4 = "4500000001", "4500000002", "4500000003", "4500000004"

@@ -7,10 +7,10 @@ from decimal import Decimal as D
 import pytest
 from openpyxl import Workbook
 
-from apagent.exports import build_export_set
-from apagent.io.export_files import find_export_files, load_exports
-from apagent.io.tables import Table
-from apagent.rules import load_companies, load_export_rules
+from ap.exports import build_export_set
+from ap.io.export_files import find_export_files, load_exports
+from ap.io.tables import Table
+from ap.rules import load_companies, load_export_rules
 
 RULES = load_export_rules()
 COMPANIES = load_companies()
@@ -331,7 +331,7 @@ def test_load_exports_busy_file_is_a_problem(tmp_path):
 def test_rules_reject_unknown_or_missing_columns():
     from pydantic import ValidationError
 
-    from apagent.rules import ExportRules
+    from ap.rules import ExportRules
 
     data = RULES.model_dump()
     del data["po_list"]["columns"]["wbs"]

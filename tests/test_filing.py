@@ -12,9 +12,9 @@ from pathlib import Path
 
 import pytest
 
-from apagent.answers import Confidence
-from apagent.check import CheckedInvoice, Flag
-from apagent.filing import (
+from ap.answers import Confidence
+from ap.check import CheckedInvoice, Flag
+from ap.filing import (
     ExistingFile,
     file_action_id,
     file_invoices,
@@ -23,12 +23,12 @@ from apagent.filing import (
     plan_filing,
     report_lines,
 )
-from apagent.io.files import FileBusyError, LocalFileStore
-from apagent.keep import document_path
-from apagent.ledger import Ledger
-from apagent.naming import pdf_file_name
-from apagent.rules import load_companies, load_naming
-from apagent.triage import Carrier
+from ap.io.files import FileBusyError, LocalFileStore
+from ap.keep import document_path
+from ap.ledger import Ledger
+from ap.naming import pdf_file_name
+from ap.rules import load_companies, load_naming
+from ap.triage import Carrier
 
 COMPANIES = load_companies()
 NAMING = load_naming()
@@ -1231,7 +1231,7 @@ def test_parse_house_name_forgives_hand_typed_names(name, vendor, number, amount
 def cli(tmp_path, monkeypatch):
     from tests.test_keep import write_config
 
-    from apagent.check import ChecksReport
+    from ap.check import ChecksReport
 
     cfg = write_config(tmp_path)
     ap_root = tmp_path / "AP"
@@ -1240,12 +1240,12 @@ def cli(tmp_path, monkeypatch):
             (ap_root / folder_of(code, which)).mkdir(parents=True)
     state = {"pos_read": True}
     monkeypatch.setattr(
-        "apagent.__main__._checked",
+        "ap.__main__._checked",
         lambda config_path: (None, ChecksReport(items=()), state["pos_read"]),
     )
 
     def run(*args):
-        from apagent.__main__ import main
+        from ap.__main__ import main
 
         return main(["--config", str(cfg), "file", *args])
 
