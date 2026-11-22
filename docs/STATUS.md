@@ -13,17 +13,54 @@ in `DATA_PROFILE.md`.
     reminders, the SAP entry helper, stamping and filing on record and pay,
     metrics, and the AP spreadsheet exported as checkpoints.
   - Spec: `docs/AP_Plan.md`. Build order: `docs/HANDOFF.md` (P0 to P10).
-  - The repo has been realigned (P0); Arko will rename it on GitHub to "ap".
+  - The repo has been realigned (P0) and renamed on GitHub to `arko-EMOVIS/ap`.
   - The AP Agent work below (M1 to M6) is the engine the app runs on. Its
     agent-only parts (AP Review workbook, Moves.bat, question-file runs) are
     no longer the plan.
 
-  **Next:** P1, the shell in Orion, in its own session: first the package
-  rename `apagent` → `ap` as its own PR, then the window, the Orion shell
-  and the PDF viewer, and the installer from GitHub Actions, as
-  `docs/AP_Design.md` §14 describes. The design picks are confirmed
-  (Decisions 39), so P1 can start. The other `AP_Plan.md` §13 items are
-  settled before their pieces.
+- **P1 built (November 22, PRs 64 to 67).** Not done until Arko has
+  installed it and it feels like the Windows app he wants (`HANDOFF.md`).
+  - PR 64: the package is `ap` (CLI `ap`, `python -m ap`).
+  - PR 65: Arko's answers on a static rough draft (Decisions 40: names,
+    editing in Record in SAP, PO lines, 1080p and 1440p).
+  - PR 66: the shell in `ui/` (Orion 1.1.0 at `3de4c64` via
+    `scripts/update_orion.py`, brand #ce0057 fidelity; PDF.js 5.7.284 via
+    `scripts/update_pdfjs.py`), every destination as an empty view,
+    Settings → Appearance and About, the status bar, the PDF viewer on a
+    made-up PDF (Help → Show Sample PDF), and `src/ap/app/` (pywebview
+    window, bridge `app_info` / `window_action` / `pdf` / `open_external`,
+    events, `ui_root()`). `ap app` opens it; `ap app --framed` is the
+    fallback with Windows' title bar. In a browser, `ui/index.html` runs on
+    the mock (`ui/app/mock/`). Orion's page checker: 0 errors on every view.
+  - PR 67: `.github/workflows/windows-installer.yml` runs ruff and pytest
+    on Windows, builds `AP.exe` with PyInstaller (`packaging/ap.spec`) and a
+    per-user Inno Setup installer (`packaging/ap.iss`, WebView2 check), and
+    uploads `AP-Setup-<version>` as the run's artifact (30 days). It runs on
+    every PR and push to `main`. It also found a wrong test fixture (the
+    "all-dark" stamp page left a white band at the top); fixed, stamp code
+    unchanged.
+  - The page keeps its own settings (theme, pane widths) in
+    `%LOCALAPPDATA%\AP\webview`, per user, outside the repo and the data
+    folders.
+
+  **Arko to try** (install `AP-Setup-0.0.1.exe` from the Actions run
+  artifact of `main`):
+  1. dragging by the empty title bar, and menus opening without moving the
+     window;
+  2. snapping (drag to an edge, Win+arrows), double-click to maximize;
+  3. resizing from the edges (pywebview's frameless window may have no
+     resize border; if so, the fallback is `--framed`, made the default
+     with one small change);
+  4. minimize, maximize, close; theme kept after a restart;
+  5. selecting text in the sample PDF; Ctrl+= / Ctrl+− zoom;
+  6. any white flash on start in dark mode.
+
+  **Next:** P1 feedback from Arko (fix what he finds), then P2: the
+  database, the tracker import and the Invoices screen, in its own
+  session. Known for P2: `ap.config.REPO_ROOT` and `ap.rules.RULES_DIR`
+  assume the repo layout; the installed app has no `rules/` yet, so the
+  bundle must carry `rules/` and find it through `sys._MEIPASS`, as
+  `ui_root()` does for `ui/`.
 - **The engine (AP Agent phase, M1 to M6, November 13 to 17):** built,
   reviewed and on `main` (PRs 1 to 60). It covers:
   - SAP export loaders, PR/PO reading, GR calculation (M2);
@@ -40,8 +77,9 @@ in `DATA_PROFILE.md`.
     is in use;
   - the merged `m2-*` to `m5-*` branches can be deleted on GitHub.
 - **Tests:** pass on Arko's laptop as of PR 60. In the Linux cloud
-  container, 7 Windows-specific tests fail on `main` as well (backslash
-  paths, case-insensitive folders, stamp placement).
+  container, 5 Windows-specific tests fail on `main` (backslash paths,
+  case-insensitive folders). Since PR 67, GitHub Actions runs the whole
+  suite on Windows on every PR: all pass there.
 
 ## History: weekend plan (November 14-15, 2026)
 
