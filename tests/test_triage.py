@@ -7,15 +7,15 @@ from pathlib import Path
 
 import pytest
 
-from apagent.__main__ import main
-from apagent.answers import CTX_ATTACHMENT_NAMES
-from apagent.collect import PdfFacts
-from apagent.io.files import FileBusyError, LocalFileStore
-from apagent.keep import document_path, keep_all
-from apagent.ledger import Ledger
-from apagent.questions import QuestionDesk, answer_path
-from apagent.rules import TriageRules, load_intake, load_triage_rules_text
-from apagent.triage import (
+from ap.__main__ import main
+from ap.answers import CTX_ATTACHMENT_NAMES
+from ap.collect import PdfFacts
+from ap.io.files import FileBusyError, LocalFileStore
+from ap.keep import document_path, keep_all
+from ap.ledger import Ledger
+from ap.questions import QuestionDesk, answer_path
+from ap.rules import TriageRules, load_intake, load_triage_rules_text
+from ap.triage import (
     distinct_documents,
     documents_to_read,
     invoice_flags,
@@ -137,7 +137,7 @@ def test_question_data_has_exactly_the_fields_and_validates_an_answer(env):
 
 
 def test_embedded_mails_are_in_the_data(env):
-    from apagent.io.mail import RawMail
+    from ap.io.mail import RawMail
 
     inner = RawMail(
         source_id="inner", file_sha256="0" * 64, message_id=None, message_class="IPM.Note",
@@ -465,7 +465,7 @@ def test_triage_command_end_to_end(tmp_path, capsys, monkeypatch):
     build_msg(inbox / "one.msg", "Invoice 1", "<one@x.test>", [("a.pdf", pdf("one"))])
     build_msg(inbox / "two.msg", "Hello there", "<two@x.test>", [])
     env = Env(tmp_path / "unused")
-    monkeypatch.setattr("apagent.io.pdf.read_pdf", env.read_pdf)
+    monkeypatch.setattr("ap.io.pdf.read_pdf", env.read_pdf)
     assert main(["--config", str(cfg), "collect", "--keep"]) == 0
     capsys.readouterr()
 

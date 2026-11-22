@@ -5,10 +5,10 @@ from pathlib import Path
 import pytest
 from tests.test_keep import PDF1, PDF2, RULES, att, fake_read_pdf, mail, sha, source_of
 
-from apagent.collect import collect_email
-from apagent.io.files import FileBusyError, LocalFileStore
-from apagent.keep import document_path, keep_all, record_id_of, record_path
-from apagent.ledger import Ledger
+from ap.collect import collect_email
+from ap.io.files import FileBusyError, LocalFileStore
+from ap.keep import document_path, keep_all, record_id_of, record_path
+from ap.ledger import Ledger
 
 
 class Env:

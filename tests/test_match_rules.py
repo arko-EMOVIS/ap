@@ -11,9 +11,9 @@ from itertools import permutations
 
 import pytest
 
-from apagent.exports import GrLine, PoLine, PrConversion, summarize_pos
-from apagent.match_rules import Invoice, PrPoRef, match_invoices, parse_pr_po
-from apagent.rules import load_companies, load_matching
+from ap.exports import GrLine, PoLine, PrConversion, summarize_pos
+from ap.match_rules import Invoice, PrPoRef, match_invoices, parse_pr_po
+from ap.rules import load_companies, load_matching
 
 RULES = load_matching()
 COMPANIES = load_companies()

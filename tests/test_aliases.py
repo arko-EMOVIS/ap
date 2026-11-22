@@ -6,7 +6,7 @@ import json
 from datetime import date
 from decimal import Decimal as D
 
-from apagent.aliases import (
+from ap.aliases import (
     ALIAS_FILE,
     AliasMemory,
     AliasPair,
@@ -18,9 +18,9 @@ from apagent.aliases import (
     parse_memory,
     plan_aliases,
 )
-from apagent.check_run import run_checks
-from apagent.io.files import LocalFileStore
-from apagent.read import ReadReport
+from ap.check_run import run_checks
+from ap.io.files import LocalFileStore
+from ap.read import ReadReport
 from test_check import answer, codes, rd, row
 from test_check_run import COMPANIES, RULES, read_item, record
 

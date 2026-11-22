@@ -9,10 +9,10 @@ import openpyxl
 import pytest
 from openpyxl.worksheet.table import Table
 
-from apagent.config import Config, OutsideSandboxError
-from apagent.io.reminder_book import ReminderBookError, read_paste_headers, reminder_book_path
-from apagent.remind_rules import load_remind
-from apagent.review_run import reminder_headers
+from ap.config import Config, OutsideSandboxError
+from ap.io.reminder_book import ReminderBookError, read_paste_headers, reminder_book_path
+from ap.remind_rules import load_remind
+from ap.review_run import reminder_headers
 
 RULES = load_remind()
 PASTE = list(RULES.workbook.fallback_headers)

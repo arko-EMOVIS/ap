@@ -12,9 +12,9 @@ from itertools import permutations
 
 import pytest
 
-from apagent.exports import GrLine, PoLine, summarize_pos
-from apagent.match_rules import Invoice, _unique_pairs, match_invoices, netted_check
-from apagent.rules import GrTolerance, load_companies, load_matching
+from ap.exports import GrLine, PoLine, summarize_pos
+from ap.match_rules import Invoice, _unique_pairs, match_invoices, netted_check
+from ap.rules import GrTolerance, load_companies, load_matching
 
 RULES = load_matching()
 COMPANIES = load_companies()

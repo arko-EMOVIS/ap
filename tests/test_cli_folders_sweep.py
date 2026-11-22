@@ -7,10 +7,10 @@ from decimal import Decimal
 
 import pytest
 
-from apagent import cli_folders, cli_sweep
-from apagent.io.files import FileBusyError, LocalFileStore, OutsideRootError
-from apagent.io.tracker import TrackerRead, TrackerRow
-from apagent.rules import load_companies
+from ap import cli_folders, cli_sweep
+from ap.io.files import FileBusyError, LocalFileStore, OutsideRootError
+from ap.io.tracker import TrackerRead, TrackerRow
+from ap.rules import load_companies
 
 COMPANIES = load_companies()
 VF = f"{COMPANIES.by_code('1391').folder}/{COMPANIES.folders.ap}/{COMPANIES.folders.vendor_files}"
@@ -46,18 +46,18 @@ def args(cfg, **kw):
 
 @pytest.mark.parametrize("error", [FileBusyError("x"), OutsideRootError("x"), PermissionError("x")])
 @pytest.mark.parametrize("module,place", [
-    (cli_folders, "apagent.filing.list_existing"),
-    (cli_sweep, "apagent.filing.list_existing"),
-    (cli_folders, "apagent.io.tracker.read_tracker"),
-    (cli_sweep, "apagent.io.tracker.read_tracker"),
-    (cli_folders, "apagent.vendor_folders.list_vendor_folders"),
+    (cli_folders, "ap.filing.list_existing"),
+    (cli_sweep, "ap.filing.list_existing"),
+    (cli_folders, "ap.io.tracker.read_tracker"),
+    (cli_sweep, "ap.io.tracker.read_tracker"),
+    (cli_folders, "ap.vendor_folders.list_vendor_folders"),
 ])
 def test_read_errors_give_a_message_and_exit_1(sandbox, monkeypatch, capsys, module, place, error):
     _, cfg = sandbox
     mod, name = place.rsplit(".", 1)
     monkeypatch.setattr(f"{mod}.{name}", lambda *a, **k: (_ for _ in ()).throw(error))
     if name != "read_tracker":
-        monkeypatch.setattr("apagent.io.tracker.read_tracker",
+        monkeypatch.setattr("ap.io.tracker.read_tracker",
                             lambda *a, **k: tracker_read([widget_row()]))
     if module is cli_folders and name == "list_vendor_folders":
         monkeypatch.setattr(cli_folders, "list_vendor_folders",
@@ -69,7 +69,7 @@ def test_read_errors_give_a_message_and_exit_1(sandbox, monkeypatch, capsys, mod
 def test_approve_writes_failing_is_a_message_too(sandbox, monkeypatch, capsys):
     root, cfg = sandbox
     LocalFileStore(root).write_new(f"{VF}/Widgets LLC/x.txt", b"x")
-    monkeypatch.setattr("apagent.io.tracker.read_tracker",
+    monkeypatch.setattr("ap.io.tracker.read_tracker",
                         lambda *a, **k: tracker_read([widget_row()]))
     monkeypatch.setattr(LocalFileStore, "append_text",
                         lambda *a, **k: (_ for _ in ()).throw(PermissionError("locked")))
@@ -84,7 +84,7 @@ def test_approve_proposed_and_approve_with_folder(sandbox, monkeypatch, capsys):
     store.write_new(f"{VF}/Other Co/x.txt", b"x")
     rows = [widget_row(), widget_row().model_copy(update={
         "row": 3, "vendor_id": "2", "vendor_name": "Nobody"})]
-    monkeypatch.setattr("apagent.io.tracker.read_tracker", lambda *a, **k: tracker_read(rows))
+    monkeypatch.setattr("ap.io.tracker.read_tracker", lambda *a, **k: tracker_read(rows))
     log = root / "auto" / "_agent" / "vendor_folders.jsonl"
 
     # without --folder a "none" cannot be approved
@@ -111,7 +111,7 @@ def test_approve_proposed_and_approve_with_folder(sandbox, monkeypatch, capsys):
 @pytest.mark.parametrize("module", [cli_folders, cli_sweep])
 def test_any_oserror_gives_a_message(sandbox, monkeypatch, capsys, module):
     _, cfg = sandbox
-    monkeypatch.setattr("apagent.io.tracker.read_tracker",
+    monkeypatch.setattr("ap.io.tracker.read_tracker",
                         lambda *a, **k: (_ for _ in ()).throw(OSError(5, "disk trouble")))
     assert module.run(args(cfg)) == 1
     assert "Try again" in capsys.readouterr().out

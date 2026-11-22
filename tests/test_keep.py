@@ -8,11 +8,11 @@ from pathlib import Path
 
 import pytest
 
-from apagent.__main__ import main
-from apagent.collect import PdfFacts, collect_email
-from apagent.io.files import FileBusyError, LocalFileStore
-from apagent.io.mail import MailUnreadableError, MsgFolderSource, RawAttachment, RawMail
-from apagent.keep import (
+from ap.__main__ import main
+from ap.collect import PdfFacts, collect_email
+from ap.io.files import FileBusyError, LocalFileStore
+from ap.io.mail import MailUnreadableError, MsgFolderSource, RawAttachment, RawMail
+from ap.keep import (
     EmailRecord,
     document_path,
     keep_all,
@@ -20,8 +20,8 @@ from apagent.keep import (
     record_id_of,
     record_path,
 )
-from apagent.ledger import Ledger
-from apagent.rules import load_intake
+from ap.ledger import Ledger
+from ap.rules import load_intake
 
 RULES = load_intake()
 PDF1 = b"%PDF-1.7 made-up one"
@@ -441,6 +441,6 @@ def test_collect_without_keep_writes_nothing(tmp_path, capsys, monkeypatch):
     inbox = tmp_path / "AP" / "Co" / "Auto" / "00 Inbox"
     inbox.mkdir(parents=True)
     build_msg(inbox / "one.msg", "Invoice 1", "<one@x.test>", [("a.pdf", PDF1)])
-    monkeypatch.setattr("apagent.io.pdf.read_pdf", fake_read_pdf)
+    monkeypatch.setattr("ap.io.pdf.read_pdf", fake_read_pdf)
     assert main(["--config", str(cfg), "collect"]) == 0
     assert not (tmp_path / "AP" / "Co" / "Auto" / "_agent").exists()

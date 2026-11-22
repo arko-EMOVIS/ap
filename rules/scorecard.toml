@@ -1,4 +1,4 @@
-# How the backtest scorecard (apagent score) judges the program against the team's tracker rows
+# How the backtest scorecard (ap score) judges the program against the team's tracker rows
 # (plan §4.1 #18, §6.6). Thresholds and field lists only; the arithmetic is in scorecard.py.
 
 [criteria]

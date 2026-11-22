@@ -9,11 +9,11 @@ from pathlib import Path
 import openpyxl
 import pytest
 
-from apagent import cli_review
-from apagent.config import Config
-from apagent.io.tracker import read_tracker
-from apagent.review_run import assemble
-from apagent.rules import load_companies
+from ap import cli_review
+from ap.config import Config
+from ap.io.tracker import read_tracker
+from ap.review_run import assemble
+from ap.rules import load_companies
 from review_fixtures import BETA, PO1, TODAY, book, item, new_rows, po, trow
 
 
@@ -37,7 +37,7 @@ def make_tracker(path: Path, headers: list[str]) -> Path:
 def test_the_trackers_real_header_order_reaches_new_rows(tmp_path):
     headers = ["Vendor Name", *[h for h in BETA if h != "Vendor Name"]]
     tr = read_tracker(make_tracker(tmp_path / "t.xlsx", headers), load_companies())
-    from apagent.rules import load_matching
+    from ap.rules import load_matching
     from review_fixtures import COMPANIES, RULES, exports
     b = assemble(tracker=tr, exports=exports([po(delivered="1000.00")]), items=[item()],
                  planned=[], companies=COMPANIES, matching=load_matching(), rules=RULES,
@@ -55,7 +55,7 @@ def test_open_rows_and_new_rows_are_matched_together():
 
 
 def test_log_lines_and_extra_items_are_passed_through():
-    from apagent.review_items import ForYouItem
+    from ap.review_items import ForYouItem
     extra = ForYouItem(source="moves", kind="k", company="1391", subject="s", text="t")
     b = book([], [po()], log_lines=["a"], extra_items=[extra])
     assert b.sheet("Run Log").rows == (("a",),)
@@ -81,7 +81,7 @@ def config_file(tmp_path: Path) -> tuple[Path, Config]:
         f'[paths]\nsandbox_root = "{root.as_posix()}"\n'
         'automation = "1391 - Co/Accounts Payable/Automation"\n'
         'tracker = "1391 - Co/Accounts Payable/Tracker.xlsx"\n', encoding="utf-8")
-    from apagent.config import load_config
+    from ap.config import load_config
     return cfg, load_config(cfg)
 
 
@@ -160,14 +160,14 @@ def test_a_po_with_disagreeing_lines_is_one_item_and_no_gr_is_given():
 
 
 def test_unreadable_inputs_become_for_you_items():
-    from apagent.review_run import problem_items
+    from ap.review_run import problem_items
     items = problem_items(["Vendor Items could not be read (OSError)."])
     assert len(items) == 1 and "Vendor Items" in items[0].text
     assert items[0].source == "exports"
 
 
 def test_an_unreadable_tracker_refuses_the_review(tmp_path, capsys):
-    from apagent.review_run import ReviewInputError, run_review
+    from ap.review_run import ReviewInputError, run_review
     cfg, config = config_file(tmp_path)  # no tracker file is there
     with pytest.raises(ReviewInputError):
         run_review(cfg, TODAY)
@@ -177,8 +177,8 @@ def test_an_unreadable_tracker_refuses_the_review(tmp_path, capsys):
 
 
 def test_checked_wrapper_prints_the_problems_and_keeps_its_return_shape(monkeypatch, capsys):
-    from apagent import __main__ as main_mod
-    from apagent import check_inputs
+    from ap import __main__ as main_mod
+    from ap import check_inputs
 
     monkeypatch.setattr(check_inputs, "gather_checks",
                         lambda config_path, tracker=None: ("R", "C", True, ("a problem",)))

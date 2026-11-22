@@ -268,11 +268,11 @@ Claude Automation Test\
   SAP Exports\               today's exports
   Reference\                 tracker copy, answer key (backtest only)
   AP Review.xlsx             the review spreadsheet
-  apagent\                   the program, its rules and answer formats
+  ap\                   the program, its rules and answer formats
   _agent\                    question/answer files, ledger, logs
   Scoring\                   scorecards (backtest only)
 ```
-**Stage B (live):** *00 Inbox*, *SAP Exports*, *AP Review.xlsx*, *apagent\* and *_agent\* stay in *Claude Automation Test*. The PDFs, stamps and *Moves.bat* files are in the real AP folders. *Reference* is no longer needed, because the agent reads the live tracker.
+**Stage B (live):** *00 Inbox*, *SAP Exports*, *AP Review.xlsx*, *ap\* and *_agent\* stay in *Claude Automation Test*. The PDFs, stamps and *Moves.bat* files are in the real AP folders. *Reference* is no longer needed, because the agent reads the live tracker.
 
 ### 6.3 Moves.bat: how files move
 - **One file per company,** saved in that company's AP folder: *Moves - 1279.bat*, *Moves - 1280.bat*, *Moves - 1320.bat*, *Moves - 1391.bat*. An optional *Run all moves.bat* in *Accounts Payable* runs all four.

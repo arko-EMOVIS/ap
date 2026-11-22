@@ -5,8 +5,8 @@ from decimal import Decimal as D
 
 import pytest
 
-from apagent.posted import find_posted, numbers_in_text
-from apagent.vendor_items import VendorItem
+from ap.posted import find_posted, numbers_in_text
+from ap.vendor_items import VendorItem
 
 _n = [5500000000]
 

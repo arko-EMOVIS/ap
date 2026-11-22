@@ -11,8 +11,8 @@ from decimal import Decimal
 
 import pytest
 
-from apagent.gr_form import FormRead, read_form
-from apagent.rules import GoodsReceiptFormRules, load_intake
+from ap.gr_form import FormRead, read_form
+from ap.rules import GoodsReceiptFormRules, load_intake
 
 RULES = load_intake().goods_receipt_form
 D = Decimal

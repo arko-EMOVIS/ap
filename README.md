@@ -24,7 +24,7 @@ incoming invoice:
 
 The engine (SAP export loaders, GR matching, naming, checks, stamping,
 vendor folders) was built and tested in the AP Agent phase (M1 to M6) and
-lives in `src/apagent/`.
+lives in `src/ap/`.
 
 No real invoices, emails, exports, tracker data or databases belong in
 this repository.

@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from apagent.answers import ExceptionAnswer, ReadAnswer, TriageAnswer
+from ap.answers import ExceptionAnswer, ReadAnswer, TriageAnswer
 
 FIXTURES = Path(__file__).parent / "fixtures" / "answers"
 

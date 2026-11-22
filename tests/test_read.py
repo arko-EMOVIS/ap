@@ -9,21 +9,21 @@ from pathlib import Path
 
 import pytest
 
-from apagent.__main__ import main
-from apagent.collect import PdfFacts
-from apagent.io.files import FileBusyError, LocalFileStore
-from apagent.io.tracker import TrackerRow
-from apagent.keep import document_path
-from apagent.questions import answer_path
-from apagent.read import (
+from ap.__main__ import main
+from ap.collect import PdfFacts
+from ap.io.files import FileBusyError, LocalFileStore
+from ap.io.tracker import TrackerRow
+from ap.keep import document_path
+from ap.questions import answer_path
+from ap.read import (
     ReadReport,
     answer_line,
     recognise_vendor,
     run_read,
     vendor_examples,
 )
-from apagent.rules import ReadRules, load_intake, load_read_rules_text
-from apagent.vendors import vendor_master
+from ap.rules import ReadRules, load_intake, load_read_rules_text
+from ap.vendors import vendor_master
 from test_keep import att, build_msg, mail, write_config
 from test_tracker import FULL_HEADER, make
 from test_triage import Env as TriageEnv
@@ -513,7 +513,7 @@ def _kept_inbox(tmp_path, monkeypatch):
     build_msg(inbox / "one.msg", "Invoice 1", "<one@x.test>", [("a.pdf", data)])
     env = Env(tmp_path / "unused")
     env.texts[data] = ACME_TEXT
-    monkeypatch.setattr("apagent.io.pdf.read_pdf", env.read_pdf)
+    monkeypatch.setattr("ap.io.pdf.read_pdf", env.read_pdf)
     assert main(["--config", str(cfg), "collect", "--keep"]) == 0
     return cfg, tmp_path / "AP" / "Co" / "Auto" / "_agent"
 

@@ -9,8 +9,8 @@ from pathlib import Path
 import openpyxl
 import pytest
 
-from apagent.aws_map import lookup, normalize_account, single_account, split_invoice
-from apagent.io.tracker import (
+from ap.aws_map import lookup, normalize_account, single_account, split_invoice
+from ap.io.tracker import (
     AwsMapRead,
     AwsMapRow,
     AwsMapUnavailableError,

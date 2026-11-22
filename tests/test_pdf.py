@@ -2,7 +2,7 @@
 
 import pymupdf
 
-from apagent.io.pdf import read_pdf
+from ap.io.pdf import read_pdf
 
 
 def make_pdf(pages: list[str], password: str | None = None) -> bytes:

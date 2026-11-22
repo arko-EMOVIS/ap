@@ -138,7 +138,7 @@ No real data was used; every test value is made up. 185 tests.
 
 ## M2: what was built (November 14, 2026)
 
-PRs 10-15. Run it with `python -m apagent match` (read-only; it writes
+PRs 10-15. Run it with `python -m ap match` (read-only; it writes
 nothing). No real data is in git; the result below is from the sandbox.
 
 - **Loaders** (`exports.py`, `io/tables.py`, `io/export_files.py`,
@@ -194,7 +194,7 @@ nothing). No real data is in git; the result below is from the sandbox.
 
 ## M6: where it stands (November 17, 2026)
 
-`apagent score [--write] [--today YYYY-MM-DD] [--list]`. Without
+`ap score [--write] [--today YYYY-MM-DD] [--list]`. Without
 `--write` it prints the summary; with it, a NEW workbook
 `Automation\Scoring\Scorecard <date> <time>.xlsx` (Summary, Misses,
 Unpaired). The tracker is only read.
@@ -260,13 +260,13 @@ What the misses say (details on the Misses sheet):
 
 ## M5: where it stands (November 16, 2026)
 
-`apagent run [--write] [--today YYYY-MM-DD]` does a whole run: collect,
+`ap run [--write] [--today YYYY-MM-DD]` does a whole run: collect,
 triage and read (it stops when question files wait for answers: answer
 them as in "Answering question files" below, then run again), checks,
 sweep, filing, stamp, moves, folders, exception questions, the review
 workbook, and a report (saved with `--write` in `_agent\reports`).
 Without `--write` it copies, stamps and moves nothing and makes no
-workbook. Also `apagent exceptions` on its own.
+workbook. Also `ap exceptions` on its own.
 
 | Piece | PR | On the sandbox |
 |---|---|---|
@@ -313,13 +313,13 @@ Shared models first (PR 43: `review_items.ForYouItem`, `vendor_folders.FolderMat
 | Stamping (§4.1 #10-12) | merged, PR 49 | nothing to stamp yet: no row has an SAP Doc # |
 | Review spreadsheet (§6.4) | merged, PR 48 | written: 85 new rows (all GR No: their receipts are already used in SAP), 3 updates, 3 variances, 38 For You |
 
-Commands: `apagent folders` (`--list`, `--approve KEY [--folder NAME]`),
-`apagent sweep` (`--list`), `apagent stamp` (`--write`, `--list`),
-`apagent moves` (`--write`, `--list`), `apagent review` (`--write`,
+Commands: `ap folders` (`--list`, `--approve KEY [--folder NAME]`),
+`ap sweep` (`--list`), `ap stamp` (`--write`, `--list`),
+`ap moves` (`--write`, `--list`), `ap review` (`--write`,
 `--today`). Order of a run: checks / file, stamp, moves, sweep, review.
 
 - **Vendor short names.** `_agent\vendor_aliases.jsonl`, added to by
-  `apagent checks` only. A pair is learned only when exactly one tracker
+  `ap checks` only. A pair is learned only when exactly one tracker
   row has the same invoice number, date and amount; one printed name
   for two suppliers is not used and is reported. In the backtest a pair
   helps only emails after the teaching row's Date Received. A line
@@ -450,7 +450,7 @@ be built beside the others.
 
 | | Piece | What it does | Review |
 |---|---|---|---|
-| 1 | Collect | Reads the emails and attachments, read-only; `apagent collect` prints what is there | built (below) |
+| 1 | Collect | Reads the emails and attachments, read-only; `ap collect` prints what is there | built (below) |
 | 2a | Keep what was collected | Writes documents, email records and ledger entries into `_agent`; a rerun adds only what is new | file safety |
 | 2b | Goods-receipt form reader | PO, receipt number, lines and total from the form's text | arithmetic (lines add up to the total) |
 | 3 | Triage | Code settles what needs no question (not mail, the same email again); question files with `rules/triage.md`; answered by a Haiku subagent; run on all 351 | none (no arithmetic, no files moved) |
@@ -465,9 +465,9 @@ accounted for, and Arko has seen the result.
 
 ## M3: where it stands (November 15, 2026, evening)
 
-Commands, in the order of a run: `apagent collect --keep`, `apagent
-triage`, `apagent read`, `apagent checks`, `apagent file` (a trial run;
-`--write` copies); and, on its own, `apagent posted`.
+Commands, in the order of a run: `ap collect --keep`, `ap
+triage`, `ap read`, `ap checks`, `ap file` (a trial run;
+`--write` copies); and, on its own, `ap posted`.
 
 | Piece | State | Result on the sandbox |
 |---|---|---|
@@ -482,8 +482,8 @@ triage`, `apagent read`, `apagent checks`, `apagent file` (a trial run;
 | 6 Name and file | built (PRs 40, 41) | 88 new invoices: 8 copied into *Not Recorded*, 80 already held by the team; 7 of the 88 are stopped by a check and listed for review (below) |
 
 **Piece 6, name and file: built (November 15, PR 40).** `filing.py`
-(a pure plan, then the copying), `apagent file` (trial run) and
-`apagent file --write`.
+(a pure plan, then the copying), `ap file` (trial run) and
+`ap file --write`.
 
 - **What it does.** For each invoice with status "new" it builds the
   house file name (`naming.py`) and copies the stored PDF
@@ -564,7 +564,7 @@ triage`, `apagent read`, `apagent checks`, `apagent file` (a trial run;
 
 **Piece 5c, the checks: built (November 15, PR 38).** `check.py` (one
 pure function per check), `check_run.py`, `rules/checks.toml`, command
-`apagent checks` (`--list`). It reads only; nothing is written.
+`ap checks` (`--list`). It reads only; nothing is written.
 
 - **What comes out, per invoice document** (`CheckedInvoice`): company,
   supplier ID, the tracker's spelling of the vendor, number, date,
@@ -706,7 +706,7 @@ by the builders with a test for each.
   and Write only. The brief: follow only the question's `task`,
   `notice`, `rules` and `answer_format`; write
   `_agent\answers\<id>.answer.json` once; change nothing else.
-- Then run `apagent triage` / `apagent read`: it validates every
+- Then run `ap triage` / `ap read`: it validates every
   answer and names the retry file for a rejected one.
 - Seen: one answerer wrote an answer file twice with the same content,
   one corrected its own file in place. The program cannot stop a
@@ -726,7 +726,7 @@ by the builders with a test for each.
 
 **Piece 1, collect: built (November 15, PR 29).**
 
-- `apagent collect` (add `--list` for one line per email) reads the
+- `ap collect` (add `--list` for one line per email) reads the
   inbox and prints counts; it writes nothing. `io/mail.py`, `io/pdf.py`,
   `collect.py`, `rules/intake.toml`.
 - **Result on the sandbox inbox** (about 3 minutes): 351 emails
@@ -1261,7 +1261,7 @@ Answers from Arko to questions raised during the build, with the date.
     - **Other group companies:** the list is complete (Emovis SAS,
       Abertis Mobility Services, Emovis Operations Ireland). Their
       invoices are not filed and not forwarded by the program; they are
-      listed for Arko to look at (today in `apagent checks`, later on
+      listed for Arko to look at (today in `ap checks`, later on
       For You in the review workbook, M4).
     - **Vendor aliases:** agreed (Claude proposes "printed name =
       supplier ID" pairs, Arko confirms them once), but later.
@@ -1278,7 +1278,7 @@ Answers from Arko to questions raised during the build, with the date.
       the other with the same date and amount) means "probably there":
       not copied, listed with the place. **Confirmed by Arko:
       Decisions 29.**
-    - `apagent file --write` refuses to copy anything when one of the
+    - `ap file --write` refuses to copy anything when one of the
       twelve AP folders is missing or the PO list cannot be read.
     - A PDF is filed once. If its name would later be different (a
       corrected read), it is not copied again; a person decides.

@@ -5,10 +5,10 @@ from datetime import UTC, datetime
 
 import pytest
 
-from apagent.collect import PdfFacts, collect_all, collect_email
-from apagent.io.files import FileBusyError
-from apagent.io.mail import MailUnreadableError, RawAttachment, RawMail
-from apagent.rules import load_intake
+from ap.collect import PdfFacts, collect_all, collect_email
+from ap.io.files import FileBusyError
+from ap.io.mail import MailUnreadableError, RawAttachment, RawMail
+from ap.rules import load_intake
 
 RULES = load_intake()
 PDF = b"%PDF-1.7 made-up one"
@@ -332,7 +332,7 @@ def test_labels_are_stripped_like_answers_are():
 
 
 def test_an_attached_email_that_was_not_opened_is_said_so():
-    from apagent.io.mail import UNOPENED_EMAIL
+    from ap.io.mail import UNOPENED_EMAIL
 
     email = collect(mail(attachments=(att(UNOPENED_EMAIL, b""),)))
     assert email.attachments[0].kind == "other"
@@ -356,7 +356,7 @@ def test_message_class_with_padding_is_still_not_mail():
 
 
 def test_iter_collected_yields_in_list_order_without_sorting_or_marking():
-    from apagent.collect import Unread, iter_collected
+    from ap.collect import Unread, iter_collected
 
     late = mail("a.msg", sent=datetime(2026, 3, 1, tzinfo=UTC))
     early = mail("b.msg", sent=datetime(2026, 1, 1, tzinfo=UTC))

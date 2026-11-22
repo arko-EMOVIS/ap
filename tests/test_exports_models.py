@@ -6,10 +6,10 @@ from decimal import Decimal as D
 import pytest
 from pydantic import ValidationError
 
-from apagent.exports import GrLine, MixedPoError, PoLine, PrConversion, summarize_pos
-from apagent.match_rules import Invoice, MatchResult, PrPoCell, PrPoRef
-from apagent.money import money_from_cell
-from apagent.rules import load_matching
+from ap.exports import GrLine, MixedPoError, PoLine, PrConversion, summarize_pos
+from ap.match_rules import Invoice, MatchResult, PrPoCell, PrPoRef
+from ap.money import money_from_cell
+from ap.rules import load_matching
 
 
 def po_line(po="4500000001", item="10", **over) -> PoLine:

@@ -8,7 +8,7 @@ names contain & % ( ) ' , ^ ! and accents, plus ``Moves - smoke test.bat``.
 Targets are deeper than 260 characters, like the real vendor folders.
 The batch file only moves: it never overwrites and never deletes.
 
-This is a throwaway for the smoke test; the real generator is apagent.moves (M4).
+This is a throwaway for the smoke test; the real generator is ap.moves (M4).
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ import base64
 import sys
 from pathlib import Path
 
-from apagent.config import load_config
+from ap.config import load_config
 
 BAT_NAME = "Moves - smoke test.bat"
 LOG_NAME = "_Moves log.txt"

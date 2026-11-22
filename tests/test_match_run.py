@@ -3,10 +3,10 @@
 from datetime import date, datetime
 from decimal import Decimal as D
 
-from apagent.exports import ExportSet, FileReport, GrLine, PoLine, PrConversion
-from apagent.io.tracker import TrackerRow
-from apagent.match_run import run_match
-from apagent.rules import load_companies, load_matching
+from ap.exports import ExportSet, FileReport, GrLine, PoLine, PrConversion
+from ap.io.tracker import TrackerRow
+from ap.match_run import run_match
+from ap.rules import load_companies, load_matching
 
 TODAY = date(2026, 11, 14)
 PO1, PO2 = "4500000001", "4500000002"
@@ -103,7 +103,7 @@ def test_a_row_with_no_po_gets_a_question_when_the_vendor_has_open_pos():
 
 
 def test_closed_credit_memo_rows_and_only_those_are_passed_as_recorded(monkeypatch):
-    import apagent.match_run as match_run
+    import ap.match_run as match_run
 
     seen = {}
     real = match_run.match_invoices
@@ -162,7 +162,7 @@ def test_requisition_that_became_a_po_is_matched():
 
 
 def test_extra_invoices_share_the_open_gr_with_older_open_rows():
-    from apagent.match_rules import Invoice
+    from ap.match_rules import Invoice
     extra = Invoice(key="new-1", company="1391", vendor_id="100200", invoice_number="N1",
                     invoice_date=date(2026, 11, 20), date_received=date(2026, 11, 20),
                     currency="USD", amount=D("1000.00"), pr_po=PO1)

@@ -1,4 +1,4 @@
-# `apagent run`: the one command that does a whole working pass (plan §6.1, "Each run").
+# `ap run`: the one command that does a whole working pass (plan §6.1, "Each run").
 # Two writers never work at once: an operating-system lock on _agent\run.lock, which the
 # system releases when the process ends (so there is no stale-lock rule).
 

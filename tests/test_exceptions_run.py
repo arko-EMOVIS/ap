@@ -4,11 +4,11 @@ import json
 
 from tests.test_match_run import PO1, PO2, TODAY, exports, po, row
 
-from apagent.answers import ExceptionAnswer
-from apagent.exceptions_run import ask_cases, plan_exceptions, suggestion_text
-from apagent.io.files import LocalFileStore
-from apagent.match_run import run_match
-from apagent.rules import load_companies, load_matching
+from ap.answers import ExceptionAnswer
+from ap.exceptions_run import ask_cases, plan_exceptions, suggestion_text
+from ap.io.files import LocalFileStore
+from ap.match_run import run_match
+from ap.rules import load_companies, load_matching
 
 RULES = load_matching()
 
