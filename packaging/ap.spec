@@ -10,6 +10,7 @@ ROOT = Path(SPECPATH).resolve().parent  # noqa: F821  (SPECPATH is set by PyInst
 
 datas = [
     (str(ROOT / "ui"), "ui"),  # the page, Orion and PDF.js; found through sys._MEIPASS
+    (str(ROOT / "rules"), "rules"),  # the business rules (companies, naming, ...); ap.rules.rules_root()
 ]
 datas += collect_data_files("webview")
 

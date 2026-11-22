@@ -7,7 +7,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from ap.config import REPO_ROOT
+from ap.rules import RULES_DIR
 
 
 class FolderRules(BaseModel):
@@ -18,5 +18,5 @@ class FolderRules(BaseModel):
 
 
 def load_folder_rules(path: Path | None = None) -> FolderRules:
-    with (path or REPO_ROOT / "rules" / "folders.toml").open("rb") as fh:
+    with (path or RULES_DIR / "folders.toml").open("rb") as fh:
         return FolderRules.model_validate(tomllib.load(fh))

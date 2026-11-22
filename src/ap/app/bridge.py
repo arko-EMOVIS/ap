@@ -11,12 +11,17 @@ import base64
 import logging
 import platform
 import sys
+from collections.abc import Callable
+from datetime import date
 from importlib import metadata
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field, ValidationError
 
 from ap import __version__
+from ap.app import services
+from ap.config import Config
+from ap.io.store import NotFoundError, Store, StoreError
 
 log = logging.getLogger(__name__)
 
@@ -29,6 +34,14 @@ class _WindowActionIn(BaseModel):
 
 class _DocIn(BaseModel):
     doc_id: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_.-]+$")
+
+
+class _InvoiceIn(BaseModel):
+    invoice_id: int = Field(ge=1, strict=True)
+
+
+class _NotesIn(_InvoiceIn):
+    notes: str | None = Field(default=None, max_length=services.NOTES_MAX)
 
 
 def error(code: str, message: str) -> dict[str, Any]:
@@ -62,8 +75,22 @@ def _package_version(name: str) -> str:
 class Api:
     """Exposed to the page as ``window.pywebview.api``. ``window`` is set once it exists."""
 
-    def __init__(self, *, frameless: bool = True) -> None:
+    def __init__(
+        self,
+        *,
+        frameless: bool = True,
+        config: Config | None = None,
+        store: Store | None = None,
+        today: Callable[[], date] = date.today,
+        startfile: Callable[[str], None] | None = None,
+        notice: str | None = None,
+    ) -> None:
         self._frameless = frameless
+        self._config = config
+        self._store = store
+        self._today = today
+        self._startfile = startfile
+        self._notice = notice
         self._window: Any = None
         self._maximized = False
 
@@ -87,6 +114,7 @@ class Api:
             "orion": _vendor_version("orion"),
             "pdfjs": _vendor_version("pdfjs"),
             "platform": sys.platform,
+            "database": services.database_state(self._store, self._notice),
         }
 
     def window_action(self, action: Any = None) -> dict[str, Any]:
@@ -119,14 +147,74 @@ class Api:
             return error("window_failed", "The window could not do that.")
         return {"ok": True, "action": act, "maximized": self._maximized}
 
+    def invoices(self) -> dict[str, Any]:
+        """Every invoice as a register row, with the count per status (§5.3)."""
+        try:
+            return services.invoices(self._store, self._today(), self._notice)
+        except StoreError as exc:
+            return error("store_failed", str(exc))
+
+    def invoice(self, invoice_id: Any = None) -> dict[str, Any]:
+        """One invoice in full, with its history (oldest first)."""
+        try:
+            data = _InvoiceIn(invoice_id=invoice_id)
+        except ValidationError as exc:
+            return _invalid(exc)
+        if self._store is None:
+            return error("no_database", "There is no database yet.")
+        try:
+            return services.invoice_detail(self._store, data.invoice_id, self._today())
+        except NotFoundError:
+            return error("not_found", "There is no invoice with that id.")
+        except StoreError as exc:
+            return error("store_failed", str(exc))
+
+    def update_notes(self, invoice_id: Any = None, notes: Any = None) -> dict[str, Any]:
+        """Change an invoice's Notes: the one field a person edits in P2. Written to the history."""
+        try:
+            data = _NotesIn(invoice_id=invoice_id, notes=notes)
+        except ValidationError as exc:
+            return _invalid(exc)
+        if self._store is None or self._config is None:
+            return error("no_database", "There is no database yet.")
+        text = (data.notes or "").strip() or None
+        try:
+            self._store.update_invoice(
+                data.invoice_id, {"notes": text}, by=self._config.user_name
+            )
+            return services.invoice_detail(self._store, data.invoice_id, self._today())
+        except NotFoundError:
+            return error("not_found", "There is no invoice with that id.")
+        except StoreError as exc:
+            return error("store_failed", str(exc))
+
+    def _document(self, doc_id: str):
+        """(path, None) for a ``doc-<id>``, or (None, error)."""
+        number = services.parse_doc_id(doc_id)
+        if number is None:
+            return None, error("not_found", "There is no document with that id.")
+        if self._store is None or self._config is None:
+            return None, error("no_database", "There is no database yet.")
+        try:
+            return services.document_path(self._config, self._store, number), None
+        except services.DocumentProblem as exc:
+            return None, error("not_found", str(exc))
+
     def pdf(self, doc_id: Any = None) -> dict[str, Any]:
-        """A document's PDF as base64. In P1 only the made-up ``sample`` exists."""
+        """A document's PDF as base64: the made-up ``sample``, or ``doc-<id>`` read-only."""
         try:
             data = _DocIn(doc_id=doc_id)
         except ValidationError as exc:
             return _invalid(exc)
         if data.doc_id != "sample":
-            return error("not_found", "There is no document with that id.")
+            path, err = self._document(data.doc_id)
+            if err:
+                return err
+            try:
+                raw = services.read_pdf(path)
+            except services.DocumentProblem as exc:
+                return error("unreadable", str(exc))
+            return {"name": path.name, "data_base64": base64.b64encode(raw).decode("ascii")}
         from ap.app.sample import INVOICE_NO, VENDOR, sample_pdf
 
         return {
@@ -135,12 +223,20 @@ class Api:
         }
 
     def open_external(self, doc_id: Any = None) -> dict[str, Any]:
-        """Open a document in Windows' PDF app. Not in P1: it needs a real invoice file."""
+        """Open a document in Windows' default PDF app (read-only)."""
         try:
-            _DocIn(doc_id=doc_id)
+            data = _DocIn(doc_id=doc_id)
         except ValidationError as exc:
             return _invalid(exc)
-        return error(
-            "not_available",
-            "Open in Acrobat works on real invoices from P2. This sample has no file.",
-        )
+        if data.doc_id == "sample":
+            return error(
+                "not_available", "Open in Acrobat works on real invoices. This sample has no file."
+            )
+        path, err = self._document(data.doc_id)
+        if err:
+            return err
+        try:
+            services.open_in_default_app(path, self._startfile)
+        except services.DocumentProblem as exc:
+            return error("not_available", str(exc))
+        return {"ok": True, "name": path.name}

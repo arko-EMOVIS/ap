@@ -12,12 +12,17 @@ pywebview is imported only inside ``open_window`` so the tests need no GUI.
 
 from __future__ import annotations
 
+import logging
 import os
 import sys
+from datetime import date
 from pathlib import Path
 from typing import Any
 
+from ap.app import services
 from ap.app.bridge import Api
+
+log = logging.getLogger(__name__)
 
 TITLE = "AP"
 MIN_SIZE = (1100, 700)
@@ -81,7 +86,13 @@ def open_window(*, framed: bool = False, debug: bool = False) -> int:
 
     webview.settings["DRAG_REGION_SELECTOR"] = DRAG_SELECTOR
     webview.settings["DRAG_REGION_DIRECT_TARGET_ONLY"] = True  # buttons in the bar never drag
-    api = Api(frameless=not framed)
+    config = services.find_config()  # none: the app runs without data
+    store, notice = services.open_store(config)  # never creates a database
+    backup_notice = services.daily_backup(config, store, date.today())
+    notice = notice or backup_notice
+    if notice:
+        log.warning(notice)
+    api = Api(frameless=not framed, config=config, store=store, notice=notice)
     window = webview.create_window(js_api=api, **window_options(framed=framed))
     api._attach(window)
     wire_window_events(window, api)
