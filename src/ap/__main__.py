@@ -609,6 +609,7 @@ def _command_modules():
         cli_db,
         cli_exceptions,
         cli_folders,
+        cli_import,
         cli_moves,
         cli_review,
         cli_run,
@@ -618,9 +619,8 @@ def _command_modules():
         score_run,
     )
 
-    return (cli_db, cli_folders, cli_sweep, cli_stamp, cli_moves, cli_exceptions, cli_review,
-            cli_run, cli_spreadsheet,
-            score_run)
+    return (cli_db, cli_import, cli_folders, cli_sweep, cli_stamp, cli_moves, cli_exceptions,
+            cli_review, cli_run, cli_spreadsheet, score_run)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -724,6 +724,8 @@ def _writes_state(args: argparse.Namespace) -> bool:
         return bool(getattr(args, "approve", None))
     if command == "db":
         return args.action == "backup"
+    if command == "import-tracker":
+        return bool(args.write)
     return True
 
 

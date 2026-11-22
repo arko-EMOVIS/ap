@@ -230,6 +230,8 @@ def _convert(row_no: int, values: dict[str, Any], companies: CompanyRules,
                 out["company_label"] = label
                 out["company"] = _company_code(label or "", companies)
             else:
+                if isinstance(raw, date):  # a datetime too: a date typed where text belongs
+                    raise ValueError("a date where text belongs")
                 out[field] = _text(raw)
         except ValueError as exc:
             problems.append(f"{header}: {exc}")
