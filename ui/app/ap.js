@@ -51,9 +51,11 @@
       if (AP.isError(info)) return;
       $('sb-version').textContent = 'AP ' + info.version;
       $('sb-preview').hidden = !info.mock;
+      $('sb-demo').hidden = !info.demo;
       /* Windows' own title bar (the fallback): Orion's window buttons step out */
       document.querySelector('.s4-window-controls').hidden = info.frameless === false;
-      database(info.database);
+      /* in demo the made-up database is the mock's, not Python's (which opens none) */
+      if (info.demo) AP.api.invoices().then(function (r) { database(r.database); }); else database(info.database);
     });
   }
   /* the database item: what is there, and when it was last imported */

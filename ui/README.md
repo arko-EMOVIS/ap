@@ -24,6 +24,9 @@ Open it:
 
 - `views/invoices.js` is the register (Orion's data table with `S4.filter`, a row menu and the inspector in `index.html`);
   `views/invoice.js` is the invoice page (`#invoices/invoice/<id>`): the PDF viewer, Details and History.
+- `views/preview.js` is the PDF Preview page (`#overview/pdf-preview`): File, Open PDF… (Ctrl+O) or dropped PDFs, view only,
+  shown from the File in the page (Python never sees them). `ap app --demo` sends every call except `app_info` and
+  `window_action` to the mock.
 - `mock/invoices.js` holds about 60 made-up invoices for the browser preview. Add `&nodb` to the URL (`?mock&nodb#invoices`)
   to see the no-database state.
 - Both are fed by the bridge methods `invoices`, `invoice` and `update_notes` (`src/ap/app/services.py`).

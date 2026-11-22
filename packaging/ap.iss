@@ -40,6 +40,7 @@ Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs 
 
 [Icons]
 Name: "{userprograms}\AP"; Filename: "{app}\AP.exe"
+Name: "{userprograms}\AP (Demo, Made-Up Data)"; Filename: "{app}\AP.exe"; Parameters: "--demo"
 Name: "{userdesktop}\AP"; Filename: "{app}\AP.exe"; Tasks: desktopicon
 
 [Run]

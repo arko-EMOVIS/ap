@@ -3,7 +3,7 @@
    come from Python (AP.api.pdf(docId), base64), never from a file URL. The paper stays white in both themes (a
    scoped light theme on each page); the PDF is never inverted. Rotation is for viewing only.
 
-   AP.viewer.mount(el, { docId }) → a viewer; viewer.load(docId), .zoom(mode | factor), .rotate(), .find(), .openExternal().
+   AP.viewer.mount(el, { docId }) → a viewer; viewer.load(docId), viewer.loadFile(file), .zoom(mode | factor), .rotate(), .find(), .openExternal().
    AP.viewer.active() → the viewer on screen, if any (the commands use it). */
 (function () {
   var AP = window.AP = window.AP || {};
@@ -114,16 +114,17 @@
     if (!busy) S4.init(this.area);
   };
 
-  Viewer.prototype.load = function (docId) {
+  /* the common part: show "source", a Promise of { error } or { name, data (Uint8Array) } */
+  Viewer.prototype.show = function (source) {
     var v = this, token = ++v.token;
-    v.docId = docId; v.doc = null; v.pages = []; v.pageEls = []; v.rotation = 0; v.hits = []; v.hit = -1;
+    v.doc = null; v.pages = []; v.pageEls = []; v.rotation = 0; v.hits = []; v.hit = -1;
     v.setEnabled(false); v.pageNo.textContent = 'Page – of –'; v.hitsText.textContent = '';
     v.state('<div class="s4-skeleton ap-viewer-skeleton" aria-hidden="true"></div>', true);
-    return Promise.all([AP.api.pdf(docId), pdfjs()]).then(function (res) {
+    return Promise.all([source, pdfjs()]).then(function (res) {
       if (token !== v.token) return;
       var r = res[0], lib = res[1];
       if (AP.isError(r)) return v.broken(r.error.code === 'not_found' ? 'This Document Is Missing' : 'This PDF Can’t Be Shown', r.error.message);
-      return lib.getDocument({ data: bytes(r.data_base64), standardFontDataUrl: base() + 'standard_fonts/', wasmUrl: base() + 'wasm/', isEvalSupported: false, enableXfa: false }).promise
+      return lib.getDocument({ data: r.data, standardFontDataUrl: base() + 'standard_fonts/', wasmUrl: base() + 'wasm/', isEvalSupported: false, enableXfa: false }).promise
         .then(function (doc) {
           if (token !== v.token) return;
           v.doc = doc; v.name = r.name;
@@ -139,11 +140,25 @@
     });
   };
 
+  /* a document AP holds (the bytes come from Python) */
+  Viewer.prototype.load = function (docId) {
+    this.docId = docId; this.local = false; this.bar.querySelector('[data-act="external"]').hidden = false;
+    return this.show(AP.api.pdf(docId).then(function (r) { return AP.isError(r) ? r : { name: r.name, data: bytes(r.data_base64) }; }));
+  };
+
+  /* a PDF a person picked or dropped: shown from the File in the page. View only: nothing is read by Python,
+     copied, stored or sent. There is no document id, so Open in Acrobat has nothing to open. */
+  Viewer.prototype.loadFile = function (file) {
+    this.docId = null; this.local = true; this.bar.querySelector('[data-act="external"]').hidden = true;
+    return this.show(file.arrayBuffer().then(function (buf) { return { name: file.name, data: new Uint8Array(buf) }; },
+      function () { return { error: { code: 'unreadable', message: 'AP could not read that file. It may be open in another program.' } }; }));
+  };
+
   Viewer.prototype.broken = function (title, text) {
     this.setEnabled(false);
     this.state('<div class="s4-empty ap-viewer-state"><span class="s4-empty-icon"><span class="s4-icon" data-icon="document"></span></span>' +
       '<h2 class="s4-empty-title">' + esc(title) + '</h2><p class="s4-empty-text">' + esc(text) + '</p>' +
-      '<button class="s4-button" data-variant="tonal" type="button" data-broken-external>Open in Acrobat</button></div>', false);
+      (this.local ? '' : '<button class="s4-button" data-variant="tonal" type="button" data-broken-external>Open in Acrobat</button>') + '</div>', false);
     var v = this, b = this.area.querySelector('[data-broken-external]'); if (b) b.addEventListener('click', function () { v.openExternal(); });
   };
 
@@ -234,6 +249,7 @@
   Viewer.prototype.find = function () { this.search.focus(); this.search.select(); };
 
   Viewer.prototype.openExternal = function () {
+    if (this.local) { S4.snackbar({ text: 'This PDF is only shown here. Open it from its own folder in Acrobat.' }); return; }
     if (!this.docId) return;
     AP.api.open_external(this.docId).then(function (r) { if (AP.isError(r)) S4.snackbar({ text: r.error.message }); });
   };

@@ -58,8 +58,7 @@ _GRAY = "D9D9D9"
 class SpreadsheetResult:
     path: Path
     rows_written: int
-    void_rows: list[int]  # invoice ids of every Void invoice in the file
-    void_not_marked: list[int]  # Void invoices whose Paid By is not "N/A" (shown as other)
+    void_rows: list[int]  # invoice ids of every Void invoice in the file (written as N/A)
 
 
 def _list_formula(values: list[str]) -> str | None:
@@ -162,7 +161,7 @@ def build_workbook(
     for header in HEADERS:
         ws.column_dimensions[get_column_letter(col_of[header])].width = max(12, len(header) + 4)
     ws.column_dimensions[get_column_letter(col_of["File Name"])].width = 60
-    result = SpreadsheetResult(Path(), len(data.rows), data.void_ids, data.void_not_marked)
+    result = SpreadsheetResult(Path(), len(data.rows), data.void_ids)
     return wb, result
 
 
@@ -201,5 +200,4 @@ def write_ap_spreadsheet(
     handle, path = _claim(folder, made_at)
     with handle:
         handle.write(buf.getvalue())
-    return SpreadsheetResult(path, result.rows_written, result.void_rows,
-                             result.void_not_marked)
+    return SpreadsheetResult(path, result.rows_written, result.void_rows)

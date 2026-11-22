@@ -4,7 +4,7 @@
 # (packaging/ap.iss) wraps that folder in a per-user installer.
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_data_files, collect_submodules
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules, copy_metadata
 
 ROOT = Path(SPECPATH).resolve().parent  # noqa: F821  (SPECPATH is set by PyInstaller)
 
@@ -13,6 +13,9 @@ datas = [
     (str(ROOT / "rules"), "rules"),  # the business rules (companies, naming, ...); ap.rules.rules_root()
 ]
 datas += collect_data_files("webview")
+# the dist-info, so importlib.metadata can name the versions shown in Settings → About
+datas += copy_metadata("pywebview")
+datas += copy_metadata("PyMuPDF")
 
 a = Analysis(  # noqa: F821
     [str(ROOT / "packaging" / "launch.py")],

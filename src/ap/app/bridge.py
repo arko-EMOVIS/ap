@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import base64
 import functools
+import importlib
 import logging
 import platform
 import sys
@@ -57,6 +58,7 @@ def _invalid(exc: ValidationError) -> dict[str, Any]:
     return error("invalid_input", f"That {where} is not valid.")
 
 
+DEMO_REFUSAL = "Demo mode shows made-up data only; AP has no database open."
 FAILED = "AP could not do that. Try again; if it keeps happening, tell Arko."
 
 
@@ -92,11 +94,26 @@ def _vendor_version(name: str) -> str:
         return "unknown"
 
 
-def _package_version(name: str) -> str:
+def _module_version(modules: tuple[str, ...]) -> str | None:
+    """The version a module reports about itself (a bundle can lack the dist-info that
+    ``importlib.metadata`` reads). Never raises."""
+    for mod in modules:
+        try:
+            m = importlib.import_module(mod)
+        except Exception:  # not installed, or a broken import: try the next name
+            continue
+        for attr in ("__version__", "VersionBind"):
+            value = getattr(m, attr, None)
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+    return None
+
+
+def _package_version(name: str, modules: tuple[str, ...] = ()) -> str:
     try:
         return metadata.version(name)
     except metadata.PackageNotFoundError:
-        return "not installed"
+        return _module_version(modules) or "not installed"
 
 
 class Api:
@@ -111,10 +128,13 @@ class Api:
         today: Callable[[], date] = date.today,
         startfile: Callable[[str], None] | None = None,
         notice: str | None = None,
+        demo: bool = False,
     ) -> None:
         self._frameless = frameless
-        self._config = config
-        self._store = store
+        self._demo = demo
+        # Demo mode never touches the real data: whatever was passed in is ignored.
+        self._config = None if demo else config
+        self._store = None if demo else store
         self._today = today
         self._startfile = startfile
         self._notice = notice
@@ -138,11 +158,12 @@ class Api:
             "version": __version__,
             "frameless": self._frameless,
             "python": platform.python_version(),
-            "pywebview": _package_version("pywebview"),
-            "pymupdf": _package_version("PyMuPDF"),
+            "pywebview": _package_version("pywebview", ("webview",)),
+            "pymupdf": _package_version("PyMuPDF", ("pymupdf", "fitz")),
             "orion": _vendor_version("orion"),
             "pdfjs": _vendor_version("pdfjs"),
             "platform": sys.platform,
+            "demo": self._demo,
             "database": services.database_state(self._store, self._notice),
         }
 
@@ -180,6 +201,8 @@ class Api:
     @_api()
     def invoices(self) -> dict[str, Any]:
         """Every invoice as a register row, with the count per status (§5.3)."""
+        if self._demo:
+            return error("demo", DEMO_REFUSAL)
         try:
             return services.invoices(self._store, self._today(), self._notice)
         except StoreError as exc:
@@ -188,6 +211,8 @@ class Api:
     @_api()
     def invoice(self, invoice_id: Any = None) -> dict[str, Any]:
         """One invoice in full, with its history (oldest first)."""
+        if self._demo:
+            return error("demo", DEMO_REFUSAL)
         try:
             data = _InvoiceIn(invoice_id=invoice_id)
         except ValidationError as exc:
@@ -204,6 +229,8 @@ class Api:
     @_api()
     def update_notes(self, invoice_id: Any = None, notes: Any = None) -> dict[str, Any]:
         """Change an invoice's Notes: the one field a person edits in P2. Written to the history."""
+        if self._demo:
+            return error("demo", DEMO_REFUSAL)
         try:
             data = _NotesIn(invoice_id=invoice_id, notes=notes)
         except ValidationError as exc:
