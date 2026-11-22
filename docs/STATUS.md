@@ -98,7 +98,31 @@ in `DATA_PROFILE.md`.
     - Independent review: 4 must-fix problems (one PDF on two invoices,
       MISSING INFORMATION matched as a file, Excel dates in ID cells,
       unknown columns dropped), fixed; second pass clean.
-  - PR 72, **the Invoices screen and the invoice page** (see its entry).
+  - PR 72, **the Invoices screen and the invoice page** (AP_Design
+    §5.3, §5.4):
+    - **the register:** views, search, filters, and the table with
+      status words and flags; money as the tracker shows it (`$`,
+      `CAD$`, `€`, credits in brackets);
+    - **the inspector, and the invoice page:** the PDF beside Details
+      and History; Notes is the only field that can be changed (Decisions
+      41);
+    - **the bridge:**
+      - one lock, because pywebview calls from several threads;
+      - PDFs opened only if they are a regular `.pdf` inside the sandbox
+        once links are followed;
+      - plain sentences on errors;
+    - **packaging:** `rules/` is shipped in the installer
+      (`rules_root()`);
+    - **the browser mock:** 59 made-up invoices.
+    - Orion's checker: 0 errors on every view. A UI consistency check
+      against P1 was made and its fixes applied.
+    - Independent review of the Python side: 3 must-fix problems
+      (concurrent calls, opening non-PDFs or links out of the sandbox,
+      errors reaching the page), fixed; second pass clean.
+    - **Not yet:** Match, Reminders, Mark Paid, Void, Show in Folder, bulk
+      actions, the PDF thumbnail.
+    - **To explore with Arko** after he uses it: document tabs or a
+      Compare page (Decisions 39).
 
   **Arko runs on his laptop** (PowerShell in the repo, after `git pull`
   and `.venv\Scripts\python -m pip install -e ".[dev]"`):
