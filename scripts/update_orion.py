@@ -4,9 +4,10 @@ Usage:
     python scripts/update_orion.py --orion <path to s4-orion checkout> --commit <sha>
 
 It refuses to run unless the checkout's HEAD is that commit. It copies orion.css, orion.js,
-icons.js, inter-variable.woff2 (to assets/, where orion.css looks for it), shell-bridge.js and
-the LICENSES, regenerates brand.css with Orion's brand script (seed #ce0057, fidelity), and
-writes VERSION. The copied files are never edited afterwards (CLAUDE.md hard rule 9).
+icons.js, m3color.js (for Medium contrast), inter-variable.woff2 (to assets/, where orion.css
+looks for it), shell-bridge.js and the LICENSES, regenerates brand.css with Orion's brand
+script (seed #ce0057, fidelity), and writes VERSION. The copied files are never edited
+afterwards (CLAUDE.md hard rule 9).
 """
 
 from __future__ import annotations
@@ -29,6 +30,8 @@ FILES = [
     ("components/orion.css", "orion.css"),
     ("components/orion.js", "orion.js"),
     ("components/assets/icons.js", "icons.js"),
+    # Colour engine, loaded by orion.js only for Medium contrast (not in brand.css)
+    ("components/assets/m3color.js", "m3color.js"),
     ("components/assets/inter-variable.woff2", "assets/inter-variable.woff2"),
     ("examples/shell-bridge.js", "shell-bridge.js"),
 ]
