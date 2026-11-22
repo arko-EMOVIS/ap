@@ -6,6 +6,7 @@ nothing outside the sandbox root can be touched (CLAUDE.md hard rule 1).
 
 from __future__ import annotations
 
+import getpass
 import os
 import tomllib
 from pathlib import Path
@@ -19,6 +20,15 @@ DEFAULT_CONFIG = REPO_ROOT / "config" / "local.toml"
 
 class OutsideSandboxError(Exception):
     """A path points outside the sandbox root."""
+
+
+class SyncedDatabaseError(Exception):
+    """The database path is inside a synced folder (OneDrive, SharePoint, the sandbox)."""
+
+
+def _synced_roots() -> list[Path]:
+    """OneDrive's folders as Windows names them (OneDrive, OneDriveCommercial, …)."""
+    return [Path(v) for k, v in os.environ.items() if k.casefold().startswith("onedrive") and v]
 
 
 class Paths(BaseModel):
@@ -42,11 +52,38 @@ class Run(BaseModel):
     mode: Literal["sandbox"] = "sandbox"
 
 
+def app_data_dir() -> Path:
+    """AP's own folder for this Windows user (%LOCALAPPDATA%\\AP): outside OneDrive, the repo
+    and the AP data folders. The page's settings and the database live here."""
+    base = os.environ.get("LOCALAPPDATA") or str(Path.home() / ".local" / "share")
+    return Path(base) / "AP"
+
+
+class StoreSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    # The database file. Empty means %LOCALAPPDATA%\AP\AP.sqlite. Never inside OneDrive or
+    # the sandbox: a database that OneDrive syncs while it is written can be damaged (§9.1).
+    database: Path | None = None
+    # Daily backups (new dated files, never overwritten), relative to the automation folder.
+    backups: Path = Path("AP App") / "Backups"
+
+
+class User(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    # The name written in the history for this laptop's changes. Empty means the Windows
+    # user name.
+    name: str = ""
+
+
 class Config(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     paths: Paths
     run: Run = Run()
+    store: StoreSettings = StoreSettings()
+    user: User = User()
 
     def guard(self, path: Path) -> Path:
         """Return ``path`` as an absolute path, or raise if it leaves the sandbox."""
@@ -89,6 +126,29 @@ class Config(BaseModel):
     @property
     def review_workbook_path(self) -> Path:
         return self._under_automation(self.paths.review_workbook)
+
+    @property
+    def database_path(self) -> Path:
+        """The database file; refused when it sits inside the (OneDrive-synced) sandbox."""
+        path = Path(os.path.abspath(self.store.database or app_data_dir() / "AP.sqlite"))
+        roots = [Path(self.paths.sandbox_root), *_synced_roots()]
+        inside = any(
+            Path(os.path.normcase(path)).is_relative_to(os.path.normcase(os.path.abspath(r)))
+            for r in roots
+        )
+        if inside or any(part.casefold().startswith("onedrive") for part in path.parts):
+            raise SyncedDatabaseError(
+                f"the database must not be in a synced folder (OneDrive, the sandbox): {path}"
+            )
+        return path
+
+    @property
+    def backups_dir(self) -> Path:
+        return self._under_automation(self.store.backups)
+
+    @property
+    def user_name(self) -> str:
+        return self.user.name.strip() or getpass.getuser()
 
 
 def load_config(path: Path = DEFAULT_CONFIG) -> Config:

@@ -606,6 +606,7 @@ def _file(config_path: Path, write: bool, show_list: bool) -> int:
 def _command_modules():
     """The M4 commands that live in their own module (``add_parser`` and ``run``)."""
     from ap import (
+        cli_db,
         cli_exceptions,
         cli_folders,
         cli_moves,
@@ -616,7 +617,8 @@ def _command_modules():
         score_run,
     )
 
-    return (cli_folders, cli_sweep, cli_stamp, cli_moves, cli_exceptions, cli_review, cli_run,
+    return (cli_db, cli_folders, cli_sweep, cli_stamp, cli_moves, cli_exceptions, cli_review,
+            cli_run,
             score_run)
 
 
@@ -719,6 +721,8 @@ def _writes_state(args: argparse.Namespace) -> bool:
         return bool(getattr(args, "keep", False))
     if command == "folders":
         return bool(getattr(args, "approve", None))
+    if command == "db":
+        return args.action == "backup"
     return True
 
 
