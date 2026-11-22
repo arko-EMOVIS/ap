@@ -61,7 +61,7 @@
     <main class="s4-content">
       <section class="s4-view" data-view="overview" data-title="Overview"></section>
       <section class="s4-view" data-view="inbox" data-title="Inbox" hidden></section>
-      <section class="s4-view" data-view="invoices" data-title="Invoices" hidden></section>
+      <section class="s4-view" data-view="invoices" data-title="Invoices" data-width="full" hidden></section>
       <section class="s4-view" data-view="record" data-title="Record in SAP" hidden></section>
       <section class="s4-view" data-view="payments" data-title="Payments" hidden></section>
       <section class="s4-view" data-view="reminders" data-title="Reminders" hidden></section>
@@ -74,12 +74,43 @@
         <p class="ap-sample-note">A made-up invoice for trying the viewer: search, select text, zoom, rotate. Nothing in it is real.</p>
         <div id="sample-viewer"></div>
       </section>
+
+      <!-- An invoice (AP_Design.md §5.4): the PDF beside Details and History. Filled from views/invoice.js. -->
+      <section class="s4-subpage" data-page="invoice" data-title="Invoice" data-width="full" hidden>
+        <header class="s4-subpage-header ap-inv-head">
+          <div class="ap-inv-headline">
+            <h2 class="s4-subpage-title">Invoice</h2>
+            <div class="s4-subpage-meta" data-inv-meta></div>
+          </div>
+          <div class="ap-inv-actions">
+            <button class="s4-button" data-variant="tonal" type="button" data-inv-acrobat><span class="s4-icon" data-icon="export"></span>Open in Acrobat</button>
+            <button class="s4-button" data-variant="text" type="button" data-menu="inv-more" aria-label="More Actions for This Invoice">More<span class="s4-icon" data-icon="chevron-down"></span></button>
+          </div>
+        </header>
+        <div class="s4-split ap-inv-split" data-layout="supporting" data-resizable data-resize-key="ap-invoice">
+          <section class="s4-split-pane ap-inv-main" aria-label="Invoice PDF"><div data-inv-viewer></div></section>
+          <aside class="s4-split-pane ap-inv-side" data-sticky aria-label="Invoice details">
+            <div class="s4-tabs" role="tablist" aria-label="Invoice" data-variant="secondary">
+              <button class="s4-tab" type="button" role="tab" id="inv-tab-details" aria-controls="inv-panel-details" aria-selected="true">Details</button>
+              <button class="s4-tab" type="button" role="tab" id="inv-tab-history" aria-controls="inv-panel-history" aria-selected="false">History</button>
+            </div>
+            <div class="s4-tab-panel" role="tabpanel" id="inv-panel-details" aria-labelledby="inv-tab-details" data-inv-details></div>
+            <div class="s4-tab-panel" role="tabpanel" id="inv-panel-history" aria-labelledby="inv-tab-history" data-inv-history hidden></div>
+          </aside>
+        </div>
+      </section>
     </main>
   </div>
 
+  <!-- the inspector: the summary of the invoice you are on (Invoices only, from 840 wide) -->
+  <aside class="s4-inspector" aria-label="Invoice summary" id="inv-inspector" data-resize-key="ap-inspector" data-density="compact">
+    <header class="s4-inspector-header"><h2 class="s4-inspector-title">Invoice</h2><button class="s4-icon-button" type="button" aria-label="Hide Inspector" data-tooltip="Hide Inspector (Ctrl+Alt+I)" data-cmd="view.inspector" data-cmd-plain><span class="s4-icon" data-icon="close"></span></button></header>
+    <div class="s4-inspector-body" id="inv-inspector-body"></div>
+  </aside>
+
   <footer class="s4-statusbar" aria-label="Status">
     <span class="s4-statusbar-item" id="sb-preview" hidden><span class="s4-statusbar-dot" data-tone="info"></span>Browser Preview: Made-Up Data</span>
-    <span class="s4-statusbar-item"><span class="s4-icon" data-icon="save"></span>No Database Yet</span>
+    <span class="s4-statusbar-item" id="sb-db"><span class="s4-icon" data-icon="save"></span><span id="sb-db-text">No Database Yet</span></span>
     <span class="s4-statusbar-item"><span class="s4-icon" data-icon="person"></span>Editing: Not Set Up</span>
     <span class="s4-statusbar-item"><span class="s4-icon" data-icon="refresh"></span>SAP Exports: None Loaded</span>
     <span class="s4-statusbar-item">No Checkpoint Yet</span>
@@ -89,16 +120,37 @@
   </footer>
 </div>
 
+<!-- the filters: a tool panel (decision 0054); the register stays live beside it -->
+<dialog class="s4-side-sheet" id="inv-panel" data-modeless aria-labelledby="inv-panel-h">
+  <div class="s4-sheet-header"><h2 class="s4-sheet-title" id="inv-panel-h">Filters</h2><button class="s4-icon-button" type="button" data-close aria-label="Close Filters"><span class="s4-icon" data-icon="close"></span></button></div>
+  <div class="s4-sheet-content"><div class="s4-filter-facets"></div></div>
+  <div class="s4-sheet-actions"><button class="s4-button" data-variant="text" type="button" data-filter-clear-all>Clear All</button><button class="s4-button" data-variant="filled" type="button" data-filter-done>Show Invoices</button></div>
+</dialog>
+
+<div class="s4-menu" id="inv-row-menu" aria-label="Invoice actions">
+  <button class="s4-menu-item" type="button" value="open"><span class="s4-icon" data-icon="document"></span>Open</button>
+  <button class="s4-menu-item" type="button" value="acrobat"><span class="s4-icon" data-icon="export"></span>Open in Acrobat</button>
+  <hr class="s4-menu-divider">
+  <button class="s4-menu-item" type="button" value="copyno"><span class="s4-icon" data-icon="copy"></span>Copy Invoice No.</button>
+  <button class="s4-menu-item" type="button" value="copytext"><span class="s4-icon" data-icon="copy"></span>Copy Text</button>
+</div>
+<div class="s4-menu" id="inv-more" data-align="end" aria-label="More actions">
+  <button class="s4-menu-item" type="button" value="copyno"><span class="s4-icon" data-icon="copy"></span>Copy Invoice No.</button>
+  <button class="s4-menu-item" type="button" value="copytext"><span class="s4-icon" data-icon="copy"></span>Copy Text</button>
+</div>
+
 <script src="vendor/orion/icons.js"></script>
 <script src="vendor/orion/orion.js"></script>
 <script src="app/api.js"></script>
 <script src="app/mock/sample-pdf.js"></script>
+<script src="app/mock/invoices.js"></script>
 <script src="app/mock/mock.js"></script>
 <script src="app/elements/viewer.js"></script>
 <script src="app/views/views.js"></script>
 <script src="app/views/overview.js"></script>
 <script src="app/views/inbox.js"></script>
 <script src="app/views/invoices.js"></script>
+<script src="app/views/invoice.js"></script>
 <script src="app/views/record.js"></script>
 <script src="app/views/payments.js"></script>
 <script src="app/views/reminders.js"></script>

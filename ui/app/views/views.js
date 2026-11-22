@@ -16,11 +16,13 @@
       if (view.wire) view.wire(section);
     },
     /* an honest empty state: what will be here, and which milestone brings it */
+    /* options: icon, title, text, milestone, action (html); when (a data-when part of an .s4-states), cls (on the
+       .s4-empty), titleAttrs / textAttrs (extra attributes, e.g. data-empty-title) */
     empty: function (o) {
-      return '<div class="ap-empty-wrap"><div class="s4-empty">' +
+      return '<div class="ap-empty-wrap"' + (o.when ? ' data-when="' + esc(o.when) + '"' : '') + '><div class="s4-empty' + (o.cls ? ' ' + esc(o.cls) : '') + '">' +
         '<span class="s4-empty-icon"><span class="s4-icon" data-icon="' + esc(o.icon) + '"></span></span>' +
-        '<h2 class="s4-empty-title">' + esc(o.title) + '</h2>' +
-        '<p class="s4-empty-text">' + esc(o.text) + '</p>' +
+        '<h2 class="s4-empty-title"' + (o.titleAttrs ? ' ' + o.titleAttrs : '') + '>' + esc(o.title) + '</h2>' +
+        '<p class="s4-empty-text"' + (o.textAttrs ? ' ' + o.textAttrs : '') + '>' + esc(o.text) + '</p>' +
         (o.milestone ? '<span class="ap-milestone">' + esc(o.milestone) + '</span>' : '') +
         (o.action || '') +
         '</div></div>';

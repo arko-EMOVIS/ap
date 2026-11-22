@@ -8,7 +8,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from ap.config import REPO_ROOT
+from ap.rules import RULES_DIR
 
 
 class SweepRules(BaseModel):
@@ -23,5 +23,5 @@ class SweepRules(BaseModel):
 
 
 def load_sweep_rules(path: Path | None = None) -> SweepRules:
-    with (path or REPO_ROOT / "rules" / "sweep.toml").open("rb") as fh:
+    with (path or RULES_DIR / "sweep.toml").open("rb") as fh:
         return SweepRules.model_validate(tomllib.load(fh))

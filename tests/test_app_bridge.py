@@ -151,7 +151,7 @@ def test_pdf_rejects_bad_ids(bad):
 def test_open_external_is_not_available_in_p1():
     result = Api().open_external("sample")
     _is_error(result, "not_available")
-    assert "P2" in result["error"]["message"]
+    assert "sample" in result["error"]["message"]
 
 
 def test_open_external_rejects_bad_ids():
@@ -160,7 +160,9 @@ def test_open_external_rejects_bad_ids():
 
 def test_private_members_are_not_part_of_the_page_api():
     public = {n for n in dir(Api()) if not n.startswith("_")}
-    assert public == {"app_info", "window_action", "pdf", "open_external"}
+    assert public == {
+        "app_info", "window_action", "pdf", "open_external", "invoices", "invoice", "update_notes",
+    }
 
 
 # -- events --------------------------------------------------------------------------------
