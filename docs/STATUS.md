@@ -7,44 +7,43 @@ in `DATA_PROFILE.md`.
 
 ## Now
 
-- **Phase:** Local Phase, Stage A (sandbox).
-- **Milestone:** M0, M1 done. M2 built, run on the sandbox and seen by
-  Arko (November 14, 2026), including the exact-amount rule for
-  same-date invoices (Decisions 16).
-- **Goal:** the program built through M5 over the weekend of November
-  14-15, 2026, with the backtest (M6) started as soon as its emails are
-  in. See "Weekend plan" below.
-- **Next action, each in its own fresh session:**
-  1. **One review workbook, updated each run** (Decisions 32): its own
-     piece, file safety. Design first (what Arko types where, how it is
-     carried forward, the previous version kept), then build and review.
-  2. Reminder macro change (Decisions 32): **drafted** (November 17), in
-     the sandbox at `Automation\Reminder macro update\`
-     (`APReminderEmails_new.bas` and `CHANGES.md`: install, use, undo).
-     Rows pasted from the Chase List go to their Owner, the email gets a
-     "What to do" column, credit memos and "Check" owners are never
-     sent; plain tracker rows behave as before. Checked line by line
-     and its formulas checked for balance; NOT run in Excel yet: Arko
-     tries it on a copy, in Test mode. Not in git (it is Arko's macro).
-     Of the 75 PO receivers in SAP's PO list, 10 are in the reminder
-     Directory; Check Rows looks the rest up in Outlook.
-  3. M4's done test needs Arko: paste New Rows into a copy of the Beta
-     tracker, and type an SAP Doc # then an SAP Payment # on a few rows
-     so a recorded → paid cycle (stamp, move, stamp, move) can run.
-  4. M5's done test: Arko pastes the Chase List into the reminder tool
-     (after step 2) and checks the drafts. M4 and M5 are built,
-     reviewed and on `main` (PRs 43-56); the first real run is done.
-  5. M6, the backtest: the scorecard is built and run (PR 59, "M6:
-     where it stands"). Next: Arko answers Open questions 1-6, then
-     fix the rules the misses point at and score again.
-- **How to work from here:** `CLAUDE.md`, "Keep usage down": one piece
-  per session, one review pass per piece, builders on Sonnet.
-- **State of the repo:** `main` has PRs 1-59; tests and ruff pass;
-  nothing in progress. Merged `m2-*` to `m5-*` branches on GitHub
-  (also the stale `m4-stamp`, `m4-stamp-rebased`, `m5-run`,
-  `m5-chase-list`, `m5-exceptions`) can be deleted by Arko.
+- **November 22, 2026: the product is AP, a Windows app** (Decisions 37).
+  - It is drawn in S4 Orion and is the one record of every incoming
+    invoice: intake folder and PDF viewer, flags from the daily SAP exports,
+    reminders, the SAP entry helper, stamping and filing on record and pay,
+    metrics, and the AP spreadsheet exported as checkpoints.
+  - Spec: `docs/AP_Plan.md`. Build order: `docs/HANDOFF.md` (P0 to P10).
+  - The repo has been realigned (P0); Arko will rename it on GitHub to "ap".
+  - The AP Agent work below (M1 to M6) is the engine the app runs on. Its
+    agent-only parts (AP Review workbook, Moves.bat, question-file runs) are
+    no longer the plan.
 
-## Weekend plan (November 14-15, 2026)
+  **Next:** P1, the shell in Orion, in its own session: first the package
+  rename `apagent` → `ap` as its own PR, then the window, the Orion shell
+  and the PDF viewer, and the installer from GitHub Actions. Before P1,
+  Arko settles `AP_Plan.md` §13 item 7 (seed colour). The PyMuPDF licence
+  question (HANDOFF, risks) is settled in P1. The other §13 items are
+  settled before their pieces.
+- **The engine (AP Agent phase, M1 to M6, November 13 to 17):** built,
+  reviewed and on `main` (PRs 1 to 60). It covers:
+  - SAP export loaders, PR/PO reading, GR calculation (M2);
+  - email collection, checks, naming and filing (M3);
+  - vendor folders, sweep, stamping, moves (M4);
+  - chase list (M5);
+  - the backtest scorecard (M6).
+
+  Its sections below record what was built and decided; the scorecard's
+  open questions 1 to 6 (at the end) still matter for the app's rules.
+- **Arko's to-dos carried over:**
+  - the reminder macro change (drafted November 17, in the sandbox at
+    `Automation\Reminder macro update\`) stays his to try while the macro
+    is in use;
+  - the merged `m2-*` to `m5-*` branches can be deleted on GitHub.
+- **Tests:** pass on Arko's laptop as of PR 60. In the Linux cloud
+  container, 7 Windows-specific tests fail on `main` as well (backslash
+  paths, case-insensitive folders, stamp placement).
+
+## History: weekend plan (November 14-15, 2026)
 
 What can be built depends on what Arko has put in the sandbox. Each line
 is one piece of work with its own branch and PR; pieces on the same line
@@ -777,7 +776,7 @@ by the builders with a test for each.
 
 ## Inputs from Arko
 
-Numbers refer to the table in `HANDOFF.md`. Checked in the sandbox on
+Numbers refer to the table in `history/HANDOFF_agent_M0-M6.md`. Checked in the sandbox on
 November 13, 2026.
 
 | # | Input | Received |
@@ -1397,7 +1396,103 @@ Answers from Arko to questions raised during the build, with the date.
     - The scorecard never says "ready for Stage B": the PR → PO /
       stamps / Moves criterion and Arko's own call stay open.
 
+34. (Nov 19, 2026) **No Azure hosting and no Claude API for now** (Arko).
+    A deeper SAP integration for AP is planned by the company later.
+    Production (§7) is off. Arko proposes an AP App (GUI) instead; plan
+    drafted in `docs/history/AP_App_Plan_2026-11-19.md`, since replaced by `docs/AP_Plan.md`. `CLAUDE.md` and
+    the hard rules are unchanged until he approves it (the changes it
+    would need are in its §11).
+
+35. (Nov 19, 2026) **Arko's answers on the AP App plan (§12, 1 to 4).**
+    - **A native Windows app** in his own design language, S4 Orion
+      (`github.com/4RK0S4H4/s4-orion`, public; the bank rec app is plain
+      HTML). Claude's reading, not confirmed (plan §2.2, question 10): an
+      installed Windows app (pywebview + WebView2, PyInstaller, Inno
+      Setup) that draws S4 Orion's own CSS and JS unchanged, rather than
+      Fluent controls or a rebuild of Orion in another toolkit. A0b, a
+      shell prototype, lets him try it first.
+    - **One editor at a time.** Arko is the main editor; his manager can
+      edit and view readily (Ask to Edit, Hand Over, 15-minute idle
+      release, Take Over; plan §3.3).
+    - **IT allows installing the app** on their laptops.
+    - **Published book and Excel view may be replaced on each publish,**
+      with a dated daily backup. He would also like **self-update from
+      GitHub releases with a key**: planned as a read-only fine-grained
+      token kept in Windows Credential Manager (plan §13).
+    - Later the same day (plan §12, 10 to 13): **option A confirmed**;
+      his manager's laptop syncs the same AP folders through OneDrive;
+      **no code signing** (checksum check only); **releases built by
+      GitHub Actions**. Not to start building yet: Arko asked first for
+      an analysis of whether the plan meets the end goal, with
+      alternatives (`docs/history/AP_App_Options_2026-11-19.md`).
+
+36. (Nov 19, 2026) **Arko's answers to the options analysis** (plan §12,
+    14 to 18).
+    - **Two stages, agreed,** with one change: **stage 1 never writes the
+      spreadsheet** ("that will overwrite the file"). Stage 1 is a helper
+      where he pastes tracker rows and matches visually; stage 2 moves to
+      the app, with the spreadsheets as backups to view quickly. Hard
+      rule 3 stays as it is.
+    - **SAP entry helper: yes.** On the bank rec app's JE helper
+      principles (`arko-EMOVIS/bank-reconciliation-app`, `src/core/je.ts`),
+      but SAP's invoice screens differ from the JE screen. Their exact
+      fields and column placements are mapped with Arko in live SAP
+      first (plan §15, question 19). PO invoices: copy boxes plus the PO
+      numbers.
+    - **Make AP Spreadsheet** on demand (a new dated workbook in the
+      tracker's layout) and **a dashboard: yes.**
+    - SAP's AP integration: no date ("a future idea"). Shared database:
+      "most likely" from IT, but after stage 1 (designed in plan §16).
+      SAP exports: Arko downloads them by hand; no schedule.
+    - Power Apps: Arko asked what it would add; answered in plan §17.
+    - Found while reading the bank rec app: it is React + TypeScript built
+      into one HTML file, styled with S4 Glass and Emovis pink, and its
+      Electron Windows installer was finished then parked on November 5
+      (branch `windows-app`; reason not recorded, question 22).
+
+
+37. (Nov 22, 2026) **AP, the app, decided.** After weighing commercial tools
+    (Yooz and Stampli roughly $3k to $18k a year at our volume; Medius and
+    up much more; estimates only) and software alternatives, Arko chose his
+    own app: "Ok let's go with my plan."
+    - **Name:** AP. The repo is to be renamed by Arko; Claude realigned
+      the docs (P0).
+    - **Design:** fully S4 Orion (`4RK0S4H4/s4-orion`).
+    - **Intake:** Arko drags invoice PDFs from the emails into an intake
+      folder. The app lists them in a real PDF viewer with an intake form
+      holding the AP spreadsheet's fields (details later). *Add Invoice*
+      puts it in the database as Pending.
+    - **Flags:** no GR, PR/PO pending approval, ready to record (GR in
+      place), no vendor onboarding documents, and so on. They are worked out
+      from the daily SAP exports, which are also used to match POs, GRs and
+      pending PRs visually.
+    - **Reminders:** per requestor, upgrading the AP Reminder Emails tool
+      (`arko-EMOVIS/ap-reminder-emails`, read for its behaviour and approved
+      wording), including several requestors and POs per invoice (AWS).
+    - **Ready to Record:** a helper on the second monitor with the PDF and
+      copy boxes (invoice date, invoice #, text such as `AWS Inv. 82737`,
+      PO numbers). Typing the SAP number and confirming stamps and moves
+      the PDF. A batch works from SAP's pasted list of posted documents, as
+      do single invoices found by search.
+    - **Payments:** by hand (who paid, date, SAP payment number) or by
+      batch. The PDF is stamped and filed in its vendor folder. This and
+      recording are what Arko's two SAP skills do today.
+    - **Metrics:** for example who has the most invoices without a PO.
+    - **Database:** SQLite on the editing laptop with dated checkpoints
+      (*Make AP Spreadsheet*), SQL Server later (Decisions 36). The
+      spreadsheet stays a GR-before-posting necessity for accruals, so the
+      app keeps the full list (Arko, November 20: "we have to have a GR
+      before we can post").
+    - The two-stage helper-first plan of November 19 is replaced by this.
+      The app is the record from its first version, with a side-by-side
+      period before go-live (P10). Earlier drafts are in `docs/history/`.
+
 ## Open questions for Arko
+
+**AP app (current):** the open details are in `docs/AP_Plan.md` §13, each
+to settle before its piece. The questions of the November 19 drafts
+(`docs/history/AP_App_Plan_2026-11-19.md` §12) are answered or carried into
+§13.
 
 From the first scorecard (M6). Each with Claude's pick.
 

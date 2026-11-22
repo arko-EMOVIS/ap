@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "apagent"
 version = "0.0.1"
-description = "Accounts-payable clerical automation for Emovis NA (Local Phase, Stage A)"
+description = "AP: the accounts-payable app for Emovis NA (1279, 1280, 1320, 1391)"
 requires-python = ">=3.12"
 dependencies = [
     "openpyxl>=3.1",

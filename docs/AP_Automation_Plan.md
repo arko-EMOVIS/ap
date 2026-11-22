@@ -1,5 +1,12 @@
 # AP Automation Plan: Emovis NA (1279 · 1280 · 1320 · 1391)
 
+> **Superseded as the product plan on November 22, 2026.** The product is now
+> the AP app (`AP_Plan.md`). This plan remains the reference for the engine
+> rules it specified and M1 to M6 built: the GR calculation and tolerance
+> (§3.2, §12.1 #5), PR/PO reading, naming (§12.1 #4), stamps and folders
+> (§3.1, §6.3), checks (§4.1 #4). Its Local Phase run model, *AP Review.xlsx*,
+> *Moves.bat* and Production Phase (§7) no longer apply.
+
 Living document · last updated November 13, 2026. There are no more version numbers: this page is updated as decisions are made, and the change log at the end lists what changed. Automatic SAP exports are left for later (§11). Nothing has been built yet.
 
 ---

@@ -38,3 +38,11 @@ dist/
 Thumbs.db
 desktop.ini
 ~$*
+
+# AP app databases and backups (real data, never in git)
+*.sqlite
+*.sqlite3
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
