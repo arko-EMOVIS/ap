@@ -123,7 +123,7 @@
         (r.has_pdf ? '<p class="ap-inspector-none">A PDF is filed for this invoice.</p><button class="s4-button" data-variant="text" type="button" data-inspector-acrobat><span class="s4-icon" data-icon="export"></span>Open in Acrobat</button>'
           : '<p class="ap-inspector-none">PDF Not Found. No file is filed for this invoice.</p>') +
       '</div></details>' +
-      '<button class="s4-button" data-variant="tonal" type="button" data-inspector-open>Open Invoice</button>';
+      '<button class="s4-button" data-variant="filled" type="button" data-inspector-open>Open Invoice</button>';
     S4.init(box);
     var a = box.querySelector('[data-inspector-acrobat]'); if (a) a.addEventListener('click', function () { openAcrobat(r.id); });
     box.querySelector('[data-inspector-open]').addEventListener('click', function () { openPage(r.id); });
@@ -187,20 +187,12 @@
             '<tbody></tbody>' +
           '</table>' +
         '</div>' +
-        '<div data-when="no-results" class="s4-empty">' +
-          '<span class="s4-empty-icon"><span class="s4-icon" data-icon="search"></span></span>' +
-          '<h3 class="s4-empty-title">No Invoices Match</h3>' +
-          '<p class="s4-empty-text">Nothing in the register fits these filters. Take one away, or clear them all.</p>' +
-          '<button class="s4-button" type="button" data-clear-filters>Clear Filters</button></div>' +
-        '<div data-when="empty" class="s4-empty">' +
-          '<span class="s4-empty-icon"><span class="s4-icon" data-icon="bills"></span></span>' +
-          '<h3 class="s4-empty-title" data-empty-title>No Invoices Yet</h3>' +
-          '<p class="s4-empty-text" data-empty-text>There is no database yet. Run the tracker import (see docs/STATUS.md).</p></div>' +
-        '<div data-when="error" class="s4-empty">' +
-          '<span class="s4-empty-icon"><span class="s4-icon" data-icon="warning"></span></span>' +
-          '<h3 class="s4-empty-title">Couldn’t Open the Register</h3>' +
-          '<p class="s4-empty-text" data-error-text>AP could not read the invoices. Nothing was changed.</p>' +
-          '<button class="s4-button" type="button" data-retry>Try Again</button></div>' +
+        AP.views.empty({ when: 'no-results', icon: 'search', title: 'No Invoices Match', text: 'Nothing in the register fits these filters. Take one away, or clear them all.',
+          action: '<button class="s4-button" type="button" data-clear-filters>Clear Filters</button>' }) +
+        AP.views.empty({ when: 'empty', icon: 'bills', title: 'No Invoices Yet', titleAttrs: 'data-empty-title',
+          text: 'There is no database yet. Run the tracker import (see docs/STATUS.md).', textAttrs: 'data-empty-text' }) +
+        AP.views.empty({ when: 'error', icon: 'warning', title: 'Couldn’t Open the Register', text: 'AP could not read the invoices. Nothing was changed.', textAttrs: 'data-error-text',
+          action: '<button class="s4-button" type="button" data-retry>Try Again</button>' }) +
       '</div>' +
     '</div>';
   }

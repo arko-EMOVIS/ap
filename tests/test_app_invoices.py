@@ -420,3 +420,10 @@ def test_an_unexpected_failure_is_a_sentence_not_a_crash(config):
         json.dumps(out)
         assert out["error"]["code"] == "failed"
         assert "tell Arko" in out["error"]["message"]
+
+
+def test_a_pdf_with_a_few_junk_bytes_in_front_is_shown(config, store):
+    _pdf(config, "1391/junk.pdf", b"\xef\xbb\xbf\n" + sample_pdf())
+    api = make(config, store)
+    out = api.pdf(_doc_of(api, _with_doc(store, "1391/junk.pdf")))
+    assert "error" not in out and out["name"] == "junk.pdf"

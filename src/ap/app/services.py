@@ -252,7 +252,7 @@ def read_pdf(path: Path) -> bytes:
     if len(data) > PDF_MAX_BYTES:
         raise DocumentProblem(f"{path.name} is larger than 50 MB, so AP will not show it here. "
                               "Open it in Acrobat instead.", "refused")
-    if not data.startswith(b"%PDF"):
+    if b"%PDF" not in data[:1024]:  # a few junk bytes before it are allowed, as Acrobat does
         raise DocumentProblem(f"{path.name} does not look like a PDF.", "refused")
     return data
 

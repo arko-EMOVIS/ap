@@ -113,7 +113,7 @@
 /* the history: who, when, field, old to new, oldest first (Orion's .s4-timeline draws spans of time, not events) */
 .ap-history { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
 .ap-history > li { display: grid; grid-template-columns: var(--s4-space-4) minmax(0, 1fr); column-gap: var(--s4-space-3); padding-block-end: var(--s4-space-4); }
-.ap-history > li::before { content: ""; grid-column: 1; grid-row: 1 / span 3; justify-self: center; inline-size: 2px; margin-block-start: var(--s4-space-3); border-radius: var(--md-sys-shape-corner-full); background: var(--md-sys-color-outline-variant); }
+.ap-history > li::before { content: ""; grid-column: 1; grid-row: 1 / span 3; justify-self: center; inline-size: calc(var(--s4-size-divider) * 2); margin-block-start: var(--s4-space-3); border-radius: var(--md-sys-shape-corner-full); background: var(--md-sys-color-outline-variant); }
 .ap-history > li:last-child::before { background: transparent; }
 .ap-history > li > i { grid-column: 1; grid-row: 1; justify-self: center; inline-size: var(--s4-space-3); block-size: var(--s4-space-3); margin-block-start: var(--s4-space-1); border-radius: var(--md-sys-shape-corner-full); background: var(--md-sys-color-primary); }
 .ap-history > li > b { grid-column: 2; font-weight: var(--md-sys-typescale-emphasized-title-small-weight); }
@@ -121,8 +121,9 @@
 .ap-history-change { font-size: var(--md-sys-typescale-body-medium-size); font-variant-numeric: tabular-nums; }
 .ap-history-who { color: var(--md-sys-color-on-surface-variant); font-size: var(--md-sys-typescale-body-small-size); line-height: var(--md-sys-typescale-body-small-line-height); }
 .ap-notes { margin-block-start: var(--s4-space-5); }
-.ap-money { white-space: nowrap; text-align: end; }
 .ap-credit { color: var(--md-sys-color-error); }
-.ap-money { display: block; }
+.ap-money { display: block; white-space: nowrap; text-align: end; }
 .ap-register th.s4-num .s4-table-sort { margin-inline-start: auto; }
 .ap-nowrap { white-space: nowrap; }
+.s4-inspector-fields > .s4-button { align-self: flex-start; }
+.s4-inspector-row .ap-money { text-align: start; }

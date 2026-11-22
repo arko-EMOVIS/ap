@@ -104,9 +104,8 @@
       var note = (inv.flags.filter(function (f) { return f.code === 'pdf_not_found'; })[0] || {}).note;
       viewer.token = (viewer.token || 0) + 1; viewer.docId = null; viewer.doc = null; viewer.setEnabled(false);
       if (ext) ext.disabled = true;
-      viewer.state('<div class="s4-empty ap-viewer-state"><span class="s4-empty-icon"><span class="s4-icon" data-icon="document"></span></span>' +
-        '<h2 class="s4-empty-title">PDF Not Found</h2><p class="s4-empty-text">' + esc((note || 'No PDF is filed for this invoice').replace(/[.\s]+$/, '') + '.') +
-        ' The record is kept; the invoice can still be read and its notes changed.</p></div>', false);
+      viewer.state(AP.views.empty({ cls: 'ap-viewer-state', icon: 'document', title: 'PDF Not Found',
+        text: (note || 'No PDF is filed for this invoice').replace(/[.\s]+$/, '') + '. The record is kept; the invoice can still be read and its notes changed.' }), false);
     }
   }
 
@@ -117,7 +116,7 @@
       if (AP.isError(res)) {
         $('.s4-subpage-title').textContent = 'Invoice';
         $('[data-inv-meta]').innerHTML = '';
-        $('[data-inv-details]').innerHTML = '<div class="s4-empty"><span class="s4-empty-icon"><span class="s4-icon" data-icon="warning"></span></span><h3 class="s4-empty-title">Couldn’t Open This Invoice</h3><p class="s4-empty-text">' + esc(res.error.message) + '</p></div>';
+        $('[data-inv-details]').innerHTML = AP.views.empty({ icon: 'warning', title: 'Couldn’t Open This Invoice', text: res.error.message });
         S4.init($('[data-inv-details]'));
         $('[data-inv-history]').innerHTML = '';
         current = null; return;
