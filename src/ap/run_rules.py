@@ -7,7 +7,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
 
-from ap.config import REPO_ROOT
+from ap.rules import RULES_DIR
 
 
 class RunRules(BaseModel):
@@ -19,5 +19,5 @@ class RunRules(BaseModel):
 
 
 def load_run_rules(path: Path | None = None) -> RunRules:
-    with (path or REPO_ROOT / "rules" / "run.toml").open("rb") as fh:
+    with (path or RULES_DIR / "run.toml").open("rb") as fh:
         return RunRules.model_validate(tomllib.load(fh))
