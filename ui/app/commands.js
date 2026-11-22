@@ -21,6 +21,12 @@
     var statusBar = function () { return document.querySelector('.s4-statusbar'); };
     var rail = function () { return document.getElementById('rail'); };
     var go = function (name) { S4.app.go(app, name); };
+    var inspector = function () { return document.getElementById('inv-inspector'); };
+    /* the invoice a command means: the row's (right-click), the open page's, or the row you are on */
+    var invoice = function (ctx) {
+      var open = AP.invoicePage && AP.invoicePage.isOpen() && AP.invoicePage.current();
+      return open || (AP.invoices && AP.invoices.current()) || null;
+    };
 
     S4.commands.add([
       /* File */
@@ -46,7 +52,10 @@
       { id: 'view.sidebar', label: 'Show Sidebar', group: 'View', type: 'check', shortcut: 'mod+b',
         checked: function () { return rail().hasAttribute('data-expanded'); },
         run: function () { rail().querySelector('[data-rail-toggle]').click(); S4.commands.refresh(); } },
-      later('view.inspector', 'Show Inspector', 'View', { type: 'check', shortcut: 'mod+alt+i', checked: NO }),
+      { id: 'view.inspector', label: 'Show Inspector', group: 'View', type: 'check', shortcut: 'mod+alt+i',
+        enabled: function () { return !document.querySelector('.s4-view[data-view="invoices"]').hidden; },
+        checked: function () { return !inspector().hidden; },
+        run: function () { S4.desktop.inspector(inspector(), inspector().hidden); S4.commands.refresh(); } },
       { id: 'view.status', label: 'Show Status Bar', group: 'View', type: 'check',
         checked: function () { return !statusBar().hidden; }, run: function () { statusBar().hidden = !statusBar().hidden; } },
       { id: 'pdf.zoomIn', label: 'Zoom In', group: 'PDF', icon: 'ap-zoom-in', shortcut: 'mod+=', enabled: hasViewer, run: function () { viewer().zoom(1.2); } },
@@ -63,8 +72,10 @@
       { id: 'pdf.openExternal', label: 'Open in Acrobat', group: 'Invoice', icon: 'export', shortcut: 'mod+shift+o',
         enabled: function () { return !!viewer(); }, run: function () { viewer().openExternal(); } },
       later('pdf.openSelected', 'Open Selected in Acrobat', 'Invoice'),
-      later('invoice.copyNo', 'Copy Invoice No.', 'Invoice', { icon: 'copy' }),
-      later('invoice.copyText', 'Copy Text', 'Invoice', { shortcut: 'mod+shift+c' }),
+      { id: 'invoice.copyNo', label: 'Copy Invoice No.', group: 'Invoice', icon: 'copy', enabled: function () { return !!invoice(); },
+        run: function () { var r = invoice(); if (r) AP.invoices.copyText(r.invoice_number || '', 'Copied ' + (r.invoice_number || 'invoice number')); } },
+      { id: 'invoice.copyText', label: 'Copy Text', group: 'Invoice', shortcut: 'mod+shift+c', enabled: function () { return !!invoice(); },
+        run: function () { var r = invoice(); if (r) AP.invoices.copyText(AP.invoices.label(r), 'Copied ' + AP.invoices.label(r)); } },
       later('invoice.showFolder', 'Show in Folder', 'Invoice', { icon: 'folder' }),
       later('record.confirm', 'Confirm Recorded', 'Invoice', { icon: 'check' }),
       later('invoice.markPaid', 'Mark Paid…', 'Invoice'),

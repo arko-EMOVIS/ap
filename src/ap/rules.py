@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import sys
 import tomllib
 from pathlib import Path
 from typing import Literal
@@ -12,7 +13,21 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from ap.config import REPO_ROOT
 from ap.money import ExactDecimal, Money
 
-RULES_DIR = REPO_ROOT / "rules"
+
+def rules_root() -> Path:
+    """The ``rules/`` folder: in a PyInstaller bundle (``sys._MEIPASS``), or in the repo."""
+    bundle = getattr(sys, "_MEIPASS", None)
+    candidates = []
+    if bundle:
+        candidates.append(Path(bundle) / "rules")
+    candidates.append(REPO_ROOT / "rules")
+    for c in candidates:
+        if c.is_dir():
+            return c
+    return candidates[-1]
+
+
+RULES_DIR = rules_root()
 
 
 class Folders(BaseModel):

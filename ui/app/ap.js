@@ -35,6 +35,16 @@
   }
   showFiles([]);
 
+  /* a view or page that wants the whole window (the register, the invoice page) says data-width="full"; Orion reads that
+     attribute on the content, so it follows whichever of them is showing */
+  var content = document.querySelector('.s4-content');
+  function pageWidth() {
+    var shown = content.querySelector(':scope > :is(.s4-view, .s4-subpage):not([hidden])');
+    if (shown && shown.dataset.width === 'full') content.dataset.width = 'full'; else delete content.dataset.width;
+  }
+  new MutationObserver(pageWidth).observe(content, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
+  pageWidth();
+
   /* the status bar: honest words until the record exists */
   function status() {
     AP.api.app_info().then(function (info) {
@@ -43,10 +53,32 @@
       $('sb-preview').hidden = !info.mock;
       /* Windows' own title bar (the fallback): Orion's window buttons step out */
       document.querySelector('.s4-window-controls').hidden = info.frameless === false;
+      database(info.database);
     });
   }
+  /* the database item: what is there, and when it was last imported */
+  function database(db) {
+    var text;
+    if (!db || !db.present) text = 'No Database Yet';
+    else {
+      text = db.invoices.toLocaleString() + (db.invoices === 1 ? ' Invoice' : ' Invoices') +
+        (db.last_import ? ' · Imported ' + AP.invoices.dateText(db.last_import) : ' · Not Imported');
+      if (db.notice) text += ' · Check the Backup';
+    }
+    $('sb-db-text').textContent = text;
+    $('sb-db').title = db && db.present ? (db.file || '') + (db.notice ? ': ' + db.notice : '') : (db && db.message) || '';
+  }
+
+  /* the position: "Invoice 3 of 214" while a row is selected in the register */
+  function position() {
+    var shown = !document.querySelector('.s4-view[data-view="invoices"]').hidden;
+    $('sb-position').textContent = shown && AP.invoices ? AP.invoices.position() : '';
+  }
+  AP.on('invoice-position', position);
+  new MutationObserver(position).observe(document.querySelector('.s4-view[data-view="invoices"]'), { attributes: true, attributeFilter: ['hidden'] });
   status();
   AP.on('backend', status);
+  AP.on('invoices-loaded', status);
   $('sb-version').addEventListener('click', function () { S4.commands.run('help.about'); });
 
   /* the window buttons: inside AP the shell bridge sends them to Python; in a browser preview they say why not */
