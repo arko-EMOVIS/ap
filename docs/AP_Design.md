@@ -53,8 +53,9 @@ screen follows them.
    column headers, menu items and field labels are Title Case. Helper text,
    errors, snackbars and dialog questions are sentence case. Actions are
    named by what happens ("Add Invoice", "Confirm Recorded", "Mark Paid").
-10. **Desktop first.** A Windows window on a 1920-wide screen, with a mouse
-    and a keyboard. Orion's narrow layouts still work, but they are not
+10. **Desktop first.** A Windows window on a 1080p (1920 × 1080) or 1440p
+    (2560 × 1440) screen, with a mouse and a keyboard; both are designed
+    for (Arko, November 22). Orion's narrow layouts still work, but they are not
     designed for.
 
 ---
@@ -215,18 +216,22 @@ page; each pane scrolls on its own.
 
 ## 4. Destinations (the sidebar)
 
-| Rail item | Icon | Badge | View |
-|---|---|---|---|
-| Dashboard | `dashboard` | — | §5.1 |
-| Intake | `inbox` | files waiting | §5.2 |
-| Invoices | `bills` | — | §5.3 |
-| Ready to Record | `check` | invoices ready | §5.5 |
-| Payments | `wallet` | — | §5.6 |
-| Reminders | `mail` | people due a reminder | §5.7 |
-| Metrics | `chart` | — | §5.8 |
-| *Intake* (folding group) | `document` per file | — | a `.s4-tree` of the PDFs in the intake folder; choosing one opens it in Intake |
-| SAP Exports (footer) | `refresh` | a dot when stale | §5.9 |
-| Settings (footer) | `settings` | — | §5.10 |
+Names chosen by Claude on Arko's say-so (Decisions 40). The section
+headings below keep the working names (Dashboard, Intake, Ready to
+Record, SAP Exports); the screen shows the name in this table.
+
+| Rail item | Working name | Icon | Badge | View |
+|---|---|---|---|---|
+| Overview | Dashboard | `dashboard` | — | §5.1 |
+| Inbox | Intake | `inbox` | files waiting | §5.2 |
+| Invoices | | `bills` | — | §5.3 |
+| Record in SAP | Ready to Record | `check` | invoices ready | §5.5 |
+| Payments | | `wallet` | — | §5.6 |
+| Reminders | | `mail` | people due a reminder | §5.7 |
+| Metrics | | `chart` | — | §5.8 |
+| *Inbox Files* (folding group) | | `document` per file | — | a `.s4-tree` of the PDFs in the inbox folder; choosing one opens it in Inbox |
+| SAP Data (footer) | SAP Exports | `refresh` | a dot when stale | §5.9 |
+| Settings (footer) | | `settings` | — | §5.10 |
 
 Badges are for things that need attention now; counts are capped at
 "999+". The invoice is the `bills` icon throughout; Orion has no
@@ -483,7 +488,16 @@ Made for the second monitor while Arko types into SAP.
   - The box shows "Copied" (its icon swaps to `check` for a moment) and
     the **next box is marked as next**. Working down SAP's screen means
     clicking down the column without hunting.
-  - PO lines have two boxes each: the PO with its item, and the amount.
+  - PO lines have two boxes each: the **PO number** and the **amount**
+    (those are what is typed into SAP). The PO item (line) number is shown
+    beside the PO number as plain text, not copyable (Arko, November 22).
+  - **Every value can be edited here** (Arko: "even in the ready to
+    record tab I'd like to be able to edit stuff just in case"). Each box
+    has an Edit button (and F2): the box turns into its field in place,
+    with the same checks as the invoice page; Enter saves through the store
+    with history and an Undo snackbar, Esc cancels. Editing an amount, PO
+    or company re-runs the flags, so the invoice can leave Ready to Record
+    if GR no longer covers it (hard rule 4).
   - A non-PO invoice shows its GL lines instead, with one **Copy Lines**
     button. It copies the lines in the column layout SAP's line grid
     accepts, if the mapping finds one.
@@ -915,9 +929,12 @@ Before any screen's PR:
      content or bare element selectors.
 
    Zero errors are required.
-2. **Screenshots** at 1920 × 1080 in light and dark (Orion's checker
-   saves 1280 and 390). The chrome only shows from 840 wide, so it is
-   checked at desktop size by eye.
+2. **Screenshots** at 1920 × 1080 and 2560 × 1440, light and dark (the
+   two monitors the app is made for, Arko, November 22; Orion's checker
+   saves 1280 and 390). Both sizes are laid out on purpose: at 1440 the
+   panes use the extra width (wider form and copy column, more list rows),
+   they are not just stretched. The chrome only shows from 840 wide, so it
+   is checked at desktop size by eye.
 3. **By eye:** one filled button per area, Title Case labels, status
    words, the placement ladder, nothing focused by itself, both themes.
 4. **Keyboard pass:** every action reachable without a mouse; Tab order;

@@ -1526,6 +1526,34 @@ Answers from Arko to questions raised during the build, with the date.
     - **Open Selected in Acrobat** for several invoices;
     - document tabs or a Compare page, to explore with Arko after P2.
 
+40. (Nov 22, 2026) **Arko on the rough draft** (static mockup of Intake and
+    Ready to Record, made-up data, screenshots in light and dark):
+    - Copy boxes, numbered with "Next": "this is great". He also wants to
+      **edit values in Ready to Record** "just in case": each box gets an
+      Edit button, in place, with history and Undo (`AP_Design.md` §5.5).
+    - Suggested fields tinted with a "Suggested" tag: right as drawn.
+    - PDF at about 60% of the width: yes; **optimise for 1080p and 1440p**
+      (`AP_Design.md` §1 #10, §13).
+    - **PO lines:** only the PO number and the amount are copy boxes; the
+      PO item number is shown beside the PO number, not copyable ("what I
+      actually input into SAP is only the PO number and amount").
+    - **Names:** "feel free to decide all the names from scratch", for the
+      screens and the AP folders. Claude's choice:
+      - screens: **Overview** (was Dashboard), **Inbox** (was Intake),
+        Invoices, **Record in SAP** (was Ready to Record), Payments,
+        Reminders, Metrics, **SAP Data** (was SAP Exports), Settings; the
+        sidebar group of waiting PDFs is **Inbox Files**. The flag/status
+        "Ready to Record" keeps its name (it is the tracker's word).
+      - folders, per company, numbered so Explorer sorts them in the order
+        an invoice moves: **`AP Inbox`** (where PDFs are dropped),
+        **`1 To Record`** (was *Not Recorded In SAP*), **`2 Awaiting
+        Payment`** (was *Recorded in SAP Awaiting Payment*); paid invoices
+        stay in the vendor folders under *Vendors' Files*, unchanged.
+      - The folder names apply in the sandbox when the app first files
+        (P3, rules in `rules/` as data, the engine's old names kept as
+        recognised aliases). The live folders are renamed only at go-live
+        (P10), with Arko's OK, by a checked rename that cannot overwrite.
+
 ## Open questions for Arko
 
 **AP app (current):** the open details are in `docs/AP_Plan.md` §13, each
