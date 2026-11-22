@@ -359,16 +359,47 @@ def test_several_pdfs_flag_ambiguous_with_the_count_and_link_none(tmp_path):
     assert "3" in flag.note
 
 
-def test_same_pdf_on_two_rows_links_both_and_flags_both(tmp_path):
-    put_pdf(tmp_path / "sb", "1391", "twice")
+def test_same_pdf_on_several_rows_links_none_and_flags_all(tmp_path):
+    put_pdf(tmp_path / "sb", "1391", "A-B Inv")
     plan = make_plan(tmp_path, [
-        make_row(file_name="twice", invoice_number="a"),
-        make_row(file_name="Twice", invoice_number="b"),
+        make_row(file_name="A/B Inv", invoice_number="a"),  # same name once made safe
+        make_row(file_name="A-B Inv", invoice_number="b"),
+        make_row(file_name="a-b inv", invoice_number="c"),  # a true duplicate row
     ])
     for inv in plan.invoices:
-        assert len(inv.documents) == 1
+        assert inv.documents == ()
         flag = next(f for f in inv.flags if f.code is FlagCode.PDF_AMBIGUOUS)
-        assert flag.note == "the same PDF matches rows 3 and 4"
+        assert flag.note == "the same PDF matches rows 3, 4 and 5"
+
+
+@pytest.mark.parametrize("typed", ["MISSING INFORMATION", "missing information.pdf"])
+def test_missing_information_file_name_is_never_matched(tmp_path, typed):
+    put_pdf(tmp_path / "sb", "1391", "MISSING INFORMATION")
+    inv = one(tmp_path, file_name=typed)
+    assert inv.documents == ()
+    assert FlagCode.PDF_NOT_FOUND in codes(inv)
+
+
+def test_a_date_in_a_text_or_id_column_is_unreadable(tmp_path):
+    inv = one(
+        tmp_path, invoice_number=date(2026, 3, 4), notes=date(2026, 3, 5), gl=date(2026, 3, 6),
+        pr_po=date(2026, 3, 7), sap_doc=date(2026, 3, 8), file_name="x",
+    )
+    assert inv.invoice_number is None and inv.notes is None and inv.gl is None
+    assert inv.pr_po is None and inv.sap_doc is None
+    assert inv.unread_cells == {
+        "Invoice #": "2026-03-04", "Notes": "2026-03-05", "GL": "2026-03-06",
+        "PR/PO": "2026-03-07", "SAP Doc #": "2026-03-08",
+    }
+    notes = [f.note or "" for f in inv.flags if f.code is FlagCode.UNREADABLE]
+    assert len(notes) == 5 and not any("2026" in n for n in notes)
+
+
+def test_extra_columns_are_reported_and_blank_headers_ignored(tmp_path):
+    header = [*HEADER, "Zebra", "Agent Notes", ""]
+    plan = make_plan(tmp_path, [make_row(file_name="x")], header=header)
+    assert plan.report.extra_columns == ("Zebra", "Agent Notes")
+    assert make_plan(tmp_path, [make_row(file_name="x")]).report.extra_columns == ()
 
 
 def test_locked_pdf_is_linked_without_hash_and_flagged(tmp_path, monkeypatch):

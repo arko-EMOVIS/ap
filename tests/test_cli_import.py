@@ -130,3 +130,52 @@ def test_through_main_with_the_run_lock(world, capsys):
     assert main(["--config", str(cfg), "import-tracker", "--database", str(db), "--write"]) == 0
     assert "COUNTS EQUAL" in capsys.readouterr().out
     assert db.exists()
+
+
+def test_extra_columns_are_printed_and_stop_a_write(world, capsys):
+    root, cfg, tracker, db = world
+    from tests.tracker_fixture import HEADER
+    write_tracker(tracker, [make_row(file_name="p-ready")], header=[*HEADER, "Zebra"])
+    assert cli_import.run(args(cfg, db)) == 0
+    assert "no place for: Zebra" in capsys.readouterr().out
+    assert cli_import.run(args(cfg, db, write=True)) == 1
+    assert "REFUSED" in capsys.readouterr().out
+    assert not db.exists()
+
+
+def test_database_inside_the_sandbox_is_refused_and_nothing_is_created(world, capsys):
+    root, cfg, tracker, db = world
+    inside = root / "auto" / "AP.sqlite"
+    assert cli_import.run(args(cfg, inside, write=True)) == 1
+    assert "REFUSED" in capsys.readouterr().out
+    assert not inside.exists()
+
+
+def test_a_file_that_is_not_an_ap_database_is_refused(world, capsys):
+    import sqlite3
+    _, cfg, _, db = world
+    db.parent.mkdir()
+    conn = sqlite3.connect(db)
+    conn.execute("CREATE TABLE other (x)")
+    conn.commit()
+    conn.close()
+    before = db.read_bytes()
+    assert cli_import.run(args(cfg, db, write=True)) == 1
+    assert "not an AP database" in capsys.readouterr().out
+    assert db.read_bytes() == before
+
+
+def test_a_tracker_that_changes_while_read_is_refused(world, capsys, monkeypatch):
+    root, cfg, tracker, db = world
+    import ap.io.tracker as tracker_mod
+    real = tracker_mod.read_tracker
+
+    def changing(path, companies, **kw):
+        result = real(path, companies, **kw)
+        write_tracker(path, [make_row(invoice_number="9")])
+        return result
+
+    monkeypatch.setattr(tracker_mod, "read_tracker", changing)
+    assert cli_import.run(args(cfg, db, write=True)) == 1
+    assert "changed while" in capsys.readouterr().out
+    assert not db.exists()

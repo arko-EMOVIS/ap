@@ -20,9 +20,10 @@ from pydantic import BaseModel, ConfigDict
 from ap.io.pdf_index import PdfEntry
 from ap.io.tracker import TrackerRead, TrackerRow, norm_header
 from ap.match_rules import parse_pr_po
-from ap.naming import UnsafeNameError, safe_name
+from ap.naming import MISSING_INFORMATION, UnsafeNameError, safe_name
 from ap.record import (
     TRACKER_COLUMNS,
+    TRACKER_FORMULA_COLUMNS,
     DocumentFields,
     FlagCode,
     FlagFields,
@@ -89,6 +90,7 @@ class ImportReport(_Model):
     status_differences: int
     by_flag: dict[str, int]  # flag code -> invoices carrying it
     missing_columns: tuple[str, ...]
+    extra_columns: tuple[str, ...] = ()  # tracker headers the record has no field for
     unread: tuple[UnreadCell, ...]
 
     @property
@@ -125,7 +127,9 @@ def _is_number(value: Any) -> bool:
 
 def formula_status(row: TrackerRow) -> str:
     """The word the tracker's Status formula gives for this row: Paid, Recorded, Ready,
-    Pending, Review or N/A. Works from the cells as typed."""
+    Pending, Review or N/A. Works from the cells as the reader trimmed them, so it is slightly
+    more lenient than Excel (a cell of spaces counts as blank); that only affects the
+    Status Differs flag."""
     v = row.value
     if _same(v("Paid By"), "N/A"):
         return "N/A"
@@ -165,6 +169,8 @@ def _convert_extra(kind: Kind, value: Any) -> Any:
         if isinstance(value, date):
             return value
         raise ValueError("not a date")
+    if isinstance(value, date):
+        raise ValueError("a date where text belongs")
     return _text_of(value)
 
 
@@ -284,6 +290,11 @@ def _missing_columns(tracker: TrackerRead) -> tuple[str, ...]:
     return tuple(missing)
 
 
+def _extra_columns(tracker: TrackerRead) -> tuple[str, ...]:
+    known = {norm_header(h) for h in (*TRACKER_COLUMNS.values(), *TRACKER_FORMULA_COLUMNS)}
+    return tuple(h for h in tracker.headers if h.strip() and norm_header(h) not in known)
+
+
 # -- the plan ------------------------------------------------------------------------------------
 
 
@@ -360,9 +371,15 @@ def plan_import(
         if d["status"] is Status.VOID:
             continue
         file_name = d["file_name"]
-        if not d["company"] or not file_name or not file_name.strip():
-            d["flags"].append(_flag(FlagCode.PDF_NOT_FOUND,
-                                    "no company or File Name in the tracker to look for"))
+        if (
+            not d["company"]
+            or not file_name
+            or not file_name.strip()
+            or _stem(file_name) == MISSING_INFORMATION.casefold()
+        ):
+            d["flags"].append(_flag(
+                FlagCode.PDF_NOT_FOUND,
+                "no company, or no usable File Name (blank or MISSING INFORMATION), to look for"))
             continue
         try:
             key = (d["company"], _stem(safe_name(file_name, naming)))
@@ -387,16 +404,17 @@ def plan_import(
         if not pdf_list:
             continue
         pdf = pdf_list[0]
+        rows = claims[pdf.path]
+        if len(rows) > 1:  # which row owns it is for a person: no row gets the document
+            d["flags"].append(_flag(
+                FlagCode.PDF_AMBIGUOUS, f"the same PDF matches rows {_join(rows)}"))
+            continue
         d["documents"] = (_document(pdf),)
         if pdf.unreadable:
             d["flags"].append(_flag(
                 FlagCode.UNREADABLE,
                 f"PDF: the file is {pdf.unreadable}, so it was linked without its hash"))
             unread_report.append(UnreadCell(row=d["row"], column="PDF", problem=pdf.unreadable))
-        rows = claims[pdf.path]
-        if len(rows) > 1:
-            d["flags"].append(_flag(
-                FlagCode.PDF_AMBIGUOUS, f"the same PDF matches rows {_join(rows)}"))
 
     invoices: list[NewInvoice] = []
     for d in drafts:
@@ -420,6 +438,7 @@ def plan_import(
         status_differences=differences,
         by_flag=dict(sorted(by_flag.items())),
         missing_columns=_missing_columns(tracker),
+        extra_columns=_extra_columns(tracker),
         unread=tuple(unread_report),
     )
     return ImportPlan(invoices=tuple(invoices), report=report)

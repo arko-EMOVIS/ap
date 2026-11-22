@@ -40,17 +40,19 @@ def _file_sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def database_has_invoices(path: Path) -> bool:
-    """True if the file holds at least one invoice. Opened read-only: an old database is not
-    migrated or changed by looking."""
+def database_problem(path: Path) -> str | None:
+    """Why an existing file must not be imported into, or None. Opened read-only: an old
+    database is not migrated or changed by looking."""
     if not path.exists() or path.stat().st_size == 0:
-        return False
+        return None
     conn = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)
     try:
-        try:
-            return conn.execute("SELECT COUNT(*) FROM invoices").fetchone()[0] > 0
-        except sqlite3.OperationalError:
-            return False  # no invoices table: nothing in it to protect
+        tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if "schema_version" not in tables:
+            return "is not an AP database (it has no schema_version table)"
+        if "invoices" in tables and conn.execute("SELECT COUNT(*) FROM invoices").fetchone()[0]:
+            return "already holds invoices"
+        return None
     finally:
         conn.close()
 
@@ -72,6 +74,9 @@ def _report_lines(report, show_list: bool, plan) -> list[str]:
         lines.append("  none")
     if report.missing_columns:
         lines.append("Columns not in the tracker: " + ", ".join(report.missing_columns))
+    if report.extra_columns:
+        lines.append("Columns in the tracker that the record has no place for: "
+                     + ", ".join(report.extra_columns))
     lines.append(f"Cells not read: {len(report.unread)}")
     for cell in report.unread[:50]:
         lines.append(f"  row {cell.row}, {cell.column}: {cell.problem}")
@@ -100,31 +105,38 @@ def run(args: argparse.Namespace) -> int:
     db_path: Path | None = None
     if args.write:
         try:
-            db_path = Path(args.database or cfg.database_path)
+            db_path = (cfg.check_database_path(args.database) if args.database
+                       else cfg.database_path)
         except SyncedDatabaseError as exc:
             print(f"REFUSED: {exc}")
             return 1
         try:
-            has_invoices = database_has_invoices(db_path)
+            problem = database_problem(db_path)
         except sqlite3.DatabaseError as exc:
-            print(f"REFUSED: {db_path} cannot be read as a database ({exc}). "
-                  "Use --database with a new file name.")
-            return 1
-        if has_invoices:
-            print(f"REFUSED: the database {db_path} already holds invoices. It is not touched. "
+            problem = f"cannot be read as a database ({exc})"
+        if problem:
+            print(f"REFUSED: the database {db_path} {problem}. It is not touched. "
                   "Use --database with a new file name to import into a fresh database.")
             return 1
 
     companies = load_companies()
     try:
         tracker_path = cfg.tracker_path
+        before = (_file_sha256(tracker_path), tracker_path.stat().st_size,
+                  tracker_path.stat().st_mtime_ns)
         tracker = read_tracker(tracker_path, companies)
+        after = (_file_sha256(tracker_path), tracker_path.stat().st_size,
+                 tracker_path.stat().st_mtime_ns)
         pdfs = build_pdf_index(cfg.sandbox_root, companies)
-        tracker_sha = _file_sha256(tracker_path) if args.write else None
+        tracker_sha = before[0]
     except (OutsideRootError, FileBusyError, OSError, TrackerError) as exc:
         print(f"Something could not be read just now ({type(exc).__name__}: {exc}). Try again.")
         return 1
 
+    if before != after:
+        print("The tracker changed while it was being read (OneDrive sync or someone saving). "
+              "Nothing was imported; try again.")
+        return 1
     plan = plan_import(tracker, pdfs, companies, load_naming(), load_matching().pr_po)
     print(f"Tracker: {tracker.modified:%Y-%m-%d %H:%M}, {len(tracker.rows)} rows; "
           f"{len(pdfs)} PDFs in the folders")
@@ -134,6 +146,11 @@ def run(args: argparse.Namespace) -> int:
         print("TRIAL RUN: nothing is written. Add --write to fill the database.")
         return 0
 
+    if plan.report.extra_columns:
+        print("REFUSED: the tracker has columns the record has no place for ("
+              + ", ".join(plan.report.extra_columns) + "), so their cells would be lost. "
+              "Nothing was written.")
+        return 1
     assert db_path is not None
     try:
         store = SQLiteStore.open(db_path)
@@ -142,6 +159,8 @@ def run(args: argparse.Namespace) -> int:
         return 1
     try:
         with store.transaction():
+            if sum(store.count_by_status().values()):
+                raise StoreError(f"the database {db_path} already holds invoices")
             record = store.add_import(
                 NewImport(
                     source=str(tracker_path),
