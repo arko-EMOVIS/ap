@@ -13,6 +13,7 @@ dependencies = [
     "PyMuPDF>=1.24",
     "extract-msg>=0.50",
     "pydantic>=2.7",
+    "pywebview>=5",
 ]
 
 [project.optional-dependencies]
