@@ -1724,6 +1724,35 @@ Answers from Arko to questions raised during the build, with the date.
     - The window opens an existing database and makes the daily backup;
       it never creates a database (the import does).
 
+42. (Nov 22, 2026) **Arko on P2 and the first install.**
+    - **The app:** "looks great". The viewer did not start in the
+      installed app, because Windows served PDF.js's `.mjs` files with the
+      wrong type. Fixed in PR 74.
+    - **To try it:**
+      - Open PDF… (Ctrl+O) and drag and drop, view only.
+      - A Start menu entry "AP (Demo, Made-Up Data)" (`AP.exe --demo`).
+      - Adding invoices from the window, the intake folder, and Settings →
+        Folders (intake folder, each company's folders) come in P3, as
+        planned.
+    - **Aging:** the 0-9 / 10-19 / 20-29 / 30+ bands are the reminder
+      tool's colours, kept for the reminder emails (P7). An invoice's age
+      uses 0-30 / 31-60 / 61-90 / 90+, in the register and in *Make AP
+      Spreadsheet*. Replaces Decisions 41's Age reading.
+    - **Void:**
+      - A plain Void action in the app (P3, with editing).
+      - In the spreadsheet, a Void invoice is written with Paid By = N/A
+        (Claude's choice; the database is not changed).
+      - Odd rows are looked at case by case during the import.
+    - **The import is the one-time migration** into the app's own
+      structure. Keeping the tracker's status (Decisions 41) applies to
+      those migrated rows only; from P4, AP works statuses out itself.
+    - **Confirmed as built:** several PDFs or a shared PDF are flagged,
+      never linked; only Notes is editable in P2.
+    - **For P3:**
+      - Intake fields are the tracker's input columns in its order (Date
+        Received defaulting to today).
+      - One `AP Inbox` folder per company, made in the sandbox first.
+
 ## Open questions for Arko
 
 **AP app (current):** the open details are in `docs/AP_Plan.md` §13, each
