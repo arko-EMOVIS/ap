@@ -691,6 +691,7 @@ def main(argv: list[str] | None = None) -> int:
     app.add_argument("--framed", action="store_true",
                      help="use Windows' own title bar instead of AP's (the fallback)")
     app.add_argument("--debug", action="store_true", help="allow the web inspector")
+    app.add_argument("--demo", action="store_true", help="made-up data only: no config, no database")
     commands = {}
     for module in _command_modules():
         commands[module.add_parser(sub).prog.rsplit(" ", 1)[-1]] = module
@@ -735,7 +736,7 @@ def _dispatch(args: argparse.Namespace, commands: dict, parser: argparse.Argumen
     if args.command == "app":
         from ap.app.window import open_window
 
-        return open_window(framed=args.framed, debug=args.debug)
+        return open_window(framed=args.framed, debug=args.debug, demo=args.demo)
     if args.command == "file":
         return _file(args.config, args.write, args.list)
     if args.command == "checks":

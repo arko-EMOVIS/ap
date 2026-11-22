@@ -102,7 +102,7 @@ def start_options(*, debug: bool = False) -> dict[str, Any]:
     }
 
 
-def open_window(*, framed: bool = False, debug: bool = False) -> int:
+def open_window(*, framed: bool = False, debug: bool = False, demo: bool = False) -> int:
     """Open the window and block until it closes."""
     import webview  # lazily: needs a GUI
 
@@ -110,13 +110,17 @@ def open_window(*, framed: bool = False, debug: bool = False) -> int:
 
     webview.settings["DRAG_REGION_SELECTOR"] = DRAG_SELECTOR
     webview.settings["DRAG_REGION_DIRECT_TARGET_ONLY"] = True  # buttons in the bar never drag
-    config = services.find_config()  # none: the app runs without data
-    store, notice = services.open_store(config)  # never creates a database
-    backup_notice = services.daily_backup(config, store, date.today())
-    notice = notice or backup_notice
-    if notice:
-        log.warning(notice)
-    api = Api(frameless=not framed, config=config, store=store, notice=notice)
+    if demo:
+        # Made-up data only: no config is read, no database is opened or created, no backup is made.
+        api = Api(frameless=not framed, demo=True)
+    else:
+        config = services.find_config()  # none: the app runs without data
+        store, notice = services.open_store(config)  # never creates a database
+        backup_notice = services.daily_backup(config, store, date.today())
+        notice = notice or backup_notice
+        if notice:
+            log.warning(notice)
+        api = Api(frameless=not framed, config=config, store=store, notice=notice)
     window = webview.create_window(js_api=api, **window_options(framed=framed))
     api._attach(window)
     wire_window_events(window, api)

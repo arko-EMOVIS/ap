@@ -12,8 +12,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--framed", action="store_true",
                         help="use Windows' own title bar instead of AP's (the fallback)")
     parser.add_argument("--debug", action="store_true", help="allow the web inspector")
+    parser.add_argument("--demo", action="store_true",
+                        help="made-up data only: no config, no database")
     args = parser.parse_args(argv)
-    return open_window(framed=args.framed, debug=args.debug)
+    return open_window(framed=args.framed, debug=args.debug, demo=args.demo)
 
 
 if __name__ == "__main__":
