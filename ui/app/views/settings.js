@@ -63,6 +63,15 @@
       '</section></div>';
   }
 
+  /* the real state of the database, in a sentence */
+  function dataText(db) {
+    if (!db || !db.present) return 'No database yet: run the tracker import (see STATUS).';
+    var n = db.invoices, text = 'Database present: ' + n.toLocaleString() + (n === 1 ? ' invoice' : ' invoices') + '. ';
+    text += db.last_import ? 'Last tracker import: ' + AP.invoices.dateText(db.last_import) + '.' : 'No tracker import yet.';
+    if (db.notice) text += ' ' + db.notice;
+    return text;
+  }
+
   function wire(section) {
     var cats = section.querySelector('[data-set-cats]'), pane = section.querySelector('[data-set-pane]');
     var search = section.querySelector('[data-set-search]');
@@ -99,9 +108,10 @@
         section.querySelectorAll('[data-about-key]').forEach(function (dd) {
           var v = info[dd.dataset.aboutKey]; dd.textContent = v == null ? 'Unknown' : String(v);
         });
-        section.querySelector('[data-about-data]').textContent = info.mock
-          ? 'Browser preview: everything shown is made up. AP is not connected to Python here.'
-          : 'No database yet: AP keeps no invoices until P2. Nothing shown is real data.';
+        var line = section.querySelector('[data-about-data]');
+        if (info.mock) line.textContent = 'Browser preview: everything shown is made up. AP is not connected to Python here.';
+        else if (info.demo) line.textContent = 'Demo: made-up data. AP has opened no database and no folders.';
+        else line.textContent = dataText(info.database);
       });
     }
     about();

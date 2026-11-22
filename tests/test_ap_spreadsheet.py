@@ -157,7 +157,12 @@ def test_void_rows_are_listed(tmp_path):
     res = _write(tmp_path, _invoices(tmp_path))
     assert res.rows_written == 3
     assert res.void_rows == [2, 3]
-    assert res.void_not_marked == [2]  # id 3 has Paid By = N/A already
+    ws = _sheet(res.path)
+    letter = {c.value: c.column_letter for c in ws[2] if c.value}
+    # every void shows Paid By = N/A in the file, whatever it holds in the database
+    assert [ws[f"{letter['Paid By']}{r}"].value for r in (4, 5)] == ["N/A", "N/A"]
+    assert ws[f"{letter['Paid By']}3"].value == "Bob"
+    assert _invoices(tmp_path)[1].paid_by is None  # the database is not changed
 
 
 def test_no_invoices_still_a_valid_table(tmp_path):
@@ -241,3 +246,11 @@ def test_cli_refuses_a_database_option_in_the_sandbox(tmp_path, capsys):
     assert main(["--config", str(cfg), "make-spreadsheet", "--database", str(target)]) == 1
     assert "REFUSED" in capsys.readouterr().out
     assert not target.exists()
+
+
+def test_aging_range_bands_are_standard():
+    from ap.ap_spreadsheet import AGING_RANGE_FORMULA
+
+    for band in ('"0-30"', '"31-60"', '"61-90"', '"90+"'):
+        assert band in AGING_RANGE_FORMULA
+    assert '"0-9"' not in AGING_RANGE_FORMULA

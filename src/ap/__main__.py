@@ -691,7 +691,7 @@ def main(argv: list[str] | None = None) -> int:
     app.add_argument("--framed", action="store_true",
                      help="use Windows' own title bar instead of AP's (the fallback)")
     app.add_argument("--debug", action="store_true", help="allow the web inspector")
-    app.add_argument("--demo", action="store_true", help="made-up data only: no config, no database")
+    app.add_argument("--demo", action="store_true", help="made-up data only")
     commands = {}
     for module in _command_modules():
         commands[module.add_parser(sub).prog.rsplit(" ", 1)[-1]] = module

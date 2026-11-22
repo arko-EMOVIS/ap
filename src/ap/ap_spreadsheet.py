@@ -25,10 +25,13 @@ def ref(header: str) -> str:
 
 # Age and Aging Range: their real formulas are not documented (AP_Plan.md §9.2 names them
 # only). This is Claude's reading, to be compared with the real tracker. Change them here.
+# The bands are 0-30, 31-60, 61-90 and 90+ days: Claude's reading of Arko's November 22
+# answer (the 0-9 / 10-19 / 20-29 / 30+ bands are only the reminder tool's colours, kept
+# for the reminders in P7).
 AGE_FORMULA = f'=IF({ref("Date Received")}="","",TODAY()-{ref("Date Received")})'
 AGING_RANGE_FORMULA = (
-    f'=IF({ref("Age")}="","",IF({ref("Age")}<10,"0-9",IF({ref("Age")}<20,"10-19",'
-    f'IF({ref("Age")}<30,"20-29","30+"))))'
+    f'=IF({ref("Age")}="","",IF({ref("Age")}<=30,"0-30",IF({ref("Age")}<=60,"31-60",'
+    f'IF({ref("Age")}<=90,"61-90","90+"))))'
 )
 
 # The §3.3 formula (AP_Automation_Plan.md), on one line.
@@ -74,9 +77,8 @@ class SpreadsheetRows:
     # One list per invoice (id order): a value per input header (A to AG); None is blank.
     rows: list[list[Any]]
     invoice_ids: list[int]
-    # Void invoices whose Paid By is not "N/A": the Status formula shows them as something
-    # else (the tracker marks a void with Paid By = N/A). The data is kept as it is.
-    void_not_marked: list[int] = field(default_factory=list)
+    # Every Void invoice is written with Paid By = "N/A" (the tracker marks a void that way,
+    # so its Status formula shows N/A); the database keeps whatever Paid By it has.
     void_ids: list[int] = field(default_factory=list)
 
 
@@ -85,20 +87,20 @@ def build_rows(invoices: list[Invoice], companies: CompanyRules) -> SpreadsheetR
     rows: list[list[Any]] = []
     ids: list[int] = []
     void_ids: list[int] = []
-    void_not_marked: list[int] = []
     for inv in sorted(invoices, key=lambda i: i.id):
         row: list[Any] = []
+        is_void = inv.status == Status.VOID
         for name, header in TRACKER_COLUMNS.items():
             value = getattr(inv, name)
-            if value is None:
+            if name == "paid_by" and is_void:
+                value = "N/A"
+            elif value is None:
                 value = inv.unread_cells.get(header) or None
             elif name == "company":
                 value = labels.get(value, value)
             row.append(value)
         rows.append(row)
         ids.append(inv.id)
-        if inv.status == Status.VOID:
+        if is_void:
             void_ids.append(inv.id)
-            if (inv.paid_by or inv.unread_cells.get("Paid By")) != "N/A":
-                void_not_marked.append(inv.id)
-    return SpreadsheetRows(HEADERS, rows, ids, void_not_marked, void_ids)
+    return SpreadsheetRows(HEADERS, rows, ids, void_ids)

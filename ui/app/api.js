@@ -23,6 +23,7 @@
   /* ---------- which backend ---------- */
   function pyReady() { return !!(window.pywebview && window.pywebview.api && typeof window.pywebview.api.app_info === 'function'); }
   var forcedMock = /(^|[?&])mock(=|&|$)/.test(location.search.slice(1));
+  AP.demo = false;                                     /* true when the window was opened with --demo: calls go to the mock */
   AP.backend = null;                                   /* 'pywebview' | 'mock', once known */
   AP.ready = new Promise(function (resolve) {
     if (forcedMock) return resolve('mock');
@@ -32,16 +33,26 @@
        a browser: it uses the mock. If pywebview turns up later after all, the next calls go to it (see below). */
     function fallback() { setTimeout(function () { if (!window.pywebview) resolve('mock'); }, 250); }
     if (document.readyState === 'complete') fallback(); else window.addEventListener('load', fallback, { once: true });
-  }).then(function (b) { AP.backend = b; if (b === 'pywebview') installShell(); AP.emit('backend', b); return b; });
+  }).then(function (b) {
+    AP.backend = b;
+    if (b !== 'pywebview') return b;
+    installShell();
+    return detectDemo();
+  }).then(function (b) { AP.emit('backend', b); return b; });
+  /* AP --demo: Python says so in app_info, and every call except app_info and window_action then goes to the mock */
+  function detectDemo() {
+    return Promise.resolve(window.pywebview.api.app_info()).then(function (i) { AP.demo = !!(i && i.demo); }, function () {}).then(function () { return 'pywebview'; });
+  }
   /* a late pywebview (slow machine): switch to it, install the shell and tell the page so it reloads its data */
   window.addEventListener('pywebviewready', function () {
-    if (AP.backend === 'mock' && !forcedMock) { AP.backend = 'pywebview'; installShell(); AP.emit('backend', 'pywebview'); }
+    if (AP.backend === 'mock' && !forcedMock) { AP.backend = 'pywebview'; installShell(); detectDemo().then(function () { AP.emit('backend', 'pywebview'); }); }
   });
 
   function bridgeError(message) { return { error: { code: 'bridge_failed', message: message } }; }
   function call(name, args) {
     return AP.ready.then(function () {
-      var target = AP.backend === 'pywebview' ? window.pywebview.api : AP.mock;
+      var toPython = AP.backend === 'pywebview' && (!AP.demo || name === 'app_info' || name === 'window_action');
+      var target = toPython ? window.pywebview.api : AP.mock;
       if (!target || typeof target[name] !== 'function') return bridgeError('AP cannot do that yet.');
       return Promise.resolve(target[name].apply(target, args)).then(function (r) {
         return r == null ? {} : r;

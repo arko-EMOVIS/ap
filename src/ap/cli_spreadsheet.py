@@ -55,7 +55,7 @@ def run(args: argparse.Namespace) -> int:
                                   guard=cfg.guard)
     print(f"AP Spreadsheet made: {result.path}")
     print(f"Rows written: {result.rows_written}")
-    if result.void_not_marked:
-        print("Void invoices whose Paid By is not N/A (the Status formula will not show "
-              f"them as N/A): ids {', '.join(map(str, result.void_not_marked))}")
+    if result.void_rows:
+        print("Void invoices (written with Paid By = N/A): "
+              f"ids {', '.join(map(str, result.void_rows))}")
     return 0

@@ -75,6 +75,15 @@
         <div id="sample-viewer"></div>
       </section>
 
+      <!-- File → Open PDF…, or PDFs dropped on the window: view only, nothing is saved (views/preview.js) -->
+      <section class="s4-subpage" data-page="pdf-preview" data-title="PDF Preview" data-width="wide" hidden>
+        <p class="ap-sample-note">Only shown here: nothing is saved, moved or added to AP. Adding invoices comes with the Inbox (P3).</p>
+        <div class="ap-preview-pick" id="preview-pick-wrap" hidden>
+          
+        </div>
+        <div id="preview-viewer"></div>
+      </section>
+
       <!-- An invoice (AP_Design.md §5.4): the PDF beside Details and History. Filled from views/invoice.js. -->
       <section class="s4-subpage" data-page="invoice" data-title="Invoice" data-width="full" hidden>
         <header class="s4-subpage-header ap-inv-head">
@@ -110,6 +119,7 @@
 
   <footer class="s4-statusbar" aria-label="Status">
     <span class="s4-statusbar-item" id="sb-preview" hidden><span class="s4-statusbar-dot" data-tone="info"></span>Browser Preview: Made-Up Data</span>
+    <span class="s4-statusbar-item" id="sb-demo" hidden><span class="s4-statusbar-dot" data-tone="info"></span>Demo: Made-Up Data</span>
     <span class="s4-statusbar-item" id="sb-db"><span class="s4-icon" data-icon="save"></span><span id="sb-db-text">No Database Yet</span></span>
     <span class="s4-statusbar-item"><span class="s4-icon" data-icon="person"></span>Editing: Not Set Up</span>
     <span class="s4-statusbar-item"><span class="s4-icon" data-icon="refresh"></span>SAP Exports: None Loaded</span>
@@ -139,6 +149,8 @@
   <button class="s4-menu-item" type="button" value="copytext"><span class="s4-icon" data-icon="copy"></span>Copy Text</button>
 </div>
 
+<input type="file" id="pdf-input" accept="application/pdf,.pdf" multiple hidden>
+
 <script src="vendor/orion/icons.js"></script>
 <script src="vendor/orion/orion.js"></script>
 <script src="app/api.js"></script>
@@ -157,6 +169,7 @@
 <script src="app/views/metrics.js"></script>
 <script src="app/views/sapdata.js"></script>
 <script src="app/views/settings.js"></script>
+<script src="app/views/preview.js"></script>
 <script src="app/commands.js"></script>
 <script src="app/ap.js"></script>
 </body>

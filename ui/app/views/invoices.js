@@ -6,7 +6,7 @@
   var AP = window.AP = window.AP || {};
   var esc = function (t) { return t == null ? '' : AP.esc(t); };
   var OPEN = ['Pending', 'Ready to Record', 'Recorded'];
-  var BANDS = ['0–9', '10–19', '20–29', '30+'];
+  var BANDS = ['0–30', '31–60', '61–90', '90+'];
   /* status is a word first; the tone only helps scanning (quiet for usual states, warm only for what needs action) */
   var TONE = { 'Ready to Record': 'success', 'Recorded': 'info' };
 
@@ -34,7 +34,7 @@
     var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || '');
     return m ? m[2] + '/' + m[3] + '/' + m[1] : (iso || '');
   }
-  function band(age) { return age < 10 ? BANDS[0] : age < 20 ? BANDS[1] : age < 30 ? BANDS[2] : BANDS[3]; }
+  function band(age) { return age <= 30 ? BANDS[0] : age <= 60 ? BANDS[1] : age <= 90 ? BANDS[2] : BANDS[3]; }
 
   /* the page's row from the bridge's row */
   function toRow(r, today) {
@@ -268,7 +268,7 @@
           { id: 'open', name: 'Open', state: { f: { status: open } } },
           { id: 'ready', name: 'Ready to Record', state: { f: { status: ['Ready to Record'] } } },
           { id: 'awaiting', name: 'Awaiting Payment', state: { f: { status: ['Recorded'] } } },
-          { id: 'thirty', name: '30+ Days', state: { f: { status: open, age_band: ['30+'] }, sort: { field: 'date_received', dir: 'ascending' } } },
+          { id: 'thirty', name: 'Over 30 Days', state: { f: { status: open, age_band: [BANDS[1], BANDS[2], BANDS[3]] }, sort: { field: 'date_received', dir: 'ascending' } } },
           { id: 'paid', name: 'Paid This Month', state: { f: { status: ['Paid'], paid_when: ['This Month'] } } }
         ]
       });

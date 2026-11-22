@@ -31,6 +31,8 @@
     S4.commands.add([
       /* File */
       { id: 'invoice.new', label: 'New Invoice', group: 'File', icon: 'add', shortcut: 'mod+n', keywords: 'inbox add pdf', run: function () { go('inbox'); } },
+      { id: 'file.openPdf', label: 'Open PDF…', group: 'File', icon: 'document', shortcut: 'mod+o', keywords: 'view look pdf preview file',
+        run: function () { document.getElementById('pdf-input').click(); } },
       later('file.spreadsheet', 'Make AP Spreadsheet', 'File', { icon: 'export', shortcut: 'mod+e' }),
       later('file.register', 'Make Month-End Register…', 'File'),
       later('exports.load', 'Load Newest SAP Exports', 'File', { icon: 'refresh', shortcut: 'f5' }),
@@ -105,7 +107,7 @@
     })));
 
     S4.commands.menu('ap', [
-      { label: 'File', items: ['invoice.new', 'file.spreadsheet', 'file.register', 'exports.load', 'file.inboxFolder', 'file.handOver', '-', 'app.settings', '-', 'app.exit'] },
+      { label: 'File', items: ['invoice.new', 'file.openPdf', 'file.spreadsheet', 'file.register', 'exports.load', 'file.inboxFolder', 'file.handOver', '-', 'app.settings', '-', 'app.exit'] },
       { label: 'Edit', items: ['edit.undo', 'edit.redo', '-', 'edit.cut', 'edit.copy', 'edit.paste', '-', 'edit.find'] },
       { label: 'View', items: ['view.sidebar', 'view.inspector', 'view.status', '-',
         { label: 'Zoom (PDF)', icon: 'ap-zoom-in', items: ['pdf.zoomIn', 'pdf.zoomOut', '-', 'pdf.fitWidth', 'pdf.fitPage', 'pdf.actual', '-', 'pdf.rotate'] },
