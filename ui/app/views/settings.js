@@ -40,7 +40,7 @@
               '<button class="s4-button" type="button" value="0.5">Medium</button>' +
               '<button class="s4-button" type="button" value="1">High</button></div></div>' +
           '<div class="ap-set-row" data-words="colour color accent pink brand"><div><b>Accent</b><p>Emovis pink, the same as the bank rec app. It is fixed.</p></div>' +
-            '<div><span class="s4-status" data-tone="primary">Emovis Pink</span></div></div>' +
+            '<div><span class="s4-status">Emovis Pink</span></div></div>' +
         '</div>' +
 
         '<div class="ap-set-sec" data-cat="about" hidden>' +
