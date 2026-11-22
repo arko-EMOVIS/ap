@@ -1,156 +1,146 @@
-# Handoff: building the AP Agent locally
+# Handoff: building AP
 
-Written November 14, 2026, at the handoff from the planning session to
-local Claude Code sessions on Arko's laptop. The spec is
-`AP_Automation_Plan.md` in this folder; this file says in what order to
-build it and how to know each step is done. Progress is tracked in
-`STATUS.md`.
-
-> **Read with `STATUS.md`.** This file was written before the first
-> local session. Where they differ, `STATUS.md` (Decisions) wins. Known
-> differences: the repo is at `%USERPROFILE%\dev\ap-agent` on Python
-> 3.15; runs happen from a local Claude Code session, not Cowork; all
-> agent files live in one `Automation` folder under 1391's *Accounts
-> Payable* (no `Reference` folder; the program reads the Beta tracker);
-> M0 and M1 are done.
-
-## Starting point
-
-- Repo: `C:\dev\ap-agent`, empty apart from these documents.
-- Sandbox: `C:\Users\Arko Saha\Emovis Operations Ireland\Finance NA - General\1391 - Emovis US, Inc\Accounts Payable\Claude Automation\AP Folders`
-  - The plan calls the sandbox *Claude Automation Test*; the real folder is
-    *Claude Automation\AP Folders*. Use the real name.
-  - Its contents have not been inspected yet. It sits inside the live 1391
-    *Accounts Payable* folder: everything above and beside it is live.
-- Existing assets to reuse, not rewrite: Arko's SAP stamping code (the
-  "apply SAP number" skills) and the AP Reminder Emails tool
-  (SendInvoiceEmails macro). Ask Arko for the source of both.
-
-## First session checklist (M0)
-
-Do these in order; stop and report after step 4.
-
-1. **Environment.** Confirm `py -3.12 --version` and `git --version`.
-   Copy `config/local.example.toml` to `config/local.toml` and fill in the
-   sandbox path.
-2. **Inventory the sandbox, read-only.** List what is there and compare it
-   with the layout in §6.2 (00 Inbox, per-company AP folder copies, SAP
-   Exports, Reference). Report what is present and what is missing; do not
-   create or move anything yet.
-3. **Check the inputs below** and tell Arko exactly which are still needed.
-4. **Profile the real files** that are present: tracker columns and
-   dropdown values, each export's headers and row counts per company code,
-   a sample of .msg files. Write the findings (headers, quirks, anything
-   that contradicts §2.3) into `STATUS.md` under "Plan vs. data". Column
-   names only; no row data in the repo.
-5. **Scaffold.** `pyproject.toml` (Python 3.12; openpyxl, pandas, PyMuPDF,
-   extract-msg, pydantic; dev: pytest, ruff), `src/apagent/` skeleton per
-   `CLAUDE.md`, config loader, one passing test.
-6. **Two smoke tests that can change the design:**
-   - *Cowork can run the program.* In Cowork, connected to the sandbox,
-     run a ten-line script that imports PyMuPDF and extract-msg, reads one
-     PDF and writes one file. If Cowork cannot do this, the Local Phase
-     run model (§6.1) needs rethinking before more is built.
-   - *Moves.bat works on real names.* Generate a batch file that moves
-     three dummy files whose names contain `&`, `%`, `(`, `'` and a space
-     into a nested folder, have Arko double-click it, and check the log.
-
-## Inputs needed from Arko
-
-| # | Input | Goes in | Unblocks |
-|---|---|---|---|
-| 1 | Copy of *2026 Accounts Payable.xlsx* | `Reference\` | Everything: columns, vendor history, answer key |
-| 2 | One day's PO list, Material Documents, Requisition to Procurement, Minor Purchasing | `SAP Exports\` | M2 |
-| 3 | 20–30 original emails (.msg) covering §6.5: standard PO, AUTOPAY, CAD/EUR, credit memo, AWS multi-PO, 1280, a statement, a remittance, a portal link, a duplicate | `00 Inbox\` | M3 |
-| 4 | Copies of (a slice of) each company's three AP folders | per-company folders | M4 |
-| 5 | Stamping code source; SendInvoiceEmails macro and its paste layout | shown to Claude | M4, M5 |
-| 6 | Billed-entity → company map; AWS account → PO map; reminder email directory | `rules\` (directory stays out of git) | M1, M2, M5 |
-| 7 | Later: 150–200 backtest emails and their tracker rows as the answer key, kept outside the sandbox until scoring | `Backtest Inbox\` | M6 |
+Build order and done criteria for the AP app. The spec is `AP_Plan.md`;
+progress and decisions are in `STATUS.md`. The milestones M0 to M6 of the
+earlier AP Agent are done and their handoff is in
+`history/HANDOFF_agent_M0-M6.md`. Their modules are the engine this app
+runs on.
 
 ## Milestones
 
-Each milestone is one branch and one PR. "Done" means the tests pass and
-Arko has seen the output on real sandbox data.
+Each milestone is one or more pieces; each piece is one branch and one
+PR. "Done" means the tests pass on the branch head and Arko has seen it
+work, on made-up data or on the sandbox (hard rule 1). Nothing touches
+the live folders until P10.
 
-**M0. Foundations.** The checklist above.
-Done: inventory and profile in `STATUS.md`, package installs, both smoke
-tests answered.
+**P0. Realign the repo.** (November 22, 2026)
+- `CLAUDE.md`, `README.md`, this file and `STATUS.md` describe AP.
+- `AP_Plan.md` written; older plans moved to `history/`.
 
-**M1. Contracts and the safe core.** No real data needed.
-- pydantic answer formats for triage, read and exception (§5)
-- question/answer file protocol (§4.2)
-- ledger with crash recovery (§4.1 #17)
-- naming, matching the tracker's File Name formula, forbidden characters
-  → hyphen (§12.1 #4)
-- GR calculation with tolerance and GR Variance (§3.2, §12.1 #5); test the
-  Ace example: $13,428.00 vs $13,409.60 → Yes, variance (18.40)
-Done: unit tests cover each, including a run killed halfway.
+Done: merged.
 
-**M2. Exports and matching.** Needs inputs 1, 2, 6.
-- export loaders: four companies only, exact duplicates dropped, freshness
-  check, stale → no GR calls (§4.1 #6)
-- vendor master from tracker history (name ↔ SAP supplier ID)
-- rule matching: PR → PO, PO status, open GR shared oldest-first, AWS
-  split; result Yes / No / Partial / Unclear (§4.1 #7)
-- exception shortlist and question files (§4.1 #8)
-Done: reproduces the plan's check, the team's GR column on the pending
-invoice/PO lines in the exports (§2.3), with zero wrong GR = Yes.
+**P1. The shell, in Orion.**
+- Rename the Python package `apagent` to `ap`, keeping the CLI working as
+  `ap`. This is a mechanical change and its own PR first.
+- `pywebview` window; the pinned Orion files in `ui/vendor/orion/`; the
+  Desktop App shell (title bar, nav rail with every screen of §3 as an
+  empty view, light and dark); the PDF.js viewer showing a made-up PDF.
+- An Inno Setup installer built by GitHub Actions on Windows, uploaded as
+  a run artifact.
 
-**M3. Intake.** Needs input 3.
-- collect from .msg, triage and read question files, rules text
-- checks (§4.1 #4): totals, dates, entity → company, vendor → ID,
-  duplicates, remit-to change, sender domain
-- file the PDF into *Not Recorded In SAP* (sandbox copy), never overwriting
-Done: the sample emails run end to end; every email is accounted for; the
-trap emails are classified and not filed as invoices.
+Before the first screen, write down how Orion builds a desktop app (its
+`desktop-app.html` template, components, tokens, wording rules) and agree
+the shell with Arko. Every later screen follows the screens already
+built, and a separate checker compares each new screen with them before
+its PR.
 
-**M4. Review spreadsheet, stamps, moves.** Needs inputs 4, 5.
-- *AP Review.xlsx* with New Rows (A–AG in exact tracker order), Updates,
-  Variances, For You, Chase List, Run Log (§6.4)
-- stamping in place plus verification (§4.1 #10–12)
-- vendor folder directory with exact / "confirm" matches (§12.1 #6)
-- *Moves - <company>.bat* generator, log reader, sweep (§6.3, §4.1 #14)
-Done: Arko pastes New Rows into a tracker *copy* and the formulas fill;
-a full recorded → paid cycle runs in the sandbox with correct stamps,
-moves and log.
+Done: Arko installs it on his laptop, and it looks and feels like the
+Windows app he wants.
 
-**M5. Reminders and the run loop.**
-- chase list in the AP Reminder Emails paste layout (§6.7)
-- report (§4.1 #16) and the Cowork task instructions for a full run (§6.1)
-Done: a complete run from Cowork on the sandbox; the Chase List pastes
-into the reminder tool and produces correct drafts.
+**P2. The database and the tracker import.**
+- Tables and history; store interface (SQLite now, SQL Server later);
+  migrations; daily backup.
+- Import of the Beta tracker copy (all 1,643 rows), linked to the PDFs in
+  the sandbox folders.
+- Invoices screen (list, search, filters, invoice page with the PDF).
+- *Make AP Spreadsheet* (new dated workbook in the tracker's layout).
 
-**M6. Backtest.** Needs input 7.
-- scorecard (§4.1 #18), 150–200 invoices spread over several days (§6.5)
-- fix rules until the §6.6 criteria are met
-Done: §6.6 criteria met; Arko decides on Stage B.
+Done: counts and statuses equal the tracker's; the exported spreadsheet
+matches the tracker column by column; independent review (the record).
 
-Stage B (live folders) and production (§7) are separate later handoffs.
+**P3. Intake.**
+- Intake folder watcher; intake screen (PDF viewer and form, §4.2,
+  fields settled with Arko first); suggestions; duplicate and sanity
+  checks; naming and moving into *Not Recorded In SAP* (sandbox), via the
+  ledger.
+
+Done: 20 sandbox invoices taken in from start to finish; no file
+overwritten; independent review (file moves).
+
+**P4. SAP exports, flags and Match.**
+- Load the day's exports (M2 loaders); work out flags for every open
+  invoice (§5), including lines for several POs or requestors and the AWS
+  map; vendor list for *Vendor Not Set Up*.
+- The Match view (PO lines, receipts, PRs, GR check).
+- Dashboard counts.
+
+Done: on the sandbox, the flags agree with the team's PR/PO and GR
+columns, with **no wrong Ready to Record**; independent review (GR).
+
+**P5. Ready to Record and recording.**
+- SAP entry helper (copy boxes, PO lines, non-PO GL lines). SAP's invoice
+  screens are mapped with Arko in live SAP first (`AP_Plan.md` §13, item 5).
+- SAP Document box, *Confirm Recorded*: stamp, check, move to *Awaiting
+  Payment*, ledger, undo.
+- Batch paste of SAP's posted list. *Pending Match* / *Matched* against
+  Vendor Items.
+
+Done: a recorded cycle on 10 sandbox invoices, every stamp and file
+checked; 5 PO and 5 non-PO invoices entered from the helper without
+retyping; independent review (stamps, moves).
+
+**P6. Payments.**
+- Pay by hand and from a batch payment file (sample from Arko first);
+  second stamp; file in the vendor folder; vendor folder approvals.
+
+Done: a paid cycle on the same 10 invoices; independent review (stamps,
+moves).
+
+**P7. Reminders.**
+- The reminder tool's behaviour and approved wording through classic
+  Outlook (`AP_Plan.md` §6): Test, Draft and Send modes, Confirm Sent,
+  spam guard, Directory, send log; per-line people; managers copied.
+
+Done: Test mode sends to Arko only; the drafts match what the macro would
+send for the same invoices; independent review (who gets emailed).
+
+**P8. Metrics and checkpoints.**
+- Metrics screen (§10); automatic daily checkpoint; month-end register and
+  accrual list; parity check report.
+
+Done: Arko and his manager agree the numbers with the tracker's pivots.
+
+**P9. Updates.**
+- Releases built by GitHub Actions on tags; update check with the
+  read-only token; *Update Now* with a database backup; roll back.
+
+Done: an update and a roll back on Arko's laptop, with the database
+untouched; independent review (updates). *This can move earlier, after
+P2, if Arko wants updates without reinstalling.*
+
+**P10. Going live.**
+- Side by side with the tracker on live data (with Arko's OK, hard rule
+  1), then the day the app becomes the record and the tracker is
+  archived.
+
+Done: Arko decides.
+
+**Later:** SQL Server and two editors; collecting from the mailbox;
+Claude pre-fill (`AP_Plan.md` §12).
 
 ## How to work
 
-- **The orchestrating session splits each milestone into pieces** that
-  stand on their own, settles the shared contracts first, and has the
-  independent pieces built in parallel. How subagents and side sessions
-  are used, and on which model, is in `CLAUDE.md` under "How sessions
-  work".
-- **Each piece is a branch and a PR.** A milestone is done when all its
-  pieces are merged, the tests pass, and Arko has seen the output on
-  real sandbox data.
+- **One piece per session.** The orchestrating session settles shared
+  contracts (models, the store interface, screen patterns) first, then
+  hands clear pieces to builders. How subagents are used, and on which
+  model, is in `CLAUDE.md` under "How sessions work".
 - **Independent review before merge** for anything with arithmetic, file
-  safety, or that touches stamps, moves or tracker rows. Give the
-  reviewer the code and the plan section, not your own conclusion.
+  safety, stamps, moves, the record, reminders or updates. Give the
+  reviewer the code and the plan section, not your conclusion.
 - **Start a session with:** "Read CLAUDE.md, docs/STATUS.md and
   docs/HANDOFF.md, then continue with the next action in STATUS."
 - **End of every session:** update `STATUS.md`, commit, push.
 
 ## Known risks to settle early
 
-- Cowork may not be able to run Python with these libraries against the
-  synced folders (smoke test in M0).
-- The plan's tracker changes (§3) may not have been made yet; the program
-  must read column positions from the header row, never by letter.
-- The PO list has no currency column yet (§2.3); currency checks are
-  "Unclear" until Arko adds it.
-- PyMuPDF's AGPL licence needs a confirmation before production (§4.3);
-  not a blocker for the Local Phase.
+- **PyMuPDF is AGPL.** Installing it inside an app given to colleagues
+  needs a licence check, or a switch to another PDF library for stamping
+  (for example `pypdf` with `reportlab`). Settle in P1, before the first
+  installer is shared.
+- **WebView2** must be present (it is on Windows 11). The installer
+  checks it.
+- **Classic Outlook** may be replaced by the new Outlook (§11 of the plan);
+  reminders then fall back to saved drafts.
+- **OneDrive** can lock files or leave them cloud-only; every file
+  action retries, then shows the problem.
+- The tracker's columns are read by header name, never by letter.
