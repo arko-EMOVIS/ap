@@ -46,3 +46,6 @@ desktop.ini
 *.db-journal
 *.db-wal
 *.db-shm
+
+# Installer output (packaging/ap.iss)
+installer/

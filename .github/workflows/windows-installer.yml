@@ -1,0 +1,83 @@
+# Builds the AP installer on Windows: tests, PyInstaller, Inno Setup (per user).
+# The installer is uploaded as this run's artifact "AP-Setup" (kept 30 days).
+# No code signing (Arko, November 22, 2026). Releases on tags come in P9.
+name: Windows installer
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: installer-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install AP and the build tools
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+          python -m pip install "pyinstaller>=6.10"
+
+      - name: Ruff
+        run: python -m ruff check .
+
+      - name: Tests
+        run: python -m pytest -q
+
+      - name: App version
+        id: version
+        shell: python
+        run: |
+          import os, tomllib
+          with open("pyproject.toml", "rb") as fh:
+              version = tomllib.load(fh)["project"]["version"]
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write(f"version={version}\n")
+
+      - name: Build the app (PyInstaller)
+        run: python -m PyInstaller --noconfirm --clean packaging/ap.spec
+
+      - name: Smoke check the build
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "dist\AP\AP.exe")) { throw "dist\AP\AP.exe was not built" }
+          $index = Get-ChildItem -Path "dist\AP" -Recurse -Filter index.html | Where-Object { $_.FullName -match '\\ui\\index.html$' }
+          if (-not $index) { throw "ui\index.html is not in the build" }
+          Write-Host "Built: $((Get-ChildItem dist\AP -Recurse | Measure-Object -Property Length -Sum).Sum / 1MB) MB"
+
+      - name: Install Inno Setup if missing
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup --no-progress -y }
+          if (-not (Test-Path $iscc)) { throw "Inno Setup was not found after install" }
+
+      - name: Build the installer (Inno Setup)
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          & $iscc "/DAppVersion=${{ steps.version.outputs.version }}" "/DSourceDir=..\dist\AP" "packaging\ap.iss"
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
+
+      - name: Upload the installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: AP-Setup-${{ steps.version.outputs.version }}
+          path: installer/AP-Setup-*.exe
+          if-no-files-found: error
+          retention-days: 30
