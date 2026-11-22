@@ -21,3 +21,15 @@ review_workbook = 'AP Review.xlsx'
 [run]
 # "sandbox" for Stage A. "live" is not allowed until Stage B is approved.
 mode = "sandbox"
+
+[store]
+# The database file. Leave out for %LOCALAPPDATA%\AP\AP.sqlite (recommended).
+# Never inside OneDrive, SharePoint or the sandbox: a synced database can be damaged.
+# database = 'C:\Users\you\AppData\Local\AP\AP.sqlite'
+# Daily backups, new dated files, relative to the automation folder.
+backups = 'AP App\Backups'
+
+[user]
+# The name written in the history for this laptop's changes. Leave empty for the
+# Windows user name.
+name = ""

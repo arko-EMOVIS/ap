@@ -49,3 +49,6 @@ desktop.ini
 
 # Installer output (packaging/ap.iss)
 installer/
+
+# Claude Code subagent worktrees (temporary copies of the repo)
+.claude/worktrees/

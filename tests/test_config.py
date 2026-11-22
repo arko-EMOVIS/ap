@@ -100,3 +100,45 @@ def test_company_rules():
     assert [c.code for c in rules.company] == ["1279", "1280", "1320", "1391"]
     assert rules.by_code("1280").paid_month_folder == "MM"
     assert rules.by_code("1391").paid_month_folder == "MM YYYY"
+
+
+def test_database_defaults_to_app_data_outside_the_sandbox(tmp_path, monkeypatch):
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "Local"))
+    cfg = make_config(tmp_path / "AP Folders")
+    assert cfg.database_path == tmp_path / "Local" / "AP" / "AP.sqlite"
+    assert cfg.backups_dir == cfg.automation_dir / "AP App" / "Backups"
+
+
+@pytest.mark.parametrize("where", [
+    lambda root, tmp: root / "db" / "AP.sqlite",
+    lambda root, tmp: tmp / "OneDrive - Emovis" / "AP.sqlite",
+    lambda root, tmp: tmp / "Synced" / "AP.sqlite",
+])
+def test_database_in_a_synced_folder_is_refused(tmp_path, monkeypatch, where):
+    from ap.config import SyncedDatabaseError
+
+    monkeypatch.setenv("OneDriveCommercial", str(tmp_path / "Synced"))
+    root = tmp_path / "AP Folders"
+    cfg = Config.model_validate({
+        "paths": {"sandbox_root": root, "automation": "a", "tracker": "t.xlsx"},
+        "store": {"database": where(root, tmp_path)},
+    })
+    with pytest.raises(SyncedDatabaseError):
+        _ = cfg.database_path
+
+
+def test_backups_folder_must_stay_in_the_sandbox(tmp_path):
+    cfg = Config.model_validate({
+        "paths": {"sandbox_root": tmp_path / "AP Folders", "automation": "a",
+                  "tracker": "t.xlsx"},
+        "store": {"backups": "../../../elsewhere"},
+    })
+    with pytest.raises(OutsideSandboxError):
+        _ = cfg.backups_dir
+
+
+def test_user_name_falls_back_to_windows_user(tmp_path):
+    cfg = make_config(tmp_path)
+    assert cfg.user_name
+    named = Config.model_validate({**cfg.model_dump(), "user": {"name": " Arko "}})
+    assert named.user_name == "Arko"
