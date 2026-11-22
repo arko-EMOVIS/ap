@@ -1752,6 +1752,17 @@ Answers from Arko to questions raised during the build, with the date.
       - Intake fields are the tracker's input columns in its order (Date
         Received defaulting to today).
       - One `AP Inbox` folder per company, made in the sandbox first.
+    - **Orion is a work in progress** (Arko): he may ask many times to move
+      AP to Orion's latest version. That is `scripts/update_orion.py` at the
+      new commit, then Orion's checker and screenshots on every screen (a
+      PR of its own each time).
+    - **Glitches found in the first install:**
+      - maximize covered the taskbar;
+      - a window-level scroll bar beside the title bar;
+      - the PDF showed behind the top bar.
+
+      Fixed in the window-fixes PR. The maximize fix is untested on Windows
+      until Arko installs it.
 
 ## Open questions for Arko
 
