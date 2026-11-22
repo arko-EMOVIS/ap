@@ -141,6 +141,7 @@ class Api:
         self._lock = threading.RLock()  # one store connection, many pywebview threads
         self._window: Any = None
         self._maximized = False
+        self._before_maximize: Callable[[], None] | None = None  # workarea.wire: fit to the taskbar
 
     # -- set by window.py, not callable from the page ------------------------------------
     def _attach(self, window: Any) -> None:
@@ -186,6 +187,8 @@ class Api:
             if act == "minimize":
                 win.minimize()
             elif act == "maximize":
+                if self._before_maximize is not None:
+                    self._before_maximize()  # best effort; never raises
                 win.maximize()
                 self._maximized = True
             elif act == "restore":

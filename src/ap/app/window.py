@@ -19,7 +19,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from ap.app import services
+from ap.app import services, workarea
 from ap.app.bridge import Api
 
 log = logging.getLogger(__name__)
@@ -124,6 +124,7 @@ def open_window(*, framed: bool = False, debug: bool = False, demo: bool = False
     window = webview.create_window(js_api=api, **window_options(framed=framed))
     api._attach(window)
     wire_window_events(window, api)
+    workarea.wire(window, api)
     storage_dir().mkdir(parents=True, exist_ok=True)
     fix_mime_types()
     webview.start(**start_options(debug=debug))

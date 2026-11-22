@@ -26,9 +26,13 @@
   }
   function bytes(b64) { var s = atob(b64), a = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; }
   function esc(t) { return String(t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
-  function scroller(el) {
-    for (var p = el.parentElement; p; p = p.parentElement) { var o = getComputedStyle(p).overflowY; if (o === 'auto' || o === 'scroll') return p; }
-    return document.scrollingElement;
+  /* the viewer is its own pane: only .ap-viewer-pages scrolls. Scroll that element by hand (never scrollIntoView, which
+     would also move the hidden-overflow panes around it) so that `el` lands `place` ('start' or 'center') in the pane */
+  function reveal(area, el, place) {
+    var a = area.getBoundingClientRect(), r = el.getBoundingClientRect();
+    var d = place === 'center' ? (r.top + r.height / 2) - (a.top + a.height / 2) : r.top - a.top - parseFloat(getComputedStyle(area).paddingTop);
+    area.scrollTop += d;
+    if (place === 'center' && (r.left < a.left || r.right > a.right)) area.scrollLeft += (r.left + r.width / 2) - (a.left + a.width / 2);
   }
 
   var BAR =
@@ -94,8 +98,7 @@
       else if (e.key === 'Home') { e.preventDefault(); v.go(1); }
       else if (e.key === 'End') { e.preventDefault(); v.go(v.pages.length); }
     });
-    v.scroller = scroller(el);
-    (v.scroller === document.scrollingElement ? window : v.scroller).addEventListener('scroll', function () { v.track(); }, { passive: true });
+    v.area.addEventListener('scroll', function () { v.track(); }, { passive: true });
     if ('ResizeObserver' in window) new ResizeObserver(function () {
       var w = v.area.clientWidth; if (!v.doc || Math.abs(w - v.width) < 2) return; v.width = w;
       if (v.mode !== 'custom' && v.mode !== 'actual') { clearTimeout(v._rs); v._rs = setTimeout(function () { v.render(); }, 120); }
@@ -170,10 +173,8 @@
     var w = this.area.clientWidth - padX;
     if (mode === 'width') return Math.max(MIN_ZOOM, Math.min(w / vp.width, MAX_FIT * CSS_UNITS));
     if (mode === 'page') {
-      /* the room under the sticky top app bar and the toolbar, in the pane that scrolls */
-      var sc = this.scroller, seen = sc === document.scrollingElement ? window.innerHeight : sc.clientHeight;
-      var under = parseFloat(getComputedStyle(this.bar).top) || 0;
-      var h = Math.max(100, seen - under - this.bar.offsetHeight - padY);
+      /* the room in the pages pane, under the toolbar */
+      var h = Math.max(100, this.area.clientHeight - padY);
       return Math.max(MIN_ZOOM, Math.min(w / vp.width, h / vp.height));
     }
     if (mode === 'actual') return CSS_UNITS;
@@ -220,7 +221,7 @@
 
   Viewer.prototype.track = function () {
     if (!this.pageEls.length) return;
-    var line = this.bar.getBoundingClientRect().bottom + 8, n = 1;
+    var line = this.area.getBoundingClientRect().top + parseFloat(getComputedStyle(this.area).paddingTop) + 8, n = 1;
     this.pageEls.forEach(function (p, i) { if (p.getBoundingClientRect().top <= line) n = i + 1; });
     this.current = n;
     this.pageNo.textContent = 'Page ' + n + ' of ' + this.pageEls.length;
@@ -231,7 +232,7 @@
   Viewer.prototype.go = function (n) {
     if (!this.pageEls.length) return;
     n = Math.max(1, Math.min(this.pageEls.length, n));
-    this.pageEls[n - 1].scrollIntoView({ block: 'start' });
+    reveal(this.area, this.pageEls[n - 1], 'start');
     this.track();
   };
 
@@ -279,7 +280,7 @@
     var v = this;
     v.hits.forEach(function (m, i) { m.toggleAttribute('data-current', i === v.hit); });
     v.hitsText.textContent = !v.search.value.trim() ? '' : v.hits.length ? (v.hit + 1) + ' of ' + v.hits.length : 'No Matches';
-    if (scroll && v.hit >= 0) v.hits[v.hit].scrollIntoView({ block: 'center', inline: 'nearest' });
+    if (scroll && v.hit >= 0) reveal(v.area, v.hits[v.hit], 'center');
   };
 
   AP.viewer = {
