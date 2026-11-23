@@ -916,7 +916,7 @@ All in `ui/app/commands.js`, one `S4.commands.add([...])`. The menu bar is
 
 Before any screen's PR:
 
-1. **Orion's page checker** on the mock build: `node <orion>/skill/s4-orion/scripts/check.mjs ui/index.html#<view>`,
+1. **Orion's page checker** on the mock build: `node <orion>/skill/orion/scripts/check.mjs ui/index.html#<view>`,
    for each view and page (it checks only the view showing on load, so
    each is opened in turn). It reports:
    - console errors;
