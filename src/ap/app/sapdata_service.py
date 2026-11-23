@@ -165,7 +165,7 @@ def scan(folder: Path, store: Store | None, today: date, rules: ExportRules) -> 
     """The files in ``SAP Exports``: one row per kind, with its date and whether it is the file
     the last load read. Reads no file's content (cheap enough to call on every visit)."""
     last = last_load(store) if store is not None else None
-    loaded = {(f["kind"], f["name"], f["size"], f.get("mtime_ns")): f
+    loaded = {(f["kind"], f["name"], f.get("size"), f.get("mtime_ns")): f
               for f in (last or {}).get("files", [])}
     rows: list[dict[str, Any]] = []
     found = _folder_files(folder, rules)
@@ -411,9 +411,18 @@ def load(config_folder: Path, store: Store, today: date, user: str,
                       "duplicates_dropped": report.duplicates_dropped,
                       "rejected": len(report.rejected),
                       "rejected_rows": list(report.rejected[:20])})
+    item_stats: dict[str, tuple[int, int]] = {}
+    for path in find_vendor_items_files(folder, rules.exports):
+        try:
+            st = path.stat()
+        except OSError:
+            continue
+        item_stats[path.name] = (st.st_size, st.st_mtime_ns)
     for f in items.files:
+        size, mtime_ns = item_stats.get(f.file_name, (None, None))
         files.append({"kind": "vendor_items", "title": KIND_TITLES["vendor_items"],
-                      "name": f.file_name, "modified": f.modified.isoformat(timespec="minutes"),
+                      "name": f.file_name, "size": size, "mtime_ns": mtime_ns,
+                      "modified": f.modified.isoformat(timespec="minutes"),
                       "date": f.modified.date().isoformat(), "rows_read": f.rows_read,
                       "rows_kept": f.rows_kept, "rejected": len(f.rejected)})
     with store.transaction():
