@@ -82,6 +82,40 @@ class ForYouTexts(_M):
     no_follow_up_column: str
 
 
+class AppEmail(_M):
+    subject: str
+    greeting: str
+    intro: str
+    heading_missing_po: str
+    heading_pending_approval: str
+    heading_missing_gr: str
+    heading_vendor_setup: str
+    short_missing_po: str
+    short_pending_approval: str
+    short_missing_gr: str
+    short_vendor_setup: str
+    action_missing_po: str
+    action_pending_approval: str
+    action_missing_gr: str
+    action_vendor_setup: str
+    deadline: str
+    attachments: str
+    manager_note: str
+    closing: str
+    signature: str
+
+
+class AppRemind(_M):
+    """What the AP app's Reminders screen adds (P7)."""
+
+    manager_copy_from_reminder: int
+    manager_copy_from_days: int
+    gr_deadline_day: int
+    sender: str
+    wording_approved: bool
+    email: AppEmail
+
+
 class RemindRules(_M):
     workbook: WorkbookRules
     rules: Timing
@@ -91,6 +125,7 @@ class RemindRules(_M):
     texts: Texts
     reasons: Reasons
     for_you: ForYouTexts
+    app: AppRemind
 
 
 def load_remind(path: Path | None = None) -> RemindRules:

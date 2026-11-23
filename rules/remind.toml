@@ -72,3 +72,40 @@ missing_headers = "The AP Reminder Emails paste layout has columns the tracker d
 unread_gr = "The GR cell of this pending invoice holds something the program does not know ({gr}), so it is not on the chase list. Check the cell."
 unread_follow_up = "The Follow-Up Date of this pending invoice could not be read, so it is not on the chase list. Check the cell."
 no_follow_up_column = "Due dates could not be checked: the tracker has no Follow-Up Date column. Every pending invoice is listed."
+
+# ---- The AP app's reminders screen (P7). Arko may change any of this. ----------------------
+[app]
+# Managers are copied from this reminder on (the Nth email about a line), or once the invoice has
+# waited this many days (AP_Plan.md section 13 #4). Claude's reading, not confirmed.
+manager_copy_from_reminder = 3
+manager_copy_from_days = 20
+# The GR deadline line names the next date with this day of the month. PLACEHOLDER: the reminder
+# tool's "GR deadline day" setting is not in the repo; Arko to give the real day.
+gr_deadline_day = 25
+# From address of drafts. PLACEHOLDER: the shared AP mailbox is not in the repo.
+sender = "ap-mailbox@example.invalid"
+# The email wording below is a PLACEHOLDER until Arko gives the reminder tool's approved wording
+# (the preview says so while this is false).
+wording_approved = false
+
+[app.email]
+subject = "Action Required: Invoices Missing {missing} ({count})"
+greeting = "Hello {name},"
+intro = "AP cannot record the invoices below in SAP yet. Please take the action named for each one."
+heading_missing_po = "Missing PO"
+heading_pending_approval = "Pending Approval"
+heading_missing_gr = "Missing GR"
+heading_vendor_setup = "Vendor Not Set Up"
+short_missing_po = "PO"
+short_pending_approval = "Approval"
+short_missing_gr = "GR"
+short_vendor_setup = "Vendor Setup"
+action_missing_po = "Send AP the PO number, or raise a requisition if there is none."
+action_pending_approval = "Follow up the approval of the PR or PO."
+action_missing_gr = "Post the goods receipt in SAP."
+action_vendor_setup = "Send AP what the vendor setup needs."
+deadline = "Goods receipts posted after {deadline} are recorded in the next period."
+attachments = "The invoice PDFs are attached (none for Pending Approval)."
+manager_note = "Your manager is copied on this reminder."
+closing = "Thank you,"
+signature = "Accounts Payable"
