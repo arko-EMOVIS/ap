@@ -300,3 +300,23 @@ def history_text(value: Any) -> str | None:
     if isinstance(value, dict):
         return json.dumps(value, sort_keys=True, ensure_ascii=False) if value else None
     return str(value)
+
+
+class AppRecord(_Model):
+    """One entry in a screen's own append-only log (``Store.add_record``): the Directory's
+    people, reminders sent, SAP export loads, settings and the like.
+
+    Nothing is changed or deleted: a newer entry with the same ``(area, kind, key)`` replaces
+    the older one for reading (``Store.records(..., latest_only=True)``), and the older ones stay
+    as its history. ``data`` is JSON-safe (money and dates as text). ``invoice_id`` ties an entry
+    to an invoice when it is about one (a reminder sent), so the invoice page can show it."""
+
+    id: int
+    area: str
+    kind: str
+    key: str
+    data: dict[str, Any]
+    invoice_id: int | None = None
+    at: datetime
+    by: str
+    note: str | None = None

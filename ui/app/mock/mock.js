@@ -61,4 +61,17 @@
       return err('not_available', 'Open in Acrobat works in the AP window on Windows. This is a browser preview.');
     }
   };
+
+  /* Answers recorded from Python on the demo world (mock/recorded/<area>.js, written by scripts/make_mock_data.py from
+     each api_<area>.py's RECORD), keyed 'name|' + JSON.stringify(args), or 'name|*' for any arguments. */
+  AP.mockRecorded = AP.mockRecorded || {};
+  /* One call in the browser preview: the hand-written mock above first, then the recorded answers, else a sentence. */
+  AP.mockAnswer = function (name, args) {
+    args = args || [];
+    if (typeof AP.mock[name] === 'function') return AP.mock[name].apply(AP.mock, args);
+    var rec = AP.mockRecorded, key = name + '|' + JSON.stringify(args);
+    var hit = Object.prototype.hasOwnProperty.call(rec, key) ? rec[key] : Object.prototype.hasOwnProperty.call(rec, name + '|*') ? rec[name + '|*'] : undefined;
+    if (hit !== undefined) return JSON.parse(JSON.stringify(hit));   /* a copy: a view may change what it gets */
+    return err('not_in_preview', 'This is a browser preview: that action works in the AP window.');
+  };
 })();

@@ -3,12 +3,16 @@
 Every method is short: it validates its input with pydantic, does its job and returns a
 JSON-safe dict. A failure returns ``{"error": {"code", "message"}}`` with a plain sentence,
 never a traceback. Attributes whose names start with ``_`` are not exposed to the page.
+
+``Api`` is put together from one mixin per screen (``ap.app.api_<area>``, see
+``ap.app.bridge_base``) plus the shell's own methods below. In demo mode (Help, Show Demo Data)
+``_config`` and ``_store`` are those of a made-up world (``ap.app.demo``), built on first need;
+every method then works on it, and the real config and store are kept, untouched.
 """
 
 from __future__ import annotations
 
 import base64
-import functools
 import importlib
 import logging
 import platform
@@ -17,71 +21,45 @@ import threading
 from collections.abc import Callable
 from datetime import date
 from importlib import metadata
-from typing import Any, Literal
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Literal
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, ValidationError
 
 from ap import __version__
 from ap.app import services
-from ap.config import Config
+from ap.app.api_edit import EditApi
+from ap.app.api_inbox import InboxApi
+from ap.app.api_metrics import MetricsApi
+from ap.app.api_payments import PaymentsApi
+from ap.app.api_record import RecordApi
+from ap.app.api_reminders import RemindersApi
+from ap.app.api_sapdata import SapDataApi
+from ap.app.api_settings import SettingsApi
+from ap.app.bridge_base import (  # noqa: F401 - re-exported for the tests and older callers
+    BRIDGE_MARK,
+    FAILED,
+    _api,
+    _DocIn,
+    _invalid,
+    _InvoiceIn,
+    _NotesIn,
+    error,
+)
+from ap.config import Config, app_data_dir
 from ap.io.store import NotFoundError, Store, StoreError
+
+if TYPE_CHECKING:
+    from ap.app.demo import DemoWorld
 
 log = logging.getLogger(__name__)
 
 WindowAction = Literal["minimize", "maximize", "restore", "toggle", "close"]
+DEMO_FAILED = "The demo data could not be made"
 
 
 class _WindowActionIn(BaseModel):
     action: WindowAction
-
-
-class _DocIn(BaseModel):
-    doc_id: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_.-]+$")
-
-
-class _InvoiceIn(BaseModel):
-    invoice_id: int = Field(ge=1, strict=True)
-
-
-class _NotesIn(_InvoiceIn):
-    notes: str | None = Field(default=None, max_length=services.NOTES_MAX)
-
-
-def error(code: str, message: str) -> dict[str, Any]:
-    """The one error shape the page understands."""
-    return {"error": {"code": code, "message": message}}
-
-
-def _invalid(exc: ValidationError) -> dict[str, Any]:
-    first = exc.errors()[0] if exc.errors() else {}
-    where = ".".join(str(p) for p in first.get("loc", ())) or "input"
-    return error("invalid_input", f"That {where} is not valid.")
-
-
-DEMO_REFUSAL = "Demo mode shows made-up data only; AP has no database open."
-FAILED = "AP could not do that. Try again; if it keeps happening, tell Arko."
-
-
-def _api(*, locked: bool = True):
-    """A public bridge method: serialised on the Api's lock (pywebview calls from many threads
-    and the store shares one connection) and never raises; anything unexpected is logged and
-    becomes a plain sentence. The specific errors a method returns come first."""
-
-    def wrap(fn):
-        @functools.wraps(fn)
-        def call(self, *args, **kwargs):
-            try:
-                if locked:
-                    with self._lock:
-                        return fn(self, *args, **kwargs)
-                return fn(self, *args, **kwargs)
-            except Exception:
-                log.exception("bridge call %s failed", fn.__name__)
-                return error("failed", FAILED)
-
-        return call
-
-    return wrap
 
 
 def build_label() -> str:
@@ -127,8 +105,13 @@ def _package_version(name: str, modules: tuple[str, ...] = ()) -> str:
         return _module_version(modules) or "not installed"
 
 
-class Api:
-    """Exposed to the page as ``window.pywebview.api``. ``window`` is set once it exists."""
+class Api(
+    InboxApi, EditApi, SapDataApi, RecordApi, PaymentsApi, RemindersApi, MetricsApi, SettingsApi
+):
+    """Exposed to the page as ``window.pywebview.api``. ``window`` is set once it exists.
+
+    ``demo_base`` is where demo worlds are made (default ``%LOCALAPPDATA%\\AP\\Demo``);
+    ``demo_factory`` replaces the whole build (tests)."""
 
     def __init__(
         self,
@@ -140,28 +123,62 @@ class Api:
         startfile: Callable[[str], None] | None = None,
         notice: str | None = None,
         demo: bool = False,
+        demo_base: Path | None = None,
+        demo_factory: Callable[[], DemoWorld] | None = None,
     ) -> None:
         self._frameless = frameless
         self._demo = demo
         # Demo mode never touches the real data: whatever was passed in is kept (so Show My Data
-        # can switch back) but ``_config`` and ``_store`` read as None while demo is on.
+        # can switch back) but ``_config`` and ``_store`` are the demo world's while demo is on.
         self._real_config = config
         self._real_store = store
         self._today = today
         self._startfile = startfile
         self._notice = notice
+        self._demo_base = demo_base
+        self._demo_factory = demo_factory
+        self._world: DemoWorld | None = None
+        self._demo_problem: str | None = None
         self._lock = threading.RLock()  # one store connection, many pywebview threads
         self._window: Any = None
         self._maximized = False
         self._before_maximize: Callable[[], None] | None = None  # workarea.wire: fit to the taskbar
 
+    # -- the data every method uses: the real one, or the demo world's ----------------------
     @property
     def _config(self) -> Config | None:
-        return None if self._demo else self._real_config
+        if self._demo:
+            world = self._demo_world()
+            return world.config if world else None
+        return self._real_config
 
     @property
     def _store(self) -> Store | None:
-        return None if self._demo else self._real_store
+        if self._demo:
+            world = self._demo_world()
+            return world.store if world else None
+        return self._real_store
+
+    @property
+    def _current_notice(self) -> str | None:
+        return self._demo_problem if self._demo else self._notice
+
+    def _demo_world(self) -> DemoWorld | None:
+        """The demo world, made on first need (once for this Api, so once per window). A build
+        that fails is logged, not retried, and shown as the database notice."""
+        with self._lock:
+            if self._world is None and self._demo_problem is None:
+                try:
+                    self._world = (self._demo_factory or self._build_demo)()
+                except Exception as exc:
+                    log.exception("the demo world could not be built")
+                    self._demo_problem = f"{DEMO_FAILED}: {exc}"
+            return self._world
+
+    def _build_demo(self) -> DemoWorld:
+        from ap.app import demo  # PyMuPDF and the seeds load only when demo is used
+
+        return demo.build(self._demo_base or app_data_dir() / "Demo", self._today())
 
     # -- set by window.py, not callable from the page ------------------------------------
     def _attach(self, window: Any) -> None:
@@ -186,15 +203,18 @@ class Api:
             "platform": sys.platform,
             "demo": self._demo,
             "build": build_label(),
-            "database": services.database_state(self._store, self._notice),
+            "database": services.database_state(self._store, self._current_notice),
         }
 
     @_api()
     def set_demo(self, on: Any = None) -> dict[str, Any]:
-        """Switch to made-up data (Help, Show Demo Data) or back to the real record. Nothing is
-        opened, closed or written: the store stays as it is and is only ignored while demo is on."""
+        """Switch to made-up data (Help, Show Demo Data) or back to the real record. The real
+        config and store are not opened, closed or written: they are only set aside while demo
+        is on. Turning demo on makes the demo world now (once), so a failure is said here."""
         if not isinstance(on, bool):
             return error("invalid_input", "That value is not valid.")
+        if on and self._demo_world() is None:
+            return error("demo_failed", self._demo_problem or DEMO_FAILED)
         self._demo = on
         return {"ok": True, "demo": self._demo}
 
@@ -234,18 +254,14 @@ class Api:
     @_api()
     def invoices(self) -> dict[str, Any]:
         """Every invoice as a register row, with the count per status (§5.3)."""
-        if self._demo:
-            return error("demo", DEMO_REFUSAL)
         try:
-            return services.invoices(self._store, self._today(), self._notice)
+            return services.invoices(self._store, self._today(), self._current_notice)
         except StoreError as exc:
             return error("store_failed", str(exc))
 
     @_api()
     def invoice(self, invoice_id: Any = None) -> dict[str, Any]:
         """One invoice in full, with its history (oldest first)."""
-        if self._demo:
-            return error("demo", DEMO_REFUSAL)
         try:
             data = _InvoiceIn(invoice_id=invoice_id)
         except ValidationError as exc:
@@ -262,8 +278,6 @@ class Api:
     @_api()
     def update_notes(self, invoice_id: Any = None, notes: Any = None) -> dict[str, Any]:
         """Change an invoice's Notes: the one field a person edits in P2. Written to the history."""
-        if self._demo:
-            return error("demo", DEMO_REFUSAL)
         try:
             data = _NotesIn(invoice_id=invoice_id, notes=notes)
         except ValidationError as exc:

@@ -1,15 +1,15 @@
 /* AP.api: the page's one way to reach Python (AP_Design.md §7).
    - AP.api.<method>(...) returns a Promise of the method's JSON result. Errors come back as { error: { code, message } }
      (from Python, or made here when the bridge itself fails), never as a thrown exception.
-   - Inside the AP window the calls go to pywebview's js_api (window.pywebview.api). In a plain browser (tests,
-     screenshots, the cloud) they go to the mock in ui/app/mock/, synthetic data with the same shapes. ?mock in the
+   - Inside the AP window every call goes to pywebview's js_api (window.pywebview.api), in demo mode too (Python then
+     works on a made-up world). In a plain browser (tests, screenshots, the cloud) they go to the mock in ui/app/mock/
+     (AP.mockAnswer: the hand-written AP.mock, then the answers recorded from Python in mock/recorded/). ?mock in the
      URL forces the mock.
    - AP.on(name, fn) / AP.emit(name, payload): the event bus; Python raises events with evaluate_js("AP.emit(...)").
    - AP.onWindowState: set by the shell shim; 'window-state' events from Python are passed to it.
    - Inside pywebview the orionShell shim is installed, then Orion's shell-bridge.js is loaded, so the bridge sees it. */
 (function () {
   var AP = window.AP = window.AP || {};
-  var METHODS = ['app_info', 'set_demo', 'window_action', 'pdf', 'open_external', 'invoices', 'invoice', 'update_notes'];
 
   /* ---------- events ---------- */
   var handlers = {};
@@ -23,7 +23,7 @@
   /* ---------- which backend ---------- */
   function pyReady() { return !!(window.pywebview && window.pywebview.api && typeof window.pywebview.api.app_info === 'function'); }
   var forcedMock = /(^|[?&])mock(=|&|$)/.test(location.search.slice(1));
-  AP.demo = false;                                     /* true when the window was opened with --demo: calls go to the mock */
+  AP.demo = false;                                     /* true in demo mode: Python works on its made-up world */
   AP.backend = null;                                   /* 'pywebview' | 'mock', once known */
   AP.ready = new Promise(function (resolve) {
     if (forcedMock) return resolve('mock');
@@ -39,7 +39,7 @@
     installShell();
     return detectDemo();
   }).then(function (b) { AP.emit('backend', b); return b; });
-  /* AP --demo: Python says so in app_info, and every call except app_info and window_action then goes to the mock */
+  /* demo mode: Python says so in app_info; the calls still go to Python, which answers from its made-up world */
   function detectDemo() {
     return Promise.resolve(window.pywebview.api.app_info()).then(function (i) { AP.demo = !!(i && i.demo); }, function () {}).then(function () { return 'pywebview'; });
   }
@@ -51,10 +51,16 @@
   function bridgeError(message) { return { error: { code: 'bridge_failed', message: message } }; }
   function call(name, args) {
     return AP.ready.then(function () {
-      var toPython = AP.backend === 'pywebview' && (!AP.demo || name === 'app_info' || name === 'set_demo' || name === 'window_action');
-      var target = toPython ? window.pywebview.api : AP.mock;
-      if (!target || typeof target[name] !== 'function') return bridgeError('AP cannot do that yet.');
-      return Promise.resolve(target[name].apply(target, args)).then(function (r) {
+      var answer;
+      if (AP.backend === 'pywebview') {
+        var py = window.pywebview.api;
+        if (!py || typeof py[name] !== 'function') return bridgeError('AP cannot do that yet.');
+        answer = function () { return py[name].apply(py, args); };
+      } else {
+        if (typeof AP.mockAnswer !== 'function') return bridgeError('AP cannot do that yet.');
+        answer = function () { return AP.mockAnswer(name, args); };
+      }
+      return Promise.resolve().then(answer).then(function (r) {
         return r == null ? {} : r;
       }, function (e) {
         console.warn('AP: ' + name + ' failed', e);
@@ -62,8 +68,15 @@
       });
     });
   }
-  AP.api = {};
-  METHODS.forEach(function (m) { AP.api[m] = function () { return call(m, Array.prototype.slice.call(arguments)); }; });
+  /* AP.api.<anyName>(...): no list to keep; a name Python (or the mock) lacks answers with an error. 'then' and the
+     like are left out so AP.api is never mistaken for a Promise. */
+  var SKIP = { then: 1, catch: 1, finally: 1, toJSON: 1, constructor: 1, valueOf: 1, toString: 1 };
+  AP.api = new Proxy({}, {
+    get: function (made, name) {
+      if (typeof name !== 'string' || SKIP[name] || name.charAt(0) === '_') return undefined;
+      return made[name] || (made[name] = function () { return call(name, Array.prototype.slice.call(arguments)); });
+    }
+  });
   AP.isError = function (r) { return !!(r && r.error); };
 
   /* ---------- the shell shim (AP_Design.md §3.3), then Orion's shell bridge ---------- */

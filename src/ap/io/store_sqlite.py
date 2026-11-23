@@ -5,8 +5,8 @@
   ISO TEXT with their UTC offset.
 - Migrations are numbered lists of statements in ``MIGRATIONS``. A database that already holds
   data is copied to a new dated file next to it before it is migrated.
-- Triggers refuse DELETE on every table and UPDATE on the history, so even a mistake in the
-  code cannot remove or rewrite the record.
+- Triggers refuse DELETE on every table and UPDATE on the history and the screens' records
+  (``app_records``), so even a mistake in the code cannot remove or rewrite the record.
 """
 
 from __future__ import annotations
@@ -29,6 +29,7 @@ from ap.record import (
     EDITABLE_FIELDS,
     FLAG_LABELS,
     TRACKER_COLUMNS,
+    AppRecord,
     Document,
     DocumentFields,
     Flag,
@@ -45,6 +46,40 @@ from ap.record import (
     Status,
     history_text,
 )
+
+
+def _json_safe(value: Any, where: str = "data") -> Any:
+    """A record's data made exact: ``Decimal`` and dates as text, floats refused (money is never
+    a float; ``json.dumps`` would write one as it is, inexact), nested lists and dicts walked."""
+    if value is None or isinstance(value, bool | int | str):
+        return value
+    if isinstance(value, float):
+        raise StoreError(f"A record cannot hold a float ({where}); use Decimal or text.")
+    if isinstance(value, Decimal):
+        if not value.is_finite():
+            raise StoreError(f"A record cannot hold {value} ({where}).")
+        return format(value + 0 if value.is_zero() else value, "f")  # never "-0.00"
+    if isinstance(value, datetime | date):
+        return value.isoformat()
+    if isinstance(value, Mapping):
+        out = {}
+        for k, v in value.items():
+            if not isinstance(k, str):
+                raise StoreError(f"A record's keys must be text ({where}).")
+            out[k] = _json_safe(v, f"{where}.{k}")
+        return out
+    if isinstance(value, list | tuple):
+        return [_json_safe(v, f"{where}[{i}]") for i, v in enumerate(value)]
+    raise StoreError(f"A record cannot hold a value of type {type(value).__name__} ({where}).")
+
+
+def _app_record(row: sqlite3.Row) -> AppRecord:
+    data = dict(row)
+    return AppRecord(id=data["id"], area=data["area"], kind=data["kind"], key=data["record_key"],
+                     data=json.loads(data["data"]), invoice_id=data["invoice_id"],
+                     at=datetime.fromisoformat(data["at"]), by=data["changed_by"],
+                     note=data["note"])
+
 
 _FIELDS: tuple[str, ...] = (*TRACKER_COLUMNS, "unread_cells")
 _STATUSES = ", ".join(f"'{s.value}'" for s in Status)
@@ -133,8 +168,28 @@ _V1: list[str] = [
     "BEGIN SELECT RAISE(ABORT, 'a finished import is never changed'); END",
 ]
 
+# V2: each screen's own append-only log (``AppRecord``): people, reminders sent, export loads,
+# settings. A newer entry with the same (area, kind, key) is read in place of the older one.
+_V2: list[str] = [
+    """CREATE TABLE app_records (
+        id INTEGER PRIMARY KEY,
+        area TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        record_key TEXT NOT NULL,
+        data TEXT NOT NULL,
+        invoice_id INTEGER REFERENCES invoices (id),
+        at TEXT NOT NULL,
+        changed_by TEXT NOT NULL,
+        note TEXT)""",
+    "CREATE INDEX app_records_key ON app_records (area, kind, record_key)",
+    "CREATE INDEX app_records_invoice ON app_records (invoice_id)",
+    _no_delete("app_records"),
+    "CREATE TRIGGER app_records_no_update BEFORE UPDATE ON app_records "
+    "BEGIN SELECT RAISE(ABORT, 'records are never changed; add a newer one'); END",
+]
+
 # Version n is MIGRATIONS[n - 1]. Only ever add to the end; never edit a released one.
-MIGRATIONS: tuple[tuple[str, ...], ...] = (tuple(_V1),)
+MIGRATIONS: tuple[tuple[str, ...], ...] = (tuple(_V1), tuple(_V2))
 
 BACKUP_PREFIX = "AP Backup"
 
@@ -624,6 +679,47 @@ class SQLiteStore:
     def imports(self) -> list[ImportRecord]:
         ids = [r[0] for r in self._conn.execute("SELECT id FROM imports ORDER BY id")]
         return [self._import(i) for i in ids]
+
+    # -- each screen's own records -------------------------------------------------------
+    def add_record(self, area: str, kind: str, key: str, data: Mapping[str, Any], *, by: str,
+                   invoice_id: int | None = None, note: str | None = None) -> AppRecord:
+        by = _by(by)
+        for name, value in (("area", area), ("kind", kind), ("key", key)):
+            if not isinstance(value, str) or not value.strip() or len(value) > 200:
+                raise StoreError(f"A record needs a {name} (up to 200 characters).")
+        if not isinstance(data, Mapping):
+            raise StoreError("A record's data must be a mapping.")
+        if note is not None and (not isinstance(note, str) or len(note) > 4000):
+            raise StoreError("A record's note must be text (up to 4000 characters).")
+        text = json.dumps(_json_safe(data), sort_keys=True, ensure_ascii=False)
+        if invoice_id is not None:
+            self.get_invoice(invoice_id)  # NotFoundError for an unknown invoice
+        cur = self._exec(
+            "INSERT INTO app_records (area, kind, record_key, data, invoice_id, at, changed_by,"
+            " note) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (area, kind, key, text, invoice_id, self._stamp().isoformat(), by, note),
+        )
+        row = self._conn.execute("SELECT * FROM app_records WHERE id = ?",
+                                 (int(cur.lastrowid or 0),)).fetchone()
+        return _app_record(row)
+
+    def records(self, area: str, kind: str, *, key: str | None = None,
+                invoice_id: int | None = None, latest_only: bool = True) -> list[AppRecord]:
+        # The newest entry per key is chosen over the whole (area, kind) first; the key and
+        # invoice filters apply afterwards, so an older entry is never read as the current one.
+        where, params = ["area = ?", "kind = ?"], [area, kind]
+        if latest_only:
+            where.append("id IN (SELECT MAX(id) FROM app_records WHERE area = ? AND kind = ?"
+                         " GROUP BY record_key)")
+            params += [area, kind]
+        if key is not None:
+            where.append("record_key = ?")
+            params.append(key)
+        if invoice_id is not None:
+            where.append("invoice_id = ?")
+            params.append(int(invoice_id))
+        sql = f"SELECT * FROM app_records WHERE {' AND '.join(where)} ORDER BY id"
+        return [_app_record(r) for r in self._conn.execute(sql, params)]
 
     # -- backups ---------------------------------------------------------------------------
     def _check_copy(self, path: Path) -> bool:

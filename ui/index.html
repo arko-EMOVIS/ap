@@ -12,6 +12,15 @@
 <link rel="stylesheet" href="vendor/orion/orion.css">
 <link rel="stylesheet" href="vendor/orion/brand.css">
 <link rel="stylesheet" href="app/ap.css">
+<!-- one stylesheet per screen, owned by that screen (ui/README.md, Adding a screen) -->
+<link rel="stylesheet" href="app/css/inbox.css">
+<link rel="stylesheet" href="app/css/edit.css">
+<link rel="stylesheet" href="app/css/sapdata.css">
+<link rel="stylesheet" href="app/css/record.css">
+<link rel="stylesheet" href="app/css/payments.css">
+<link rel="stylesheet" href="app/css/reminders.css">
+<link rel="stylesheet" href="app/css/metrics.css">
+<link rel="stylesheet" href="app/css/settings.css">
 </head>
 <body>
 <div class="s4-app" data-window>
@@ -108,6 +117,16 @@
           </aside>
         </div>
       </section>
+
+      <!-- Match (AP_Design.md §5.9), opened from Invoices: filled by the SAP Data screen's view (views/sapdata.js) -->
+      <section class="s4-subpage ap-fill" data-page="match" data-title="Match" data-width="full" hidden>
+        <div data-match-root></div>
+      </section>
+
+      <!-- Record Invoice (AP_Design.md §5.5), opened from Record in SAP: filled by views/record.js -->
+      <section class="s4-subpage ap-fill" data-page="record-invoice" data-title="Record Invoice" data-width="full" hidden>
+        <div data-record-invoice-root></div>
+      </section>
     </main>
   </div>
 
@@ -157,6 +176,15 @@
 <script src="app/mock/sample-pdf.js"></script>
 <script src="app/mock/invoices.js"></script>
 <script src="app/mock/mock.js"></script>
+<!-- answers recorded from Python's demo world for the browser preview (scripts/make_mock_data.py) -->
+<script src="app/mock/recorded/inbox.js"></script>
+<script src="app/mock/recorded/edit.js"></script>
+<script src="app/mock/recorded/sapdata.js"></script>
+<script src="app/mock/recorded/record.js"></script>
+<script src="app/mock/recorded/payments.js"></script>
+<script src="app/mock/recorded/reminders.js"></script>
+<script src="app/mock/recorded/metrics.js"></script>
+<script src="app/mock/recorded/settings.js"></script>
 <script src="app/elements/viewer.js"></script>
 <script src="app/views/views.js"></script>
 <script src="app/views/overview.js"></script>

@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from ap.record import (
+    AppRecord,
     DocumentFields,
     FlagFields,
     HistoryEntry,
@@ -121,6 +122,34 @@ class Store(Protocol):
         ...
 
     def imports(self) -> list[ImportRecord]: ...
+
+    # -- each screen's own records (append-only) ------------------------------------------
+    def add_record(
+        self,
+        area: str,
+        kind: str,
+        key: str,
+        data: Mapping[str, Any],
+        *,
+        by: str,
+        invoice_id: int | None = None,
+        note: str | None = None,
+    ) -> AppRecord:
+        """Add an entry to a screen's log (``AppRecord``). ``data`` must be JSON-safe once
+        ``Decimal`` and dates are written as text. ``invoice_id``, when given, must exist."""
+        ...
+
+    def records(
+        self,
+        area: str,
+        kind: str,
+        *,
+        key: str | None = None,
+        invoice_id: int | None = None,
+        latest_only: bool = True,
+    ) -> list[AppRecord]:
+        """Entries oldest first. With ``latest_only`` only the newest per key is returned."""
+        ...
 
     # -- backups ---------------------------------------------------------------------------
     def backup_to(self, path: Path) -> Path:

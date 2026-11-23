@@ -78,6 +78,24 @@ in `DATA_PROFILE.md`.
     `https://github.com/arko-EMOVIS/ap/releases/download/beta/AP-Beta.exe`.
     Help → Show Demo Data shows the made-up invoices.
 
+- **Skeleton session (November 23).**
+  - PR 78: Orion at `77d3c86` (Arko's sidebar wrapping and title bar
+    fixes). `update_orion.py` finds `brand.mjs` under `skill/orion`; the
+    viewer's page boxes use `data-pdf-page`; no "All Invoices" chip pressed
+    at rest (Orion 0070). Checker 0 errors, 0 warnings on every view.
+  - Foundation PR (Decisions 43):
+    - **Demo mode runs the real Python** on a made-up world
+      (`ap.app.demo`): a new folder `%LOCALAPPDATA%\AP\Demo\Demo <date>
+      <time>` each time, with its own sandbox (`AP Folders`), PDFs and
+      database beside it. The real config and database are never read
+      in demo.
+    - **One file set per screen:** `src/ap/app/api_<area>.py` (a mixin of
+      `Api`), `seed_<NN>_<area>.py`, `ui/app/views/<area>.js`,
+      `ui/app/css/<area>.css`, `ui/app/mock/recorded/<area>.js` (made by
+      `scripts/make_mock_data.py` from each module's `RECORD`), and
+      `tests/test_app_<area>.py`. Shared files are not edited by screen
+      builders (`ui/README.md`, "Adding a screen").
+
 - **P2 built (November 22, PRs 69 to 72), on made-up data only.** The
   cloud container has no sandbox; the run on the real Beta tracker is
   Arko's (below). Not done until the counts are equal on his laptop.
@@ -1783,6 +1801,20 @@ Answers from Arko to questions raised during the build, with the date.
 
       Fixed in the window-fixes PR. The maximize fix is untested on Windows
       until Arko installs it.
+
+43. (Nov 23, 2026) **Demo mode runs the real Python** (Claude's reading,
+    not confirmed; technical, no business rule).
+    - Help → Show Demo Data (and `--demo`) builds a made-up world: a NEW
+      folder under `%LOCALAPPDATA%\AP\Demo` each time (never reused,
+      emptied or deleted), holding a made-up sandbox with every company's
+      AP folders and PDFs, and a fresh database beside it. Every screen's
+      Python side then works on it, so the beta shows the real code.
+    - The real `local.toml`, database and folders are not read in demo;
+      Show My Data switches back to them untouched.
+    - Old demo folders stay (hard rule 2); each is a few MB. Arko can
+      delete them by hand.
+    - The browser preview (cloud checks, screenshots) answers from
+      recordings made from the same demo world.
 
 ## Open questions for Arko
 
