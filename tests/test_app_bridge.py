@@ -159,11 +159,15 @@ def test_open_external_rejects_bad_ids():
 
 
 def test_private_members_are_not_part_of_the_page_api():
-    public = {n for n in dir(Api()) if not n.startswith("_")}
-    assert public == {
+    # The shell's own methods are there; each screen's mixin adds its own (test_app_bridge_parts
+    # checks those). Nothing private leaks: pywebview exposes only names without "_".
+    api = Api()
+    public = {n for n in dir(api) if not n.startswith("_")}
+    assert {
         "app_info", "set_demo", "window_action", "pdf", "open_external", "invoices", "invoice",
         "update_notes",
-    }
+    } <= public
+    assert all(callable(getattr(api, n)) for n in public)
 
 
 # -- events --------------------------------------------------------------------------------
