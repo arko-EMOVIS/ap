@@ -22,6 +22,9 @@ rules/email_directory.*
 _agent/
 Scoring/
 
+# Written by the build workflow (which build this is)
+src/ap/_build.py
+
 # Python
 .venv/
 __pycache__/

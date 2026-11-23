@@ -2,27 +2,19 @@
 # Build from the repo root:  pyinstaller --noconfirm --clean packaging/ap.spec
 # Output: dist/AP/AP.exe (one folder, no console window). The Inno Setup script
 # (packaging/ap.iss) wraps that folder in a per-user installer.
+# What goes into the build is in packaging/spec_common.py, shared with ap-portable.spec.
+import sys
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_data_files, collect_submodules, copy_metadata
-
-ROOT = Path(SPECPATH).resolve().parent  # noqa: F821  (SPECPATH is set by PyInstaller)
-
-datas = [
-    (str(ROOT / "ui"), "ui"),  # the page, Orion and PDF.js; found through sys._MEIPASS
-    (str(ROOT / "rules"), "rules"),  # the business rules (companies, naming, ...); ap.rules.rules_root()
-]
-datas += collect_data_files("webview")
-# the dist-info, so importlib.metadata can name the versions shown in Settings → About
-datas += copy_metadata("pywebview")
-datas += copy_metadata("PyMuPDF")
+sys.path.insert(0, str(Path(SPECPATH).resolve()))  # noqa: F821  (SPECPATH is set by PyInstaller)
+import spec_common as common  # noqa: E402
 
 a = Analysis(  # noqa: F821
-    [str(ROOT / "packaging" / "launch.py")],
-    pathex=[str(ROOT / "src")],
-    datas=datas,
-    hiddenimports=collect_submodules("ap") + collect_submodules("webview"),
-    excludes=["tkinter"],
+    [common.ENTRY],
+    pathex=common.PATHEX,
+    datas=common.datas(),
+    hiddenimports=common.hiddenimports(),
+    excludes=common.EXCLUDES,
     noarchive=False,
 )
 pyz = PYZ(a.pure)  # noqa: F821

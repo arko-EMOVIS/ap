@@ -1,7 +1,9 @@
-# Builds the AP installer on Windows: tests, PyInstaller, Inno Setup (per user).
-# The installer is uploaded as this run's artifact "AP-Setup" (kept 30 days).
+# Builds AP on Windows: tests, PyInstaller, Inno Setup (per user installer), and the portable beta exe.
+# The installer is uploaded as this run's artifact "AP-Setup" (kept 30 days). The portable
+# AP-Beta.exe is a run artifact too and, on push to main, the rolling "AP Beta" pre-release
+# (tag "beta"): https://github.com/arko-EMOVIS/ap/releases/download/beta/AP-Beta.exe
 # No code signing (Arko, November 22, 2026). Releases on tags come in P9.
-name: Windows installer
+name: Windows builds
 
 on:
   push:
@@ -12,6 +14,8 @@ on:
 permissions:
   contents: read
 
+# One run per ref; a newer push cancels the older run. So two pushes to main never reach the
+# release job together: the older run is cancelled, or has finished before the newer one starts.
 concurrency:
   group: installer-${{ github.ref }}
   cancel-in-progress: true
@@ -49,6 +53,17 @@ jobs:
           with open(os.environ["GITHUB_OUTPUT"], "a") as out:
               out.write(f"version={version}\n")
 
+      - name: Record which build this is
+        shell: python
+        run: |
+          import datetime, os, subprocess
+          sha = subprocess.check_output(["git", "rev-parse", "--short=7", "HEAD"], text=True).strip()
+          built = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
+          with open("src/ap/_build.py", "w", encoding="utf-8") as fh:
+              fh.write(f'BUILD = "beta {os.environ["GITHUB_RUN_NUMBER"]}"\n')
+              fh.write(f'COMMIT = "{sha}"\n')
+              fh.write(f'BUILT = "{built}"\n')
+
       - name: Build the app (PyInstaller)
         run: python -m PyInstaller --noconfirm --clean packaging/ap.spec
 
@@ -81,3 +96,56 @@ jobs:
           path: installer/AP-Setup-*.exe
           if-no-files-found: error
           retention-days: 30
+
+      - name: Build the portable beta (PyInstaller, one file)
+        run: python -m PyInstaller --noconfirm --clean packaging/ap-portable.spec
+
+      - name: Smoke check the portable beta
+        shell: pwsh
+        run: |
+          $exe = "dist\AP-Beta.exe"
+          if (-not (Test-Path $exe)) { throw "$exe was not built" }
+          $mb = (Get-Item $exe).Length / 1MB
+          Write-Host "AP-Beta.exe: $mb MB"
+          if ($mb -lt 20) { throw "$exe is only $mb MB; the build looks incomplete" }
+
+      # Pull requests keep it as a run artifact; on push to main the next job also needs it.
+      - name: Upload the portable beta
+        uses: actions/upload-artifact@v4
+        with:
+          name: AP-Beta
+          path: dist/AP-Beta.exe
+          if-no-files-found: error
+          retention-days: 30
+
+  # The rolling pre-release, on push to main only. A separate job so that only it can write
+  # to the repository; the build job above stays read-only.
+  publish-beta:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch the portable beta
+        uses: actions/download-artifact@v4
+        with:
+          name: AP-Beta
+          path: dist
+
+      - name: Replace the rolling "beta" pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          set -eu
+          short="$(git rev-parse --short=7 HEAD)"
+          subject="$(git log -1 --format=%s)"
+          built="$(date -u +%F)"
+          gh release delete beta --yes --cleanup-tag || echo "No previous beta release to delete."
+          gh release create beta dist/AP-Beta.exe --prerelease --target "$GITHUB_SHA" \
+            --title "AP Beta $RUN_NUMBER" \
+            --notes "$subject, built $built from $short. Portable: download and double-click; nothing is installed."

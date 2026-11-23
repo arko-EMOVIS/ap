@@ -21,7 +21,7 @@
   AP.mock = {
     app_info: function () {
       return { name: 'AP', version: '0.0.1', frameless: true, python: 'none (browser preview)', pywebview: 'none (browser preview)',
-        pymupdf: 'none (browser preview)', orion: 'S4 Orion 1.1.0', pdfjs: 'pdfjs-dist 5.7.284 (standard build)', platform: 'browser', mock: true, database: dbState() };
+        pymupdf: 'none (browser preview)', orion: 'S4 Orion 1.1.0', pdfjs: 'pdfjs-dist 5.7.284 (standard build)', platform: 'browser', mock: true, build: 'development', database: dbState() };
     },
     invoices: function () {
       var d = data(), st = dbState();
@@ -45,6 +45,7 @@
       }
       return detail(inv);
     },
+    set_demo: function () { return err('no_window', 'This is a browser preview: it already shows made-up data.'); },
     window_action: function (action) {
       if (['minimize', 'maximize', 'restore', 'toggle', 'close'].indexOf(action) < 0) return err('invalid_input', 'That action is not valid.');
       return err('no_window', 'This is a browser preview: there is no AP window to change.');

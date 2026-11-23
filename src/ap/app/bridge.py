@@ -84,6 +84,17 @@ def _api(*, locked: bool = True):
     return wrap
 
 
+def build_label() -> str:
+    """Which build this is, e.g. ``beta 26 · d7cae22 · 2026-11-23`` (written by the workflow into
+    the git-ignored ``ap/_build.py``), or ``development`` when running from the source."""
+    try:
+        from ap import _build  # type: ignore[attr-defined]
+    except ImportError:
+        return "development"
+    parts = [getattr(_build, n, "") for n in ("BUILD", "COMMIT", "BUILT")]
+    return " · ".join(p for p in parts if p) or "development"
+
+
 def _vendor_version(name: str) -> str:
     from ap.app.window import ui_root
 
@@ -132,9 +143,10 @@ class Api:
     ) -> None:
         self._frameless = frameless
         self._demo = demo
-        # Demo mode never touches the real data: whatever was passed in is ignored.
-        self._config = None if demo else config
-        self._store = None if demo else store
+        # Demo mode never touches the real data: whatever was passed in is kept (so Show My Data
+        # can switch back) but ``_config`` and ``_store`` read as None while demo is on.
+        self._real_config = config
+        self._real_store = store
         self._today = today
         self._startfile = startfile
         self._notice = notice
@@ -142,6 +154,14 @@ class Api:
         self._window: Any = None
         self._maximized = False
         self._before_maximize: Callable[[], None] | None = None  # workarea.wire: fit to the taskbar
+
+    @property
+    def _config(self) -> Config | None:
+        return None if self._demo else self._real_config
+
+    @property
+    def _store(self) -> Store | None:
+        return None if self._demo else self._real_store
 
     # -- set by window.py, not callable from the page ------------------------------------
     def _attach(self, window: Any) -> None:
@@ -165,8 +185,18 @@ class Api:
             "pdfjs": _vendor_version("pdfjs"),
             "platform": sys.platform,
             "demo": self._demo,
+            "build": build_label(),
             "database": services.database_state(self._store, self._notice),
         }
+
+    @_api()
+    def set_demo(self, on: Any = None) -> dict[str, Any]:
+        """Switch to made-up data (Help, Show Demo Data) or back to the real record. Nothing is
+        opened, closed or written: the store stays as it is and is only ignored while demo is on."""
+        if not isinstance(on, bool):
+            return error("invalid_input", "That value is not valid.")
+        self._demo = on
+        return {"ok": True, "demo": self._demo}
 
     @_api()
     def window_action(self, action: Any = None) -> dict[str, Any]:

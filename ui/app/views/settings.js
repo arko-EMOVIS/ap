@@ -107,6 +107,7 @@
         if (AP.isError(info)) info = {};
         section.querySelectorAll('[data-about-key]').forEach(function (dd) {
           var v = info[dd.dataset.aboutKey]; dd.textContent = v == null ? 'Unknown' : String(v);
+          if (dd.dataset.aboutKey === 'version' && info.build) dd.textContent += ' · ' + info.build;
         });
         var line = section.querySelector('[data-about-data]');
         if (info.mock) line.textContent = 'Browser preview: everything shown is made up. AP is not connected to Python here.';

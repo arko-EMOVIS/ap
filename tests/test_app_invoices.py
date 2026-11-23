@@ -292,9 +292,11 @@ def test_rules_root_prefers_a_pyinstaller_bundle(tmp_path, monkeypatch):
     assert rules_root() == tmp_path / "rules"
 
 
-def test_packaging_spec_ships_rules():
-    spec = (Path(window.__file__).resolve().parents[3] / "packaging" / "ap.spec").read_text()
-    assert '"rules"' in spec
+def test_packaging_specs_ship_rules():
+    pack = Path(window.__file__).resolve().parents[3] / "packaging"
+    assert '"rules"' in (pack / "spec_common.py").read_text()
+    for name in ("ap.spec", "ap-portable.spec"):  # both builds take their contents from it
+        assert "spec_common" in (pack / name).read_text()
 
 
 def test_every_result_is_json_safe(config, store, seeded):
