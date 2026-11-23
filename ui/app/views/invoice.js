@@ -337,15 +337,11 @@
     isOpen: function () { return !page.hidden; }
   };
   $('[data-inv-acrobat]').addEventListener('click', function () { if (viewer) viewer.openExternal(); });
-  /* the commands this page owns; Match and Record in SAP are disabled stubs until their screens register them */
-  var NO = function () { return false; };
-  /* commands.js loads after the views, so register once the page has loaded all scripts */
-  (function register() { if (!AP.commandsFor) { setTimeout(register, 20); return; } AP.commandsFor('edit', [
+  /* the commands this page owns (Match and Record in SAP are stubs in commands.js until their screens register them) */
+  AP.commandsFor('edit', [
     { id: 'invoice.void', label: 'Void', group: 'Invoice', keywords: 'cancel remove delete duplicate',
-      enabled: function () { var i = AP.invoicePage.isOpen() && AP.invoicePage.current(); return !!i && i.status !== 'Void'; }, run: openVoid },
-    { id: 'invoice.match', label: 'Match', group: 'Invoice', enabled: NO, run: function () {} },
-    { id: 'invoice.record', label: 'Record in SAP', group: 'Invoice', enabled: NO, run: function () {} }
-  ]); })();
+      enabled: function () { var i = AP.invoicePage.isOpen() && AP.invoicePage.current(); return !!i && i.status !== 'Void'; }, run: openVoid }
+  ]);
   document.getElementById('inv-more').addEventListener('s4-select', function (e) {
     var inv = AP.invoicePage.current(); if (!inv) return;
     if (e.detail.value === 'copyno') AP.invoices.copyText(inv.invoice_number || '', 'Copied ' + (inv.invoice_number || 'invoice number'));
