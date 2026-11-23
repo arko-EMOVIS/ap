@@ -54,8 +54,8 @@
       $('sb-demo').hidden = !info.demo;
       /* Windows' own title bar (the fallback): Orion's window buttons step out */
       document.querySelector('.s4-window-controls').hidden = info.frameless === false;
-      /* in demo the made-up database is the mock's, not Python's (which opens none) */
-      if (info.demo) AP.api.invoices().then(function (r) { database(r.database); }); else database(info.database);
+      /* in demo this is the demo world's own made-up database */
+      database(info.database);
     });
   }
   /* the database item: what is there, and when it was last imported */

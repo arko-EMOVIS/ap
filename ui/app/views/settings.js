@@ -111,7 +111,7 @@
         });
         var line = section.querySelector('[data-about-data]');
         if (info.mock) line.textContent = 'Browser preview: everything shown is made up. AP is not connected to Python here.';
-        else if (info.demo) line.textContent = 'Demo: made-up data. AP has opened no database and no folders.';
+        else if (info.demo) line.textContent = 'Demo: made-up data in a demo folder of its own. Your database and folders are not touched.';
         else line.textContent = dataText(info.database);
       });
     }

@@ -15,6 +15,17 @@
     ['record', 'Record in SAP', 'check'], ['payments', 'Payments', 'wallet'], ['reminders', 'Reminders', 'mail'],
     ['metrics', 'Metrics', 'chart'], ['sapdata', 'SAP Data', 'refresh'], ['settings', 'Settings', 'settings']];
 
+  /* A screen's own commands: AP.commandsFor('inbox', [{ id: 'invoice.add', label: 'Add Invoice', group: 'Invoice',
+     run: …, enabled: … }]) from its view file (at load or in wire). A command whose id is a stub here (later(...))
+     replaces the stub and so takes its place in the menus; new ids appear in the palette and data-cmd buttons. Views
+     are drawn before AP.setupCommands runs, so a plain S4.commands.add from a view would be undone by the stubs:
+     this hook adds them after the stubs, or at once if they are already in. */
+  var byArea = {}, ready = false;
+  AP.commandsFor = function (area, list) {
+    byArea[area] = (byArea[area] || []).concat(list);
+    if (ready) S4.commands.add(list);
+  };
+
   AP.setupCommands = function (app) {
     var viewer = function () { return AP.viewer && AP.viewer.active(); };
     var hasViewer = function () { var v = viewer(); return !!(v && v.doc); };
@@ -118,6 +129,9 @@
       if (i < 7) c.shortcut = 'mod+' + (i + 1);
       return c;
     })));
+    /* the screens' own commands (AP.commandsFor) win over the stubs above, whenever the screen registered them */
+    ready = true;
+    Object.keys(byArea).forEach(function (area) { S4.commands.add(byArea[area]); });
 
     S4.commands.menu('ap', [
       { label: 'File', items: ['invoice.new', 'file.openPdf', 'file.spreadsheet', 'file.register', 'exports.load', 'file.inboxFolder', 'file.handOver', '-', 'app.settings', '-', 'app.exit'] },
