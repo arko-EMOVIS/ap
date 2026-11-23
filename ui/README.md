@@ -15,7 +15,7 @@ Open it:
 - In a browser, with made-up data: serve this folder (`python -m http.server` here) and open
   `http://127.0.0.1:8000/index.html` (add `?mock` to force the mock). `#settings`,
   `#overview/sample-pdf` and the other view names open that view.
-- Checker: `node <orion>/skill/s4-orion/scripts/check.mjs ui/index.html` (all views), and the same
+- Checker: `node <orion>/skill/orion/scripts/check.mjs ui/index.html` (all views), and the same
   with `http://…/index.html#overview/sample-pdf` for the viewer page.
 
 ## Portable beta and demo

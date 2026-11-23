@@ -264,7 +264,7 @@
           { field: 'amount', label: 'Amount', type: 'range', icon: 'wallet', grouping: true }
         ],
         views: [
-          { id: 'all', name: 'All Invoices' },
+          { id: 'all', name: 'All Invoices', hidden: true },  /* no chip: none pressed is everything (Orion 0070) */
           { id: 'open', name: 'Open', state: { f: { status: open } } },
           { id: 'ready', name: 'Ready to Record', state: { f: { status: ['Ready to Record'] } } },
           { id: 'awaiting', name: 'Awaiting Payment', state: { f: { status: ['Recorded'] } } },

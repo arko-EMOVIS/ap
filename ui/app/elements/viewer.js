@@ -193,7 +193,7 @@
       return Promise.all(v.pages.map(function (page, i) {
         var vp = page.getViewport({ scale: v.scale, rotation: v.rotation });
         var box = document.createElement('div');
-        box.className = 'ap-viewer-page'; box.dataset.theme = 'light'; box.dataset.page = i + 1;
+        box.className = 'ap-viewer-page'; box.dataset.theme = 'light'; box.dataset.pdfPage = i + 1;
         box.setAttribute('aria-label', 'Page ' + (i + 1));
         box.style.width = Math.floor(vp.width) + 'px'; box.style.height = Math.floor(vp.height) + 'px';
         /* PDF.js sizes its text layer from these two (pdf_viewer.css sets them on its own pages) */

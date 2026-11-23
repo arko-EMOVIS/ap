@@ -71,8 +71,17 @@ def main(argv: list[str] | None = None) -> int:
             print(f"copied  LICENSES/{f.name}")
 
     brand = DEST / "brand.css"
+    # The skill folder was skill/s4-orion up to 1.1.0 and skill/orion afterwards.
+    skill = next(
+        (checkout / "skill" / n for n in ("orion", "s4-orion")
+         if (checkout / "skill" / n / "scripts" / "brand.mjs").is_file()),
+        None,
+    )
+    if skill is None:
+        print("brand.mjs not found under skill/orion or skill/s4-orion", file=sys.stderr)
+        return 1
     subprocess.run(
-        ["node", str(checkout / "skill" / "s4-orion" / "scripts" / "brand.mjs"),
+        ["node", str(skill / "scripts" / "brand.mjs"),
          "--seed", SEED, "--variant", VARIANT, "--out", str(brand)],
         check=True,
     )
