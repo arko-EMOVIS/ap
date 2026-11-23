@@ -82,4 +82,30 @@ def test_a_version_1_database_is_migrated_with_its_invoices(tmp_path):
     assert s.schema_version() == len(MIGRATIONS) and len(s.list_invoices()) == 1
     s.add_record("a", "k", "x", {}, by="AP")
     s.close()
-    assert any(p.name != "AP.sqlite" for p in tmp_path.iterdir())  # the backup before migrating
+    backups = [p for p in tmp_path.iterdir() if p.name.startswith("AP before schema 2")]
+    assert len(backups) == 1  # the copy made before migrating
+    before = SQLiteStore.open(backups[0], migrations=MIGRATIONS[:1], clock=Clock())
+    assert before.schema_version() == 1 and len(before.list_invoices()) == 1
+    before.close()
+
+
+def test_floats_are_refused_even_nested_and_decimals_are_exact(store):
+    for data in ({"amt": 0.1 + 0.2}, {"lines": [{"amt": 1.5}]}, {"x": {"y": 2.0}},
+                 {"amt": Decimal("NaN")}, {"amt": Decimal("Infinity")}, {1: "x"}):
+        with pytest.raises(StoreError):
+            store.add_record("a", "k", "x", data, by="AP")
+    r = store.add_record("a", "k", "x", {"amt": Decimal("-0.00"), "n": [Decimal("1.10")]},
+                         by="AP")
+    assert r.data == {"amt": "0.00", "n": ["1.10"]}
+    with pytest.raises(StoreError):
+        store.add_record("a", "k", "y", {}, by="AP", note=123)
+
+
+def test_a_newer_entry_on_another_invoice_is_the_current_one(store):
+    a = store.add_invoice(aws(), by="Pat Example")
+    b = store.add_invoice(aws(invoice_number="2"), by="Pat Example")
+    store.add_record("reminders", "sent", "R1", {"v": 1}, by="AP", invoice_id=a.id)
+    store.add_record("reminders", "sent", "R1", {"v": 2}, by="AP", invoice_id=b.id)
+    assert store.records("reminders", "sent", invoice_id=a.id) == []
+    assert [r.data["v"] for r in store.records("reminders", "sent", invoice_id=b.id)] == [2]
+    assert len(store.records("reminders", "sent", invoice_id=a.id, latest_only=False)) == 1

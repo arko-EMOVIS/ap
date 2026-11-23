@@ -5,8 +5,8 @@
   ISO TEXT with their UTC offset.
 - Migrations are numbered lists of statements in ``MIGRATIONS``. A database that already holds
   data is copied to a new dated file next to it before it is migrated.
-- Triggers refuse DELETE on every table and UPDATE on the history, so even a mistake in the
-  code cannot remove or rewrite the record.
+- Triggers refuse DELETE on every table and UPDATE on the history and the screens' records
+  (``app_records``), so even a mistake in the code cannot remove or rewrite the record.
 """
 
 from __future__ import annotations
@@ -48,13 +48,29 @@ from ap.record import (
 )
 
 
-def _json_value(value: Any) -> str:
-    """Money and dates in a record's data, as exact text."""
+def _json_safe(value: Any, where: str = "data") -> Any:
+    """A record's data made exact: ``Decimal`` and dates as text, floats refused (money is never
+    a float; ``json.dumps`` would write one as it is, inexact), nested lists and dicts walked."""
+    if value is None or isinstance(value, bool | int | str):
+        return value
+    if isinstance(value, float):
+        raise StoreError(f"A record cannot hold a float ({where}); use Decimal or text.")
     if isinstance(value, Decimal):
-        return format(value, "f")
+        if not value.is_finite():
+            raise StoreError(f"A record cannot hold {value} ({where}).")
+        return format(value + 0 if value.is_zero() else value, "f")  # never "-0.00"
     if isinstance(value, datetime | date):
         return value.isoformat()
-    raise TypeError(f"{type(value).__name__} is not JSON-safe")
+    if isinstance(value, Mapping):
+        out = {}
+        for k, v in value.items():
+            if not isinstance(k, str):
+                raise StoreError(f"A record's keys must be text ({where}).")
+            out[k] = _json_safe(v, f"{where}.{k}")
+        return out
+    if isinstance(value, list | tuple):
+        return [_json_safe(v, f"{where}[{i}]") for i, v in enumerate(value)]
+    raise StoreError(f"A record cannot hold a value of type {type(value).__name__} ({where}).")
 
 
 def _app_record(row: sqlite3.Row) -> AppRecord:
@@ -673,11 +689,9 @@ class SQLiteStore:
                 raise StoreError(f"A record needs a {name} (up to 200 characters).")
         if not isinstance(data, Mapping):
             raise StoreError("A record's data must be a mapping.")
-        try:
-            text = json.dumps(dict(data), sort_keys=True, ensure_ascii=False,
-                              default=_json_value, allow_nan=False)
-        except (TypeError, ValueError) as exc:
-            raise StoreError(f"A record's data could not be saved: {exc}") from None
+        if note is not None and (not isinstance(note, str) or len(note) > 4000):
+            raise StoreError("A record's note must be text (up to 4000 characters).")
+        text = json.dumps(_json_safe(data), sort_keys=True, ensure_ascii=False)
         if invoice_id is not None:
             self.get_invoice(invoice_id)  # NotFoundError for an unknown invoice
         cur = self._exec(
@@ -691,19 +705,20 @@ class SQLiteStore:
 
     def records(self, area: str, kind: str, *, key: str | None = None,
                 invoice_id: int | None = None, latest_only: bool = True) -> list[AppRecord]:
+        # The newest entry per key is chosen over the whole (area, kind) first; the key and
+        # invoice filters apply afterwards, so an older entry is never read as the current one.
         where, params = ["area = ?", "kind = ?"], [area, kind]
+        if latest_only:
+            where.append("id IN (SELECT MAX(id) FROM app_records WHERE area = ? AND kind = ?"
+                         " GROUP BY record_key)")
+            params += [area, kind]
         if key is not None:
             where.append("record_key = ?")
             params.append(key)
         if invoice_id is not None:
             where.append("invoice_id = ?")
             params.append(int(invoice_id))
-        cond = " AND ".join(where)
-        if latest_only:
-            sql = (f"SELECT * FROM app_records WHERE id IN (SELECT MAX(id) FROM app_records"
-                   f" WHERE {cond} GROUP BY record_key) ORDER BY id")
-        else:
-            sql = f"SELECT * FROM app_records WHERE {cond} ORDER BY id"
+        sql = f"SELECT * FROM app_records WHERE {' AND '.join(where)} ORDER BY id"
         return [_app_record(r) for r in self._conn.execute(sql, params)]
 
     # -- backups ---------------------------------------------------------------------------

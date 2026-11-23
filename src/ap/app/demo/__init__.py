@@ -221,16 +221,20 @@ def build(
     store = SQLiteStore.open(db, clock=clock)
     ctx = DemoContext(config=config, store=store, today=today, user=user,
                       rng=random.Random(SEED), companies=companies, clock=clock)
-    _make_folders(ctx)
-    for name in seed_modules():
-        module = importlib.import_module(f"{__name__}.{name}")
-        seed = getattr(module, "seed", None)
-        if not callable(seed):
-            log.warning("demo seed module %s has no seed(ctx)", name)
-            continue
-        ctx.rng = random.Random(SEED)  # each module its own, so adding one changes no other
-        with store.transaction():
-            seed(ctx)
-        clock.fixed = None
+    try:
+        _make_folders(ctx)
+        for name in seed_modules():
+            module = importlib.import_module(f"{__name__}.{name}")
+            seed = getattr(module, "seed", None)
+            if not callable(seed):
+                log.warning("demo seed module %s has no seed(ctx)", name)
+                continue
+            ctx.rng = random.Random(SEED)  # each module its own, so adding one changes no other
+            with store.transaction():
+                seed(ctx)
+            clock.fixed = None
+    except BaseException:
+        store.close()  # a half-built world is left as it is (nothing deleted), but not held open
+        raise
     log.info("demo world built in %s", root)
     return DemoWorld(root=root, config=config, store=store, today=today, user=user)
