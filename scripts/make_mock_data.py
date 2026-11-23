@@ -68,7 +68,9 @@ def record(module_name: str, base: Path) -> dict[str, Any]:
 
 def render(module_name: str, answers: dict[str, Any], base: Path) -> str:
     body = json.dumps(answers, sort_keys=True, indent=1, ensure_ascii=False)
-    if str(base) in body or base.as_posix() in body:
+    # as written in JSON too: on Windows its backslashes are doubled there
+    forms = {str(base), base.as_posix(), json.dumps(str(base))[1:-1]}
+    if any(f in body for f in forms):
         raise ValueError(f"{module_name}: an answer holds a path on this machine; return "
                          "paths relative to the sandbox root")
     body = body.replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
