@@ -204,7 +204,8 @@ class _Flags:
         return any(f.code == code for f in self.items)
 
 
-def _po_flags(m: PoMatch, net: Decimal, pos: Mapping[str, PoSummary], out: _Flags) -> None:
+def _po_flags(m: PoMatch, net: Decimal, pos: Mapping[str, PoSummary], out: _Flags,
+              vendor_known: bool) -> None:
     """The flags of one PO's part of an invoice."""
     po = m.po
     probs = set(m.problems)
@@ -224,6 +225,8 @@ def _po_flags(m: PoMatch, net: Decimal, pos: Mapping[str, PoSummary], out: _Flag
         ("other_supplier", "is for another supplier than the invoice's vendor ID"),
         ("currency_mismatch", "is in another currency than the invoice"),
     ):
+        if problem == "other_supplier" and not vendor_known:
+            continue  # Vendor Not Set Up already says it: the invoice has no vendor ID
         if problem in probs:
             out.add(FlagCode.NO_GR, f"PO {po} {words}, so its GR cannot be checked.")
     if "order_unknown" in probs:
@@ -280,7 +283,7 @@ def _flags_for(inv: Invoice, given: MatchInput, result: MatchResult | None,
         out.add(FlagCode.PR_PENDING_APPROVAL,
                 words[0] if words else "A requisition is not a PO yet.")
     for m in result.pos:
-        _po_flags(m, result.net_amount, pos, out)
+        _po_flags(m, result.net_amount, pos, out, bool((inv.vendor_id or "").strip()))
     if "new_po_needed" in probs and not out.has(FlagCode.NEW_PO_NEEDED):
         out.add(FlagCode.NEW_PO_NEEDED,
                 "Over all its POs the invoice needs more than is left to invoice on them.")
