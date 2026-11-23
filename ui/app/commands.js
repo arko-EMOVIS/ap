@@ -20,6 +20,13 @@
     var hasViewer = function () { var v = viewer(); return !!(v && v.doc); };
     var statusBar = function () { return document.querySelector('.s4-statusbar'); };
     var rail = function () { return document.getElementById('rail'); };
+    /* Help, Show Demo Data / Show My Data: Python switches modes, then the page reloads and reads app_info().demo again */
+    var setDemo = function (on) {
+      AP.api.set_demo(on).then(function (r) {
+        if (AP.isError(r)) { S4.snackbar({ text: r.error.message }); return; }
+        location.reload();
+      });
+    };
     var go = function (name) { S4.app.go(app, name); };
     var inspector = function () { return document.getElementById('inv-inspector'); };
     /* the invoice a command means: the row's (right-click), the open page's, or the row you are on */
@@ -98,6 +105,12 @@
       /* Help */
       { id: 'help.keys', label: 'Keyboard Shortcuts', group: 'Help', icon: 'help', shortcut: 'mod+/', keywords: 'keys shortcuts', run: function () { S4.palette.open(); } },
       { id: 'help.samplePdf', label: 'Show Sample PDF', group: 'Help', icon: 'document', keywords: 'viewer demo made up pdf', run: function () { S4.pages.open(app, 'sample-pdf', { title: 'Sample PDF' }); } },
+      { id: 'help.demo', label: 'Show Demo Data', group: 'Help', icon: 'bills', keywords: 'demo made up sample data try preview',
+        enabled: function () { return AP.backend === 'pywebview' && !AP.demo; },
+        run: function () { setDemo(true); } },
+      { id: 'help.myData', label: 'Show My Data', group: 'Help', icon: 'bills', keywords: 'real data demo off back',
+        enabled: function () { return AP.backend === 'pywebview' && AP.demo; },
+        run: function () { setDemo(false); } },
       later('help.updates', 'Check for Updates', 'Help', { icon: 'download' }),
       { id: 'help.about', label: 'About AP', group: 'Help', icon: 'info', run: function () { go('settings'); setTimeout(function () { if (AP.settings) AP.settings.show('about'); }, 0); } }
     ].concat(AP.DESTINATIONS.map(function (d, i) {
@@ -117,6 +130,6 @@
         { label: 'Use Selection as', items: ['use.invoiceNo', 'use.invoiceDate', 'use.amount', 'use.po'] }, '-',
         'invoice.copyNo', 'invoice.copyText', 'invoice.showFolder', '-', 'record.confirm', 'invoice.markPaid', 'invoice.void', 'invoice.flag'] },
       { label: 'Go', items: AP.DESTINATIONS.slice(0, 8).map(function (d) { return 'go.' + d[0]; }).concat(['-', 'go.next', 'go.previous']) },
-      { label: 'Help', items: ['help.keys', 'help.samplePdf', '-', 'help.updates', 'help.about'] }]);
+      { label: 'Help', items: ['help.keys', 'help.samplePdf', 'help.demo', 'help.myData', '-', 'help.updates', 'help.about'] }]);
   };
 })();

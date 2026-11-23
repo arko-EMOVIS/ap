@@ -161,7 +161,8 @@ def test_open_external_rejects_bad_ids():
 def test_private_members_are_not_part_of_the_page_api():
     public = {n for n in dir(Api()) if not n.startswith("_")}
     assert public == {
-        "app_info", "window_action", "pdf", "open_external", "invoices", "invoice", "update_notes",
+        "app_info", "set_demo", "window_action", "pdf", "open_external", "invoices", "invoice",
+        "update_notes",
     }
 
 

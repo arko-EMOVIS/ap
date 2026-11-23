@@ -9,7 +9,7 @@
    - Inside pywebview the orionShell shim is installed, then Orion's shell-bridge.js is loaded, so the bridge sees it. */
 (function () {
   var AP = window.AP = window.AP || {};
-  var METHODS = ['app_info', 'window_action', 'pdf', 'open_external', 'invoices', 'invoice', 'update_notes'];
+  var METHODS = ['app_info', 'set_demo', 'window_action', 'pdf', 'open_external', 'invoices', 'invoice', 'update_notes'];
 
   /* ---------- events ---------- */
   var handlers = {};
@@ -51,7 +51,7 @@
   function bridgeError(message) { return { error: { code: 'bridge_failed', message: message } }; }
   function call(name, args) {
     return AP.ready.then(function () {
-      var toPython = AP.backend === 'pywebview' && (!AP.demo || name === 'app_info' || name === 'window_action');
+      var toPython = AP.backend === 'pywebview' && (!AP.demo || name === 'app_info' || name === 'set_demo' || name === 'window_action');
       var target = toPython ? window.pywebview.api : AP.mock;
       if (!target || typeof target[name] !== 'function') return bridgeError('AP cannot do that yet.');
       return Promise.resolve(target[name].apply(target, args)).then(function (r) {
