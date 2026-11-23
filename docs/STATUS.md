@@ -55,8 +55,28 @@ in `DATA_PROFILE.md`.
   5. selecting text in the sample PDF; Ctrl+= / Ctrl+− zoom;
   6. any white flash on start in dark mode.
 
-  **Next:** P1 feedback from Arko (fix what he finds). P2 was built
+  P1 feedback is fixed (PRs 74, 76; Decisions 42). P2 was built
   meanwhile (below).
+
+- **Next (Arko, November 23, 2026): build the skeleton of P3 onwards.**
+  - A new orchestrator session builds as much of P3 to P10 as it can
+    without his input:
+    - every screen and its Python side, on made-up data;
+    - the engine wiring the M1 to M6 modules already provide.
+  - It **holds off on major decisions** and on what needs Arko or live
+    systems:
+    - mapping SAP's entry screens (P5);
+    - the batch payment file layout (P6);
+    - sending real email (P7);
+    - updates against real releases (P9);
+    - anything live (P10).
+  - It builds the cautious reading, lists it under Decisions as "Claude's
+    reading, not confirmed", and asks Arko numbered questions together.
+  - Arko tells it changes as he tries the portable beta.
+  - **Portable beta:** every push to `main` replaces the rolling
+    pre-release "AP Beta" (tag `beta`), downloaded from
+    `https://github.com/arko-EMOVIS/ap/releases/download/beta/AP-Beta.exe`.
+    Help → Show Demo Data shows the made-up invoices.
 
 - **P2 built (November 22, PRs 69 to 72), on made-up data only.** The
   cloud container has no sandbox; the run on the real Beta tracker is
