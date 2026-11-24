@@ -309,6 +309,7 @@ rec app records its FB50 layout. **(to settle, needed for P5)**
 
 One **SQLite** database on the editing laptop, **outside OneDrive**: a
 database file that OneDrive syncs while it is written can be damaged.
+Only the lock files and published snapshots go to SharePoint (§9.4).
 
 It holds:
 - invoices and their lines;
@@ -325,7 +326,7 @@ It holds:
 **Nothing is deleted:** a voided invoice is status Void.
 
 The code reaches the database only through one store interface
-(`ap/io/`), written so the same code runs on **SQL Server** later
+(`ap/io/`), written so the same code runs on **Azure SQL Database** later
 (§9.4).
 
 ### 9.2 Checkpoints and backups
@@ -361,14 +362,96 @@ step becomes a report, not a chore.
 
 ### 9.4 Several people
 
-- **First version:** Arko edits. His manager and the team view the daily
-  checkpoint. When Arko is away, editing is handed over by copying the
-  database (a button: *Hand Over* / *Take Over*), with only one editor at
-  a time.
-- **When IT provides it** ("most likely", after the first version has
-  proved itself): one SQL Server database. Arko and his manager both edit
-  directly (one at a time, or both later) and viewers see it live. The
-  request to IT is drafted in `history/AP_App_Plan_2026-11-19.md`, §16.3.
+Two stages. Both use the **same editing lock** behind one small interface
+(`ap/io/`: who holds editing, take, heartbeat, release, take over), so
+the screens do not change between them. Only one person edits at a time;
+everyone else views the saved record. Every lock event (taken, released,
+expired, taken over) goes in the history.
+
+**Stage 1, now: a lock folder and published snapshots (no IT).**
+- The live database stays on the editor's laptop, outside OneDrive (§9.1).
+  The shared SharePoint folder `AP App\Shared` holds only the lock files
+  and the published snapshots.
+- **Settings → Editing:** *My Name* (default: the Windows user name) and
+  *I Can Edit* on or off. A person with it off only ever views.
+- **Lock files:** `AP App\Shared\Lock\editing.<name>.json` holds the name,
+  machine, start time and a heartbeat refreshed every minute. Each person
+  writes only their own file, so OneDrive never makes conflict copies.
+- **Opening the app:** it reads the lock folder. Another person's fresh
+  flag means view only, with the banner "Arko is editing since 9:42" and
+  *Ask to Edit*. No fresh flag means *Start Editing* is offered.
+- **Start Editing:** write the flag, wait a few seconds, read the folder
+  again. If another fresh flag appeared meanwhile, the earlier time wins
+  (a tie goes to the name that sorts first) and the other app returns to
+  view only. Then it loads the newest snapshot as the working database.
+- **Publishing:** while editing, the app publishes a new **dated
+  snapshot** every few minutes and on *Done Editing*. Never overwritten
+  (hard rule 2). Viewers open the newest snapshot, read only.
+- **Done Editing / closing the app** publishes a last snapshot and removes
+  the flag. *Hand Over* is the same, then the next person takes it.
+- **A crash or a closed laptop:** the heartbeat stops and the flag is stale
+  after about 5 minutes. Another editor may then *Take Over* (a confirm).
+  They start from the last snapshot; the first editor's unpublished work
+  stays on their laptop and is offered to them when they return.
+- **No connection to SharePoint, or a lock that cannot be read:** view
+  only, and the app says so. Unsure means no editing.
+- **Honest limits:**
+  - a flag takes seconds, sometimes a minute or two, to reach another
+    laptop (OneDrive sync), so two people pressing *Start Editing* inside
+    that window could both win. The recheck makes it rare; with two
+    editors it is accepted. Stage 2 has no such gap;
+  - viewers see the last published snapshot, not every keystroke;
+  - the name is a setting, not a sign-in, so it stops accidents, not
+    misuse.
+- A daily checkpoint workbook (§9.2) still goes to SharePoint for anyone
+  without the app.
+
+**Stage 2, when the first version has proved itself: Azure SQL Database
+with Microsoft Entra ID sign-in** (Arko, November 24, 2026: Azure is in
+for the app; the November 19 "no Azure" decision, Decisions 34, was for
+the AP Agent).
+- **One small Azure SQL database** (under 1 GB). It is reachable from
+  anywhere with the company Microsoft account (SSO and MFA): no VPN and
+  no office. The app connects with Microsoft's SQL driver using Entra
+  sign-in; no database password in a file.
+- **Access by Entra group:** *AP Editors* (Arko, his manager) and *AP
+  Viewers*. Viewers have read-only database rights, so they cannot write
+  even by mistake. IT manages membership.
+- **Viewers are never blocked.** Any number read at once; each sees only
+  saved data, because every save is one transaction. The app refreshes
+  every 15 to 30 seconds and when the window regains focus (live within
+  seconds, not instant).
+- **The lock is a row in the database:** who, since when, heartbeat
+  (about every 30 seconds; stale after about 2 minutes). *Start Editing*
+  is one atomic step, so two clicks at once give exactly one winner and
+  the other sees "Arko is editing since 9:42". Hand Over, Ask to Edit and
+  Take Over work as in stage 1.
+- **The database enforces it:** every save checks "do I still hold the
+  lock?" in the same transaction, so a bug, an old app version or a second
+  window cannot write without it. The same lock gates file moves and
+  stamps (not database changes). A refused save keeps the person's entry
+  on screen: "You're no longer the editor."
+- **No connection:** the app opens the last copy it saw, view only, and
+  says so.
+- **PDFs stay in the SharePoint AP folders.** OneDrive syncs them
+  separately, so a viewer may see an invoice Recorded a moment before its
+  stamped PDF arrives; the app shows "file syncing", not an error.
+- **Backups:** Azure SQL's point-in-time restore, plus the app's own daily
+  export to `AP App\Backups`, so Arko always holds a copy he can open.
+- **Moving across:** stage 1's database is imported once; the code is
+  written once (SQLAlchemy Core) and runs on SQLite and Azure SQL, and
+  the tests run on SQLite.
+- **What IT does:** create the database; create the two Entra groups and
+  database roles; decide the network rule (usually a public endpoint
+  limited to the company's sign-ins; a firewall allowlist or private
+  endpoint brings the VPN back); probably a one-time Entra app
+  registration for the desktop sign-in. The request is drafted in
+  `docs/history/AP_App_Plan_2026-11-19.md` §16.3 (written for SQL Server;
+  reword it for Azure SQL).
+- **What Arko does:** send IT that request, run the one-time import, and
+  assign the roles. Rough cost is the small serverless or basic tier;
+  IT confirms it.
+- **If IT says no:** stay on stage 1.
 
 ---
 
@@ -428,7 +511,8 @@ From the database at any time, each exportable to Excel:
 - **Collecting from the mailbox:** read the AP mailbox through Outlook,
   or a Power Automate flow if IT allows it, that saves attachments to the
   intake folder.
-- **SQL Server** (§9.4).
+- **Azure SQL Database** with Entra sign-in, for several people from
+  anywhere (§9.4 stage 2).
 - **Claude pre-fill:** the question/answer files already built (M3) used
   as an optional "read this invoice" step at intake, answered in a Claude
   Code or Cowork session. Claude's answers are suggestions, checked, never
@@ -460,3 +544,9 @@ From the database at any time, each exportable to Excel:
    stamp? Before P5. *Pick:* yes, in `AP App\Originals`, never deleted.
 9. **Going live:** from which day the app is the record and the
    spreadsheet is archived (after a period side by side). Before P10.
+10. **Editing lock (§9.4):** the numbers to confirm: heartbeat every
+    minute, stale after 5 minutes, snapshot every few minutes while
+    editing. Before P2 ships to a second person. *Pick:* as written.
+11. **Azure SQL request to IT (§9.4 stage 2):** who asks, whether IT
+    allows a public endpoint limited to company sign-ins, and the Entra
+    app registration. After the first version has proved itself.
