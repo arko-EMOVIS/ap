@@ -124,6 +124,7 @@ def world(tmp_path):
 
 def test_edit_fields_writes_history_per_field(world):
     store, api, iid = world
+    api.edit_lines(iid, [])  # no split, so the amount may change freely
     res = api.edit_invoice(iid, {"vendor_name": " New Name ", "amount": "1,000.50",
                                  "invoice_date": "2026-11-01", "company": "1320",
                                  "currency": "cad", "follow_up_attempts": "3"})
@@ -231,11 +232,47 @@ def test_removing_a_line_and_all_lines(world):
     assert store.get_invoice(iid).lines == ()
 
 
-def test_changing_the_amount_does_not_silently_break_lines(world):
-    # The lines are checked when they are saved; a later amount change is the person's to
-    # reconcile: the page shows the sum next to the amount (Claude's reading).
+def test_amount_change_that_breaks_a_split_is_refused(world):
+    store, api, iid = world  # one line of 300.00 matching the invoice
+    before, hist = store.get_invoice(iid), store.history(iid)
+    res = api.edit_invoice(iid, {"amount": "999.00"})
+    assert res["error"]["code"] == "invalid_input"
+    assert "Fix the lines first" in res["error"]["message"]
+    assert store.get_invoice(iid) == before and store.history(iid) == hist
+    same = api.edit_invoice(iid, {"amount": "300.00", "notes": "same amount is fine"})
+    assert "error" not in same
+    assert "error" in api.edit_invoice(iid, {"amount": ""})  # cleared under filled lines
+
+
+def test_amount_change_is_fine_when_lines_are_blank_or_absent(world):
     store, api, iid = world
+    api.edit_lines(iid, [{"po": "4500000001"}])
     assert "error" not in api.edit_invoice(iid, {"amount": "999.00"})
+    api.edit_lines(iid, [])
+    assert "error" not in api.edit_invoice(iid, {"amount": "5.00"})
+
+
+def test_money_commas_brackets_and_negative_zero():
+    assert svc.parse_money("1,234,567.50") == D("1234567.50")
+    for bad in ("12,50", "1,23,456", ",100", "1,2345", "12,", "1,000,.5"):
+        with pytest.raises(svc.EditProblem):
+            svc.parse_money(bad)
+    for bad in ("(-12.00)", "(12.00", "12.00)", "-(12)"):
+        with pytest.raises(svc.EditProblem):
+            svc.parse_money(bad)
+    for zero in ("-0", "-0.00", "(0.00)"):
+        out = svc.parse_money(zero)
+        assert out == D("0.00") and str(out) == "0.00"
+
+
+def test_editing_a_field_drops_its_unreadable_text(tmp_path):
+    store, api = _world(tmp_path)
+    iid = store.list_invoices()[0].id
+    store.update_invoice(iid, {"unread_cells": {"Tax": "twelve", "GST": "n/a"}}, by="AP")
+    res = api.edit_invoice(iid, {"tax": "12.00"})
+    assert "error" not in res
+    assert store.get_invoice(iid).unread_cells == {"GST": "n/a"}
+    assert store.get_invoice(iid).tax == D("12.00")
 
 
 # -- void ---------------------------------------------------------------------------------------
@@ -255,15 +292,20 @@ def test_void_needs_a_reason_and_undo_puts_the_status_back(world):
     back = api.undo_void(iid)
     assert back["invoice"]["status"] == "Pending"
     assert back["history"][-1]["new"] == "Pending"  # an entry, nothing rewritten
+    assert "SAP Data load" in back["history"][-1]["note"]
     assert api.undo_void(iid)["error"]["code"] == "refused"  # not void any more
 
 
-def test_undo_void_restores_ready_not_pending(tmp_path):
+def test_undo_void_never_restores_ready_by_hand(tmp_path):
     store, api = _world(tmp_path)
     iid = store.list_invoices()[0].id
     store.set_status(iid, Status.READY, by="AP")
-    api.void_invoice(iid, "r")
-    assert api.undo_void(iid)["invoice"]["status"] == "Ready to Record"
+    res = api.void_invoice(iid, "r")
+    assert res["undo_status"] == "Pending"  # what Undo will put back
+    back = api.undo_void(iid)
+    assert back["invoice"]["status"] == "Pending"
+    last = back["history"][-1]
+    assert last["note"].startswith("Status put back after Void; flags and GR are worked out again")
 
 
 @pytest.mark.parametrize("status", [Status.RECORDED, Status.PAID])

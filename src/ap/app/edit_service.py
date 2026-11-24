@@ -49,6 +49,7 @@ _TEXT_MAX = {
 _LABEL = dict(TRACKER_COLUMNS) | {
     "cost_center": "Cost Center / WBS", "invoice_number": "Invoice No."}
 _NUMBER = re.compile(r"-?[0-9]+(\.[0-9]+)?")
+_GROUPED = re.compile(r"[0-9]{1,3}(,[0-9]{3})+(\.[0-9]+)?")
 _CURRENCY = re.compile(r"[A-Z]{3}")
 
 
@@ -74,15 +75,24 @@ def parse_money(text: Any, name: str = "amount") -> Decimal | None:
     if isinstance(text, Decimal):
         value = text
     else:
-        raw = str(text).strip().replace(",", "").replace("$", "").replace(" ", "")
+        raw = str(text).strip().replace("$", "").replace(" ", "")
         if not raw:
             return None
         negative = raw.startswith("(") and raw.endswith(")")
         if negative:
             raw = raw[1:-1]
-        if not _NUMBER.fullmatch(raw):
+            if raw.startswith("-"):
+                raise EditProblem(f"The {name} cannot have both brackets and a minus sign.")
+        sign = ""
+        if raw.startswith("-"):
+            sign, raw = "-", raw[1:]
+        if "," in raw and not _GROUPED.fullmatch(raw):
+            raise EditProblem(
+                f"The {name} has commas in the wrong places. Write it like 1,234.50 or 1234.50.")
+        raw = raw.replace(",", "")
+        if not _NUMBER.fullmatch(sign + raw):
             raise EditProblem(f"The {name} must be an amount like 1234.50.")
-        value = Decimal(raw)
+        value = Decimal(sign + raw)
         if negative:
             value = -value
     try:
@@ -90,7 +100,8 @@ def parse_money(text: Any, name: str = "amount") -> Decimal | None:
             raise EditProblem(f"The {name} can have at most two decimal places.")
     except InvalidOperation:
         raise EditProblem(f"The {name} is too large to be an amount.") from None
-    return value.quantize(Decimal("0.01"))
+    value = value.quantize(Decimal("0.01"))
+    return value if value else Decimal("0.00")  # never -0.00
 
 
 def parse_date(text: Any, name: str = "date") -> date | None:
@@ -170,7 +181,21 @@ def update_fields(
     """Check everything, then write it in one store call (one history entry per field that
     really changes). Bad input raises ``EditProblem`` before the store is touched."""
     changes = parse_changes(raw, company_codes)
-    store.get_invoice(invoice_id)  # NotFoundError before anything else
+    inv = store.get_invoice(invoice_id)  # NotFoundError before anything else
+    if "amount" in changes and changes["amount"] != inv.amount:
+        lines = [LineFields.model_validate(ln.model_dump(exclude={"id", "line_no"}))
+                 for ln in inv.lines]
+        if any(ln.amount is not None for ln in lines):
+            try:
+                check_split(lines, changes["amount"])
+            except EditProblem as exc:
+                raise EditProblem(
+                    f"{exc} Fix the lines first (Edit Lines), then change the amount.") from None
+    # Typing a field replaces whatever could not be read from that cell at import, so the
+    # spreadsheet export does not write the old unreadable text back.
+    headers = {TRACKER_COLUMNS[f] for f in changes if f in TRACKER_COLUMNS}
+    if inv.unread_cells and headers & set(inv.unread_cells):
+        changes["unread_cells"] = {k: v for k, v in inv.unread_cells.items() if k not in headers}
     return store.update_invoice(invoice_id, changes, by=by)
 
 
@@ -268,6 +293,16 @@ def status_before_void(store: Store, invoice_id: int) -> Status | None:
     return None
 
 
+UNDO_NOTE = ("Status put back after Void; flags and GR are worked out again at the next "
+             "SAP Data load")
+
+
+def restore_status(previous: Status) -> Status:
+    """What Undo puts back: Ready to Record only comes from the calculation (hard rule 4), so
+    a voided Ready invoice comes back Pending; Pending, Recorded and Paid as they were."""
+    return Status.PENDING if previous == Status.READY else previous
+
+
 def undo_void(store: Store, invoice_id: int, *, by: str) -> Invoice:
     inv = store.get_invoice(invoice_id)
     if inv.status != Status.VOID:
@@ -276,4 +311,4 @@ def undo_void(store: Store, invoice_id: int, *, by: str) -> Invoice:
     if previous is None or previous == Status.VOID:
         raise EditProblem("AP cannot tell what status this invoice had before it was voided.",
                           "refused")
-    return store.set_status(invoice_id, previous, by=by, note="Void undone")
+    return store.set_status(invoice_id, restore_status(previous), by=by, note=UNDO_NOTE)

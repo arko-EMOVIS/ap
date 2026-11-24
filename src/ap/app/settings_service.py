@@ -51,6 +51,37 @@ def folder_plan(config: Config, companies: CompanyRules) -> list[dict[str, Any]]
     return out
 
 
+def _is_link(path: Path) -> bool:
+    """A symlink, or on Windows a junction (OneDrive shortcuts and the like)."""
+    isjunction = getattr(os.path, "isjunction", None)
+    try:
+        return path.is_symlink() or bool(isjunction and isjunction(path))
+    except OSError:
+        return True  # cannot tell: treat as a link, so nothing is made through it
+
+
+def _safe_to_make(root: Path, path: Path) -> bool:
+    """True only if every existing part of ``path`` below the root is a real folder (no link
+    anywhere) and the nearest existing parent, links followed, is inside the sandbox root."""
+    try:
+        parts = path.relative_to(root).parts
+    except ValueError:
+        return False
+    current, nearest = root, root
+    for part in parts:
+        current = current / part
+        if _is_link(current):
+            return False
+        if not current.exists():
+            break
+        nearest = current
+    try:
+        real, real_root = nearest.resolve(strict=True), root.resolve(strict=True)
+    except OSError:
+        return False
+    return Path(os.path.normcase(real)).is_relative_to(os.path.normcase(real_root))
+
+
 def _present(path: Path) -> bool:
     try:
         return path.is_dir()
@@ -106,6 +137,10 @@ def create_missing_folders(
             path: Path = f["path"]
             if path.exists() or path.is_symlink():
                 continue
+            if not _safe_to_make(root, path):
+                raise SettingsProblem(
+                    f"{f['name']} for {c['company']} cannot be made: a folder on the way is a "
+                    "link or shortcut that may lead outside the AP folders.", "refused")
             try:
                 config.guard(path)
                 path.mkdir(parents=True, exist_ok=False)
@@ -196,14 +231,18 @@ def list_people(store: Store) -> list[dict[str, Any]]:
     return sorted(people, key=lambda p: (not p["active"], p["name"].casefold()))
 
 
-def _check_manager(name: str, manager: str | None, people: dict[str, dict[str, Any]]) -> None:
+def _check_manager(
+    name: str, manager: str | None, people: dict[str, dict[str, Any]]
+) -> str | None:
+    """Checks the manager and returns the name as the Directory spells it."""
     if manager is None:
-        return
+        return None
     if manager.casefold() == name.casefold():
         raise SettingsProblem("A person cannot be their own manager.")
     known = {k.casefold(): v for k, v in people.items()}
     if manager.casefold() not in known:
         raise SettingsProblem(f"{manager} is not in the Directory. Add them first.")
+    canonical = known[manager.casefold()]["name"]
     seen, current = {name.casefold()}, known[manager.casefold()]
     while current:  # walk up: a manager chain must never come back to this person
         key = current["name"].casefold()
@@ -212,6 +251,7 @@ def _check_manager(name: str, manager: str | None, people: dict[str, dict[str, A
         seen.add(key)
         nxt = current.get("manager")
         current = known.get(nxt.casefold()) if nxt else None
+    return canonical
 
 
 def _fields(raw: Mapping[str, Any], name: str, people: dict[str, dict[str, Any]],
@@ -235,7 +275,7 @@ def _fields(raw: Mapping[str, Any], name: str, people: dict[str, dict[str, Any]]
         if not isinstance(raw["active"], bool):
             raise SettingsProblem("Active must be yes or no.")
         base["active"] = raw["active"]
-    _check_manager(name, base["manager"], people)
+    base["manager"] = _check_manager(name, base["manager"], people)
     return {"name": name, "email": base["email"], "manager": base["manager"],
             "department": base["department"], "active": base["active"]}
 

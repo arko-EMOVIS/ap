@@ -92,7 +92,7 @@ class EditApi(ApiParts):
             store, iid, reason, by=by, confirm_in_sap=confirm_in_sap))
         if "error" not in res and self._store is not None:
             previous = svc.status_before_void(self._store, invoice_id)
-            res["undo_status"] = previous.value if previous else None
+            res["undo_status"] = svc.restore_status(previous).value if previous else None
         return res
 
     @_api()

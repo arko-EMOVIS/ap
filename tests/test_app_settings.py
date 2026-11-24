@@ -199,6 +199,14 @@ def test_bad_update_changes_nothing(fresh):
     assert fresh.store.records("settings", "person", latest_only=False) == before
 
 
+def test_manager_is_stored_with_the_directorys_spelling(fresh):
+    api = make(fresh)
+    api.person_add({"name": "Newbie", "manager": "pat example"})
+    mine = next(p for p in api.people_list()["people"] if p["name"] == "Newbie")
+    assert mine["manager"] == "Pat Example"
+    assert "error" in api.person_update("Pat Example", {"manager": "sam SAMPLE"})  # still a loop
+
+
 def test_unchanged_update_adds_no_entry(fresh):
     api = make(fresh)
     before = len(fresh.store.records("settings", "person", latest_only=False))
@@ -211,3 +219,15 @@ def test_people_need_a_database():
     for call in (api.people_list, lambda: api.person_add({"name": "A"}),
                  lambda: api.person_update("A", {})):
         assert call()["error"]["code"] == "no_database"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="symlinks need rights on Windows")
+def test_create_never_writes_through_a_link_inside_the_sandbox(fresh, tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    company = fresh.config.sandbox_root / "1320 - Emovis Technologies Quebec"
+    company.rename(company.with_name("moved away"))
+    company.symlink_to(outside, target_is_directory=True)
+    res = make(fresh).create_missing_folders()
+    assert res["error"]["code"] == "refused"
+    assert list(outside.iterdir()) == []  # nothing was made outside
