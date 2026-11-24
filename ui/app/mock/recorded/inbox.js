@@ -150,6 +150,7 @@ Object.assign(AP.mockRecorded, {
    "1320": "1320 - Quebec",
    "1391": "1391 - US"
   },
+  "needs_look": [],
   "today": "2026-11-23"
  },
  "inbox_files|[]": {
@@ -263,6 +264,7 @@ Object.assign(AP.mockRecorded, {
    "1320": "1320 - Quebec",
    "1391": "1391 - US"
   },
+  "needs_look": [],
   "today": "2026-11-23"
  },
  "inbox_lookup_people|*": {

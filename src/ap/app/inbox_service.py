@@ -23,7 +23,9 @@ File safety (CLAUDE.md hard rules 1 and 2), all in ``_move`` and the functions t
 from __future__ import annotations
 
 import base64
+import errno
 import hashlib
+import logging
 import os
 import re
 import uuid
@@ -67,6 +69,7 @@ from ap.record import (
 )
 from ap.rules import CompanyRules, load_checks, load_companies, load_matching, load_naming
 
+log = logging.getLogger(__name__)
 AREA = "inbox"
 NOT_INVOICES = "Not Invoices"
 NOT_INVOICE_REASONS = ("Statement", "Remittance", "Reminder", "Not AP", "Duplicate")
@@ -250,25 +253,22 @@ def parse_date(text: str | None) -> date | None:
     return None
 
 
+_AMOUNT = re.compile(r"\d{1,3}(?:[, ]\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?|\.\d+")
+
+
 def parse_money(text: str | None) -> Decimal | None:
     """An amount from text: ``$1,234.56``, ``CAD$ 12``, ``(1,234.56)`` (a credit) or ``-12.5``.
-    Exact, whole cents; None when blank or not an amount. Never a float."""
+    Commas (or spaces) are only thousands groups of three: ``12,5`` and ``1,2345`` are not
+    amounts. Exact, whole cents; None when blank or not an amount. Never a float."""
     t = (text or "").strip()
     if not t:
         return None
     negative = (t.startswith("(") and t.endswith(")")) or t.startswith("-") or t.endswith("-")
-    digits = re.sub(r"[^\d.,]", "", t)
-    if not digits or not re.search(r"\d", digits):
-        return None
-    if "," in digits and "." in digits:
-        digits = digits.replace(",", "")  # 1,234.56
-    elif "," in digits:
-        head, _, tail = digits.rpartition(",")
-        digits = head.replace(",", "") + ("." + tail if len(tail) == 2 else tail)  # 12,50 / 1,234
-    if digits.count(".") > 1:
+    core = re.sub(r"[A-Za-z$€£()\-]", "", t).strip()
+    if not _AMOUNT.fullmatch(core):
         return None
     try:
-        value = Decimal(digits)
+        value = Decimal(core.replace(",", "").replace(" ", ""))
         cents = value.quantize(Decimal("0.01"))
     except InvalidOperation:
         return None
@@ -429,6 +429,8 @@ class FormIn(BaseModel):
     project: str = Field(default="", max_length=120)
     passthrough_month: str = Field(default="", max_length=20)
     notes: str = Field(default="", max_length=NOTE_MAX)
+    # the fields still marked Suggested when the person pressed Add Invoice
+    suggested: list[str] = Field(default_factory=list, max_length=20)
 
 
 @dataclass
@@ -657,7 +659,9 @@ def form_result(store: Store | None, today: date, form: FormIn,
 
 def move_no_overwrite(src: Path, dst: Path) -> None:
     """Give ``src`` the name ``dst``; ``FileExistsError`` if ``dst`` exists, ``FileNotFoundError``
-    if ``src`` is gone, ``PermissionError`` if it is locked. Never replaces a file."""
+    if ``src`` is gone, ``PermissionError`` if it is locked. Never replaces a file. Away from
+    Windows the file is linked under the new name first; if the old name cannot then be removed
+    the file is under both names, which ``_move`` reports."""
     if os.name == "nt":
         os.rename(src, dst)  # Windows refuses an existing target
     else:
@@ -669,21 +673,103 @@ def _sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def _move(config: Config, src: Path, dst: Path, sha256: str, action_id: str, why: str) -> None:
-    """Move ``src`` to ``dst`` through the ledger. ``InboxError`` says in a sentence what stopped
-    it; the file is then where it was, or (for a stop after the rename) in place and noted."""
+def _safe_folder(config: Config, folder: Path) -> None:
+    """``folder`` (which may not exist yet) is inside the sandbox once links are followed, and no
+    folder on the way down from the sandbox root is a link or junction. ``InboxError`` otherwise."""
+    outside = InboxError("That folder is a link or leads outside the AP folders, so AP will not "
+                         "move a file there.", "refused")
+    root = config.sandbox_root
+    try:
+        rel = config.guard(folder).relative_to(root)
+    except (OutsideSandboxError, ValueError):
+        raise outside from None
+    here = root
+    for part in rel.parts:
+        here = here / part
+        if here.exists() and (here.is_symlink() or here.is_junction()):
+            raise outside
+    if here.exists() and not _inside(here.resolve(), root.resolve()):
+        raise outside
+
+
+def _where(config: Config, src: Path, dst: Path) -> str:
+    return f'"{_rel(config, src)}" and "{_rel(config, dst)}"'
+
+
+def _disk(src: Path, dst: Path, sha256: str) -> str:
+    """What is true on disk after a move was tried: ``untouched`` (only at the source),
+    ``moved`` (only at the target, with the expected content), ``both`` (the same content under
+    both names) or ``unclear``."""
+    try:
+        s, d = src.exists(), dst.exists()
+        if s and not d:
+            return "untouched"
+        if d and not s:
+            return "moved" if _sha(dst) == sha256 else "unclear"
+        if s and d:
+            return "both" if _sha(src) == sha256 == _sha(dst) else "unclear"
+    except OSError:
+        pass
+    return "unclear"
+
+
+def _too_long(exc: OSError) -> bool:
+    return exc.errno == errno.ENAMETOOLONG or getattr(exc, "winerror", None) == 206
+
+
+def _untouched(exc: Exception, src: Path, dst: Path) -> InboxError:
+    """The sentence for a move that failed with the file still at its source."""
+    if isinstance(exc, FileExistsError):
+        return InboxError(f'A file named "{dst.name}" appeared in {dst.parent.name} just now. '
+                          "Nothing was overwritten.", "name_taken")
+    if isinstance(exc, FileNotFoundError):
+        return InboxError("The file disappeared before it could be moved. Nothing was changed.",
+                          "gone")
+    if isinstance(exc, PermissionError | FileBusyError):
+        return InboxError(f'"{src.name}" is locked or still syncing from OneDrive. '
+                          "Nothing was moved; try again in a moment.", "busy")
+    if isinstance(exc, ActionBlockedError):
+        return InboxError("What is on disk is not what AP expected, so it left the files alone. "
+                          "Look at the folder, then try again.", "blocked")
+    if isinstance(exc, ActionNotVerifiedError):
+        return InboxError("The move did not check out afterwards. Look at the folders before "
+                          "trying again.", "blocked")
+    if isinstance(exc, LedgerConflictError | LedgerUnavailableError | LedgerCorruptError):
+        return InboxError("AP's move log refused this move, so the file was not touched.",
+                          "blocked")
+    if isinstance(exc, OSError) and _too_long(exc):
+        return InboxError("The file's new name or folder path is too long for Windows. Nothing "
+                          "was moved; shorten the vendor name or the invoice number.",
+                          "name_too_long")
+    return InboxError(f"The file could not be moved ({type(exc).__name__}). "
+                      "Nothing was overwritten.", "failed")
+
+
+def _move(config: Config, src: Path, dst: Path, sha256: str, action_id: str, why: str) -> bool:
+    """Move ``src`` to ``dst`` through the ledger. Returns True when the move and its ledger line
+    are both done, False when the file DID move but the ledger's "done" line could not be
+    written (the caller carries on and says so). Raises ``InboxError`` with a sentence when it
+    did not move. After ANY failure the disk is looked at and the sentence says what is true:
+    untouched, or exactly where the file is (both names, or not clear)."""
     src, dst = config.guard(src), config.guard(dst)
     root = config.sandbox_root
     if not src.is_file() or src.is_symlink():
         raise InboxError("The file is not where AP expected it. Nothing was moved.", "gone")
+    _safe_folder(config, src.parent)
+    _safe_folder(config, dst.parent)
+    if len(str(dst)) > MAX_PATH:
+        raise InboxError("The file's new path is too long for Windows. Nothing was moved; "
+                         "shorten the vendor name or the invoice number.", "name_too_long")
     if dst.exists():
-        raise InboxError(f"A file named \"{dst.name}\" is already in {dst.parent.name}. "
+        raise InboxError(f'A file named "{dst.name}" is already in {dst.parent.name}. '
                          "AP never overwrites a file, so nothing was moved. "
                          "Rename or remove one of them yourself, then try again.", "name_taken")
     try:
         dst.parent.mkdir(parents=True, exist_ok=True)
         ledger = Ledger(LocalFileStore(config.agent_state_dir))
     except (LedgerUnavailableError, LedgerCorruptError, FileBusyError, OSError) as exc:
+        if isinstance(exc, OSError) and _too_long(exc):
+            raise _untouched(exc, src, dst) from None
         raise InboxError("AP's move log could not be opened, so nothing was moved. "
                          f"Try again in a moment. ({type(exc).__name__})", "busy") from None
 
@@ -706,27 +792,20 @@ def _move(config: Config, src: Path, dst: Path, sha256: str, action_id: str, why
               "sha256": sha256, "why": why}
     try:
         ledger.run(action_id, _MOVE_KIND, params, do, check)
-    except FileExistsError:
-        raise InboxError(f"A file named \"{dst.name}\" appeared in {dst.parent.name} just now. "
-                         "Nothing was overwritten.", "name_taken") from None
-    except FileNotFoundError:
-        raise InboxError("The file disappeared before it could be moved. Nothing was changed.",
-                         "gone") from None
-    except (PermissionError, FileBusyError):
-        raise InboxError(f"\"{src.name}\" is locked or still syncing from OneDrive. "
-                         "Nothing was moved; try again in a moment.", "busy") from None
-    except ActionBlockedError:
-        raise InboxError("What is on disk is not what AP expected, so it left the files alone. "
-                         "Look at the folder, then try again.", "blocked") from None
-    except ActionNotVerifiedError:
-        raise InboxError("The move did not check out afterwards. Look at the folders before "
-                         "trying again.", "blocked") from None
-    except (LedgerConflictError, LedgerUnavailableError, LedgerCorruptError):
-        raise InboxError("AP's move log refused this move, so the file was not touched.",
-                         "blocked") from None
-    except OSError as exc:
-        raise InboxError(f"The file could not be moved ({type(exc).__name__}). "
-                         "Nothing was overwritten.", "failed") from None
+    except Exception as exc:
+        state = _disk(src, dst, sha256)
+        if state == "moved":
+            return False  # in place and intact; only the ledger's line is missing
+        if state == "untouched" or (isinstance(exc, FileExistsError) and src.exists()):
+            raise _untouched(exc, src, dst) from None
+        if state == "both":
+            raise InboxError(
+                f"The file is now under both names, {_where(config, src, dst)}: the old name "
+                "could not be removed. Remove one of them yourself.", "both_names") from None
+        raise InboxError(
+            "AP cannot tell where the file is now. Look in both places, "
+            f"{_where(config, src, dst)}, before trying again.", "unclear") from None
+    return True
 
 
 def _new_token() -> str:
@@ -773,10 +852,53 @@ def _lines(r: ReadForm) -> list[LineFields]:
                        requestor=r.requestor) for k, n in r.refs]
 
 
+MAX_PATH = 259  # Windows' limit on a full path, less the end mark
+NAME_MAX = 150  # characters of the house name before ".pdf"; the vendor part is cut to fit
+_SUGGESTED_LABELS = {"vendor_name": "vendor", "invoice_number": "invoice no.",
+                     "invoice_date": "invoice date", "amount": "amount", "po_numbers": "PO / PR"}
+
+
+def house_name(r: ReadForm, folder: Path | None = None) -> str:
+    """The house-rule file name (``ap.naming``), with the vendor part cut when the whole would be
+    longer than ``NAME_MAX`` characters or the full path (``folder`` plus the name) longer than
+    Windows allows. ``InboxError`` if it cannot be made."""
+    assert r.vendor_name and r.invoice_number and r.invoice_date and r.amount is not None
+    vendor, naming = r.vendor_name, load_naming()
+    limit = NAME_MAX if folder is None else min(NAME_MAX, MAX_PATH - len(str(folder)) - 1 - 4)
+    if limit < 40:
+        raise InboxError("The folder path is already too long for Windows to add a file name "
+                         "to. Tell Arko.", "name_too_long")
+    for _ in range(4):
+        try:
+            name = pdf_file_name(vendor, r.invoice_number, r.invoice_date, r.currency, r.amount,
+                                 naming)
+        except (MissingInformationError, UnsafeNameError) as exc:
+            raise InboxError(f"A file name cannot be made from these details: {exc}.",
+                             "invalid_input") from None
+        excess = len(name) - len(".pdf") - limit
+        if excess <= 0:
+            return name
+        if len(vendor) - excess < 5:
+            break
+        vendor = vendor[:len(vendor) - excess].rstrip(" .")
+    raise InboxError("The invoice number is too long to make a file name from. Check it.",
+                     "name_too_long")
+
+
+def _clash(dst: Path) -> InboxError:
+    return InboxError(f'A file named "{dst.name}" is already in {dst.parent.name}. '
+                      "AP never overwrites a file, so nothing was moved. "
+                      "Rename or remove one of them yourself, then try again.", "name_taken")
+
+
+_LEDGER_NOTE = ("The file was moved, but AP's move log could not write its last line "
+                "(it will show under Needs a Look until the log is mended).")
+
+
 def add_invoice(config: Config, store: Store, today: date, file_value: str, form: FormIn,
                 companies: CompanyRules | None = None) -> dict[str, Any]:
     """Validate, name, move and record. ``InboxError`` (a sentence) when it cannot; then the
-    file has not moved and nothing is in the record."""
+    file has not moved and nothing is in the record, or the sentence says where the file is."""
     companies = _companies(companies)
     r = read_form(form, today, companies)
     if r.problems:
@@ -787,21 +909,21 @@ def add_invoice(config: Config, store: Store, today: date, file_value: str, form
     assert r.company and r.vendor_name and r.invoice_number and r.invoice_date
     assert r.amount is not None
     src = resolve_file(config, file_value, companies)  # the chosen Company decides the folder
-    try:
-        name = pdf_file_name(r.vendor_name, r.invoice_number, r.invoice_date, r.currency, r.amount,
-                             load_naming())
-    except (MissingInformationError, UnsafeNameError) as exc:
-        raise InboxError(f"A file name cannot be made from these details: {exc}.",
-                         "invalid_input") from None
+    target_folder = to_record_folder(config, r.company, companies)
+    name = house_name(r, target_folder)
     data = read_file(src)
     sha = hashlib.sha256(data).hexdigest()
-    dst = to_record_folder(config, r.company, companies) / name
+    dst = target_folder / name
     warnings = check_form(store, today, r)
     token = _new_token()
     no_po = r.coding == "no_po"
     gl_text = (", ".join(g for g, *_ in r.gl_lines if g) or None) if no_po else None
     cc_text = (", ".join(c for _, c, *_ in r.gl_lines if c) or None) if no_po else None
-    _move(config, src, dst, sha, _action("add", token), "add invoice")
+    accepted = [_SUGGESTED_LABELS[k] for k in form.suggested if k in _SUGGESTED_LABELS]
+    note = "Added from the Inbox"
+    if accepted:
+        note += ". Accepted suggestions on Add: " + ", ".join(accepted)
+    ledger_ok = _move(config, src, dst, sha, _action("add", token), "add invoice")
     by = _stamp(config)
     try:
         with store.transaction():
@@ -816,21 +938,24 @@ def add_invoice(config: Config, store: Store, today: date, file_value: str, form
                 passthrough_month=r.passthrough_month, notes=r.notes,
                 status=Status.PENDING, lines=tuple(_lines(r)), flags=tuple(_flags(r, warnings)),
                 documents=(DocumentFields(path=_rel(config, dst), sha256=sha, size=len(data)),),
-            ), by=by, note="Added from the Inbox")
+            ), by=by, note=note)
             store.add_record(AREA, "move", token, {
                 "state": "added", "invoice_id": inv.id, "from": _rel(config, src),
-                "to": _rel(config, dst), "sha256": sha, "name": src.name}, by=by,
-                invoice_id=inv.id)
-    except Exception:
-        # the record refused or failed: put the file back so nothing is half done
+                "to": _rel(config, dst), "sha256": sha, "name": src.name,
+                "ledger_written": ledger_ok}, by=by, invoice_id=inv.id)
+    except Exception as exc:
+        # the record refused or failed: put the file back, and if that fails say where it is
         try:
             _move(config, dst, src, sha, _action("rollback", token), "rollback of a failed add")
-        except InboxError:
-            pass
+        except InboxError as back:
+            raise InboxError(
+                "The invoice could not be saved, and the PDF could not be put back in the "
+                f'inbox: it is now at "{_rel(config, dst)}". {back}', "failed") from exc
         raise
     label = f"{r.vendor_name} Inv. {r.invoice_number}"
     return {"token": token, "invoice_id": inv.id, "label": label, "file_name": name,
-            "warnings": warnings, "message": f"{label} added"}
+            "warnings": warnings, "message": f"{label} added",
+            "notice": None if ledger_ok else _LEDGER_NOTE}
 
 
 def _move_record(store: Store, token: str) -> dict[str, Any]:
@@ -842,8 +967,10 @@ def _move_record(store: Store, token: str) -> dict[str, Any]:
 
 def undo_add(config: Config, store: Store, token: str) -> dict[str, Any]:
     """Move the file back to where it came from and void the invoice (status Void, with a note).
-    Refused, with nothing changed, if the file is not where AP put it or its old name is taken
-    again, or the invoice has moved on from Pending."""
+    Refused, with nothing changed, if the file is not where AP put it, is not the same file
+    (its content changed), its old name is taken again, or the invoice has moved on from Pending.
+    The record is changed first and put back if the move then fails, so file and record never
+    disagree; every failure says where the file is."""
     data = _move_record(store, token)
     if data.get("state") != "added":
         raise InboxError("That was already undone.", "already")
@@ -861,19 +988,48 @@ def undo_add(config: Config, store: Store, token: str) -> dict[str, Any]:
         dst = config.guard(root / data["from"])
     except OutsideSandboxError:
         raise InboxError("That path is outside the AP folders, so AP will not move it.") from None
-    if not src.is_file():
+    if not src.is_file() or src.is_symlink():
         raise InboxError("The PDF is no longer where AP put it (it may have been moved or "
                          "renamed). Nothing was changed; move it back by hand if you want it in "
                          "the inbox.", "gone")
-    _move(config, src, dst, data["sha256"], _action("undo", token + "-" + uuid.uuid4().hex[:6]),
-          "undo add")
+    _safe_folder(config, src.parent)
+    _safe_folder(config, dst.parent)
+    try:
+        same = _sha(src) == data["sha256"]
+    except OSError:
+        raise InboxError(f'"{src.name}" is locked or still syncing from OneDrive. Nothing was '
+                         "changed; try again in a moment.", "busy") from None
+    if not same:
+        raise InboxError(f'The PDF at "{_rel(config, src)}" is not the file AP put there (its '
+                         "content has changed), so AP will not move it. Nothing was changed.",
+                         "changed")
+    if dst.exists():
+        raise _clash(dst)
     by = _stamp(config)
     with store.transaction():
         store.set_status(inv_id, Status.VOID, by=by,
                          note="Add undone in the Inbox; the PDF was moved back to the inbox.")
-        store.add_record(AREA, "move", token, {**data, "state": "undone"}, by=by, invoice_id=inv_id)
+        store.add_record(AREA, "move", token, {**data, "state": "undone"}, by=by,
+                         invoice_id=inv_id)
+    try:
+        ledger_ok = _move(config, src, dst, data["sha256"],
+                          _action("undo", token + "-" + uuid.uuid4().hex[:6]), "undo add")
+    except InboxError as exc:
+        try:
+            with store.transaction():
+                store.set_status(inv_id, Status.PENDING, by=by,
+                                 note="Undo did not move the PDF; the invoice is Pending again.")
+                store.add_record(AREA, "move", token, data, by=by, invoice_id=inv_id)
+        except Exception:
+            raise InboxError(
+                f"{exc} The invoice is marked Void but the PDF may still be at "
+                f'"{_rel(config, src)}" (or "{_rel(config, dst)}"). Tell Arko.',
+                "failed") from None
+        raise InboxError(f'{exc} The invoice is Pending again; the PDF is at or near '
+                         f'"{_rel(config, src)}".', exc.code) from None
     return {"invoice_id": inv_id, "file_id": file_id(_code_of(config, dst, None), dst.name),
-            "message": "Undone. The PDF is back in the inbox and the invoice is void."}
+            "message": "Undone. The PDF is back in the inbox and the invoice is void.",
+            "notice": None if ledger_ok else _LEDGER_NOTE}
 
 
 def _code_of(config: Config, path: Path, companies: CompanyRules | None) -> str:
@@ -904,12 +1060,22 @@ def not_invoice(config: Config, store: Store, file_value: str, reason: str,
         dst = folder / f"{src.stem} ({n}){src.suffix}"
         n += 1
     token = _new_token()
-    _move(config, src, dst, sha, _action("notinv", token), "not an invoice: " + word)
+    ledger_ok = _move(config, src, dst, sha, _action("notinv", token), "not an invoice: " + word)
     by = _stamp(config)
-    store.add_record(AREA, "move", token, {
-        "state": "not_invoice", "reason": word, "from": _rel(config, src),
-        "to": _rel(config, dst), "sha256": sha, "name": src.name}, by=by)
-    return {"token": token, "message": f"{src.name} moved to Not Invoices ({word})"}
+    try:
+        store.add_record(AREA, "move", token, {
+            "state": "not_invoice", "reason": word, "from": _rel(config, src),
+            "to": _rel(config, dst), "sha256": sha, "name": src.name, "ledger_written": ledger_ok},
+            by=by)
+    except Exception:
+        log.exception("could not record a Not an Invoice move")
+        return {"token": None, "undo_available": False,
+                "message": f'{src.name} was moved to Not Invoices ({word}), but AP could not '
+                           f'save that, so Undo is not available. It is at "{_rel(config, dst)}".',
+                "notice": None if ledger_ok else _LEDGER_NOTE}
+    return {"token": token, "undo_available": True,
+            "message": f"{src.name} moved to Not Invoices ({word})",
+            "notice": None if ledger_ok else _LEDGER_NOTE}
 
 
 def undo_not_invoice(config: Config, store: Store, token: str) -> dict[str, Any]:
@@ -925,8 +1091,50 @@ def undo_not_invoice(config: Config, store: Store, token: str) -> dict[str, Any]
     if not src.is_file():
         raise InboxError("The PDF is no longer in Not Invoices (it may have been moved or "
                          "renamed). Nothing was changed.", "gone")
-    _move(config, src, dst, data["sha256"], _action("undo", token + "-" + uuid.uuid4().hex[:6]),
-          "undo not an invoice")
-    store.add_record(AREA, "move", token, {**data, "state": "undone"}, by=_stamp(config))
+    _safe_folder(config, src.parent)
+    _safe_folder(config, dst.parent)
+    ledger_ok = _move(config, src, dst, data["sha256"],
+                      _action("undo", token + "-" + uuid.uuid4().hex[:6]), "undo not an invoice")
+    try:
+        store.add_record(AREA, "move", token, {**data, "state": "undone"}, by=_stamp(config))
+    except Exception:
+        log.exception("could not record an undone Not an Invoice move")
     return {"file_id": file_id(_code_of(config, dst, None), dst.name),
-            "message": "Undone. The PDF is back in the inbox."}
+            "message": "Undone. The PDF is back in the inbox.",
+            "notice": None if ledger_ok else _LEDGER_NOTE}
+
+
+# -- recovery: moves the ledger knows of that the record does not ----------------------------------
+
+def needs_a_look(config: Config, store: Store | None) -> list[dict[str, Any]]:
+    """Files an Add Invoice or Not an Invoice moved of which the record has no trace (a stop
+    between the move and the record, or a record that could not be written). Nothing is fixed
+    here: each item says which file, where it is and what to do. Never raises."""
+    if store is None:
+        return []
+    try:
+        root = config.sandbox_root
+        log_path = config.agent_state_dir / "ledger.jsonl"
+        if not log_path.is_file():
+            return []
+        ledger = Ledger(LocalFileStore(config.agent_state_dir))
+        found: list[dict[str, Any]] = []
+        for action in ledger.actions(_MOVE_KIND):
+            kind, _, token = action.action_id.removeprefix("inbox-").partition("-")
+            if kind not in ("add", "notinv") or store.records(AREA, "move", key=token):
+                continue
+            to = config.guard(root / str(action.params.get("to", "")))
+            origin = config.guard(root / str(action.params.get("from", "")))
+            if not to.is_file():
+                continue  # it is not there (never moved, or put back): nothing to look at
+            what = ("It is filed, but AP has no invoice for it. Move it back into the inbox "
+                    "folder yourself and add it again."
+                    if kind == "add" else
+                    "It was moved out of the inbox, but AP did not save why. It can stay there, "
+                    "or move it back by hand.")
+            found.append({"name": origin.name, "where": to.relative_to(root).as_posix(),
+                          "action": kind, "what": what})
+        return found
+    except Exception:
+        log.exception("could not look for moves the record has no trace of")
+        return []

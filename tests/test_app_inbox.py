@@ -149,7 +149,9 @@ def test_suggest_credit_memo_and_unreadable_pdf(world, api):
 
 @pytest.mark.parametrize("text,value", [
     ("$1,234.56", "1234.56"), ("(1,234.56)", "-1234.56"), ("-12.5", "-12.50"), ("-12.50", "-12.50"),
-    ("CAD$ 1 200.00", "1200.00"), ("12,50", "12.50"), ("1,234", "1234.00"), ("abc", None),
+    ("CAD$ 1 200.00", "1200.00"), ("12,50", None), ("12,5", None), ("1,2345", None),
+    ("1 2", None), ("1,234", "1234.00"),
+    ("1,234,567.89", "1234567.89"), ("abc", None),
     ("", None), ("0.001", None), ("1.2.3", None), ("(0.00)", "0.00")])
 def test_parse_money_is_exact(text, value):
     got = svc.parse_money(text)
@@ -572,3 +574,176 @@ def test_demo_world_shows_every_warning_state(world, api):
                              invoice_number=s["invoice_number"]["value"],
                              amount=s["amount"]["value"], invoice_date=s["invoice_date"]["value"]))
     assert "duplicate_number" in codes(r)
+
+
+# -- review fixes: failures after the rename, rollbacks, links, recovery, long names ---------------
+
+class LateFailLedger:
+    """A ledger that does the move, then cannot write the "done" line."""
+
+    def __init__(self, *a, **k):
+        pass
+
+    def run(self, action_id, kind, params, do, check):
+        do()
+        raise PermissionError("the ledger is locked")
+
+
+def test_ledger_failure_after_the_rename_still_records_the_invoice(world, api, monkeypatch):
+    f = pick(api, "Invoice_88123.pdf")
+    monkeypatch.setattr(svc, "Ledger", LateFailLedger)
+    r = api.inbox_add(f["id"], form(invoice_number="LATE-1"))
+    assert "error" not in r and "last line" in r["notice"]
+    dst = folder(world, "1391", layout.TO_RECORD) / r["file_name"]
+    assert dst.is_file() and not (folder(world, "1391", layout.AP_INBOX) / f["name"]).exists()
+    inv = world.store.get_invoice(r["invoice_id"])
+    assert inv.documents[0].path.endswith(r["file_name"])
+    assert world.store.records("inbox", "move", key=r["token"])[-1].data["ledger_written"] is False
+
+
+def test_ledger_failure_after_the_rename_for_not_invoice(world, api, monkeypatch):
+    f = pick(api, "statement november.pdf")
+    monkeypatch.setattr(svc, "Ledger", LateFailLedger)
+    r = api.inbox_not_invoice(f["id"], "Statement")
+    assert "error" not in r and r["undo_available"] is True and r["notice"]
+    assert (folder(world, "1391", layout.AP_INBOX) / "Not Invoices" / f["name"]).is_file()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="links work differently")
+def test_old_name_that_cannot_be_removed_is_reported_as_both_names(world, api, monkeypatch):
+    f = pick(api, "Invoice_88123.pdf")
+
+    def link_then_fail(src, dst):
+        os.link(src, dst)
+        raise PermissionError("cannot remove the old name")
+
+    monkeypatch.setattr(svc, "move_no_overwrite", link_then_fail)
+    msg = err(api.inbox_add(f["id"], form(invoice_number="BOTH-1")), "both_names")
+    assert "under both names" in msg and "Invoice_88123.pdf" in msg and "Inv. BOTH-1" in msg
+    assert not [i for i in world.store.list_invoices() if i.invoice_number == "BOTH-1"]
+
+
+def test_failed_rollback_says_where_the_file_is(world, api, monkeypatch):
+    f = pick(api, "Invoice_88123.pdf")
+    real_move, calls = svc._move, []
+
+    def move(*a, **k):
+        calls.append(1)
+        if len(calls) == 2:
+            raise svc.InboxError("The file is locked.", "busy")
+        return real_move(*a, **k)
+
+    def boom(*a, **k):
+        raise RuntimeError("database trouble")
+
+    monkeypatch.setattr(svc, "_move", move)
+    monkeypatch.setattr(type(world.store), "add_invoice", boom)
+    msg = err(api.inbox_add(f["id"], form(invoice_number="RB-1")), "failed")
+    assert "could not be put back" in msg and "1 To Record" in msg and "Inv. RB-1" in msg
+    kept = (folder(world, "1391", layout.TO_RECORD)
+            / "Made Up Cloud Inv. RB-1 11-20-2026 $2,140.00.pdf")
+    assert kept.is_file()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="needs symlinks")
+def test_a_linked_destination_folder_is_refused(world, api, tmp_path):
+    outside = tmp_path / "elsewhere"
+    outside.mkdir()
+    (folder(world, "1391", layout.AP_INBOX) / "Not Invoices").symlink_to(outside)
+    f = pick(api, "statement november.pdf")
+    assert "link" in err(api.inbox_not_invoice(f["id"], "Statement"), "refused")
+    assert list(outside.iterdir()) == []
+    assert (folder(world, "1391", layout.AP_INBOX) / f["name"]).exists()
+
+
+def test_undo_refuses_a_file_whose_content_changed(world, api):
+    f = pick(api, "Invoice_88123.pdf")
+    r = api.inbox_add(f["id"], form(invoice_number="CHG-1"))
+    dst = folder(world, "1391", layout.TO_RECORD) / r["file_name"]
+    dst.write_bytes(b"%PDF-1.4 somebody replaced it")
+    assert "not the file AP put there" in err(api.inbox_undo_add(r["token"]), "changed")
+    assert dst.read_bytes() == b"%PDF-1.4 somebody replaced it"
+    assert world.store.get_invoice(r["invoice_id"]).status == Status.PENDING
+
+
+def test_a_failed_undo_move_puts_the_record_back(world, api, monkeypatch):
+    f = pick(api, "Invoice_88123.pdf")
+    r = api.inbox_add(f["id"], form(invoice_number="UF-1"))
+    dst = folder(world, "1391", layout.TO_RECORD) / r["file_name"]
+
+    def locked(a, b):
+        raise PermissionError("locked")
+
+    monkeypatch.setattr(svc, "move_no_overwrite", locked)
+    msg = err(api.inbox_undo_add(r["token"]), "busy")
+    assert "Pending again" in msg and "1 To Record" in msg
+    assert dst.is_file()
+    assert world.store.get_invoice(r["invoice_id"]).status == Status.PENDING
+    monkeypatch.undo()
+    assert "error" not in api.inbox_undo_add(r["token"])  # the record said "added" again
+    assert world.store.get_invoice(r["invoice_id"]).status == Status.VOID
+
+
+def test_files_moved_without_a_record_are_listed_as_needing_a_look(world, api):
+    assert api.inbox_files()["needs_look"] == []
+    f = pick(api, "Invoice_88123.pdf")
+    src = folder(world, "1391", layout.AP_INBOX) / f["name"]
+    dst = folder(world, "1391", layout.TO_RECORD) / "orphan.pdf"
+    svc._move(world.config, src, dst, hashlib.sha256(src.read_bytes()).hexdigest(),
+              "inbox-add-" + "a" * 16, "add invoice")  # a stop before the record was written
+    look = api.inbox_files()["needs_look"]
+    assert [x["name"] for x in look] == ["Invoice_88123.pdf"]
+    assert look[0]["where"].endswith("1 To Record/orphan.pdf") and "add it again" in look[0]["what"]
+    # a normal add leaves nothing to look at
+    g = pick(api, "Facture 3391.pdf")
+    api.inbox_add(g["id"], form(
+        company="1320", vendor_id="100105", vendor_name="Fictional Fasteners",
+        invoice_number="3391", currency="CAD", amount="2614.33", po_numbers=["4510027744"]))
+    assert len(api.inbox_files()["needs_look"]) == 1
+
+
+def test_not_invoice_when_the_record_cannot_be_written(world, api, monkeypatch):
+    f = pick(api, "statement november.pdf")
+
+    def boom(*a, **k):
+        raise RuntimeError("database trouble")
+
+    monkeypatch.setattr(type(world.store), "add_record", boom)
+    r = api.inbox_not_invoice(f["id"], "Statement")
+    assert r["undo_available"] is False and r["token"] is None
+    assert "Undo is not available" in r["message"] and "Not Invoices" in r["message"]
+    assert (folder(world, "1391", layout.AP_INBOX) / "Not Invoices" / f["name"]).is_file()
+
+
+def test_accepted_suggestions_are_written_in_the_history_note(world, api):
+    f = pick(api, "Invoice_88123.pdf")
+    r = api.inbox_add(f["id"], form(invoice_number="SUG-1",
+                                    suggested=["vendor_name", "amount", "x"]))
+    created = world.store.history(r["invoice_id"])[0]
+    assert created.note == "Added from the Inbox. Accepted suggestions on Add: vendor, amount"
+    r2 = api.inbox_add(pick(api, "statement november.pdf")["id"],
+                       form(invoice_number="SUG-2", vendor_name="Demo Telecom", vendor_id="100106"))
+    assert world.store.history(r2["invoice_id"])[0].note == "Added from the Inbox"
+
+
+def test_long_vendor_names_are_cut_and_long_numbers_refused(world, api, monkeypatch):
+    f = pick(api, "Invoice_88123.pdf")
+    r = api.inbox_add(f["id"], form(vendor_name="V" * 190, vendor_id="", invoice_number="LONG-1"))
+    stem = r["file_name"][:-4]
+    full = folder(world, "1391", layout.TO_RECORD) / r["file_name"]
+    assert len(stem) <= svc.NAME_MAX and len(str(full)) <= svc.MAX_PATH
+    assert " Inv. LONG-1 11-20-2026 $2,140.00" in stem
+    g = pick(api, "statement november.pdf")
+    monkeypatch.setattr(svc, "NAME_MAX", 60)  # a long number cannot be saved by cutting the vendor
+    assert "too long" in err(api.inbox_add(g["id"], form(invoice_number="9" * 55)),
+                             "name_too_long")
+    assert (folder(world, "1391", layout.AP_INBOX) / g["name"]).exists()
+
+
+def test_a_path_too_long_for_windows_is_refused_with_its_own_sentence(world, api):
+    f = pick(api, "Invoice_88123.pdf")
+    src = folder(world, "1391", layout.AP_INBOX) / f["name"]
+    dst = folder(world, "1391", layout.TO_RECORD) / ("x" * 100 + "/" * 0) / ("y" * 200 + ".pdf")
+    with pytest.raises(svc.InboxError) as e:
+        svc._move(world.config, src, dst, "0" * 64, "inbox-test-long", "test")
+    assert e.value.code == "name_too_long" and src.exists()

@@ -65,7 +65,8 @@ class InboxApi(ApiParts):
             return e
         files = svc.list_inbox(self._config)
         return {"files": files, "companies": svc.company_codes(),
-                "labels": services.company_labels(), "today": self._today().isoformat()}
+                "labels": services.company_labels(), "today": self._today().isoformat(),
+                "needs_look": svc.needs_a_look(self._config, self._store)}
 
     @_api(locked=False)
     def inbox_pdf(self, file_id: Any = None) -> dict[str, Any]:

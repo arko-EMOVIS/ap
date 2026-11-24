@@ -17,7 +17,7 @@
   var REASONS = ['Statement', 'Remittance', 'Reminder', 'Not AP', 'Duplicate'];
 
   var S = { files: [], labels: {}, today: '', companies: [], current: null, busy: false, loaded: false, error: null,
-            quiet: false, suggested: {}, touched: {}, dirty: false, vendors: {}, selText: '', token: 0, sig: '', loadedPdf: null };
+            needsLook: [], quiet: false, suggested: {}, touched: {}, dirty: false, vendors: {}, selText: '', token: 0, sig: '', loadedPdf: null };
   var root = null, section = null, viewer = null, pollTimer = null, checkTimer = null, checkToken = 0;
   var $ = function (sel) { return root && root.querySelector(sel); };
   var $$ = function (sel) { return root ? Array.prototype.slice.call(root.querySelectorAll(sel)) : []; };
@@ -139,6 +139,7 @@
     });
     var tag = f.querySelector('[data-in-field="po_numbers"]');
     v.po_numbers = tag && S4.tagInput ? S4.tagInput.values(tag) : [];
+    v.suggested = Object.keys(S.suggested);          /* Add Invoice counts as accepting these: Python writes them in the history */
     v.gl_lines = Array.prototype.map.call(f.querySelectorAll('[data-in-gl]'), function (row) {
       var l = {}; row.querySelectorAll('[data-g]').forEach(function (el) { l[el.dataset.g] = el.value; }); return l;
     });
@@ -372,6 +373,14 @@
       it.dataset.fileId = f.id; it.title = f.name + ' · ' + f.company + ' · added ' + dateText(f.added);   /* the date added is in the tooltip: a date beside the name squeezed it */
     });
   }
+  /* files AP moved but has no record of (a stop halfway): listed with where they are and what to do; nothing is fixed for you */
+  function showLook() {
+    var box = $('[data-in-look]'); if (!box) return;
+    var list = S.needsLook || [];
+    box.innerHTML = list.length ? '<div class="s4-banner" role="status" data-tone="tertiary"><span class="s4-icon" data-icon="warning"></span><div class="s4-banner-text"><b>Needs a Look</b>' +
+      '<ul class="ap-in-warnings">' + list.map(function (x) { return '<li><b>' + esc(x.name) + '</b> is at ' + esc(x.where) + '. ' + esc(x.what) + '</li>'; }).join('') + '</ul></div></div>' : '';
+    S4.init(box);
+  }
   function chrome() {
     if (!root) return;
     var n = S.files.length, i = index();
@@ -397,7 +406,7 @@
     return AP.api.inbox_files().then(function (r) {
       if (!root) return;
       if (AP.isError(r)) { S.error = r.error.message; S.files = []; S.loaded = true; showEmpty(); return; }
-      S.error = null; S.loaded = true; S.labels = r.labels || {}; S.companies = r.companies || []; S.today = r.today || S.today;
+      S.error = null; S.loaded = true; S.needsLook = r.needs_look || []; showLook(); S.labels = r.labels || {}; S.companies = r.companies || []; S.today = r.today || S.today;
       var before = index(), was = S.current;
       S.files = r.files;
       if (!S.files.length) { showEmpty(); return; }
@@ -441,7 +450,7 @@
         S.busy = false; if (status) status.textContent = '';
         if (AP.isError(r)) { S.error = r.error.message; showCheck(res, false); S4.commands.refresh(); return; }
         var at = index(); clearDraft(f.id); S.dirty = false;
-        S4.snackbar({ text: r.message, action: 'Undo', onAction: function () { undoAdd(r.token); } });
+        S4.snackbar({ text: r.message + (r.notice ? '. ' + r.notice : ''), action: 'Undo', multiline: !!r.notice, duration: r.notice ? 12000 : undefined, onAction: function () { undoAdd(r.token); } });
         AP.emit('inbox-changed');
         refresh({ after: at });
       });
@@ -450,7 +459,7 @@
   function undoAdd(token) {
     AP.api.inbox_undo_add(token).then(function (r) {
       if (AP.isError(r)) { say(r.error.message); return; }
-      say(r.message); AP.emit('inbox-changed'); refresh({ open: r.file_id });
+      say(r.message + (r.notice ? '. ' + r.notice : '')); AP.emit('inbox-changed'); refresh({ open: r.file_id });
     });
   }
   function notInvoice(reason) {
@@ -460,7 +469,9 @@
       S.busy = false;
       if (AP.isError(r)) { say(r.error.message); return; }
       var at = index(); clearDraft(f.id);
-      S4.snackbar({ text: r.message, action: 'Undo', onAction: function () {
+      var text = r.message + (r.notice ? '. ' + r.notice : '');
+      if (r.undo_available === false) { S4.snackbar({ text: text, multiline: true, duration: 12000 }); refresh({ after: at }); return; }   /* moved, but there is nothing to undo with */
+      S4.snackbar({ text: text, multiline: !!r.notice, action: 'Undo', onAction: function () {
         AP.api.inbox_undo_not_invoice(r.token).then(function (u) {
           if (AP.isError(u)) { say(u.error.message); return; }
           say(u.message); refresh({ open: u.file_id });
@@ -508,6 +519,7 @@
       '<div class="s4-menu" id="in-notinv-menu" data-align="end" aria-label="Not an Invoice">' + REASONS.map(function (r) {
         return '<button class="s4-menu-item" type="button" value="' + esc(r) + '">' + esc(r) + '</button>'; }).join('') + '</div>' +
     '</div>' +
+    '<div data-in-look class="ap-in-look"></div>' +
     '<div class="s4-split ap-in-split" data-layout="supporting" data-resizable data-resize-key="intake" data-in-split hidden>' +
       '<section class="s4-split-pane ap-in-main" aria-label="Invoice PDF"><div data-in-viewer data-context-menu="viewer-selection"></div></section>' +
       '<aside class="s4-split-pane ap-in-side" data-sticky aria-label="Invoice form"><form class="s4-form ap-in-form" data-in-form novalidate autocomplete="off"></form></aside>' +

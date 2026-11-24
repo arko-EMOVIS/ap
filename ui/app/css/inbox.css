@@ -44,3 +44,6 @@
 @container s4-app (width < 1500px) { .ap-in-gl { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; } }
 .ap-in-lines-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s4-space-2) var(--s4-space-4); }
 .ap-in-alloc { color: var(--md-sys-color-on-surface-variant); font-size: var(--md-sys-typescale-body-medium-size); font-variant-numeric: tabular-nums; }
+
+.s4-view[data-view="inbox"].ap-fill > .ap-in-look { flex: 0 0 auto; }
+.ap-in-look:not(:empty) { padding-block-end: var(--s4-space-3); }
