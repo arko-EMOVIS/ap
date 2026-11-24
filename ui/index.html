@@ -102,6 +102,8 @@
           </div>
           <div class="ap-inv-actions">
             <button class="s4-button" data-variant="tonal" type="button" data-inv-acrobat><span class="s4-icon" data-icon="export"></span>Open in Acrobat</button>
+            <button class="s4-button" data-variant="text" type="button" data-cmd="invoice.match" data-cmd-plain>Match</button>
+            <button class="s4-button" data-variant="text" type="button" data-cmd="invoice.record" data-cmd-plain>Record in SAP</button>
             <button class="s4-button" data-variant="text" type="button" data-menu="inv-more" aria-label="More Actions for This Invoice">More<span class="s4-icon" data-icon="chevron-down"></span></button>
           </div>
         </header>
@@ -166,6 +168,8 @@
 <div class="s4-menu" id="inv-more" data-align="end" aria-label="More actions">
   <button class="s4-menu-item" type="button" value="copyno"><span class="s4-icon" data-icon="copy"></span>Copy Invoice No.</button>
   <button class="s4-menu-item" type="button" value="copytext"><span class="s4-icon" data-icon="copy"></span>Copy Text</button>
+  <hr class="s4-menu-divider">
+  <button class="s4-menu-item" type="button" value="void" data-cmd="invoice.void"><span class="s4-icon" data-icon="close"></span>Void…</button>
 </div>
 
 <input type="file" id="pdf-input" accept="application/pdf,.pdf" multiple hidden>
