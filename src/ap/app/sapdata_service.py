@@ -322,6 +322,28 @@ def apply_run(store: Store, run: FlagRun, *, as_of: str | None) -> dict[str, Any
     }
 
 
+def write_receptors(store: Store, exports: ExportSet, by: str) -> int:
+    """Each PO's receptor (the person who posts its goods receipt, the PO list's "Receptor"),
+    for Reminders: ``reminders/receptor/<PO>`` with ``{"po", "receptor"}``, written only when it
+    is new or has changed. A PO whose lines name different receptors gets them joined with
+    " / ". Returns how many were written."""
+    names: dict[str, list[str]] = {}
+    for ln in exports.po_lines:
+        if ln.receptor.strip():
+            names.setdefault(ln.po, [])
+            if ln.receptor.strip() not in names[ln.po]:
+                names[ln.po].append(ln.receptor.strip())
+    known = {r.key: r.data.get("receptor") for r in store.records("reminders", "receptor")}
+    written = 0
+    for po, people in sorted(names.items()):
+        value = " / ".join(people)
+        if known.get(po) != value:
+            store.add_record("reminders", "receptor", po, {"po": po, "receptor": value}, by=by,
+                             note="From the PO list (Load Today's Exports)")
+            written += 1
+    return written
+
+
 def _counts(store: Store) -> dict[str, int]:
     by = store.count_by_status()
     return {"open": by.get(Status.PENDING, 0) + by.get(Status.READY, 0),
@@ -427,7 +449,9 @@ def load(config_folder: Path, store: Store, today: date, user: str,
                       "rows_kept": f.rows_kept, "rejected": len(f.rejected)})
     with store.transaction():
         changes = apply_run(store, run, as_of=as_of)
+        receptors = write_receptors(store, exports, user)
         data = {
+            "receptors_changed": receptors,
             "as_of": as_of, "files": files, "counts": _counts(store),
             "lines": {"po_lines": len(exports.po_lines), "gr_lines": len(exports.gr_lines),
                       "conversions": len(exports.conversions),

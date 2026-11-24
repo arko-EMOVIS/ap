@@ -351,3 +351,15 @@ def test_mock_recordings_hold_no_machine_path(shared, tmp_path):
             continue
         text = json.dumps(getattr(_api(w), method)(*args))
         assert str(w.root) not in text and Path(w.root).as_posix() not in text
+
+
+def test_load_writes_receptors_only_when_they_change(world):
+    api = _api(world)
+    first = len(world.store.records("reminders", "receptor", latest_only=False))
+    assert first > 0  # yesterday's load wrote them
+    assert api.sapdata_load()["ok"]
+    recs = world.store.records("reminders", "receptor")
+    assert all(r.data["po"] == r.key and r.data["receptor"] for r in recs)
+    count = len(world.store.records("reminders", "receptor", latest_only=False))
+    assert api.sapdata_load()["load"]["receptors_changed"] == 0
+    assert len(world.store.records("reminders", "receptor", latest_only=False)) == count
