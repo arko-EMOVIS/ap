@@ -20,11 +20,8 @@
      replaces the stub and so takes its place in the menus; new ids appear in the palette and data-cmd buttons. Views
      are drawn before AP.setupCommands runs, so a plain S4.commands.add from a view would be undone by the stubs:
      this hook adds them after the stubs, or at once if they are already in. */
-  var byArea = {}, ready = false;
-  AP.commandsFor = function (area, list) {
-    byArea[area] = (byArea[area] || []).concat(list);
-    if (ready) S4.commands.add(list);
-  };
+  /* AP.commandsFor itself is defined in views/views.js, which loads before every view, so a view can call it at
+     load; it queues into AP._commandsByArea until setupCommands below has added the stubs. */
 
   AP.setupCommands = function (app) {
     var viewer = function () { return AP.viewer && AP.viewer.active(); };
@@ -97,6 +94,8 @@
       { id: 'invoice.copyText', label: 'Copy Text', group: 'Invoice', shortcut: 'mod+shift+c', enabled: function () { return !!invoice(); },
         run: function () { var r = invoice(); if (r) AP.invoices.copyText(AP.invoices.label(r), 'Copied ' + AP.invoices.label(r)); } },
       later('invoice.showFolder', 'Show in Folder', 'Invoice', { icon: 'folder' }),
+      later('invoice.match', 'Match', 'Invoice'),
+      later('invoice.record', 'Record in SAP', 'Invoice'),
       later('record.confirm', 'Confirm Recorded', 'Invoice', { icon: 'check' }),
       later('invoice.markPaid', 'Mark Paid…', 'Invoice'),
       later('invoice.void', 'Void', 'Invoice'),
@@ -130,7 +129,8 @@
       return c;
     })));
     /* the screens' own commands (AP.commandsFor) win over the stubs above, whenever the screen registered them */
-    ready = true;
+    var byArea = AP._commandsByArea;
+    AP._commandsReady = true;
     Object.keys(byArea).forEach(function (area) { S4.commands.add(byArea[area]); });
 
     S4.commands.menu('ap', [
