@@ -201,7 +201,7 @@ def test_paid_by_na_is_refused_and_autopay_is_kept_as_typed(api, world):
     na = api.payments_pay([ids[0]], "2026-11-23", "N/A", NUMBER)
     assert na["results"][0]["code"] == "invalid_input"
     assert api.payments_pay([ids[0]], "2026-11-23", "", NUMBER)["results"][0]["ok"] is False
-    assert api.payments_pay([ids[0]], "11/23/2026", USER, NUMBER)["results"][0]["ok"] is False
+    assert api.payments_pay([ids[0]], "31/11/2026", USER, NUMBER)["results"][0]["ok"] is False
     auto = api.payments_pay([ids[0]], "2026-11-23", "AUTOPAY", NUMBER)
     assert auto["paid"] == 1
     assert world.store.get_invoice(ids[0]).paid_by == "AUTOPAY"

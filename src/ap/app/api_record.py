@@ -81,7 +81,7 @@ class RecordApi(ApiParts):
     @_api()
     def record_list(self) -> dict[str, Any]:
         """The Ready to Record invoices, oldest first."""
-        return self._record_call(lambda s: svc.ready_list(s, self._today()))
+        return self._record_call(lambda s: svc.ready_list(s, self._today(), self._user()))
 
     @_api()
     def record_entry(self, invoice_id: Any = None) -> dict[str, Any]:

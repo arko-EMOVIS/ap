@@ -57,7 +57,9 @@ def is_error(r, code=None):
 # -- list and entry -------------------------------------------------------------------------
 
 def test_list_is_the_ready_invoices_oldest_first(api, world):
-    rows = api.record_list()["invoices"]
+    listed = api.record_list()
+    assert (listed["user"], listed["today"]) == (USER, "2026-11-23")
+    rows = listed["invoices"]
     assert len(rows) == 12 and {r["status"] for r in rows} == {"Ready to Record"}
     received = [r["date_received"] for r in rows]
     assert received == sorted(received)
@@ -126,7 +128,8 @@ def test_edit_refuses_bad_values(api, world):
     assert is_error(api.record_edit(inv.id, "amount", "12.345"), "invalid_input")
     assert is_error(api.record_edit(inv.id, "amount", "abc"), "invalid_input")
     assert is_error(api.record_edit(inv.id, "amount", ""), "invalid_input")
-    assert is_error(api.record_edit(inv.id, "invoice_date", "11/02/2026"), "invalid_input")
+    assert is_error(api.record_edit(inv.id, "invoice_date", "13/02/2026"), "invalid_input")
+    assert api.record_edit(inv.id, "invoice_date", "11/02/2026")["boxes"]  # as typed is fine
     assert is_error(api.record_edit(inv.id, "company", "9999"), "invalid_input")
     assert is_error(api.record_edit(inv.id, "status", "Paid"), "invalid_input")
     assert is_error(api.record_edit(inv.id, "sap_doc", "5500000001"), "invalid_input")
@@ -210,7 +213,7 @@ def test_confirm_checks_the_number_and_the_person(api, world):
     assert is_error(confirm(api, inv, "55000"), "invalid_number")
     assert is_error(confirm(api, inv, "55000007x8"), "invalid_number")
     assert is_error(api.record_confirm(inv.id, "5500000758", "", "2026-11-23"), "invalid_input")
-    assert is_error(api.record_confirm(inv.id, "5500000758", USER, "23/11/2026"), "invalid_input")
+    assert is_error(api.record_confirm(inv.id, "5500000758", USER, "31/11/2026"), "invalid_input")
     assert is_error(api.record_confirm("1", "5500000758", USER, "2026-11-23"), "invalid_input")
     assert world.store.get_invoice(inv.id).status == Status.READY
     assert pdf_of(world, inv).exists()
@@ -525,6 +528,21 @@ def test_without_an_export_everything_is_pending_match_with_a_hint(api, world):
     inv = world.store.list_invoices(statuses=[Status.RECORDED])[0]
     assert record_service.sap_status(inv, posted) == "Pending Match"
     assert "No Vendor Items export" in record_service.NO_EXPORT_HINT
+
+
+def test_replace_document_supersedes_and_keeps_the_old_one(world):
+    from ap.record import DocumentFields
+
+    inv = ready(world)
+    old = inv.documents[0]
+    new = DocumentFields(path="somewhere/new.pdf", sha256="a" * 64, size=1)
+    now = world.store.replace_document(inv.id, new, by=USER, note="moved")
+    assert [d.path for d in now.documents] == ["somewhere/new.pdf"]
+    hist = [h for h in world.store.history(inv.id) if h.action.value == "document"][-1]
+    assert hist.old == old.path and hist.new == "somewhere/new.pdf" and hist.note == "moved"
+    rows = world.store._conn.execute(
+        "SELECT path, superseded_by FROM documents WHERE invoice_id = ?", (inv.id,)).fetchall()
+    assert {r["path"]: r["superseded_by"] for r in rows}[old.path] == USER
 
 
 def test_the_entry_rules_are_data():

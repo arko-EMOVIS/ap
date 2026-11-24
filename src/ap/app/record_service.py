@@ -23,7 +23,7 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Iterable
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
@@ -91,10 +91,14 @@ def parse_money(text: Any, *, required: bool) -> Decimal | None:
 
 
 def parse_day(text: Any) -> date:
+    """A date as ISO text or as typed, MM/DD/YYYY."""
+    raw = str(text).strip()
     try:
-        return date.fromisoformat(str(text).strip())
+        if re.fullmatch(r"\d{1,2}/\d{1,2}/\d{4}", raw):
+            return datetime.strptime(raw, "%m/%d/%Y").date()
+        return date.fromisoformat(raw)
     except ValueError:
-        raise Refused("That date is not valid.", "invalid_input") from None
+        raise Refused("That date is not valid. Use MM/DD/YYYY.", "invalid_input") from None
 
 
 def check_number(number: str, prefix: str, kind: str) -> str | None:
@@ -150,12 +154,19 @@ def waiting_since(inv: Invoice) -> date | None:
     return inv.date_received
 
 
-def ready_list(store: Store, today: date) -> dict[str, Any]:
+def ready_list(store: Store, today: date, user: str = "") -> dict[str, Any]:
     labels = services.company_labels()
     rows = [services.invoice_row(i, today, labels)
             for i in sorted(store.list_invoices(statuses=[Status.READY]),
                             key=lambda i: (i.date_received or date.max, i.id))]
-    return {"invoices": rows}
+    return {"invoices": rows, "user": user, "today": today.isoformat()}
+
+
+def next_label(store: Store, invoice_id: int | None) -> str | None:
+    if invoice_id is None:
+        return None
+    inv = store.get_invoice(invoice_id)
+    return f"{inv.vendor_name or 'Unknown Vendor'} Inv. {inv.invoice_number or 'No Number'}"
 
 
 def next_ready_id(store: Store, after: int | None = None) -> int | None:
@@ -252,6 +263,7 @@ def entry(store: Store, config: Config | None, invoice_id: int, today: date,
         "can_record": inv.status == Status.READY and bool(inv.documents),
         "recorder": user, "date_recorded": today.isoformat(),
         "next_id": next_ready_id(store, inv.id),
+        "next_label": next_label(store, next_ready_id(store, inv.id)),
         "gl_columns": [{"key": c.key, "label": c.label, "format": c.format}
                        for c in rules.gl_column],
         "po_copy": list(rules.po_lines.boxes),
@@ -497,8 +509,9 @@ def _do_record(store, config, inv, doc, number, who, recorded_on, user, warning)
         raise StepError(
             "The PDF was stamped and moved, but saving the record failed. Nothing is lost: "
             "confirm again to finish.", "unfinished") from None
+    nxt = next_ready_id(store, inv.id)
     return {"sap_doc": number, "stamped": stamped, "moved_to": target_dir.name,
-            "warning": warning, "next_id": next_ready_id(store, inv.id)}
+            "warning": warning, "next_id": nxt, "next_label": next_label(store, nxt)}
 
 
 def _stamp_of(data: bytes) -> str | None:
