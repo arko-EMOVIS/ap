@@ -1,7 +1,7 @@
-"""Made-up reminder data: people in the Directory (only if no module made them yet), who receives
-the goods receipt for a few POs, and some reminders sent in the past days, so the spam guard
-(a person emailed yesterday is Held), the manager copy (a third reminder) and the Check status
-(a person with no email) all show. Everything is invented; emails end in ``.invalid``."""
+"""Made-up reminder data: who receives the goods receipt for a few POs (one is the Directory's
+inactive person), and some reminders sent in the past days, so the spam guard (a person emailed
+yesterday is Held), the manager copy (a third reminder) and the Check status (an inactive
+person, and an invoice nobody asked for) all show. Everything is invented."""
 
 from __future__ import annotations
 
@@ -12,28 +12,10 @@ from ap.app.demo import DemoContext
 from ap.io.store import PROGRAM
 from ap.record import HistoryAction, Status
 
-# (name, email, manager, department)
-PEOPLE = [
-    ("Pat Example", "pat.example@example.invalid", "Morgan Manager", "Accounts Payable"),
-    ("Sam Sample", "sam.sample@example.invalid", "Morgan Manager", "Finance"),
-    ("Alex Placeholder", "alex.placeholder@example.invalid", "Casey Chief", "Operations"),
-    ("Robin Testcase", None, "Casey Chief", "Operations"),
-    ("Jordan Demo", "jordan.demo@example.invalid", "Riley Lead", "Facilities"),
-    ("Taylor Mockup", "taylor.mockup@example.invalid", "Riley Lead", "Facilities"),
-    ("Morgan Manager", "morgan.manager@example.invalid", None, "Finance"),
-    ("Casey Chief", "casey.chief@example.invalid", None, "Operations"),
-    ("Riley Lead", "riley.lead@example.invalid", None, "Facilities"),
-    ("Drew Approver", "drew.approver@example.invalid", "Morgan Manager", "Procurement"),
-]
-
 
 def seed(ctx: DemoContext) -> None:
     store = ctx.store
-    if not store.records("settings", "person"):
-        for name, email, manager, dept in PEOPLE:
-            store.add_record("settings", "person", name, {
-                "name": name, "email": email, "manager": manager, "department": dept,
-                "active": True}, by=PROGRAM)
+    # the Directory comes from seed_15_people (its inactive person shows as Check below)
     items = rs.build_items(store.list_invoices(), {}, [], ctx.today)
     # one invoice nobody asked for: its line shows as "Check", never guessed
     orphan = next((i for i in items if i.kind == "missing_po" and i.line_no == 0), None)
@@ -45,7 +27,8 @@ def seed(ctx: DemoContext) -> None:
     for it in items:
         if it.kind == "missing_gr" and it.po and it.po not in gr_pos:
             gr_pos.append(it.po)
-    for po, who in zip(gr_pos[:3], ["Jordan Demo", "Taylor Mockup", "Jordan Demo"], strict=False):
+    receptors = ["Jordan Demo", "Taylor Mockup", "Riley Retired"]  # the last is inactive
+    for po, who in zip(gr_pos[:3], receptors, strict=False):
         store.add_record(rs.AREA, "receptor", po, {"name": who}, by=PROGRAM,
                          note="Receptor from the PO list (made up)")
     items = rs.build_items(store.list_invoices(),
@@ -53,7 +36,7 @@ def seed(ctx: DemoContext) -> None:
     # who was reminded, and how many days ago (each number is one earlier reminder)
     past = {"Sam Sample": [1], "Alex Placeholder": [9, 4], "Jordan Demo": [6],
             "Taylor Mockup": [3], "Pat Example": [12]}
-    emails = {name.casefold(): email for name, email, *_ in PEOPLE}
+    emails = {r.key.casefold(): r.data.get("email") for r in store.records("settings", "person")}
     for it in items:
         for back in past.get(it.person, []):
             when = ctx.today - timedelta(days=back)

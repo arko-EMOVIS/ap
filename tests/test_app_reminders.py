@@ -349,7 +349,7 @@ def api_error(result):
 
 def test_preview(api):
     p = api.reminders_preview("Alex Placeholder", "draft", [])
-    assert p["email"]["cc"] == ["casey.chief@example.invalid"]  # a third reminder
+    assert p["email"]["cc"] == ["quinn.fictional@example.invalid"]  # a third reminder
     assert p["email"]["manager_reason"]
     assert p["placeholder_wording"] is True
     assert p["lines"][0]["reminder_no"] == 3
@@ -372,7 +372,7 @@ def test_gr_lines_go_to_the_seeded_receptor(api):
 def test_save_drafts_writes_new_files_and_records_them(api, world):
     r = api.reminders_save_drafts("draft")
     assert {s["person"] for s in r["saved"]} >= {"Alex Placeholder", "Jordan Demo"}
-    assert {x["person"] for x in r["left_out"]} == {"Robin Testcase", "Sam Sample", rs.CHECK_NAME}
+    assert {x["person"] for x in r["left_out"]} == {"Sam Sample", "Riley Retired", rs.CHECK_NAME}
     assert "/Reminder Drafts/2026-11-23" in "/" + r["folder"]
     for s in r["saved"]:
         path = world.config.sandbox_root / s["file"]

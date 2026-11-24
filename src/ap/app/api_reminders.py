@@ -28,7 +28,7 @@ RECORD: list[tuple[str, tuple]] = [
     *[("reminders_preview", (name, mode, []))
       for mode in ("test", "draft", "send")
       for name in ("Alex Placeholder", "Jordan Demo", "Pat Example", "Robin Testcase",
-                   "Sam Sample", "Taylor Mockup", rs.CHECK_NAME)],
+                   "Riley Retired", "Sam Sample", "Taylor Mockup", rs.CHECK_NAME)],
     ("reminder_history", (1,)),
 ]
 

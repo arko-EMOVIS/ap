@@ -184,16 +184,6 @@ Object.assign(AP.mockRecorded, {
       "open": 3,
       "other": 0,
       "pending_approval": 0,
-      "receptor": "Jordan Demo",
-      "vendor_setup": 0
-     },
-     {
-      "flagged": 3,
-      "no_gr": 3,
-      "no_po": 0,
-      "open": 3,
-      "other": 0,
-      "pending_approval": 0,
       "receptor": "Sam Sample",
       "vendor_setup": 0
      },
@@ -204,7 +194,27 @@ Object.assign(AP.mockRecorded, {
       "open": 2,
       "other": 0,
       "pending_approval": 0,
+      "receptor": "Jordan Demo",
+      "vendor_setup": 0
+     },
+     {
+      "flagged": 2,
+      "no_gr": 2,
+      "no_po": 0,
+      "open": 2,
+      "other": 0,
+      "pending_approval": 0,
       "receptor": "Pat Example",
+      "vendor_setup": 0
+     },
+     {
+      "flagged": 1,
+      "no_gr": 1,
+      "no_po": 0,
+      "open": 1,
+      "other": 0,
+      "pending_approval": 0,
+      "receptor": "Riley Retired",
       "vendor_setup": 0
      },
      {
@@ -269,6 +279,16 @@ Object.assign(AP.mockRecorded, {
     "note": "From the Directory (Settings, People).",
     "rows": [
      {
+      "department": "Accounts Payable",
+      "flagged": 8,
+      "no_gr": 7,
+      "no_po": 0,
+      "open": 13,
+      "other": 1,
+      "pending_approval": 0,
+      "vendor_setup": 0
+     },
+     {
       "department": "Facilities",
       "flagged": 5,
       "no_gr": 1,
@@ -279,33 +299,23 @@ Object.assign(AP.mockRecorded, {
       "vendor_setup": 1
      },
      {
-      "department": "Accounts Payable",
-      "flagged": 4,
-      "no_gr": 3,
-      "no_po": 0,
-      "open": 6,
-      "other": 1,
-      "pending_approval": 0,
-      "vendor_setup": 0
-     },
-     {
-      "department": "Finance",
-      "flagged": 4,
-      "no_gr": 4,
-      "no_po": 0,
-      "open": 7,
+      "department": "IT",
+      "flagged": 2,
+      "no_gr": 0,
+      "no_po": 1,
+      "open": 3,
       "other": 0,
-      "pending_approval": 0,
+      "pending_approval": 1,
       "vendor_setup": 0
      },
      {
       "department": "Operations",
-      "flagged": 4,
+      "flagged": 2,
       "no_gr": 0,
-      "no_po": 2,
-      "open": 10,
+      "no_po": 1,
+      "open": 7,
       "other": 0,
-      "pending_approval": 2,
+      "pending_approval": 1,
       "vendor_setup": 0
      },
      {
@@ -370,33 +380,33 @@ Object.assign(AP.mockRecorded, {
     "note": "The requestor's manager, from the Directory.",
     "rows": [
      {
-      "flagged": 8,
-      "manager": "Morgan Manager",
-      "no_gr": 7,
+      "flagged": 9,
+      "manager": "Quinn Fictional",
+      "no_gr": 1,
+      "no_po": 4,
+      "open": 18,
+      "other": 0,
+      "pending_approval": 3,
+      "vendor_setup": 1
+     },
+     {
+      "flagged": 4,
+      "manager": "Morgan Placeholder",
+      "no_gr": 3,
       "no_po": 0,
-      "open": 13,
+      "open": 6,
       "other": 1,
       "pending_approval": 0,
       "vendor_setup": 0
      },
      {
-      "flagged": 5,
-      "manager": "Riley Lead",
-      "no_gr": 1,
-      "no_po": 2,
-      "open": 8,
-      "other": 0,
-      "pending_approval": 1,
-      "vendor_setup": 1
-     },
-     {
       "flagged": 4,
-      "manager": "Casey Chief",
-      "no_gr": 0,
-      "no_po": 2,
-      "open": 10,
+      "manager": "Pat Example",
+      "no_gr": 4,
+      "no_po": 0,
+      "open": 7,
       "other": 0,
-      "pending_approval": 2,
+      "pending_approval": 0,
       "vendor_setup": 0
      },
      {
@@ -704,15 +714,6 @@ Object.assign(AP.mockRecorded, {
     "note": "Only reminders recorded as sent count; drafts do not. Acted on means the invoice has left Pending since the first reminder.",
     "rows": [
      {
-      "acted": 0,
-      "emails": 1,
-      "invoices": 7,
-      "last": "2026-11-17",
-      "lines": 7,
-      "median_days": null,
-      "person": "Jordan Demo"
-     },
-     {
       "acted": 2,
       "emails": 3,
       "invoices": 4,
@@ -720,6 +721,15 @@ Object.assign(AP.mockRecorded, {
       "lines": 6,
       "median_days": "2.5",
       "person": "Alex Placeholder"
+     },
+     {
+      "acted": 0,
+      "emails": 1,
+      "invoices": 6,
+      "last": "2026-11-17",
+      "lines": 6,
+      "median_days": null,
+      "person": "Jordan Demo"
      },
      {
       "acted": 1,
@@ -1407,16 +1417,6 @@ Object.assign(AP.mockRecorded, {
       "open": 3,
       "other": 0,
       "pending_approval": 0,
-      "receptor": "Jordan Demo",
-      "vendor_setup": 0
-     },
-     {
-      "flagged": 3,
-      "no_gr": 3,
-      "no_po": 0,
-      "open": 3,
-      "other": 0,
-      "pending_approval": 0,
       "receptor": "Sam Sample",
       "vendor_setup": 0
      },
@@ -1427,7 +1427,27 @@ Object.assign(AP.mockRecorded, {
       "open": 2,
       "other": 0,
       "pending_approval": 0,
+      "receptor": "Jordan Demo",
+      "vendor_setup": 0
+     },
+     {
+      "flagged": 2,
+      "no_gr": 2,
+      "no_po": 0,
+      "open": 2,
+      "other": 0,
+      "pending_approval": 0,
       "receptor": "Pat Example",
+      "vendor_setup": 0
+     },
+     {
+      "flagged": 1,
+      "no_gr": 1,
+      "no_po": 0,
+      "open": 1,
+      "other": 0,
+      "pending_approval": 0,
+      "receptor": "Riley Retired",
       "vendor_setup": 0
      },
      {
@@ -1492,6 +1512,16 @@ Object.assign(AP.mockRecorded, {
     "note": "From the Directory (Settings, People).",
     "rows": [
      {
+      "department": "Accounts Payable",
+      "flagged": 8,
+      "no_gr": 7,
+      "no_po": 0,
+      "open": 13,
+      "other": 1,
+      "pending_approval": 0,
+      "vendor_setup": 0
+     },
+     {
       "department": "Facilities",
       "flagged": 5,
       "no_gr": 1,
@@ -1502,33 +1532,23 @@ Object.assign(AP.mockRecorded, {
       "vendor_setup": 1
      },
      {
-      "department": "Accounts Payable",
-      "flagged": 4,
-      "no_gr": 3,
-      "no_po": 0,
-      "open": 6,
-      "other": 1,
-      "pending_approval": 0,
-      "vendor_setup": 0
-     },
-     {
-      "department": "Finance",
-      "flagged": 4,
-      "no_gr": 4,
-      "no_po": 0,
-      "open": 7,
+      "department": "IT",
+      "flagged": 2,
+      "no_gr": 0,
+      "no_po": 1,
+      "open": 3,
       "other": 0,
-      "pending_approval": 0,
+      "pending_approval": 1,
       "vendor_setup": 0
      },
      {
       "department": "Operations",
-      "flagged": 4,
+      "flagged": 2,
       "no_gr": 0,
-      "no_po": 2,
-      "open": 10,
+      "no_po": 1,
+      "open": 7,
       "other": 0,
-      "pending_approval": 2,
+      "pending_approval": 1,
       "vendor_setup": 0
      },
      {
@@ -1593,33 +1613,33 @@ Object.assign(AP.mockRecorded, {
     "note": "The requestor's manager, from the Directory.",
     "rows": [
      {
-      "flagged": 8,
-      "manager": "Morgan Manager",
-      "no_gr": 7,
+      "flagged": 9,
+      "manager": "Quinn Fictional",
+      "no_gr": 1,
+      "no_po": 4,
+      "open": 18,
+      "other": 0,
+      "pending_approval": 3,
+      "vendor_setup": 1
+     },
+     {
+      "flagged": 4,
+      "manager": "Morgan Placeholder",
+      "no_gr": 3,
       "no_po": 0,
-      "open": 13,
+      "open": 6,
       "other": 1,
       "pending_approval": 0,
       "vendor_setup": 0
      },
      {
-      "flagged": 5,
-      "manager": "Riley Lead",
-      "no_gr": 1,
-      "no_po": 2,
-      "open": 8,
-      "other": 0,
-      "pending_approval": 1,
-      "vendor_setup": 1
-     },
-     {
       "flagged": 4,
-      "manager": "Casey Chief",
-      "no_gr": 0,
-      "no_po": 2,
-      "open": 10,
+      "manager": "Pat Example",
+      "no_gr": 4,
+      "no_po": 0,
+      "open": 7,
       "other": 0,
-      "pending_approval": 2,
+      "pending_approval": 0,
       "vendor_setup": 0
      },
      {
@@ -1927,15 +1947,6 @@ Object.assign(AP.mockRecorded, {
     "note": "Only reminders recorded as sent count; drafts do not. Acted on means the invoice has left Pending since the first reminder.",
     "rows": [
      {
-      "acted": 0,
-      "emails": 1,
-      "invoices": 7,
-      "last": "2026-11-17",
-      "lines": 7,
-      "median_days": null,
-      "person": "Jordan Demo"
-     },
-     {
       "acted": 2,
       "emails": 3,
       "invoices": 4,
@@ -1943,6 +1954,15 @@ Object.assign(AP.mockRecorded, {
       "lines": 6,
       "median_days": "2.5",
       "person": "Alex Placeholder"
+     },
+     {
+      "acted": 0,
+      "emails": 1,
+      "invoices": 6,
+      "last": "2026-11-17",
+      "lines": 6,
+      "median_days": null,
+      "person": "Jordan Demo"
      },
      {
       "acted": 1,
@@ -2630,16 +2650,6 @@ Object.assign(AP.mockRecorded, {
       "open": 3,
       "other": 0,
       "pending_approval": 0,
-      "receptor": "Jordan Demo",
-      "vendor_setup": 0
-     },
-     {
-      "flagged": 3,
-      "no_gr": 3,
-      "no_po": 0,
-      "open": 3,
-      "other": 0,
-      "pending_approval": 0,
       "receptor": "Sam Sample",
       "vendor_setup": 0
      },
@@ -2650,7 +2660,27 @@ Object.assign(AP.mockRecorded, {
       "open": 2,
       "other": 0,
       "pending_approval": 0,
+      "receptor": "Jordan Demo",
+      "vendor_setup": 0
+     },
+     {
+      "flagged": 2,
+      "no_gr": 2,
+      "no_po": 0,
+      "open": 2,
+      "other": 0,
+      "pending_approval": 0,
       "receptor": "Pat Example",
+      "vendor_setup": 0
+     },
+     {
+      "flagged": 1,
+      "no_gr": 1,
+      "no_po": 0,
+      "open": 1,
+      "other": 0,
+      "pending_approval": 0,
+      "receptor": "Riley Retired",
       "vendor_setup": 0
      },
      {
@@ -2715,6 +2745,16 @@ Object.assign(AP.mockRecorded, {
     "note": "From the Directory (Settings, People).",
     "rows": [
      {
+      "department": "Accounts Payable",
+      "flagged": 8,
+      "no_gr": 7,
+      "no_po": 0,
+      "open": 13,
+      "other": 1,
+      "pending_approval": 0,
+      "vendor_setup": 0
+     },
+     {
       "department": "Facilities",
       "flagged": 5,
       "no_gr": 1,
@@ -2725,33 +2765,23 @@ Object.assign(AP.mockRecorded, {
       "vendor_setup": 1
      },
      {
-      "department": "Accounts Payable",
-      "flagged": 4,
-      "no_gr": 3,
-      "no_po": 0,
-      "open": 6,
-      "other": 1,
-      "pending_approval": 0,
-      "vendor_setup": 0
-     },
-     {
-      "department": "Finance",
-      "flagged": 4,
-      "no_gr": 4,
-      "no_po": 0,
-      "open": 7,
+      "department": "IT",
+      "flagged": 2,
+      "no_gr": 0,
+      "no_po": 1,
+      "open": 3,
       "other": 0,
-      "pending_approval": 0,
+      "pending_approval": 1,
       "vendor_setup": 0
      },
      {
       "department": "Operations",
-      "flagged": 4,
+      "flagged": 2,
       "no_gr": 0,
-      "no_po": 2,
-      "open": 10,
+      "no_po": 1,
+      "open": 7,
       "other": 0,
-      "pending_approval": 2,
+      "pending_approval": 1,
       "vendor_setup": 0
      },
      {
@@ -2816,33 +2846,33 @@ Object.assign(AP.mockRecorded, {
     "note": "The requestor's manager, from the Directory.",
     "rows": [
      {
-      "flagged": 8,
-      "manager": "Morgan Manager",
-      "no_gr": 7,
+      "flagged": 9,
+      "manager": "Quinn Fictional",
+      "no_gr": 1,
+      "no_po": 4,
+      "open": 18,
+      "other": 0,
+      "pending_approval": 3,
+      "vendor_setup": 1
+     },
+     {
+      "flagged": 4,
+      "manager": "Morgan Placeholder",
+      "no_gr": 3,
       "no_po": 0,
-      "open": 13,
+      "open": 6,
       "other": 1,
       "pending_approval": 0,
       "vendor_setup": 0
      },
      {
-      "flagged": 5,
-      "manager": "Riley Lead",
-      "no_gr": 1,
-      "no_po": 2,
-      "open": 8,
-      "other": 0,
-      "pending_approval": 1,
-      "vendor_setup": 1
-     },
-     {
       "flagged": 4,
-      "manager": "Casey Chief",
-      "no_gr": 0,
-      "no_po": 2,
-      "open": 10,
+      "manager": "Pat Example",
+      "no_gr": 4,
+      "no_po": 0,
+      "open": 7,
       "other": 0,
-      "pending_approval": 2,
+      "pending_approval": 0,
       "vendor_setup": 0
      },
      {
@@ -3150,15 +3180,6 @@ Object.assign(AP.mockRecorded, {
     "note": "Only reminders recorded as sent count; drafts do not. Acted on means the invoice has left Pending since the first reminder.",
     "rows": [
      {
-      "acted": 0,
-      "emails": 1,
-      "invoices": 7,
-      "last": "2026-11-17",
-      "lines": 7,
-      "median_days": null,
-      "person": "Jordan Demo"
-     },
-     {
       "acted": 2,
       "emails": 3,
       "invoices": 4,
@@ -3166,6 +3187,15 @@ Object.assign(AP.mockRecorded, {
       "lines": 6,
       "median_days": "2.5",
       "person": "Alex Placeholder"
+     },
+     {
+      "acted": 0,
+      "emails": 1,
+      "invoices": 6,
+      "last": "2026-11-17",
+      "lines": 6,
+      "median_days": null,
+      "person": "Jordan Demo"
      },
      {
       "acted": 1,
@@ -3865,16 +3895,6 @@ Object.assign(AP.mockRecorded, {
       "open": 3,
       "other": 0,
       "pending_approval": 0,
-      "receptor": "Jordan Demo",
-      "vendor_setup": 0
-     },
-     {
-      "flagged": 3,
-      "no_gr": 3,
-      "no_po": 0,
-      "open": 3,
-      "other": 0,
-      "pending_approval": 0,
       "receptor": "Sam Sample",
       "vendor_setup": 0
      },
@@ -3885,7 +3905,27 @@ Object.assign(AP.mockRecorded, {
       "open": 2,
       "other": 0,
       "pending_approval": 0,
+      "receptor": "Jordan Demo",
+      "vendor_setup": 0
+     },
+     {
+      "flagged": 2,
+      "no_gr": 2,
+      "no_po": 0,
+      "open": 2,
+      "other": 0,
+      "pending_approval": 0,
       "receptor": "Pat Example",
+      "vendor_setup": 0
+     },
+     {
+      "flagged": 1,
+      "no_gr": 1,
+      "no_po": 0,
+      "open": 1,
+      "other": 0,
+      "pending_approval": 0,
+      "receptor": "Riley Retired",
       "vendor_setup": 0
      },
      {
@@ -3950,6 +3990,16 @@ Object.assign(AP.mockRecorded, {
     "note": "From the Directory (Settings, People).",
     "rows": [
      {
+      "department": "Accounts Payable",
+      "flagged": 8,
+      "no_gr": 7,
+      "no_po": 0,
+      "open": 13,
+      "other": 1,
+      "pending_approval": 0,
+      "vendor_setup": 0
+     },
+     {
       "department": "Facilities",
       "flagged": 5,
       "no_gr": 1,
@@ -3960,33 +4010,23 @@ Object.assign(AP.mockRecorded, {
       "vendor_setup": 1
      },
      {
-      "department": "Accounts Payable",
-      "flagged": 4,
-      "no_gr": 3,
-      "no_po": 0,
-      "open": 6,
-      "other": 1,
-      "pending_approval": 0,
-      "vendor_setup": 0
-     },
-     {
-      "department": "Finance",
-      "flagged": 4,
-      "no_gr": 4,
-      "no_po": 0,
-      "open": 7,
+      "department": "IT",
+      "flagged": 2,
+      "no_gr": 0,
+      "no_po": 1,
+      "open": 3,
       "other": 0,
-      "pending_approval": 0,
+      "pending_approval": 1,
       "vendor_setup": 0
      },
      {
       "department": "Operations",
-      "flagged": 4,
+      "flagged": 2,
       "no_gr": 0,
-      "no_po": 2,
-      "open": 10,
+      "no_po": 1,
+      "open": 7,
       "other": 0,
-      "pending_approval": 2,
+      "pending_approval": 1,
       "vendor_setup": 0
      },
      {
@@ -4051,33 +4091,33 @@ Object.assign(AP.mockRecorded, {
     "note": "The requestor's manager, from the Directory.",
     "rows": [
      {
-      "flagged": 8,
-      "manager": "Morgan Manager",
-      "no_gr": 7,
+      "flagged": 9,
+      "manager": "Quinn Fictional",
+      "no_gr": 1,
+      "no_po": 4,
+      "open": 18,
+      "other": 0,
+      "pending_approval": 3,
+      "vendor_setup": 1
+     },
+     {
+      "flagged": 4,
+      "manager": "Morgan Placeholder",
+      "no_gr": 3,
       "no_po": 0,
-      "open": 13,
+      "open": 6,
       "other": 1,
       "pending_approval": 0,
       "vendor_setup": 0
      },
      {
-      "flagged": 5,
-      "manager": "Riley Lead",
-      "no_gr": 1,
-      "no_po": 2,
-      "open": 8,
-      "other": 0,
-      "pending_approval": 1,
-      "vendor_setup": 1
-     },
-     {
       "flagged": 4,
-      "manager": "Casey Chief",
-      "no_gr": 0,
-      "no_po": 2,
-      "open": 10,
+      "manager": "Pat Example",
+      "no_gr": 4,
+      "no_po": 0,
+      "open": 7,
       "other": 0,
-      "pending_approval": 2,
+      "pending_approval": 0,
       "vendor_setup": 0
      },
      {
@@ -4387,9 +4427,9 @@ Object.assign(AP.mockRecorded, {
      {
       "acted": 0,
       "emails": 1,
-      "invoices": 7,
+      "invoices": 6,
       "last": "2026-11-17",
-      "lines": 7,
+      "lines": 6,
       "median_days": null,
       "person": "Jordan Demo"
      },
