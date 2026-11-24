@@ -95,7 +95,7 @@ in `DATA_PROFILE.md`.
       `scripts/make_mock_data.py` from each module's `RECORD`), and
       `tests/test_app_<area>.py`. Shared files are not edited by screen
       builders (`ui/README.md`, "Adding a screen").
-  - **P3 editing** (PR p3-edit, Decisions 44): every spreadsheet field
+  - **P3 editing** (PR 81, Decisions 45): every spreadsheet field
     editable on the invoice page with history and Undo (status, SAP
     numbers, recorder, payment fields and GR stay read-only); lines edited
     as a set, split only when the amounts add up exactly; Void with a
@@ -1825,7 +1825,7 @@ Answers from Arko to questions raised during the build, with the date.
     - The browser preview (cloud checks, screenshots) answers from
       recordings made from the same demo world.
 
-44. (Nov 24, 2026) **P3 editing: Claude's readings, not confirmed.**
+45. (Nov 24, 2026) **P3 editing: Claude's readings, not confirmed.**
     - GR, GR Variance and Last Update are read-only on the invoice page
       (GR comes only from the calculation).
     - Voiding a Recorded or Paid invoice needs a ticked sentence ("this
