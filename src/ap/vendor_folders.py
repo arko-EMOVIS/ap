@@ -53,7 +53,9 @@ class FolderMatch(BaseModel):
 
 
 def _name_key(name: str) -> str:
-    return " ".join(name.split()).casefold()
+    # Windows drops a trailing dot or space from a folder name ("Example Freight Co." is kept on
+    # disk as "Example Freight Co"), so names compare without them.
+    return " ".join(name.split()).casefold().rstrip(". ")
 
 
 class FolderDirectory(BaseModel):
