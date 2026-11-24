@@ -5,8 +5,6 @@
 (function () {
   var AP = window.AP = window.AP || {};
   var esc = function (t) { return t == null ? '' : AP.esc(t); };
-  /* AP.commandsFor lives in views.js (loaded first); until then, wait for the page to finish loading */
-  function cmds(area, list) { if (AP.commandsFor) AP.commandsFor(area, list); else document.addEventListener('DOMContentLoaded', function () { AP.commandsFor(area, list); }); }
   var state = { rows: [], byId: {}, table: null, selected: [], data: null, mode: 'awaiting', section: null };
   var FOLDER_WORD = { ready: 'Folder Ready', confirm: 'Confirm Folder', needed: 'Folder Needed' };
 
@@ -201,7 +199,7 @@
         res.results.forEach(function (r) { if (r.ok) state.undoable[r.invoice_id] = true; });
         if (res.paid) {
           var done = res.results.filter(function (r) { return r.ok; }).map(function (r) { return r.invoice_id; });
-          S4.snackbar({ text: res.paid + (res.paid === 1 ? ' invoice' : ' invoices') + ' paid, stamped and filed', action: 'Undo', onAction: function () { undoMany(done); } });
+          S4.snackbar({ text: res.paid + (res.paid === 1 ? ' invoice' : ' invoices') + ' paid and filed' + (res.not_stamped ? ', ' + res.not_stamped + ' not stamped (see their history)' : ', stamped'), action: 'Undo', onAction: function () { undoMany(done); } });
         }
         load();
         if (!res.failed) S4.expand.close(panel);
@@ -248,7 +246,7 @@
   AP.views.register('payments', { html: html, wire: wire });
 
   /* commands: Mark Paid… replaces its stub; Pay Selected opens the panel for the ticked rows */
-  cmds('payments', [
+  AP.commandsFor('payments', [
     { id: 'invoice.markPaid', label: 'Mark Paid…', group: 'Invoice', icon: 'wallet', keywords: 'pay payment sap 1500',
       enabled: function () {
         var open = AP.invoicePage && AP.invoicePage.isOpen() && AP.invoicePage.current();

@@ -348,9 +348,160 @@ def test_undo_for_an_invoice_that_was_never_paid_here(api, world):
     assert is_error(api.payments_undo(paid.id), "nothing_to_undo")
 
 
+# -- review fixes ---------------------------------------------------------------------------
+
+def _month_target(world, inv, row):
+    src = pdf_of(world, inv)
+    vendor_dir = src.parents[1] / "Vendors' Files (Invoices & Payments)" / row["folder"]["folder"]
+    month = vendor_dir / "2026" / "11 2026"
+    month.mkdir(parents=True, exist_ok=True)
+    return src, month / src.name
+
+
+def test_a_resume_never_adopts_a_file_that_is_not_this_invoices(api, world):
+    row = pick(api, "ready", "1391")
+    inv = world.store.get_invoice(row["id"])
+    src, target = _month_target(world, inv, row)
+    data = src.read_bytes()
+    src.rename(src.with_name("moved-away.pdf"))
+    target.write_bytes(data + b"\n% hand filed, unstamped\n")
+    r = pay(api, inv.id)
+    assert r["results"][0]["ok"] is False
+    assert world.store.get_invoice(inv.id).status == Status.RECORDED
+    assert world.store.get_invoice(inv.id).sap_payment is None
+
+
+def test_a_resume_for_a_number_that_cannot_be_stamped_needs_the_same_bytes(api, world):
+    row = pick(api, "ready", "1391")
+    inv = world.store.get_invoice(row["id"])
+    src, target = _month_target(world, inv, row)
+    data = src.read_bytes()
+    src.rename(src.with_name("moved-away.pdf"))
+    target.write_bytes(data + b"\n% another invoice's file\n")
+    assert pay(api, inv.id, "2000000321", accept_warning=True)["results"][0]["ok"] is False
+    target.write_bytes(data)
+    out = pay(api, inv.id, "2000000321", accept_warning=True)
+    assert out["results"][0]["ok"] is True and out["results"][0]["stamped"] is False
+
+
+def test_a_resume_records_stamped_from_what_was_read(api, world, monkeypatch):
+    inv = world.store.get_invoice(pick(api, "ready")["id"])
+    real = filing_ops.move_pdf
+
+    def boom(*a, **k):
+        raise RuntimeError("power cut")
+    monkeypatch.setattr(filing_ops, "move_pdf", boom)
+    pay(api, inv.id)
+    monkeypatch.setattr(filing_ops, "move_pdf", real)
+    out = pay(api, inv.id)
+    assert out["results"][0]["stamped"] is True
+    state = world.store.records("payments", "paid", key=str(inv.id))[-1].data
+    assert state["stamped"] is True
+
+
+def test_a_pdf_changed_since_recording_is_refused(api, world):
+    inv = world.store.get_invoice(pick(api, "ready")["id"])
+    src = pdf_of(world, inv)
+    with src.open("ab") as fh:
+        fh.write(b"\n% changed by somebody\n")
+    r = pay(api, inv.id)
+    assert r["results"][0]["code"] == "changed" and src.exists()
+    assert world.store.get_invoice(inv.id).status == Status.RECORDED
+
+
+def test_a_pdf_stamped_by_hand_with_its_own_sap_number_is_accepted(api, world):
+    inv = world.store.get_invoice(pick(api, "ready")["id"])
+    path = pdf_of(world, inv)
+    filing_ops.stamp_pdf(world.config, inv.documents[0].path, sap_doc=inv.sap_doc,
+                         sap_payment=None, company=inv.company, tracker_row=inv.id,
+                         subject=path.name)
+    assert filing_ops.sha256(path.read_bytes()) != inv.documents[0].sha256
+    assert pay(api, inv.id)["results"][0]["ok"] is True
+
+
+def test_a_different_number_on_the_pdf_is_refused_even_when_not_stampable(api, world):
+    inv = world.store.get_invoice(pick(api, "ready")["id"])
+    path = pdf_of(world, inv)
+    filing_ops.stamp_pdf(world.config, inv.documents[0].path, sap_doc=inv.sap_doc,
+                         sap_payment="1500000111", company=inv.company, tracker_row=inv.id,
+                         subject=path.name)
+    r = pay(api, inv.id, "2000000321", accept_warning=True)
+    assert r["results"][0]["ok"] is False and "never replaced" in r["results"][0]["message"]
+
+
+def test_undo_stopped_after_the_move_back_is_finished_by_undoing_again(api, world, monkeypatch):
+    inv = world.store.get_invoice(pick(api, "ready")["id"])
+    src = pdf_of(world, inv)
+    pay(api, inv.id)
+    real = world.store.replace_document
+
+    def boom(*a, **k):
+        raise RuntimeError("power cut")
+    monkeypatch.setattr(world.store, "replace_document", boom)
+    r = api.payments_undo(inv.id)
+    assert is_error(r, "unfinished") and "again" in r["error"]["message"]
+    assert src.exists() and world.store.get_invoice(inv.id).status == Status.PAID
+    monkeypatch.setattr(world.store, "replace_document", real)
+    assert api.payments_undo(inv.id)["undone"] is True
+    assert world.store.get_invoice(inv.id).status == Status.RECORDED
+
+
+def test_undo_restores_the_payment_date_that_was_there(api, world):
+    inv = world.store.get_invoice(pick(api, "ready")["id"])
+    world.store.update_invoice(inv.id, {"payment_date": date(2026, 11, 1)}, by=USER)
+    pay(api, inv.id)
+    assert world.store.get_invoice(inv.id).payment_date == TODAY
+    api.payments_undo(inv.id)
+    assert world.store.get_invoice(inv.id).payment_date == date(2026, 11, 1)
+
+
+def test_a_vendor_folder_that_is_a_link_is_refused(api, world, tmp_path):
+    row = pick(api, "ready", "1391")
+    inv = world.store.get_invoice(row["id"])
+    src = pdf_of(world, inv)
+    before = src.read_bytes()
+    base = src.parents[1] / "Vendors' Files (Invoices & Payments)"
+    folder = base / row["folder"]["folder"]
+    outside = tmp_path / "elsewhere"
+    outside.mkdir()
+    folder.rename(base / "moved aside")
+    folder.symlink_to(outside, target_is_directory=True)
+    r = pay(api, inv.id)
+    assert r["results"][0]["ok"] is False
+    assert src.read_bytes() == before and not list(outside.iterdir())
+    assert world.store.get_invoice(inv.id).status == Status.RECORDED
+
+
+def test_a_year_folder_that_cannot_be_made_is_a_sentence(api, world):
+    row = pick(api, "ready", "1391")
+    inv = world.store.get_invoice(row["id"])
+    src = pdf_of(world, inv)
+    vendor_dir = src.parents[1] / "Vendors' Files (Invoices & Payments)" / row["folder"]["folder"]
+    (vendor_dir / "2026").write_bytes(b"a file where the year folder should be")
+    r = pay(api, inv.id)
+    assert r["results"][0]["ok"] is False and "folder" in r["results"][0]["message"]
+    assert world.store.get_invoice(inv.id).status == Status.RECORDED
+    assert src.exists() and stamp_of(src).sap_payment is None
+
+
+def stamp_of(path):
+    return read_stamp(path.read_bytes())
+
+
+def test_pay_stops_when_a_confirm_was_left_unfinished(api, world, monkeypatch):
+    ids = [r["id"] for r in api.payments_list()["invoices"] if r["folder"]["state"] == "ready"][:2]
+
+    def boom(*a, **k):
+        raise RuntimeError("power cut")
+    monkeypatch.setattr(world.store, "replace_document", boom)
+    out = api.payments_pay(ids, "2026-11-23", USER, NUMBER)
+    assert len(out["results"]) == 1 and out["failed"] == 1
+    assert world.store.get_invoice(ids[1]).status == Status.RECORDED
+
+
 def test_the_vendor_folder_is_never_created_by_the_engine_helpers(tmp_path):
     vendor = tmp_path / "Vendor"
     month = tmp_path / "Vendor" / "2026" / "11 2026"
-    with pytest.raises(FileNotFoundError):
+    with pytest.raises(filing_ops.StepError):
         payments_service._make_period_folders(month)
     assert not Path(vendor).exists()

@@ -7,8 +7,6 @@
   var AP = window.AP = window.AP || {};
   AP.record = AP.record || {};
   var esc = function (t) { return t == null ? '' : AP.esc(t); };
-  /* AP.commandsFor lives in views.js (loaded first); until then, wait for the page to finish loading */
-  function cmds(area, list) { if (AP.commandsFor) AP.commandsFor(area, list); else document.addEventListener('DOMContentLoaded', function () { AP.commandsFor(area, list); }); }
   var page = document.querySelector('[data-page="record-invoice"]');
   if (!page) return;
   var root = page.querySelector('[data-record-invoice-root]');
@@ -229,6 +227,7 @@
     var shown = box.value == null ? '' : box.value;
     if (box.format === 'date' && shown) shown = dateText(shown);
     var wrap = document.createElement('div'); wrap.className = 's4-inline-edit ap-copy-edit'; wrap.dataset.undoText = box.label + ' changed';
+    if (box.makes_pending) wrap.setAttribute('data-no-undo', '');
     wrap.innerHTML = '<label for="ed-' + key + '">' + esc(box.label) + '</label><input id="ed-' + key + '" value="' + esc(shown) + '" autocomplete="off"' + (box.format === 'money' ? ' inputmode="decimal"' : '') + '>';
     var main = b.querySelector('.ap-copy-main'); main.hidden = true; b.querySelector('.ap-copy-n') && (b.querySelector('.ap-copy-n').hidden = false);
     main.after(wrap); S4.init(wrap);
@@ -239,7 +238,7 @@
       var id = cur.invoice.id, value = ev.detail.value;
       AP.api.record_edit(id, box.field, AP.record.isoDate(value)).then(function (res) {
         if (AP.isError(res)) { say(res.error.message); load(id); return; }
-        if (cur && cur.invoice.id === id) { cur = res; header(res); render(); }
+        if (cur && cur.invoice.id === id) { cur = res; header(res); render(); if (res.invoice.status === 'Pending') say(box.label + ' changed. The invoice is Pending until GR is worked out again with the next exports.'); }
       });
     });
     input.addEventListener('focusout', function () { setTimeout(function () { if (!saving && wrap.isConnected) render(); }, 0); });
@@ -289,7 +288,7 @@
       var line = +f.dataset.poForm, inputs = f.querySelectorAll('input');
       AP.api.record_edit_po(cur.invoice.id, line, inputs[0].value, inputs[1].value).then(function (res) {
         if (AP.isError(res)) { say(res.error.message); return; }
-        cur = res; render(); say('PO line changed');
+        cur = res; header(res); render(); say(res.invoice.status === 'Pending' ? 'PO line changed. The invoice is Pending until GR is worked out again with the next exports.' : 'PO line changed');
       });
     });
   }
@@ -335,7 +334,7 @@
   function undo(id) {
     AP.api.record_undo(id).then(function (res) {
       if (AP.isError(res)) { say(res.error.message); return; }
-      say('Recording undone. The stamp stays on the PDF; the original is kept.');
+      say(res.pending ? 'Recording undone. Something changed since, so the invoice is Pending until GR is worked out again. The stamp stays on the PDF.' : 'Recording undone. The stamp stays on the PDF; the original is kept.');
       if (AP.record.reload) AP.record.reload();
       var here = S4.pages.current(app());
       if (here && here.name === 'record-invoice' && +here.id === id) load(id); else openPage(id);
@@ -394,5 +393,5 @@
     ['currency', 'Currency'], ['tax', 'Tax'], ['text', 'Text']].forEach(function (k) {
     list.push({ id: 'record.copy.' + k[0], label: 'Copy ' + k[1], group: 'Invoice', icon: 'copy', keywords: 'record sap copy box', enabled: onPage, run: function () { copyByKey(k[0]); } });
   });
-  cmds('record', list);
+  AP.commandsFor('record', list);
 })();

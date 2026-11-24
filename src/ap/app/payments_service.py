@@ -32,6 +32,7 @@ from ap.app.record_service import (
     _invoice,
     check_number,
     money_text,
+    move_back,
     parse_day,
     sap_status,
     vendor_items_state,
@@ -226,7 +227,12 @@ def _period_folder(config: Config, companies: CompanyRules, company: str, vendor
 def _make_period_folders(month: Path) -> None:
     """Make only the year and month folders; never parents, so never the vendor folder."""
     for folder in (month.parent, month):
-        folder.mkdir(exist_ok=True)
+        try:
+            folder.mkdir(exist_ok=True)
+        except OSError:
+            raise StepError(f"The folder {folder.name} could not be made (a file or a locked "
+                            "folder is in the way, or OneDrive is busy). Nothing was changed "
+                            "on the PDF.", "no_folder") from None
 
 
 def _paid_state(store: Store, invoice_id: int) -> dict[str, Any] | None:
@@ -284,30 +290,49 @@ def _do_pay(store, config, companies, inv, doc, number, payer, paid_on, user, ve
     name = doc.path.rsplit("/", 1)[-1]
     month_dir = _period_folder(config, companies, inv.company, vendor_dir, paid_on)
     dst_rel = filing_ops.rel_path(config, month_dir / name)
+    filing_ops.full_path(config, dst_rel)  # refuses a link anywhere on the way, before any change
     stampable = filing_ops.can_stamp(inv.sap_doc, number)
-    prior = {"payment_date": None, "paid_by": inv.paid_by, "sap_payment": inv.sap_payment}
+    stamped = False
+    prior = {"payment_date": inv.payment_date.isoformat() if inv.payment_date else None,
+             "paid_by": inv.paid_by, "sap_payment": inv.sap_payment}
     notes = []
     original_kept = None
     src_full = filing_ops.full_path(config, doc.path)
     if src_full.exists():
         if month_dir.is_dir() and filing_ops.full_path(config, dst_rel).exists():
             filing_ops.require_free(config, dst_rel)  # name taken: before anything is changed
+        _make_period_folders(month_dir)  # only the year and month, before the PDF is touched
         data = filing_ops.read_doc(config, doc.path)
         before = filing_ops.sha256(data)
+        filing_ops.refuse_other_number(data, inv.sap_doc, number)  # whatever it looks like
+        if doc.sha256 and before != doc.sha256 and \
+                filing_ops.stamp_numbers(data)[0] != inv.sap_doc:
+            raise StepError("The PDF has changed since it was recorded. Open it from the invoice "
+                            "page and check it first; nothing was changed.", "changed")
         original_kept = filing_ops.keep_original(config, data)
         if stampable:
             after, what = filing_ops.stamp_pdf(
                 config, doc.path, sap_doc=inv.sap_doc, sap_payment=number, company=inv.company,
                 tracker_row=inv.source_row or inv.id, subject=name)
+            stamped = True
             notes.append(f"payment number {what}")
         else:
             after = before
             notes.append("PDF not stamped: the stamp only takes 5500 and 1500 numbers; stamp it "
                          "by hand")
-        _make_period_folders(month_dir)
         filing_ops.move_pdf(config, doc.path, dst_rel, after, f"paid {number}")
     elif filing_ops.full_path(config, dst_rel).exists():
-        after = filing_ops.sha256(filing_ops.read_doc(config, dst_rel))
+        data = filing_ops.read_doc(config, dst_rel)
+        after = filing_ops.sha256(data)
+        filing_ops.refuse_other_number(data, inv.sap_doc, number)
+        shown = filing_ops.stamp_numbers(data)
+        stamped = shown == (inv.sap_doc, number)
+        # only this invoice's own file is adopted: its stamp shows both numbers, or (numbers
+        # the engine does not stamp) the bytes are the ones stored for this invoice
+        if not (stamped if stampable else after == doc.sha256):
+            raise StepError("A file with this name is already in the month folder but it is "
+                            "not this invoice's PDF. Nothing was changed; check it by hand.",
+                            "name_taken")
         notes.append("finished a confirm that had stopped halfway")
     else:
         raise StepError("The PDF is not where AP last saw it. Nothing was changed.", "missing")
@@ -323,7 +348,7 @@ def _do_pay(store, config, companies, inv, doc, number, payer, paid_on, user, ve
                              note="Confirmed by a person with the payment number they typed")
             store.add_record(AREA, "paid", str(inv.id), {
                 "state": "paid", "from_path": doc.path, "to_path": dst_rel,
-                "after_sha": after, "original": original_kept, "stamped": stampable,
+                "after_sha": after, "original": original_kept, "stamped": stamped,
                 "prior": prior, "set": {"payment_date": paid_on.isoformat(), "paid_by": payer,
                                         "sap_payment": number},
             }, by=user, invoice_id=inv.id, note=note)
@@ -332,7 +357,7 @@ def _do_pay(store, config, companies, inv, doc, number, payer, paid_on, user, ve
         raise StepError("The PDF was stamped and filed, but saving the record failed. Nothing "
                         "is lost: confirm again to finish.", "unfinished") from None
     return {"sap_payment": number, "filed_in": f"{vendor_dir.name}/{month_dir.parent.name}/"
-            f"{month_dir.name}", "stamped": stampable, "warning": warning}
+            f"{month_dir.name}", "stamped": stamped, "warning": warning}
 
 
 def pay_many(store: Store, config: Config, invoice_ids: list[int], payment_date: Any,
@@ -350,14 +375,16 @@ def pay_many(store: Store, config: Config, invoice_ids: list[int], payment_date:
             results.append({**ident, "ok": True, **done})
         except Refused as exc:
             results.append({**ident, "ok": False, "message": str(exc), "code": exc.code})
-            if exc.code in ("ledger", "locked", "warning", "invalid_number", "invalid_input"):
+            if exc.code in ("ledger", "locked", "warning", "invalid_number", "invalid_input",
+                            "unfinished"):
                 break  # the same answer would come for every invoice
         except Exception:
             log.exception("paying invoice %s failed", invoice_id)
             results.append({**ident, "ok": False, "code": "failed", "message": UNEXPECTED})
             break  # something unexpected: stop, so a person looks before more is changed
     return {"results": results, "paid": sum(1 for r in results if r["ok"]),
-            "failed": sum(1 for r in results if not r["ok"])}
+            "failed": sum(1 for r in results if not r["ok"]),
+            "not_stamped": sum(1 for r in results if r["ok"] and not r.get("stamped", True))}
 
 
 def undo_paid(store: Store, config: Config, invoice_id: int, user: str) -> dict[str, Any]:
@@ -383,24 +410,26 @@ def undo_paid(store: Store, config: Config, invoice_id: int, user: str) -> dict[
     try:
         with run_lock(config.agent_state_dir):
             filing_ops.recover_moves(config)
-            data = filing_ops.read_doc(config, state["to_path"])
-            if filing_ops.sha256(data) != state["after_sha"]:
-                raise StepError("The PDF on disk is not the one AP filed, so it was left where "
-                                "it is.", "changed_since")
-            filing_ops.move_pdf(config, state["to_path"], state["from_path"],
-                                state["after_sha"], f"undo payment {set_['sap_payment']}")
+            move_back(config, state, f"undo payment {set_['sap_payment']}")
             note = ("Payment undone; the PDF is back in Awaiting Payment. The payment number "
                     "stays printed on the PDF (it cannot be removed without overwriting the "
                     "file); the untouched original is kept in AP App/Originals.")
             back = DocumentFields(
                 path=state["from_path"], sha256=state["after_sha"],
                 size=filing_ops.full_path(config, state["from_path"]).stat().st_size)
-            with store.transaction():
-                store.update_invoice(inv.id, state["prior"], by=user, note=note)
-                store.replace_document(inv.id, back, by=user, note=note)
-                store.set_status(inv.id, Status.RECORDED, by=PROGRAM, note=note)
-                store.add_record(AREA, "paid", str(inv.id), {**state, "state": "undone"},
-                                 by=user, invoice_id=inv.id, note=note)
+            try:
+                with store.transaction():
+                    store.update_invoice(inv.id, state["prior"], by=user, note=note)
+                    store.replace_document(inv.id, back, by=user, note=note)
+                    store.set_status(inv.id, Status.RECORDED, by=PROGRAM, note=note)
+                    store.add_record(AREA, "paid", str(inv.id), {**state, "state": "undone"},
+                                     by=user, invoice_id=inv.id, note=note)
+            except Exception:
+                log.exception("undoing the payment of invoice %s: the PDF is back but the "
+                              "record was not saved", inv.id)
+                raise StepError("The PDF is back in Awaiting Payment, but saving the record "
+                                "failed. Nothing is lost: press Undo again to finish.",
+                                "unfinished") from None
     except RunLockedError as exc:
         raise Refused(str(exc), "locked") from None
     except StepError as exc:

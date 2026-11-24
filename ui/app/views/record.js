@@ -161,7 +161,7 @@
         if (AP.isError(res)) { S4.snackbar({ text: res.error.message }); all.disabled = false; return; }
         var lines = res.results.map(function (r) { return '<li><span class="s4-num">' + esc(r.sap_doc) + '</span> ' + esc(r.message) + '</li>'; }).join('');
         pairsBox.innerHTML = '<p class="ap-rec-help"><b>' + res.recorded + ' recorded' + (res.failed ? ', ' + res.failed + ' not' : '') + '.</b></p><ul class="ap-rec-results">' + lines + '</ul>';
-        S4.snackbar({ text: res.recorded + (res.recorded === 1 ? ' invoice' : ' invoices') + ' recorded, stamped and moved' + (res.failed ? '; ' + res.failed + ' need a look' : '') });
+        S4.snackbar({ text: res.recorded + (res.recorded === 1 ? ' invoice' : ' invoices') + ' recorded and moved' + (res.not_stamped ? ', ' + res.not_stamped + ' not stamped (see their history)' : ', stamped') + (res.failed ? '; ' + res.failed + ' need a look' : '') });
         text.value = ''; load();
       });
     });

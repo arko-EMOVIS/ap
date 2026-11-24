@@ -48,6 +48,10 @@ APP_FOLDER = "AP App"
 _LEDGER_PROBLEM = "The ledger could not be used just now, so nothing was changed. Try again."
 
 
+class LinkedBothError(OSError):
+    """The file was linked at its new name but the old name could not be dropped."""
+
+
 class StepError(Exception):
     """A step that was not done (or not finished); the message is the sentence shown."""
 
@@ -66,11 +70,49 @@ def full_path(config: Config, rel: str) -> Path:
     if parts[0] == "" or ":" in parts[0] or ".." in parts:
         raise StepError("That file is outside the AP folders, so AP will not touch it.", "refused")
     try:
-        return config.guard(config.sandbox_root.joinpath(*parts))
+        full = config.guard(config.sandbox_root.joinpath(*parts))
     except OutsideSandboxError:
         raise StepError(
             "That file is outside the AP folders, so AP will not touch it.", "refused"
         ) from None
+    check_no_links(config, full)
+    return full
+
+
+def _is_link(path: Path) -> bool:
+    try:
+        return path.is_symlink() or path.is_junction()
+    except OSError:
+        return True
+
+
+def check_no_links(config: Config, full: Path) -> None:
+    """Refuse a path with a link, shortcut or junction on the way below the sandbox root, or
+    whose nearest existing part leads, links followed, outside it. Parts that do not exist yet
+    are fine (a month folder about to be made)."""
+    root = config.sandbox_root
+    try:
+        parts = full.relative_to(root).parts
+    except ValueError:
+        raise StepError("That file is outside the AP folders, so AP will not touch it.",
+                        "refused") from None
+    current, nearest = root, root
+    for part in parts:
+        current = current / part
+        if _is_link(current):
+            raise StepError(f"{current.name} is a link or shortcut that could lead outside the "
+                            "AP folders, so AP will not use it. Nothing was changed.", "refused")
+        if not current.exists():
+            break
+        nearest = current
+    try:
+        real, real_root = nearest.resolve(strict=True), root.resolve(strict=True)
+    except OSError:
+        raise StepError("That folder could not be checked just now. Nothing was changed.",
+                        "busy") from None
+    if not Path(os.path.normcase(real)).is_relative_to(os.path.normcase(real_root)):
+        raise StepError("That folder leads outside the AP folders, so AP will not use it. "
+                        "Nothing was changed.", "refused")
 
 
 def rel_path(config: Config, full: Path) -> str:
@@ -79,6 +121,34 @@ def rel_path(config: Config, full: Path) -> str:
 
 def agent_store(config: Config) -> LocalFileStore:
     return LocalFileStore(config.agent_state_dir)
+
+
+def open_ledger(config: Config) -> Ledger:
+    """The ledger, or a sentence when it cannot be read or written just now."""
+    try:
+        return Ledger(agent_store(config))
+    except (LedgerUnavailableError, LedgerCorruptError, LedgerConflictError, FileBusyError,
+            OSError):
+        raise StepError(_LEDGER_PROBLEM, "ledger") from None
+
+
+def stamp_numbers(data: bytes) -> tuple[str | None, str | None]:
+    """(SAP document number, payment number) on the PDF's stamp; (None, None) when there is
+    none or the PDF cannot be read."""
+    info = read_stamp(data)
+    return (info.sap_doc, info.sap_payment) if info.readable else (None, None)
+
+
+def refuse_other_number(data: bytes, sap_doc: str, sap_payment: str | None) -> None:
+    """A number already on the PDF is never replaced, whatever the number looks like: refuse
+    when the stamp shows a different one (even for a number the engine would not stamp)."""
+    doc, payment = stamp_numbers(data)
+    if doc is not None and doc != sap_doc:
+        raise StepError(f"The PDF already shows SAP {doc}. A number on a PDF is never replaced; "
+                        "stamp it by hand. Nothing was changed.", "stamp_failed")
+    if sap_payment and payment not in (None, sap_payment):
+        raise StepError(f"The PDF already shows payment {payment}. A number on a PDF is never "
+                        "replaced; stamp it by hand. Nothing was changed.", "stamp_failed")
 
 
 def read_doc(config: Config, rel: str, retries: int = 3) -> bytes:
@@ -160,12 +230,7 @@ def stamp_pdf(
     if not info.readable:
         raise StepError("The PDF cannot be opened for stamping (damaged, protected or empty). "
                         "Nothing was changed.", "stamp_failed")
-    if info.sap_doc is not None and info.sap_doc != sap_doc:
-        raise StepError(f"The PDF already shows SAP {info.sap_doc}. A number on a PDF is never "
-                        "replaced; stamp it by hand. Nothing was changed.", "stamp_failed")
-    if sap_payment and info.sap_payment not in (None, sap_payment):
-        raise StepError(f"The PDF already shows payment {info.sap_payment}. A number on a PDF is "
-                        "never replaced; stamp it by hand. Nothing was changed.", "stamp_failed")
+    refuse_other_number(data, sap_doc, sap_payment)
     if info.sap_doc == sap_doc and (sap_payment is None or info.sap_payment == sap_payment):
         return before, "already stamped"
     job = StampJob(kind="payment" if sap_payment else "invoice", path=rel, company=company,
@@ -173,7 +238,7 @@ def stamp_pdf(
                    sap_payment=sap_payment)
     try:
         report = stamp_files(StampPlan(jobs=(job,)), config.sandbox_root, agent_store(config),
-                             Ledger(agent_store(config)), rules, write=True)
+                             open_ledger(config), rules, write=True)
     except (LedgerUnavailableError, LedgerCorruptError, LedgerConflictError):
         raise StepError(_LEDGER_PROBLEM, "ledger") from None
     if report.stopped:
@@ -201,9 +266,12 @@ def _rename_new(src: Path, dst: Path, retries: int = 3,
                 os.rename(src, dst)
             else:
                 os.link(src, dst)
-                os.unlink(src)
+                try:
+                    os.unlink(src)
+                except OSError as exc:
+                    raise LinkedBothError(str(exc)) from None
             return
-        except FileExistsError:
+        except (FileExistsError, LinkedBothError):
             raise
         except PermissionError:
             if attempt + 1 < retries:
@@ -245,7 +313,7 @@ def move_pdf(config: Config, src_rel: str, dst_rel: str, digest: str, why: str) 
     if dst.exists():
         raise StepError(f"A file named {dst.name} is already in {dst.parent.name}. Nothing was "
                         "changed; it is never replaced.", "name_taken")
-    ledger = Ledger(agent_store(config))
+    ledger = open_ledger(config)
     action_id = f"app-move-{uuid.uuid4().hex}"
     params = {"src": src_rel, "dst": dst_rel, "sha256": digest, "why": why}
 
@@ -269,6 +337,11 @@ def move_pdf(config: Config, src_rel: str, dst_rel: str, digest: str, why: str) 
     except FileBusyError:
         raise StepError("The PDF is locked just now (OneDrive syncing?). Nothing was moved; try "
                         "again in a moment.", "busy") from None
+    except LinkedBothError:
+        raise StepError(f"The PDF is now in {dst.parent.name} but the old name in "
+                        f"{src.parent.name} could not be removed, so the file has both names. "
+                        "A person needs to look at it; nothing else was changed.",
+                        "blocked") from None
     except OSError as exc:
         raise StepError(f"The PDF could not be moved ({type(exc).__name__}). Check where it is "
                         "before trying again.", "blocked") from None
@@ -278,7 +351,7 @@ def recover_moves(config: Config) -> int:
     """Finish what a stopped run left in the ledger: a move whose PDF is already at its target is
     closed as done; one whose PDF is still where it started is left (the person confirms again).
     Returns how many were closed. Never moves a file."""
-    ledger = Ledger(agent_store(config))
+    ledger = open_ledger(config)
     closed = 0
     for action in ledger.unfinished():
         if action.kind != MOVE_KIND:
@@ -295,6 +368,9 @@ def recover_moves(config: Config) -> int:
         def never() -> dict[str, str]:  # pragma: no cover - the state is PRESENT
             raise AssertionError("recovery must not move")
 
-        ledger.run(action.action_id, MOVE_KIND, p, never, lambda: PRESENT)
+        try:
+            ledger.run(action.action_id, MOVE_KIND, p, never, lambda: PRESENT)
+        except (LedgerUnavailableError, LedgerCorruptError, LedgerConflictError, OSError):
+            raise StepError(_LEDGER_PROBLEM, "ledger") from None
         closed += 1
     return closed

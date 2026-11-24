@@ -7,6 +7,7 @@ Object.assign(AP.mockRecorded, {
   "not_paired": 2,
   "pairs": [
    {
+    "company": null,
     "date": "08/03/2026",
     "detail": "No Ready invoice has this vendor and invoice number.",
     "invoice_id": null,
@@ -18,6 +19,7 @@ Object.assign(AP.mockRecorded, {
     "warning": null
    },
    {
+    "company": null,
     "date": "08/03/2026",
     "detail": "No Ready invoice has this vendor and invoice number.",
     "invoice_id": null,
@@ -35,6 +37,7 @@ Object.assign(AP.mockRecorded, {
   "not_paired": 2,
   "pairs": [
    {
+    "company": null,
     "date": "08/03/2026",
     "detail": "No Ready invoice has this vendor and invoice number.",
     "invoice_id": null,
@@ -46,6 +49,7 @@ Object.assign(AP.mockRecorded, {
     "warning": null
    },
    {
+    "company": null,
     "date": "08/03/2026",
     "detail": "No Ready invoice has this vendor and invoice number.",
     "invoice_id": null,
@@ -67,6 +71,7 @@ Object.assign(AP.mockRecorded, {
     "format": "text",
     "key": "company_code",
     "label": "Company Code",
+    "makes_pending": true,
     "n": 1,
     "value": "1279"
    },
@@ -77,6 +82,7 @@ Object.assign(AP.mockRecorded, {
     "format": "text",
     "key": "vendor_id",
     "label": "Vendor",
+    "makes_pending": true,
     "n": 2,
     "value": "100111"
    },
@@ -87,6 +93,7 @@ Object.assign(AP.mockRecorded, {
     "format": "date",
     "key": "invoice_date",
     "label": "Invoice Date",
+    "makes_pending": false,
     "n": 3,
     "value": "2026-10-13"
    },
@@ -97,6 +104,7 @@ Object.assign(AP.mockRecorded, {
     "format": "text",
     "key": "reference",
     "label": "Reference",
+    "makes_pending": false,
     "n": 4,
     "value": "84196"
    },
@@ -107,6 +115,7 @@ Object.assign(AP.mockRecorded, {
     "format": "money",
     "key": "amount",
     "label": "Amount",
+    "makes_pending": true,
     "n": 5,
     "value": "2277.33"
    },
@@ -117,6 +126,7 @@ Object.assign(AP.mockRecorded, {
     "format": "text",
     "key": "currency",
     "label": "Currency",
+    "makes_pending": true,
     "n": 6,
     "value": "USD"
    },
@@ -127,6 +137,7 @@ Object.assign(AP.mockRecorded, {
     "format": "money",
     "key": "tax",
     "label": "Tax",
+    "makes_pending": false,
     "n": 7,
     "value": null
    },
@@ -137,6 +148,7 @@ Object.assign(AP.mockRecorded, {
     "format": "text",
     "key": "text",
     "label": "Text",
+    "makes_pending": false,
     "n": 8,
     "value": "Imaginary Insurance Inv. 84196"
    }
@@ -242,6 +254,7 @@ Object.assign(AP.mockRecorded, {
     "format": "text",
     "key": "company_code",
     "label": "Company Code",
+    "makes_pending": true,
     "n": 1,
     "value": "1280"
    },
@@ -252,6 +265,7 @@ Object.assign(AP.mockRecorded, {
     "format": "text",
     "key": "vendor_id",
     "label": "Vendor",
+    "makes_pending": true,
     "n": 2,
     "value": "100109"
    },
@@ -262,6 +276,7 @@ Object.assign(AP.mockRecorded, {
     "format": "date",
     "key": "invoice_date",
     "label": "Invoice Date",
+    "makes_pending": false,
     "n": 3,
     "value": "2026-11-06"
    },
@@ -272,6 +287,7 @@ Object.assign(AP.mockRecorded, {
     "format": "text",
     "key": "reference",
     "label": "Reference",
+    "makes_pending": false,
     "n": 4,
     "value": "89306"
    },
@@ -282,6 +298,7 @@ Object.assign(AP.mockRecorded, {
     "format": "money",
     "key": "amount",
     "label": "Amount",
+    "makes_pending": true,
     "n": 5,
     "value": "4258.96"
    },
@@ -292,6 +309,7 @@ Object.assign(AP.mockRecorded, {
     "format": "text",
     "key": "currency",
     "label": "Currency",
+    "makes_pending": true,
     "n": 6,
     "value": "USD"
    },
@@ -302,6 +320,7 @@ Object.assign(AP.mockRecorded, {
     "format": "money",
     "key": "tax",
     "label": "Tax",
+    "makes_pending": false,
     "n": 7,
     "value": null
    },
@@ -312,6 +331,7 @@ Object.assign(AP.mockRecorded, {
     "format": "text",
     "key": "text",
     "label": "Text",
+    "makes_pending": false,
     "n": 8,
     "value": "Specimen Software GmbH Inv. 89306"
    }
@@ -417,6 +437,7 @@ Object.assign(AP.mockRecorded, {
     "format": "text",
     "key": "company_code",
     "label": "Company Code",
+    "makes_pending": true,
     "n": 1,
     "value": "1279"
    },
@@ -427,6 +448,7 @@ Object.assign(AP.mockRecorded, {
     "format": "text",
     "key": "vendor_id",
     "label": "Vendor",
+    "makes_pending": true,
     "n": 2,
     "value": "100111"
    },
@@ -437,6 +459,7 @@ Object.assign(AP.mockRecorded, {
     "format": "date",
     "key": "invoice_date",
     "label": "Invoice Date",
+    "makes_pending": false,
     "n": 3,
     "value": "2026-10-13"
    },
@@ -447,6 +470,7 @@ Object.assign(AP.mockRecorded, {
     "format": "text",
     "key": "reference",
     "label": "Reference",
+    "makes_pending": false,
     "n": 4,
     "value": "84196"
    },
@@ -457,6 +481,7 @@ Object.assign(AP.mockRecorded, {
     "format": "money",
     "key": "amount",
     "label": "Amount",
+    "makes_pending": true,
     "n": 5,
     "value": "2277.33"
    },
@@ -467,6 +492,7 @@ Object.assign(AP.mockRecorded, {
     "format": "text",
     "key": "currency",
     "label": "Currency",
+    "makes_pending": true,
     "n": 6,
     "value": "USD"
    },
@@ -477,6 +503,7 @@ Object.assign(AP.mockRecorded, {
     "format": "money",
     "key": "tax",
     "label": "Tax",
+    "makes_pending": false,
     "n": 7,
     "value": null
    },
@@ -487,6 +514,7 @@ Object.assign(AP.mockRecorded, {
     "format": "text",
     "key": "text",
     "label": "Text",
+    "makes_pending": false,
     "n": 8,
     "value": "Imaginary Insurance Inv. 84196"
    }

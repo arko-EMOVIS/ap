@@ -34,7 +34,7 @@ from ap.app.record_rules import Format, SapEntryRules, load_sap_entry
 from ap.config import Config
 from ap.io.run_lock import RunLockedError, run_lock
 from ap.io.store import PROGRAM, NotFoundError, Store, StoreError
-from ap.record import DocumentFields, Invoice, LineFields, Status
+from ap.record import DocumentFields, FlagCode, FlagFields, Invoice, LineFields, Status
 from ap.rules import load_companies, load_export_rules
 
 log = logging.getLogger(__name__)
@@ -252,7 +252,8 @@ def entry(store: Store, config: Config | None, invoice_id: int, today: date,
         value, copy = _format(_box_value(inv, box.source, rules), box.format)
         boxes.append({"n": n, "key": box.key, "label": box.label, "value": value,
                       "copy": copy, "format": box.format, "field": box.edit,
-                      "editable": box.edit is not None})
+                      "editable": box.edit is not None,
+                      "makes_pending": box.edit in GR_FIELDS})
     po = po_lines(inv)
     mode = "po" if po else "gl"
     out: dict[str, Any] = {
@@ -288,6 +289,32 @@ def entry(store: Store, config: Config | None, invoice_id: int, today: date,
 # -- edits ----------------------------------------------------------------------------------
 
 _MONEY_FIELDS = {"amount", "tax"}
+# What the GR calculation depends on: change one on a Ready invoice and it is Ready no more
+# (hard rule 4: only the calculation sets Ready). The PO lines count too.
+GR_FIELDS = ("amount", "company", "vendor_id", "currency")
+PENDING_NOTE = "Changed after it was Ready; load today's exports to work out GR again"
+
+
+def gr_snapshot(inv: Invoice) -> dict[str, Any]:
+    """The values the GR depends on, as text, to compare later."""
+    return {
+        "fields": {f: (None if getattr(inv, f) is None else str(getattr(inv, f)))
+                   for f in GR_FIELDS},
+        "lines": [[ln.po, money_text(ln.amount)] for ln in inv.lines if ln.po],
+        "pr_po": inv.pr_po,
+    }
+
+
+def make_pending(store: Store, invoice_id: int, user: str) -> None:
+    """Pending, by the program, with a flag that says why. Call inside the caller's
+    transaction so the change and its consequence are saved together."""
+    inv = store.get_invoice(invoice_id)
+    flags = [FlagFields(code=f.code, note=f.note, manual=f.manual) for f in inv.flags]
+    flag = FlagFields(code=FlagCode.NO_GR, note=PENDING_NOTE)
+    if flag not in flags:
+        flags.append(flag)
+    store.set_flags(invoice_id, flags, by=PROGRAM, note=PENDING_NOTE)
+    store.set_status(invoice_id, Status.PENDING, by=PROGRAM, note=PENDING_NOTE)
 
 
 def edit_field(store: Store, invoice_id: int, field: str, value: Any, user: str) -> None:
@@ -320,7 +347,10 @@ def edit_field(store: Store, invoice_id: int, field: str, value: Any, user: str)
     else:  # pragma: no cover - the rules only name the fields above
         raise Refused("That value cannot be edited here.", "invalid_input")
     try:
-        store.update_invoice(invoice_id, {field: new}, by=user, note=EDIT_NOTE)
+        with store.transaction():
+            after = store.update_invoice(invoice_id, {field: new}, by=user, note=EDIT_NOTE)
+            if field in GR_FIELDS and getattr(after, field) != getattr(inv, field):
+                make_pending(store, invoice_id, user)
     except StoreError as exc:
         raise Refused(str(exc), "invalid_input") from None
 
@@ -343,8 +373,12 @@ def edit_po_line(store: Store, invoice_id: int, line_no: int, po: str, amount: A
         raise Refused("There is no such PO line.", "invalid_input")
     else:
         lines[line_no - 1] = lines[line_no - 1].model_copy(update={"po": po, "amount": new_amount})
+    before = [(r["po"], r["amount"]) for r in po_lines(inv)]
     try:
-        store.set_lines(invoice_id, lines, by=user, note=EDIT_NOTE)
+        with store.transaction():
+            after = store.set_lines(invoice_id, lines, by=user, note=EDIT_NOTE)
+            if [(r["po"], r["amount"]) for r in po_lines(after)] != before:
+                make_pending(store, invoice_id, user)
     except StoreError as exc:
         raise Refused(str(exc), "invalid_input") from None
 
@@ -401,6 +435,26 @@ def _recorded_state(store: Store, invoice_id: int) -> dict[str, Any] | None:
     return found[-1].data if found else None
 
 
+def move_back(config: Config, state: dict[str, Any], why: str) -> None:
+    """Move the PDF from ``to_path`` back to ``from_path``; when a stopped Undo already did,
+    (the PDF is at ``from_path`` with the expected bytes and ``to_path`` is free) carry on."""
+    to_full = filing_ops.full_path(config, state["to_path"])
+    from_full = filing_ops.full_path(config, state["from_path"])
+    if to_full.exists():
+        data = filing_ops.read_doc(config, state["to_path"])
+        if filing_ops.sha256(data) != state["after_sha"]:
+            raise StepError("The PDF on disk is not the one AP filed, so it was left where it "
+                            "is.", "changed_since")
+        filing_ops.move_pdf(config, state["to_path"], state["from_path"], state["after_sha"], why)
+    elif from_full.exists():
+        data = filing_ops.read_doc(config, state["from_path"])
+        if filing_ops.sha256(data) != state["after_sha"]:
+            raise StepError("A different file is where the PDF was filed from. Nothing was "
+                            "changed; check it by hand.", "name_taken")
+    else:
+        raise StepError("The PDF is not where AP last saw it. Nothing was changed.", "missing")
+
+
 def _document(inv: Invoice) -> Any:
     if len(inv.documents) != 1:
         raise Refused("This invoice has no PDF, or more than one, so AP will not choose between "
@@ -425,7 +479,9 @@ def confirm_recorded(
     if not inv.company:
         raise Refused("This invoice has no company, so AP cannot tell where its PDF goes.",
                       "invalid_input")
-    clash = [o for o in store.list_invoices() if o.id != inv.id and o.sap_doc == number]
+    # SAP numbers are unique per company code (Claude's reading), not across companies
+    clash = [o for o in store.list_invoices()
+             if o.id != inv.id and o.sap_doc == number and o.company == inv.company]
     if clash:
         raise Refused(f"SAP {number} is already on another invoice "
                       f"({clash[0].vendor_name or 'no vendor'} Inv. {clash[0].invoice_number}).",
@@ -456,6 +512,7 @@ def _do_record(store, config, inv, doc, number, who, recorded_on, user, warning)
         filing_ops.require_free(config, dst_rel)  # before anything is changed
         data = filing_ops.read_doc(config, doc.path)
         before = filing_ops.sha256(data)
+        filing_ops.refuse_other_number(data, number, None)  # whatever the number looks like
         stamp_info = _stamp_of(data)
         if doc.sha256 and before != doc.sha256 and stamp_info != number:
             raise StepError("The PDF has changed since it was filed. Open it from the invoice "
@@ -476,11 +533,14 @@ def _do_record(store, config, inv, doc, number, who, recorded_on, user, warning)
         # a stopped confirm: the PDF is already in Awaiting Payment; carry on from there
         data = filing_ops.read_doc(config, dst_rel)
         after = filing_ops.sha256(data)
-        if _stamp_of(data) != number and filing_ops.can_stamp(number, None):
-            raise StepError("A PDF with this name is already in Awaiting Payment but does not "
-                            "carry this SAP number. Nothing was changed; check it by hand.",
-                            "name_taken")
+        filing_ops.refuse_other_number(data, number, None)
         stamped = _stamp_of(data) == number
+        # only this invoice's own file is adopted: the stamp shows this number, or (a number
+        # the engine does not stamp) the bytes are the ones stored for this invoice
+        if not (stamped if filing_ops.can_stamp(number, None) else after == doc.sha256):
+            raise StepError("A file with this name is already in Awaiting Payment but it is not "
+                            "this invoice's PDF. Nothing was changed; check it by hand.",
+                            "name_taken")
         moved_from = doc.path
         notes.append("finished a confirm that had stopped halfway")
     else:
@@ -500,6 +560,7 @@ def _do_record(store, config, inv, doc, number, who, recorded_on, user, warning)
                 "state": "recorded", "from_path": moved_from, "to_path": dst_rel,
                 "before_sha": inv.documents[0].sha256, "after_sha": after,
                 "original": original_kept, "stamped": stamped, "prior": prior,
+                "gr": gr_snapshot(inv),
                 "set": {"sap_doc": number, "recorder": who,
                         "date_recorded": recorded_on.isoformat()},
             }, by=user, invoice_id=inv.id, note=note)
@@ -543,32 +604,40 @@ def undo_recorded(store: Store, config: Config, invoice_id: int, user: str) -> d
     if doc.path != state["to_path"] or doc.sha256 != state["after_sha"]:
         raise Refused("The PDF was changed or moved after recording, so AP will not move it "
                       "back by itself.", "changed_since")
+    changed = False
     try:
         with run_lock(config.agent_state_dir):
             filing_ops.recover_moves(config)
-            data = filing_ops.read_doc(config, state["to_path"])
-            if filing_ops.sha256(data) != state["after_sha"]:
-                raise StepError("The PDF on disk is not the one AP filed, so it was left where "
-                                "it is.", "changed_since")
-            filing_ops.move_pdf(config, state["to_path"], state["from_path"],
-                                state["after_sha"], f"undo recording {set_['sap_doc']}")
-            note = ("Recording undone; the PDF is back in To Record. The stamp stays on the PDF "
-                    "(it cannot be removed without overwriting the file); the untouched original "
-                    "is kept in AP App/Originals.")
+            move_back(config, state, f"undo recording {set_['sap_doc']}")
             back = DocumentFields(
                 path=state["from_path"], sha256=state["after_sha"],
                 size=filing_ops.full_path(config, state["from_path"]).stat().st_size)
-            with store.transaction():
-                store.update_invoice(inv.id, state["prior"], by=user, note=note)
-                store.replace_document(inv.id, back, by=user, note=note)
-                store.set_status(inv.id, Status.READY, by=PROGRAM, note=note)
-                store.add_record(AREA, "recorded", str(inv.id), {**state, "state": "undone"},
-                                 by=user, invoice_id=inv.id, note=note)
+            changed = state.get("gr") is not None and gr_snapshot(inv) != state["gr"]
+            note = ("Recording undone; the PDF is back in To Record. The stamp stays on the PDF "
+                    "(it cannot be removed without overwriting the file); the untouched original "
+                    "is kept in AP App/Originals.")
+            try:
+                with store.transaction():
+                    store.update_invoice(inv.id, state["prior"], by=user, note=note)
+                    store.replace_document(inv.id, back, by=user, note=note)
+                    if changed:  # something the GR depends on changed while it was Recorded
+                        make_pending(store, inv.id, user)
+                    else:
+                        store.set_status(inv.id, Status.READY, by=PROGRAM, note=note)
+                    store.add_record(AREA, "recorded", str(inv.id),
+                                     {**state, "state": "undone"}, by=user, invoice_id=inv.id,
+                                     note=note)
+            except Exception:
+                log.exception("undoing the recording of invoice %s: the PDF is back but the "
+                              "record was not saved", inv.id)
+                raise StepError("The PDF is back in To Record, but saving the record failed. "
+                                "Nothing is lost: press Undo again to finish.",
+                                "unfinished") from None
     except RunLockedError as exc:
         raise Refused(str(exc), "locked") from None
     except StepError as exc:
         raise Refused(str(exc), exc.code) from None
-    return {"undone": True, "stamp_stays": bool(state.get("stamped"))}
+    return {"undone": True, "stamp_stays": bool(state.get("stamped")), "pending": changed}
 
 
 # -- the batch ------------------------------------------------------------------------------
@@ -579,7 +648,7 @@ _LINE = re.compile(
 
 
 def _vendor_key(name: str | None) -> str:
-    return " ".join(re.sub(r"[^\w&]+", " ", (name or "").casefold()).split())
+    return re.sub(r"[\W_]+", "", (name or "").casefold())
 
 
 def pair_batch(store: Store, text: Any) -> dict[str, Any]:
@@ -591,12 +660,13 @@ def pair_batch(store: Store, text: Any) -> dict[str, Any]:
         raise Refused("That list is too long to paste in one go.", "invalid_input")
     ready = store.list_invoices(statuses=[Status.READY])
     others = store.list_invoices(statuses=[Status.RECORDED, Status.PAID])
-    in_use = {i.sap_doc: i for i in others if i.sap_doc}
+    in_use = {(i.company, i.sap_doc): i for i in others if i.sap_doc}  # unique per company
     rows: list[dict[str, Any]] = []
     for n, line in enumerate((x for x in raw.splitlines() if x.strip()), start=1):
         m = _LINE.match(line)
         row: dict[str, Any] = {"n": n, "line": line.strip()[:300], "sap_doc": None, "date": None,
-                               "text": None, "invoice_id": None, "status": "not_read",
+                               "text": None, "invoice_id": None, "company": None,
+                               "status": "not_read",
                                "detail": "This line does not look like SAP's list "
                                "(number, type, date, vendor, Inv., invoice number).",
                                "warning": None}
@@ -607,13 +677,13 @@ def pair_batch(store: Store, text: Any) -> dict[str, Any]:
                 row["warning"] = "The number does not start with 5500."
             hits = [i for i in ready if _vendor_key(i.vendor_name) == _vendor_key(vendor)
                     and (i.invoice_number or "").strip() == number]
-            if m["doc"] in in_use:
-                o = in_use[m["doc"]]
+            if len(hits) == 1 and (hits[0].company, m["doc"]) in in_use:
+                o = in_use[(hits[0].company, m["doc"])]
                 row.update(status="already_recorded", invoice_id=o.id,
                            detail=f"SAP {m['doc']} is already on {o.vendor_name} "
                                   f"Inv. {o.invoice_number} ({o.status.value}).")
             elif len(hits) == 1:
-                row.update(status="matched", invoice_id=hits[0].id,
+                row.update(status="matched", invoice_id=hits[0].id, company=hits[0].company,
                            detail=f"{hits[0].vendor_name} Inv. {hits[0].invoice_number}, "
                                   f"{money_text(hits[0].amount)} {hits[0].currency or ''}".strip())
             elif len(hits) > 1:
@@ -631,8 +701,9 @@ def pair_batch(store: Store, text: Any) -> dict[str, Any]:
     for key in ("sap_doc", "invoice_id"):
         seen: dict[Any, list[dict[str, Any]]] = {}
         for r in rows:
-            if r["status"] == "matched":
-                seen.setdefault(r[key], []).append(r)
+            if r["status"] == "matched":  # a SAP number is unique per company, not overall
+                seen.setdefault((r.get("company"), r[key]) if key == "sap_doc" else r[key],
+                                []).append(r)
         for group in seen.values():
             if len(group) > 1:
                 for r in group:
@@ -661,15 +732,17 @@ def confirm_batch(store: Store, config: Config, text: Any, recorder: Any, date_r
                                     date_recorded, user, accept_warning=True)
             said = ("Recorded, stamped and moved." if done["stamped"]
                     else "Recorded and moved; not stamped (see history).")
-            results.append({**ident, "ok": True, "message": said})
+            results.append({**ident, "ok": True, "stamped": done["stamped"], "message": said})
         except Refused as exc:
             results.append({**ident, "ok": False, "message": str(exc)})
-            if exc.code in ("ledger", "locked"):
-                break
+            if exc.code in ("ledger", "locked", "unfinished"):
+                break  # the same would happen again, or a person must look first
         except Exception:
             log.exception("recording invoice %s failed", row["invoice_id"])
             results.append({**ident, "ok": False, "message": UNEXPECTED})
             break  # something unexpected: stop, so a person looks before more is changed
     return {"results": results, "recorded": sum(1 for r in results if r["ok"]),
-            "failed": sum(1 for r in results if not r["ok"]), "pairs": paired["pairs"]}
+            "failed": sum(1 for r in results if not r["ok"]),
+            "not_stamped": sum(1 for r in results if r["ok"] and not r.get("stamped", True)),
+            "pairs": paired["pairs"]}
 

@@ -42,6 +42,14 @@ def ready(world, n=0):
     return sorted(world.store.list_invoices(statuses=[Status.READY]), key=lambda i: i.id)[n]
 
 
+def same_company(world):
+    """Two Ready invoices of one company code (SAP numbers are unique per company)."""
+    by = {}
+    for i in sorted(world.store.list_invoices(statuses=[Status.READY]), key=lambda i: i.id):
+        by.setdefault(i.company, []).append(i)
+    return next(v[:2] for v in by.values() if len(v) > 1)
+
+
 def pdf_of(world, inv):
     return world.config.sandbox_root.joinpath(*inv.documents[0].path.split("/"))
 
@@ -141,11 +149,11 @@ def test_edit_refuses_bad_values(api, world):
 
 def test_edit_a_po_line(api, world):
     inv = ready(world)
-    r = api.record_edit_po(inv.id, 1, "4500111222", "10.00")
-    assert r["po_lines"][0]["po"] == "4500111222" and r["po_lines"][0]["amount"] == "10.00"
     assert is_error(api.record_edit_po(inv.id, 1, "123", "10.00"), "invalid_input")
     assert is_error(api.record_edit_po(inv.id, 5, "4500111222", "10.00"), "invalid_input")
     assert is_error(api.record_edit_po(inv.id, 1, "4500111222", "1.234"), "invalid_input")
+    r = api.record_edit_po(inv.id, 1, "4500111222", "10.00")
+    assert r["po_lines"][0]["po"] == "4500111222" and r["po_lines"][0]["amount"] == "10.00"
 
 
 def _non_po(world):
@@ -233,7 +241,7 @@ def test_a_number_not_starting_5500_warns_and_then_goes_through_unstamped(api, w
 
 
 def test_a_number_already_on_another_invoice_is_refused(api, world):
-    a, b = ready(world, 0), ready(world, 1)
+    a, b = same_company(world)
     confirm(api, a)
     r = confirm(api, b)
     assert is_error(r, "duplicate_number")
@@ -397,7 +405,7 @@ def test_undo_puts_the_record_and_the_file_back_and_keeps_the_stamp(api, world):
     src = pdf_of(world, inv)
     confirm(api, inv)
     r = api.record_undo(inv.id)
-    assert r == {"undone": True, "stamp_stays": True}
+    assert r == {"undone": True, "stamp_stays": True, "pending": False}
     now = world.store.get_invoice(inv.id)
     assert now.status == Status.READY
     assert (now.sap_doc, now.recorder, now.date_recorded) == (None, None, None)
@@ -463,7 +471,7 @@ def test_batch_pairs_by_vendor_and_exact_invoice_number(api, world):
 
 
 def test_batch_never_guesses_two_lines_for_one_invoice_or_a_number_twice(api, world):
-    a, b = ready(world, 0), ready(world, 1)
+    a, b = same_company(world)
     r = api.record_batch_pair("\n".join([_line(a, "5500000758"), _line(a, "5500000759")]))
     assert [p["status"] for p in r["pairs"]] == ["ambiguous", "ambiguous"]
     r = api.record_batch_pair("\n".join([_line(a, "5500000758"), _line(b, "5500000758")]))
@@ -474,7 +482,9 @@ def test_batch_flags_an_invoice_that_is_already_recorded(api, world):
     done = world.store.list_invoices(statuses=[Status.RECORDED])[0]
     r = api.record_batch_pair(_line(done, "5500000800"))
     assert r["pairs"][0]["status"] == "already_recorded"
-    r = api.record_batch_pair(_line(ready(world), done.sap_doc))
+    a, b = same_company(world)
+    confirm(api, a)
+    r = api.record_batch_pair(_line(b, "5500000758"))  # that number is on a, same company
     assert r["pairs"][0]["status"] == "already_recorded"
 
 
@@ -543,6 +553,218 @@ def test_replace_document_supersedes_and_keeps_the_old_one(world):
     rows = world.store._conn.execute(
         "SELECT path, superseded_by FROM documents WHERE invoice_id = ?", (inv.id,)).fetchall()
     assert {r["path"]: r["superseded_by"] for r in rows}[old.path] == USER
+
+
+# -- review fixes ---------------------------------------------------------------------------
+
+def _hand_file(world, inv, data: bytes):
+    """The PDF gone from To Record and some other file under the same name in Awaiting
+    Payment (what a half-finished confirm looks like, but not this invoice's file)."""
+    src = pdf_of(world, inv)
+    target = record_service.awaiting_folder(world.config, inv.company) / src.name
+    src.rename(src.with_name("moved-away.pdf"))
+    target.write_bytes(data)
+    return target
+
+
+def test_a_resume_never_adopts_a_file_that_is_not_this_invoices(api, world):
+    inv = ready(world)
+    data = pdf_of(world, inv).read_bytes()
+    target = _hand_file(world, inv, data + b"\n% hand filed, unstamped\n")
+    assert is_error(confirm(api, inv), "name_taken")
+    assert world.store.get_invoice(inv.id).status == Status.READY
+    assert target.exists()
+
+
+def test_a_resume_for_a_number_that_cannot_be_stamped_needs_the_same_bytes(api, world):
+    inv = ready(world)
+    original = pdf_of(world, inv).read_bytes()
+    target = _hand_file(world, inv, original + b"\n% another invoice's file\n")
+    r = confirm(api, inv, "1234567890", accept_warning=True)
+    assert is_error(r) and world.store.get_invoice(inv.id).status == Status.READY
+    target.write_bytes(original)  # the very same file: now it is finished
+    r = confirm(api, inv, "1234567890", accept_warning=True)
+    assert r["stamped"] is False
+    assert world.store.get_invoice(inv.id).status == Status.RECORDED
+
+
+def test_a_resume_records_stamped_from_what_was_read(api, world):
+    inv = ready(world)
+    src = pdf_of(world, inv)
+    confirm(api, inv)
+    api.record_undo(inv.id)
+    assert stamp_of(src).sap_doc == "5500000758"
+    assert confirm(api, inv)["stamped"] is True
+
+
+def test_a_different_number_on_the_pdf_is_refused_even_when_the_new_one_is_not_stampable(
+        api, world):
+    inv = ready(world)
+    confirm(api, inv)
+    api.record_undo(inv.id)  # the stamp 5500000758 stays on the PDF
+    r = confirm(api, inv, "1234567890", accept_warning=True)
+    assert is_error(r, "stamp_failed") and "never replaced" in r["error"]["message"]
+    assert world.store.get_invoice(inv.id).status == Status.READY
+
+
+def test_undo_stopped_after_the_move_back_is_finished_by_undoing_again(api, world, monkeypatch):
+    inv = ready(world)
+    src = pdf_of(world, inv)
+    confirm(api, inv)
+    real = world.store.replace_document
+
+    def boom(*a, **k):
+        raise RuntimeError("power cut")
+    monkeypatch.setattr(world.store, "replace_document", boom)
+    r = api.record_undo(inv.id)
+    assert is_error(r, "unfinished") and "again" in r["error"]["message"]
+    assert src.exists()  # the file is already back
+    assert world.store.get_invoice(inv.id).status == Status.RECORDED  # the record rolled back
+    monkeypatch.setattr(world.store, "replace_document", real)
+    assert api.record_undo(inv.id)["undone"] is True
+    now = world.store.get_invoice(inv.id)
+    assert now.status == Status.READY and pdf_of(world, now) == src
+
+
+def test_a_folder_that_is_a_link_is_refused_and_nothing_is_changed(api, world, tmp_path):
+    inv = ready(world)
+    src = pdf_of(world, inv)
+    before = src.read_bytes()
+    folder = record_service.awaiting_folder(world.config, inv.company)
+    outside = tmp_path / "elsewhere"
+    outside.mkdir()
+    folder.rename(folder.with_name("moved aside"))
+    folder.symlink_to(outside, target_is_directory=True)
+    r = confirm(api, inv)
+    assert is_error(r, "refused") and "link" in r["error"]["message"]
+    assert src.read_bytes() == before and not list(outside.iterdir())
+    assert world.store.get_invoice(inv.id).status == Status.READY
+
+
+def test_a_ledger_that_cannot_be_read_is_a_sentence(api, world):
+    inv = ready(world)
+    agent = world.config.agent_state_dir
+    agent.mkdir(parents=True, exist_ok=True)
+    (agent / "ledger.jsonl").write_bytes(b'{"seq": 1, "phase": "done", "action": "x"}\n')
+    r = confirm(api, inv)
+    assert is_error(r, "ledger") and "ledger" in r["error"]["message"]
+    assert world.store.get_invoice(inv.id).status == Status.READY
+
+
+def test_if_the_old_name_cannot_be_dropped_the_sentence_says_both_names(
+        tmp_path, world, monkeypatch):
+    inv = ready(world)
+    src = pdf_of(world, inv)
+    dst = record_service.awaiting_folder(world.config, inv.company) / src.name
+
+    def no_unlink(path, *a, **k):
+        raise PermissionError("busy")
+    monkeypatch.setattr(filing_ops.os, "unlink", no_unlink)
+    if os.name == "nt":  # pragma: no cover - the link and unlink only happen elsewhere
+        pytest.skip("POSIX only")
+    sha = filing_ops.sha256(src.read_bytes())
+    with pytest.raises(filing_ops.StepError) as exc:
+        filing_ops.move_pdf(world.config, inv.documents[0].path,
+                            filing_ops.rel_path(world.config, dst), sha, "test")
+    assert "both names" in str(exc.value)
+
+
+def test_the_same_sap_number_may_be_on_invoices_of_two_companies_not_one(api, world):
+    same = [i for i in world.store.list_invoices(statuses=[Status.READY])]
+    by_company = {}
+    for i in same:
+        by_company.setdefault(i.company, []).append(i)
+    companies = [c for c, v in by_company.items()]
+    assert len(companies) >= 2
+    a, b = by_company[companies[0]][0], by_company[companies[1]][0]
+    assert confirm(api, a)["sap_doc"] == "5500000758"
+    assert confirm(api, b)["sap_doc"] == "5500000758"  # another company code: SAP numbers repeat
+    if len(by_company[companies[0]]) > 1:
+        c = by_company[companies[0]][1]
+        assert is_error(confirm(api, c), "duplicate_number")
+
+
+def test_the_batch_keys_a_sap_number_on_the_company(api, world):
+    by_company = {}
+    for i in world.store.list_invoices(statuses=[Status.READY]):
+        by_company.setdefault(i.company, i)
+    a, b = list(by_company.values())[:2]
+    r = api.record_batch_pair("\n".join([_line(a, "5500000758"), _line(b, "5500000758")]))
+    assert [p["status"] for p in r["pairs"]] == ["matched", "matched"]
+
+
+def test_batch_vendor_names_ignore_spaces_and_punctuation_but_never_the_number(api, world):
+    a = ready(world)
+    world.store.update_invoice(a.id, {"invoice_number": "5674"}, by=USER)
+    name = a.vendor_name.replace(" ", "").replace(".", "")
+    r = api.record_batch_pair(_line(a, "5500000758", vendor=name, inv_no="5674"))
+    assert r["pairs"][0]["status"] == "matched"
+    r = api.record_batch_pair(_line(a, "5500000758", vendor=name, inv_no="5675"))
+    assert r["pairs"][0]["status"] == "not_found"
+
+
+def test_the_batch_stops_when_a_confirm_was_left_unfinished(api, world, monkeypatch):
+    a, b = ready(world, 0), ready(world, 1)
+
+    def boom(*a, **k):
+        raise RuntimeError("power cut")
+    monkeypatch.setattr(world.store, "replace_document", boom)
+    r = api.record_batch_confirm("\n".join([_line(a, "5500000758"), _line(b, "5500000759")]),
+                                 USER, "2026-11-23")
+    assert len(r["results"]) == 1 and r["failed"] == 1
+    assert world.store.get_invoice(b.id).status == Status.READY
+    assert pdf_of(world, b).exists() and stamp_of(pdf_of(world, b)).sap_doc is None
+
+
+def test_editing_what_the_gr_depends_on_sets_the_invoice_to_pending(api, world):
+    inv = ready(world)
+    r = api.record_edit(inv.id, "amount", "999.99")
+    assert r["invoice"]["status"] == "Pending" and r["can_record"] is False
+    now = world.store.get_invoice(inv.id)
+    assert now.status == Status.PENDING
+    assert any("Changed after it was Ready" in (f.note or "") for f in now.flags)
+    status = [h for h in world.store.history(inv.id) if h.action.value == "status"][-1]
+    assert status.by == "AP" and status.new == "Pending"
+    assert inv.id not in [x["id"] for x in api.record_list()["invoices"]]
+
+
+def test_editing_something_else_or_not_changing_it_keeps_the_invoice_ready(api, world):
+    inv = ready(world)
+    api.record_edit(inv.id, "invoice_number", "ABC-1")
+    api.record_edit(inv.id, "amount", str(inv.amount))  # the same value
+    api.record_edit_po(inv.id, 1, inv.lines[0].po, str(inv.lines[0].amount))
+    assert world.store.get_invoice(inv.id).status == Status.READY
+    api.record_edit(inv.id, "company", inv.company)
+    assert world.store.get_invoice(inv.id).status == Status.READY
+
+
+@pytest.mark.parametrize("field,value", [("company", "1279"), ("vendor_id", "999999"),
+                                         ("currency", "CAD")])
+def test_editing_company_vendor_or_currency_sets_pending(api, world, field, value):
+    inv = next(i for i in world.store.list_invoices(statuses=[Status.READY])
+               if getattr(i, field) != value)
+    api.record_edit(inv.id, field, value)
+    assert world.store.get_invoice(inv.id).status == Status.PENDING
+
+
+def test_editing_a_po_line_sets_pending(api, world):
+    inv = ready(world)
+    r = api.record_edit_po(inv.id, 1, "4500111222", str(inv.lines[0].amount))
+    assert r["invoice"]["status"] == "Pending"
+    assert world.store.get_invoice(inv.id).status == Status.PENDING
+
+
+def test_undo_restores_ready_only_if_nothing_the_gr_depends_on_changed(api, world):
+    a, b = ready(world, 0), ready(world, 1)
+    confirm(api, a)
+    confirm(api, b, "5500000759")
+    world.store.update_invoice(b.id, {"amount": Decimal("1.00")}, by=USER)
+    assert api.record_undo(a.id)["undone"] is True
+    assert world.store.get_invoice(a.id).status == Status.READY
+    assert api.record_undo(b.id)["undone"] is True
+    now = world.store.get_invoice(b.id)
+    assert now.status == Status.PENDING
+    assert any("Changed after it was Ready" in (f.note or "") for f in now.flags)
 
 
 def test_the_entry_rules_are_data():
