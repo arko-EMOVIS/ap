@@ -33,7 +33,7 @@ from ap.exports import (
     build_export_set,
     summarize_pos,
 )
-from ap.flags import OPEN, FlagRun, InvoiceFlags, amount_text, work_out
+from ap.flags import OPEN, FlagRun, InvoiceFlags, amount_text, exact_text, work_out
 from ap.io.export_files import find_export_files, find_vendor_items_files, load_vendor_items
 from ap.io.files import FileBusyError
 from ap.io.store import PROGRAM, Store
@@ -204,7 +204,7 @@ def scan(folder: Path, store: Store | None, today: date, rules: ExportRules) -> 
     for path in items or [None]:  # type: ignore[list-item]
         rows.append(row("vendor_items", path, False))
     vendor_list = row("vendor_list", None, False)
-    vendor_list["state"] = "Not Used Yet"
+    vendor_list["state"] = "Not Used"
     rows.append(vendor_list)
     newest = [r for r in rows if r["required"]]
     complete = all(r["name"] for r in newest)
@@ -600,7 +600,23 @@ def _invoice_pos(inv: Invoice, rules: MatchingRules) -> tuple[list[str], list[st
     return list(dict.fromkeys(pos)), list(dict.fromkeys(prs))
 
 
-def _gr_part(m: PoMatch) -> dict[str, Any]:
+_PROBLEM_WORDS = {
+    "po_not_in_exports": "the PO is not in the PO list",
+    "other_company": "the PO belongs to another company",
+    "other_supplier": "the PO is for another supplier than the invoice's vendor ID",
+    "currency_mismatch": "the PO is in another currency",
+    "po_not_approved": "the PO is not approved in SAP",
+    "split_unknown": "the amount on each PO is not known",
+    "split_does_not_add_up": "the amounts per PO do not add up to the invoice",
+    "unrecognised_pr_po": "part of PR/PO could not be read",
+    "pr_not_converted": "a requisition is not a PO yet",
+    "credit_memo": "a credit memo a person checks",
+    "stale_exports": "the SAP exports are not today's",
+    "order_unknown": "invoices of the same date share this PO's open GR",
+}
+
+
+def _gr_part(m: PoMatch, invoice_problems: Sequence[str] = ()) -> dict[str, Any]:
     g = m.gr
     out: dict[str, Any] = {
         "po": m.po, "amount": _text(m.amount), "open_gr": _text(m.open_gr),
@@ -609,12 +625,15 @@ def _gr_part(m: PoMatch) -> dict[str, Any]:
         "problems": list(m.problems), "call": None, "words": None,
     }
     if g is None:
-        out["words"] = "No GR check: " + (", ".join(p.replace("_", " ") for p in m.problems)
+        why = [_PROBLEM_WORDS.get(p, p.replace("_", " ")) for p in
+               (list(m.problems) or list(invoice_problems))]
+        out["words"] = "No GR check: " + ("; ".join(dict.fromkeys(why))
                                           or "not enough is known") + "."
         return out
     left = g.open_gr
     out.update(call=g.gr, net=_text(g.net_amount), left=_text(left),
                shortfall=_text(g.shortfall), tolerance=_text(g.tolerance),
+               tolerance_text=exact_text(g.tolerance),
                variance=_text(g.variance), within_tolerance=g.within_tolerance,
                reason=g.reason)
     verdict = {"Yes": "GR in place", "Partial": "Partial GR", "No": "No GR",
@@ -625,7 +644,7 @@ def _gr_part(m: PoMatch) -> dict[str, Any]:
                if g.shortfall > 0 else "")
         out["words"] = (f"Open GR {amount_text(max(left, Decimal(0)))} − net "
                         f"{amount_text(g.net_amount)} = {amount_text(diff)}"
-                        + (f", {tol} ({amount_text(g.tolerance)})" if tol else "")
+                        + (f", {tol} ({exact_text(g.tolerance)})" if tol else "")
                         + f" → {verdict}")
     else:
         out["words"] = f"Credit memo: {g.reason} → {verdict}"
@@ -642,7 +661,7 @@ def _gr_check(outcome: InvoiceFlags | None, fresh: bool, as_of: str | None) -> d
         "status": outcome.status.value,
         "gr": r.gr if r else None, "variance": _text(r.variance) if r else None,
         "net_amount": _text(r.net_amount) if r else None,
-        "parts": [_gr_part(m) for m in r.pos] if r else [],
+        "parts": [_gr_part(m, r.problems) for m in r.pos] if r else [],
         "flags": [{"code": f.code.value, "label": FLAG_LABELS[f.code], "note": f.note}
                   for f in outcome.flags],
         "kept": [{"code": f.code.value, "label": FLAG_LABELS[f.code], "note": f.note,

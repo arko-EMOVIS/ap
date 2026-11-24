@@ -89,6 +89,14 @@ def amount_text(value: Decimal) -> str:
     return excel_amount_text(value)
 
 
+def exact_text(value: Decimal) -> str:
+    """An amount as it is, never rounded: 5.45, or 5.44565 for a tolerance (0.5% of net) that
+    is not whole cents, so "short 5.46, more than the tolerance" never reads as 5.45 vs 5.45."""
+    if value == value.quantize(Decimal("0.01")):
+        return excel_amount_text(value)
+    return f"{abs(value).normalize():,f}" if value >= 0 else f"({abs(value).normalize():,f})"
+
+
 def _key(invoice_id: int) -> str:
     return f"inv{invoice_id}"
 
@@ -215,7 +223,7 @@ def _po_flags(m: PoMatch, net: Decimal, pos: Mapping[str, PoSummary], out: _Flag
     summary = pos.get(po)
     if "po_not_approved" in probs:
         held = ", ".join(summary.statuses) if summary and summary.statuses else "not approved"
-        out.add(FlagCode.PO_PENDING_APPROVAL, f"PO {po} is not approved in SAP ({held}).")
+        out.add(FlagCode.PO_PENDING_APPROVAL, f"PO {po}: not approved in SAP ({held}).")
     # Below zero on a credit memo's PO is its cancellation receipt, not an over-invoiced PO.
     if net > 0 and m.open_gr is not None and m.open_gr < 0:
         out.add(FlagCode.PO_OVER_INVOICED,
@@ -252,7 +260,7 @@ def _po_flags(m: PoMatch, net: Decimal, pos: Mapping[str, PoSummary], out: _Flag
         out.add(FlagCode.PARTIAL_GR,
                 f"PO {po}: open GR {total}{older}; it covers part of {need}, short "
                 f"{amount_text(gr.shortfall)}, more than the tolerance of "
-                f"{amount_text(gr.tolerance)}.")
+                f"{exact_text(gr.tolerance)}.")
     elif gr.gr == "No":
         out.add(FlagCode.NO_GR, f"PO {po}: open GR {total}{older}; nothing is left for {need}.")
     else:
@@ -279,9 +287,12 @@ def _flags_for(inv: Invoice, given: MatchInput, result: MatchResult | None,
         unread = "; ".join(cell.unread) if cell.unread else "part of it"
         out.add(FlagCode.NO_PO, f"Could not read this in PR/PO: {unread}.")
     if "pr_not_converted" in probs:
-        words = [r for r in result.reasons if r.startswith("Requisition ") and "not a PO" in r]
-        out.add(FlagCode.PR_PENDING_APPROVAL,
-                words[0] if words else "A requisition is not a PO yet.")
+        # one flag per requisition, its number first in the note (Reminders chases each one)
+        prefix, suffix = "Requisition ", " is not a PO yet."
+        words = [r for r in result.reasons if r.startswith(prefix) and r.endswith(suffix)]
+        prs = [p.strip() for w in words for p in w[len(prefix):-len(suffix)].split(",")]
+        for pr in prs or ["(number not known)"]:
+            out.add(FlagCode.PR_PENDING_APPROVAL, f"PR {pr}: not a PO yet.")
     for m in result.pos:
         _po_flags(m, result.net_amount, pos, out, bool((inv.vendor_id or "").strip()))
     if "new_po_needed" in probs and not out.has(FlagCode.NEW_PO_NEEDED):

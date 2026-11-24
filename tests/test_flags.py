@@ -397,3 +397,20 @@ def test_no_case_produces_a_wrong_ready():
         checked += 1
         ready_count += r.ready
     assert checked > 1000 and ready_count > 0
+
+
+def test_one_flag_per_po_and_per_pr_with_its_number_first():
+    inv = invoice(amount="1500.00", lines=[
+        {"po": "4500000001", "amount": D("1000.00")}, {"po": "4500000002", "amount": D("500.00")}])
+    ex = exports([po_line(delivered="0.00"), po_line(po="4500000002", delivered="0.00",
+                                                     net="500.00", status="Hold")])
+    r = run([inv], ex)[inv.id]
+    notes = [(f.code, f.note.split(":")[0]) for f in r.flags]
+    assert (F.NO_GR, "PO 4500000001") in notes
+    assert (F.PO_PENDING_APPROVAL, "PO 4500000002") in notes
+    two = invoice(pr_po="PR 2000000001 / PR 2000000002")
+    ex = exports(conversions=[PrConversion(company="1391", pr="2000000001"),
+                              PrConversion(company="1391", pr="2000000002")])
+    r = run([two], ex)[two.id]
+    assert [f.note for f in r.flags] == ["PR 2000000001: not a PO yet.",
+                                         "PR 2000000002: not a PO yet."]

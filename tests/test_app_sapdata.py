@@ -81,7 +81,7 @@ def test_state_before_loading_today(shared):
         assert files[kind]["age_word"] == "Today" and files[kind]["state"] == "Not Loaded"
         assert files[kind]["name"].endswith("11-23-2026.xlsx")
     assert files["vendor_items"]["name"] == "1391 Vendor Items 11-23-2026.xlsx"
-    assert files["vendor_list"]["state"] == "Not Used Yet"
+    assert files["vendor_list"]["state"] == "Not Used"
     assert before["folder"]["can_load"] is True
     assert before["last_load"]["as_of"] == "2026-11-22"  # the demo's first load: yesterday's
     assert "sha256" not in str(before)  # kept in the record, not sent to the page
