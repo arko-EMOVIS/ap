@@ -23,8 +23,10 @@ RECORD: list[tuple[str, tuple]] = [
     ("inbox_files", ()),
     ("inbox_pdf", (svc.file_id("1391", "Invoice_88123.pdf"),)),
     ("inbox_suggest", (svc.file_id("1391", "Invoice_88123.pdf"),)),
+    # the first answer also serves any other form in the browser preview: an empty form
+    ("inbox_check", ({"company": "1391", "currency": "USD"},)),
     ("inbox_check", ({"company": "1391", "vendor_name": "Made Up Cloud", "vendor_id": "100101",
-                      "invoice_number": "88123", "invoice_date": "2026-11-20", "currency": "USD",
+                      "invoice_number": "88123", "invoice_date": "2026-12-24", "currency": "USD",
                       "amount": "2140.00", "po_numbers": ["4510023311"]},)),
     ("inbox_lookup_vendors", ("",)),
     ("inbox_lookup_people", ("",)),
