@@ -95,6 +95,15 @@ in `DATA_PROFILE.md`.
       `scripts/make_mock_data.py` from each module's `RECORD`), and
       `tests/test_app_<area>.py`. Shared files are not edited by screen
       builders (`ui/README.md`, "Adding a screen").
+  - **P3 editing** (PR p3-edit, Decisions 44): every spreadsheet field
+    editable on the invoice page with history and Undo (status, SAP
+    numbers, recorder, payment fields and GR stay read-only); lines edited
+    as a set, split only when the amounts add up exactly; Void with a
+    reason (Recorded/Paid need a confirming tick), Undo Void; Settings →
+    Folders (Present/Missing, Show in Explorer, Create Missing Folders,
+    never through a link) and Settings → People (the Directory).
+    Independent review: 1 must-fix (folders through a link), fixed;
+    second pass clean.
 
 - **P2 built (November 22, PRs 69 to 72), on made-up data only.** The
   cloud container has no sandbox; the run on the real Beta tracker is
@@ -1815,6 +1824,23 @@ Answers from Arko to questions raised during the build, with the date.
       delete them by hand.
     - The browser preview (cloud checks, screenshots) answers from
       recordings made from the same demo world.
+
+44. (Nov 24, 2026) **P3 editing: Claude's readings, not confirmed.**
+    - GR, GR Variance and Last Update are read-only on the invoice page
+      (GR comes only from the calculation).
+    - Voiding a Recorded or Paid invoice needs a ticked sentence ("this
+      invoice is in SAP; voiding it here does not change SAP").
+    - Undo Void puts back the earlier status, except Ready to Record,
+      which comes back as Pending until the next SAP Data load works it
+      out again (hard rule 4).
+    - Changing Amount is refused while split line amounts would no longer
+      add up; fix the lines first.
+    - Typed money: commas only as thousands separators (`12,50` is
+      refused, not read as 1,250.00); brackets mean a credit.
+    - A person's name is the Directory key (no rename); removing someone
+      marks them inactive. A manager must be in the Directory; no loops.
+    - Fields stay editable at every status, including Paid and Void
+      (question for Arko, below).
 
 ## Open questions for Arko
 
