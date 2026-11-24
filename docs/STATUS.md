@@ -7,7 +7,7 @@ questions) is in `archive/STATUS_agent_era.md`.
 
 ## Now
 
-- **November 24, 2026: demo first** (Decisions 46). The next build is a
+- **November 24, 2026: demo first** (Decisions 48). The next build is a
   bare-minimum end-to-end demo, in four pieces (`HANDOFF.md`, D1 to D4):
   1. **D1:** the demo folder area and the email Inbox (reads Outlook
      `.msg` emails and their attachments, flags each attachment as invoice
@@ -22,7 +22,7 @@ questions) is in `archive/STATUS_agent_era.md`.
     `HANDOFF.md`.
   - Repo cleanup (this date): agent-era plans, handoffs and status moved to
     `docs/archive/`; `CLAUDE.md`, `README.md` and `HANDOFF.md` rewritten for
-    the app. Ready to Record changed (Decisions 46, replaces old hard rule 4).
+    the app. Ready to Record changed (Decisions 48, replaces old hard rule 4).
 
 ## Built so far (before the demo plan)
 
@@ -465,7 +465,7 @@ Answers from Arko to questions raised during the build, with the date. Decisions
     - Fields stay editable at every status, including Paid and Void
       (question for Arko, below).
 
-46. (Nov 24, 2026) **Ready to Record, and demo first.** Replaces the old
+48. (Nov 24, 2026) **Ready to Record, and demo first.** Replaces the old
     hard rule 4 ("Code decides, Claude advises": nobody sets Ready to Record
     by hand).
     - **Ready to Record:** in the Match view, selecting a GR that covers the

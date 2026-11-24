@@ -4,7 +4,7 @@ Build order and done criteria for the AP app. The spec is `AP_Plan.md`;
 progress and decisions are in `STATUS.md`. The earlier AP Agent (M0 to M6)
 is in `archive/`; its modules are the engine this app uses.
 
-## Current build order: the demo first (Decisions 46)
+## Current build order: the demo first (Decisions 48)
 
 The next build is a bare-minimum end-to-end demo that Arko can click
 through: an email arrives, becomes an invoice, is matched, recorded in SAP

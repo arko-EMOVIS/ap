@@ -72,7 +72,7 @@ and ask.
 3. **Never write the real tracker.** Saving it with openpyxl drops its
    slicers. The app imports it read-only (from a sandbox copy until P10) and
    becomes the record at go-live; the tracker is then archived, untouched.
-4. **Ready to Record** (Arko, November 24, 2026, Decisions 46; replaces the
+4. **Ready to Record** (Arko, November 24, 2026, Decisions 48; replaces the
    old "Code decides, Claude advises"). In the Match view, selecting a GR
    that covers the invoice marks it Ready to Record automatically. Arko can
    also set any status by hand (for example Mark Ready to Record, Mark Paid

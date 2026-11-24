@@ -2,7 +2,7 @@
 
 Reference only, verbatim as of November 23, 2026, before AP became a GUI-first
 repo. The live file is `CLAUDE.md` at the repo root. Rule 4 below was replaced
-on November 24, 2026 (Decisions 46 in `docs/STATUS.md`). Links below that
+on November 24, 2026 (Decisions 48 in `docs/STATUS.md`). Links below that
 pointed at `docs/AP_Automation_Plan.md` now live in this folder.
 
 # AP

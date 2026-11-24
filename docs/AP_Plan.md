@@ -72,7 +72,7 @@ GR = Yes any way other than by the calculation.
 3. **Status and flags.** Each time the day's SAP exports are loaded, every
    open invoice's flags are worked out again: no PO, PR or PO pending
    approval, no GR, partial GR, vendor not set up, ready to record (§5).
-   Nobody types a status (but see the note in §5, Decisions 46).
+   Nobody types a status (but see the note in §5, Decisions 48).
 4. **Reminders.** Per requestor, as the AP Reminder Emails tool does today,
    upgraded for invoices with several requestors or POs (AWS) (§6).
 5. **Ready to Record.** Arko works down the list with the app on his
@@ -177,7 +177,7 @@ for you to resolve. The move is in the ledger before and after (§9.3).
 worked out from the invoice and the latest exports, never typed. A person
 can add a manual flag with a note.
 
-> **Changed November 24, 2026 (Decisions 46):** status is not only
+> **Changed November 24, 2026 (Decisions 48):** status is not only
 > worked out. In the Match view, selecting a GR that covers the invoice
 > marks it Ready to Record automatically, and Arko can set any status by
 > hand (Mark Ready to Record, Mark Paid, from the Invoices list). Every
