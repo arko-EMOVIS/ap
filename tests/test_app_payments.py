@@ -125,19 +125,30 @@ def test_pay_stamps_the_payment_and_files_it_by_vendor_year_and_month(api, world
 
 
 def test_1280_files_into_year_and_two_digit_month(api, world):
-    row = pick(api, "ready", "1280") if any(
-        r["folder"]["state"] == "ready" and r["company"] == "1280"
-        for r in api.payments_list()["invoices"]) else None
-    if row is None:  # make one: give a 1280 recorded invoice its vendor folder
-        row = next(r for r in api.payments_list()["invoices"] if r["company"] == "1280")
-        vendor_files = (world.config.sandbox_root / "1280 - Emovis Operations NA (Puerto Rico)"
-                        / "Accounts Payable" / "Vendors' Files (Invoices & Payments)")
-        (vendor_files / row["vendor_name"]).mkdir(exist_ok=True)
+    row = next(r for r in api.payments_list()["invoices"] if r["company"] == "1280")
+    vendor_files = (world.config.sandbox_root / "1280 - Emovis Operations NA (Puerto Rico)"
+                    / "Accounts Payable" / "Vendors' Files (Invoices & Payments)")
+    # Windows cannot keep a trailing dot or space in a folder name ("Example Freight Co." is
+    # "Example Freight Co" there), so the folder is made under that name and then picked, which
+    # is the same on every system. A person's pick is what makes a close name usable.
+    name = row["vendor_name"].rstrip(". ")
+    (vendor_files / name).mkdir(exist_ok=True)
+    picked = api.payments_pick_folder(row["id"], name)
+    assert picked["state"] == "ready" and picked["folder"] == name
     inv = world.store.get_invoice(row["id"])
     r = pay(api, inv.id)
     assert r["paid"] == 1, r
     path = pdf_of(world, world.store.get_invoice(inv.id))
     assert path.parent.name == "11" and path.parent.parent.name == "2026"
+    assert path.parts[-4] == name
+
+
+def test_no_demo_vendor_folder_name_ends_with_a_dot_or_space(world):
+    """Windows drops a trailing dot or space from a folder name, so a demo folder that kept
+    one would be found on Linux and not on Windows."""
+    for folder in world.config.sandbox_root.rglob("*"):
+        if folder.is_dir():
+            assert folder.name == folder.name.rstrip(". "), folder.name
 
 
 def test_a_vendor_with_no_folder_waits_and_no_folder_is_made(api, world):

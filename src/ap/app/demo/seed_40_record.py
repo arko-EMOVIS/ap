@@ -19,7 +19,7 @@ from ap.record import Status
 from ap.rules import load_naming
 
 NO_FOLDER = {"Specimen Software GmbH", "Pretend Power & Light"}
-CLOSE_NAME = {"Demo Telecom": "Demo Telecom Inc."}
+CLOSE_NAME = {"Demo Telecom": "Demo Telecom Inc"}
 EXPORT_NAME = "Demo Record Vendor Items.xlsx"
 HEADERS = ["Company Code", "Supplier", "Document Number", "Document Type", "Reference", "Text",
            "Document Date", "Posting Date", "Clearing Date", "Amount in Doc. Curr.",

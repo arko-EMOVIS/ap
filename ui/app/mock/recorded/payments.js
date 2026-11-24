@@ -143,7 +143,7 @@ Object.assign(AP.mockRecorded, {
     "folder": {
      "candidates": [
       "Test Tooling Inc",
-      "Demo Telecom Inc.",
+      "Demo Telecom Inc",
       "Example Freight Co",
       "Fabricated Furniture",
       "Made Up Cloud",
@@ -188,7 +188,7 @@ Object.assign(AP.mockRecorded, {
     "flags": [],
     "folder": {
      "candidates": [
-      "Demo Telecom Inc.",
+      "Demo Telecom Inc",
       "Example Freight Co",
       "Fabricated Furniture",
       "Made Up Cloud",
@@ -196,7 +196,7 @@ Object.assign(AP.mockRecorded, {
       "Test Tooling Inc"
      ],
      "detail": "No paid invoice of this vendor is filed yet; the name is close.",
-     "folder": "Demo Telecom Inc.",
+     "folder": "Demo Telecom Inc",
      "state": "confirm"
     },
     "follow_up_attempts": null,
@@ -273,7 +273,7 @@ Object.assign(AP.mockRecorded, {
     "flags": [],
     "folder": {
      "candidates": [
-      "Demo Telecom Inc.",
+      "Demo Telecom Inc",
       "Example Freight Co",
       "Fabricated Furniture",
       "Made Up Cloud",
@@ -1083,7 +1083,7 @@ Object.assign(AP.mockRecorded, {
     "folder": {
      "candidates": [
       "Test Tooling Inc",
-      "Demo Telecom Inc.",
+      "Demo Telecom Inc",
       "Example Freight Co",
       "Fabricated Furniture",
       "Made Up Cloud",
@@ -1128,7 +1128,7 @@ Object.assign(AP.mockRecorded, {
     "flags": [],
     "folder": {
      "candidates": [
-      "Demo Telecom Inc.",
+      "Demo Telecom Inc",
       "Example Freight Co",
       "Fabricated Furniture",
       "Made Up Cloud",
@@ -1136,7 +1136,7 @@ Object.assign(AP.mockRecorded, {
       "Test Tooling Inc"
      ],
      "detail": "No paid invoice of this vendor is filed yet; the name is close.",
-     "folder": "Demo Telecom Inc.",
+     "folder": "Demo Telecom Inc",
      "state": "confirm"
     },
     "follow_up_attempts": null,
@@ -1213,7 +1213,7 @@ Object.assign(AP.mockRecorded, {
     "flags": [],
     "folder": {
      "candidates": [
-      "Demo Telecom Inc.",
+      "Demo Telecom Inc",
       "Example Freight Co",
       "Fabricated Furniture",
       "Made Up Cloud",
