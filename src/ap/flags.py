@@ -179,6 +179,58 @@ def match_input(inv: Invoice, companies: CompanyRules, rules: MatchingRules) -> 
     )
 
 
+_FIRST = date(1900, 1, 1)  # sorts a recorded claimant ahead of every open invoice
+
+
+def _refs(inv: Invoice) -> str | None:
+    """The PR/PO cell of an invoice's PO and PR lines (No PO Needed lines left out), else its
+    PR/PO cell."""
+    if not inv.lines:
+        return inv.pr_po
+    refs = [r for r in (_line_ref(ln) for ln in sorted(inv.lines, key=lambda ln: ln.line_no)
+                        if not ln.no_po_needed) if r]
+    return " / ".join(dict.fromkeys(refs)) or None
+
+
+def _claimant(inv: Invoice, key: str, companies: CompanyRules, *, first: bool
+              ) -> match_rules.Invoice | None:
+    """An invoice that takes part in the sharing of its POs' open GR only to hold back its
+    claim (its own answer is not used): the whole invoice amount on each of its POs (the
+    cautious side). ``first``: it goes before every open invoice (it is already recorded).
+    None when it has no company AP knows or no amount above zero."""
+    if inv.amount is None or not (inv.company or "").strip():
+        return None
+    code = (inv.company or "").strip()
+    try:
+        company = companies.by_code(code)
+    except KeyError:
+        return None
+    if gr_amount(company, inv.amount, inv.gst, inv.qst) <= 0:
+        return None
+    return match_rules.Invoice(
+        key=key, company=code, vendor_id=inv.vendor_id,
+        invoice_number=inv.invoice_number or f"(no number, #{inv.id})",
+        invoice_date=_FIRST if first else inv.invoice_date,
+        date_received=_FIRST if first else inv.date_received,
+        currency=inv.currency, amount=inv.amount, gst=inv.gst, qst=inv.qst, pr_po=_refs(inv),
+    )
+
+
+def _named_pos(inv: Invoice, rules: MatchingRules, exports: ExportSet) -> set[str]:
+    """The POs an invoice names, with each requisition's PO(s) from the exports."""
+    try:
+        cell = parse_pr_po(_refs(inv), rules.pr_po)
+    except TypeError:
+        return set()
+    out: set[str] = set()
+    for ref in cell.refs:
+        if ref.kind == "po":
+            out.add(ref.number)
+        else:
+            out |= {c.po for c in exports.conversions if c.pr == ref.number and c.po}
+    return out
+
+
 def _recorded_credit(inv: Invoice, companies: CompanyRules) -> match_rules.Invoice | None:
     """A credit memo already recorded in SAP, whose cancellation receipt is used up."""
     if inv.status not in (Status.RECORDED, Status.PAID) or inv.amount is None or not inv.company:
@@ -365,6 +417,32 @@ def work_out(
     open_invoices = [i for i in invoices if i.status in OPEN]
     given = {i.id: match_input(i, companies, rules) for i in open_invoices}
     asked = [g.invoice for g in given.values() if g.invoice is not None]
+    # Invoices that hold back GR without an answer of their own (GR review, Nov 24, 2026):
+    # - an open invoice the engine cannot be asked about still claims its POs (as M2's
+    #   unknown amounts do); one that cannot even be a claimant (no amount, unknown company)
+    #   blocks Ready on every other invoice of its POs;
+    # - an invoice recorded on or after the exports' date (or with no date recorded) is not in
+    #   SAP's Invoiced yet: it takes its GR first.
+    blocked: dict[str, list[tuple[int, str]]] = {}
+    for inv in open_invoices:
+        if given[inv.id].invoice is not None:
+            continue
+        claim = _claimant(inv, f"hold{inv.id}", companies, first=False)
+        if claim is not None:
+            asked.append(claim)
+            continue
+        who = f"{inv.vendor_name or 'Unknown Vendor'} Inv. {inv.invoice_number or inv.id}"
+        for po in _named_pos(inv, rules, exports):
+            blocked.setdefault(po, []).append((inv.id, who))
+    for inv in invoices:
+        if inv.status not in (Status.RECORDED, Status.PAID):
+            continue
+        if (exports.as_of is not None and inv.date_recorded is not None
+                and inv.date_recorded < exports.as_of):
+            continue  # already in the export's Invoiced amount
+        claim = _claimant(inv, f"after{inv.id}", companies, first=True)
+        if claim is not None:
+            asked.append(claim)
     credits = [c for c in (_recorded_credit(i, companies) for i in invoices) if c is not None]
     answers = match_invoices(
         asked, pos, exports.conversions, companies, rules, exports_fresh=fresh,
@@ -375,6 +453,12 @@ def work_out(
         g = given[inv.id]
         result = answers.get(_key(inv.id)) if g.invoice is not None else None
         flags = _flags_for(inv, g, result, pos, rules)
+        for m in result.pos if result is not None else ():
+            for other, who in blocked.get(m.po, []):
+                if other != inv.id:
+                    flags.add(FlagCode.NO_GR, f"PO {m.po}: {who} on the same PO cannot be "
+                                              f"worked out, so how much of its open GR is "
+                                              f"left is not known.")
         kept = kept_flags(inv.flags)
         ready = _ready(inv, g, result, flags, kept)
         if not ready and not flags.items and not kept:

@@ -47,7 +47,8 @@ def exports(po_lines=(), gr_lines=(), conversions=(), *, modified=NOW, kinds=Non
 
 def invoice(*, amount="1000.00", pr_po="4500000001", vendor_id="100200", company="1391",
             currency="USD", status=Status.PENDING, lines=(), flags=(), received=date(2026, 11, 1),
-            invoice_date=date(2026, 10, 30), number=None, gst=None, qst=None, id=None):
+            invoice_date=date(2026, 10, 30), number=None, gst=None, qst=None, id=None,
+            recorded=None):
     n = id or next(_ids)
     at = datetime(2026, 11, 1, tzinfo=UTC)
     return Invoice(
@@ -58,7 +59,7 @@ def invoice(*, amount="1000.00", pr_po="4500000001", vendor_id="100200", company
         lines=tuple(InvoiceLine(id=i + 1, line_no=i + 1, **ln) for i, ln in enumerate(lines)),
         flags=tuple(Flag(id=i + 1, raised_at=at, raised_by="AP", **f.model_dump())
                     for i, f in enumerate(flags)),
-        created_at=at, updated_at=at,
+        date_recorded=recorded, created_at=at, updated_at=at,
     )
 
 
@@ -414,3 +415,59 @@ def test_one_flag_per_po_and_per_pr_with_its_number_first():
     r = run([two], ex)[two.id]
     assert [f.note for f in r.flags] == ["PR 2000000001: not a PO yet.",
                                          "PR 2000000002: not a PO yet."]
+
+
+# --- review fixes: an invoice that cannot be worked out, or was recorded after the export, still
+#     holds back its share of the open GR ---------------------------------------------------------
+
+def test_mixed_lines_invoice_still_claims_its_po():
+    # A (older): 900.00 on PO X + 100.00 No PO Needed; B: 900.00 on PO X; open GR 900.00
+    a = invoice(amount="1000.00", received=date(2026, 10, 1), invoice_date=date(2026, 9, 30),
+                lines=[{"po": "4500000001", "amount": D("900.00")},
+                       {"no_po_needed": True, "amount": D("100.00")}])
+    b = invoice(amount="900.00")
+    res = run([a, b], exports([po_line(delivered="900.00", net="5000.00")]))
+    assert not res[a.id].ready and not res[b.id].ready
+
+
+def test_mixed_lines_younger_invoice_does_not_block_an_older_one():
+    a = invoice(amount="1000.00", lines=[{"po": "4500000001", "amount": D("900.00")},
+                                         {"no_po_needed": True, "amount": D("100.00")}])
+    b = invoice(amount="900.00", received=date(2026, 10, 1), invoice_date=date(2026, 9, 30))
+    res = run([a, b], exports([po_line(delivered="900.00", net="5000.00")]))
+    assert res[b.id].ready and not res[a.id].ready
+
+
+@pytest.mark.parametrize("change", [{"amount": None}, {"company": "9999"}, {"company": None}])
+def test_an_invoice_that_cannot_be_asked_blocks_ready_on_its_pos(change):
+    a = invoice(received=date(2026, 10, 1), invoice_date=date(2026, 9, 30), **change)
+    b = invoice()
+    res = run([a, b], exports([po_line(delivered="1000.00", net="5000.00")]))
+    assert not res[b.id].ready
+    assert any("cannot be worked out" in f.note for f in res[b.id].flags)
+
+
+def test_an_unaskable_invoice_on_another_po_does_not_block():
+    a = invoice(amount=None, pr_po="4500000009")
+    b = invoice()
+    assert run([a, b], exports([po_line()]))[b.id].ready
+
+
+def test_recorded_after_the_export_still_takes_its_gr():
+    # A was recorded today: SAP's Invoiced in this morning's export does not hold it yet
+    a = invoice(status=Status.RECORDED, recorded=TODAY, invoice_date=date(2026, 11, 20),
+                received=date(2026, 11, 21))
+    b = invoice()
+    assert not run([a, b], exports([po_line(delivered="1000.00", net="5000.00")]))[b.id].ready
+
+
+def test_recorded_without_a_date_counts_too():
+    a = invoice(status=Status.PAID, recorded=None)
+    b = invoice()
+    assert not run([a, b], exports([po_line(delivered="1000.00", net="5000.00")]))[b.id].ready
+
+
+def test_recorded_before_the_export_is_already_in_invoiced():
+    a = invoice(status=Status.RECORDED, recorded=date(2026, 11, 20))
+    b = invoice()
+    assert run([a, b], exports([po_line(delivered="1000.00", net="5000.00")]))[b.id].ready

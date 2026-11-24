@@ -363,3 +363,110 @@ def test_load_writes_receptors_only_when_they_change(world):
     count = len(world.store.records("reminders", "receptor", latest_only=False))
     assert api.sapdata_load()["load"]["receptors_changed"] == 0
     assert len(world.store.records("reminders", "receptor", latest_only=False)) == count
+
+
+# -- GR review fixes (Nov 24, 2026) -------------------------------------------------------------
+
+def _ready_one(world):
+    return next(i for i in world.store.list_invoices()
+                if i.status == Status.READY and i.lines and len(i.lines) == 1 and i.lines[0].po)
+
+
+def test_use_lines_on_a_ready_invoice_without_todays_exports_goes_back_to_pending(world):
+    # the demo starts with yesterday's load only: the recompute cannot run
+    inv = _ready_one(world)
+    out = _api(world).sapdata_use_lines(inv.id, [{"po": inv.lines[0].po}])
+    assert out["recomputed"] is False
+    after = world.store.get_invoice(inv.id)
+    assert after.status == Status.PENDING
+    assert any(f.code == FlagCode.NO_GR and f.note == service.LINES_CHANGED for f in after.flags)
+
+
+def test_use_lines_when_a_loaded_file_changed_goes_back_to_pending(world, tmp_path):
+    folder = tmp_path / "exports"
+    folder.mkdir()
+    for p in world.config.sap_exports_dir.glob("*11-23-2026.xlsx"):
+        shutil.copy2(p, folder / p.name)
+    service.load(folder, world.store, TODAY, "Pat")
+    inv = _ready_one(world)
+    with next(folder.glob("Material Documents*")).open("ab") as fh:  # a test copy in tmp_path
+        fh.write(b" ")
+    out = service.use_lines(folder, world.store, TODAY, "Pat", inv.id,
+                            [(inv.lines[0].po, None)])
+    assert out["recomputed"] is False
+    assert world.store.get_invoice(inv.id).status == Status.PENDING
+
+
+def test_after_edit_helper(world):
+    inv = _ready_one(world)
+    assert service.after_edit(world.store, inv.id, "Pat Example") is True
+    assert world.store.get_invoice(inv.id).status == Status.PENDING
+    assert service.after_edit(world.store, inv.id, "Pat Example") is False  # nothing more
+    done = next(i for i in world.store.list_invoices() if i.status == Status.RECORDED)
+    assert service.after_edit(world.store, done.id, "Pat Example") is False
+    assert world.store.get_invoice(done.id).status == Status.RECORDED
+    # the next load works it out again and clears the program's flag
+    assert _api(world).sapdata_load()["ok"]
+    assert not any(f.note == service.LINES_CHANGED for f in world.store.get_invoice(inv.id).flags)
+
+
+def test_use_lines_amounts_must_add_up_to_the_gr_amount(shared):
+    w = shared[0]
+    inv = w.store.get_invoice(1)
+    r = _api(w).sapdata_use_lines(1, [{"po": "4500000001", "amount": "1.00"}])
+    _is_error(r, "invalid_input")
+    assert "add up to" in r["error"]["message"]
+    q = next(i for i in w.store.list_invoices() if i.company == "1320" and i.gst
+             and i.status == Status.PENDING)
+    r = _api(w).sapdata_use_lines(q.id, [{"po": "4500000001", "amount": str(q.amount)}])
+    _is_error(r, "invalid_input")
+    assert "less GST and QST" in r["error"]["message"]
+    assert w.store.get_invoice(1).lines == inv.lines
+
+
+def test_use_lines_refuses_pr_or_no_po_needed_lines(shared):
+    w = shared[0]
+    pr = next(i for i in w.store.list_invoices()
+              if i.status == Status.PENDING and any(ln.pr for ln in i.lines))
+    _is_error(_api(w).sapdata_use_lines(pr.id, [{"po": "4500000001"}]), "refused")
+
+
+@pytest.mark.parametrize("text,ok", [
+    ("1,234.50", "1234.50"), ("1234.5", "1234.50"), ("12,34", None), ("1,2345.00", None),
+    (",100", None), ("1,234,567.00", "1234567.00"),
+])
+def test_parse_amount_commas_only_as_thousands(text, ok):
+    if ok is None:
+        with pytest.raises(service.SapDataProblem):
+            service.parse_amount(text)
+    else:
+        assert service.parse_amount(text) == Decimal(ok)
+
+
+def test_a_file_name_with_path_parts_in_the_record_is_not_read(world):
+    last = service.last_load(world.store)
+    files = [dict(f) for f in last["files"]]
+    files[0]["name"] = "../" + files[0]["name"]
+    data = {k: v for k, v in last.items() if k not in ("at", "by", "record_id")}
+    world.store.add_record("sapdata", "load", "exports", {**data, "files": files}, by="t")
+    exports, why = service.exports_of_last_load(world.config.sap_exports_dir, world.store,
+                                                service.load_rules())
+    assert exports is None and "will not read" in why
+
+
+def test_overview_says_ready_invoices_are_from_old_exports(world):
+    ov = _api(world).sapdata_overview()
+    assert any("worked out from the exports of" in a["text"] for a in ov["attention"])
+
+
+def test_load_works_out_inside_its_transaction(world, monkeypatch):
+    seen = {}
+    real = service.work_out
+
+    def spy(*a, **k):
+        seen["depth"] = world.store._depth
+        return real(*a, **k)
+
+    monkeypatch.setattr(service, "work_out", spy)
+    assert _api(world).sapdata_load()["ok"]
+    assert seen["depth"] >= 1

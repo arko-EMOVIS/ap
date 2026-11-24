@@ -38,7 +38,7 @@ from ap.io.export_files import find_export_files, find_vendor_items_files, load_
 from ap.io.files import FileBusyError
 from ap.io.store import PROGRAM, Store
 from ap.io.tables import Table, TableError, read_table
-from ap.match_rules import MatchResult, PoMatch, parse_pr_po
+from ap.match_rules import MatchResult, PoMatch, gr_amount, parse_pr_po
 from ap.posted import find_posted
 from ap.record import FLAG_LABELS, FlagCode, FlagFields, Invoice, LineFields, Status
 from ap.rules import (
@@ -252,7 +252,11 @@ def exports_of_last_load(folder: Path, store: Store, rules: Rules) -> tuple[Expo
     for f in last["files"]:
         if f["kind"] not in KIND_LABELS:
             continue
-        path = folder / f["name"]
+        name = str(f.get("name") or "")
+        if not name or Path(name).name != name or "/" in name or "\\" in name or name in (
+                ".", ".."):
+            return None, "The last load names a file AP will not read. Load today's exports again."
+        path = folder / name
         try:
             if not path.is_file() or path.stat().st_size != f["size"] or _sha256(path) != f[
                     "sha256"]:
@@ -266,6 +270,14 @@ def exports_of_last_load(folder: Path, store: Store, rules: Rules) -> tuple[Expo
     if cached is not None:
         return cached, None
     result = _read_set(paths, rules)
+    want = {f["kind"]: f["sha256"] for f in last["files"] if f["kind"] in KIND_LABELS}
+    try:  # a file replaced between the check and the reading is caught here
+        changed = [p.name for kind, p in paths.items() if _sha256(p) != want[kind]]
+    except OSError:
+        changed = ["an export file"]
+    if changed:
+        return None, (f"{changed[0]} changed while AP was reading it. Load today's exports "
+                      f"again.")
     _CACHE.clear()  # one set at a time
     _CACHE[tuple(key)] = result
     return result, None
@@ -416,11 +428,10 @@ def load(config_folder: Path, store: Store, today: date, user: str,
         items = load_vendor_items(folder, rules.exports, rules.companies)
     except OSError:
         items = VendorItems(problems=("The Vendor Items files could not be read.",))
-    invoices = store.list_invoices()
-    run = work_out(invoices, exports, rules.companies, rules.matching, today)
-    if not run.fresh:  # a PO whose lines disagree: the PO list cannot be used
-        raise SapDataProblem(f"The PO list cannot be used: {run.po_problem}. Nothing was "
-                             f"changed.", "unusable")
+    except Exception as exc:  # a file the loader cannot make sense of: said, nothing changed
+        log.exception("Vendor Items could not be read")
+        raise SapDataProblem(f"The Vendor Items file could not be read ({exc}). Nothing was "
+                             f"changed.", "unusable") from None
     as_of = exports.as_of.isoformat() if exports.as_of else None
     files = []
     for report in exports.files:
@@ -448,6 +459,11 @@ def load(config_folder: Path, store: Store, today: date, user: str,
                       "date": f.modified.date().isoformat(), "rows_read": f.rows_read,
                       "rows_kept": f.rows_kept, "rejected": len(f.rejected)})
     with store.transaction():
+        invoices = store.list_invoices()
+        run = work_out(invoices, exports, rules.companies, rules.matching, today)
+        if not run.fresh:  # a PO whose lines disagree: the PO list cannot be used
+            raise SapDataProblem(f"The PO list cannot be used: {run.po_problem}. Nothing was "
+                                 f"changed.", "unusable")
         changes = apply_run(store, run, as_of=as_of)
         receptors = write_receptors(store, exports, user)
         data = {
@@ -536,6 +552,13 @@ def overview(store: Store, today: date) -> dict[str, Any]:
         attention.append({"kind": "exports", "tone": "error", "text":
                           f"The SAP exports were last loaded from {last['as_of']}. Load "
                           f"today's exports."})
+        ready = by_status[Status.READY.value]
+        if ready:
+            # Claude's reading, not confirmed: Ready stays "Ready at the time" until the next load
+            attention.append({"kind": "exports", "tone": "error", "text":
+                              f"{ready} Ready to Record invoice{'s were' if ready != 1 else ' was'}"
+                              f" worked out from the exports of {last['as_of']}; check their GR "
+                              f"before recording, or load today's exports."})
     if last and last.get("totals", {}).get("back_to_pending"):
         n = last["totals"]["back_to_pending"]
         attention.append({"kind": "back", "tone": "neutral", "text":
@@ -787,7 +810,11 @@ def match_view(folder: Path, store: Store, today: date, invoice_id: int,
 def parse_amount(text: str | None) -> Decimal | None:
     if text is None or not str(text).strip():
         return None
-    raw = str(text).strip().replace(",", "")
+    raw = str(text).strip()
+    if "," in raw:
+        if not re.fullmatch(r"-?\d{1,3}(,\d{3})+(\.\d+)?", raw):
+            raise SapDataProblem(f"{text} is not an amount.", "invalid_input")
+        raw = raw.replace(",", "")
     try:
         value = Decimal(raw)
     except InvalidOperation:
@@ -795,6 +822,42 @@ def parse_amount(text: str | None) -> Decimal | None:
     if not value.is_finite() or value != value.quantize(Decimal("0.01")):
         raise SapDataProblem(f"{text} is not an amount in whole cents.", "invalid_input")
     return value.quantize(Decimal("0.01"))
+
+
+LINES_CHANGED = "Lines changed; load today's exports to work out GR again."
+
+
+def _gr_amount_of(inv: Invoice, rules: Rules) -> Decimal | None:
+    """What the POs have to cover (``gr_amount``), or None without a company or amount."""
+    if inv.amount is None or not (inv.company or "").strip():
+        return None
+    try:
+        company = rules.companies.by_code((inv.company or "").strip())
+    except KeyError:
+        return None
+    return gr_amount(company, inv.amount, inv.gst, inv.qst)
+
+
+def after_edit(store: Store, invoice_id: int, by: str, note: str = LINES_CHANGED) -> bool:
+    """For any screen, after a person changes what the GR depends on (amount, taxes, PR/PO,
+    lines, company, vendor): a Ready to Record invoice goes back to Pending and the invoice gets
+    a No GR flag saying so, until the next load works it out again (that flag is one the
+    program clears). Recorded, Paid and Void are not touched. Returns True when it changed
+    anything. Call it inside the edit's transaction."""
+    inv = store.get_invoice(invoice_id)
+    if inv.status not in OPEN:
+        return False
+    flag = FlagFields(code=FlagCode.NO_GR, note=note)
+    changed = False
+    with store.transaction():
+        if flag not in [FlagFields(code=f.code, note=f.note, manual=f.manual) for f in inv.flags]:
+            store.set_flags(inv.id, [FlagFields(code=f.code, note=f.note, manual=f.manual)
+                                     for f in inv.flags] + [flag], by=PROGRAM, note=note)
+            changed = True
+        if inv.status == Status.READY:
+            store.set_status(inv.id, Status.PENDING, by=PROGRAM, note=note)
+            changed = True
+    return changed
 
 
 def use_lines(folder: Path, store: Store, today: date, user: str, invoice_id: int,
@@ -822,13 +885,27 @@ def use_lines(folder: Path, store: Store, today: date, user: str, invoice_id: in
         raise SapDataProblem("Pick at least one PO line.", "invalid_input")
     if len(seen) > 1 and any(a is None for a in amounts):
         raise SapDataProblem("With several POs, give the amount for each.", "invalid_input")
+    others = [ln for ln in inv.lines if not (ln.po or "").strip()]
+    if others:
+        raise SapDataProblem("This invoice has requisition or No PO Needed lines. Change them on "
+                             "the invoice page; Use These Lines only sets PO lines.", "refused")
+    net = _gr_amount_of(inv, rules)
+    if net is None:
+        raise SapDataProblem("The invoice needs its company and amount before its lines can be "
+                             "set.", "refused")
+    if len(seen) == 1 and amounts[0] is None:
+        amounts = [net]
+    total = sum((a for a in amounts if a is not None), Decimal(0))
+    if total != net:
+        what = "the amount less GST and QST" if net != inv.amount else "the invoice amount"
+        raise SapDataProblem(f"The amounts on the POs add up to {amount_text(total)}; they must "
+                             f"add up to {what}, {amount_text(net)}.", "invalid_input")
     old = {(ln.po or "").strip(): ln for ln in inv.lines}
     lines = []
     for po, amount in zip(seen, amounts, strict=True):
         was = old.get(po)
         lines.append(LineFields(
-            po=po, amount=amount if amount is not None else (inv.amount if len(seen) == 1
-                                                             else None),
+            po=po, amount=amount,
             requestor=was.requestor if was else inv.requestor,
             gl=was.gl if was else inv.gl, cost_center=was.cost_center if was else inv.cost_center,
             note=was.note if was else None))
@@ -846,6 +923,8 @@ def use_lines(folder: Path, store: Store, today: date, user: str, invoice_id: in
                 last = last_load(store) or {}
                 apply_run(store, run, as_of=last.get("as_of"))
                 recomputed = True
+        if not recomputed:
+            after_edit(store, inv.id, user)
     view = match_view(folder, store, today, inv.id, rules)
     view["recomputed"] = recomputed
     return view
