@@ -15,6 +15,7 @@ from ap.app import metrics_service as ms
 from ap.app import reminders_service as rs
 from ap.app.bridge_base import ApiParts, _api, _invalid, error
 from ap.record import HistoryAction, Status
+from ap.remind_rules import load_remind
 
 # Calls recorded for the browser preview by ``scripts/make_mock_data.py``.
 RECORD: list[tuple[str, tuple]] = [
@@ -50,17 +51,19 @@ class MetricsApi(ApiParts):
         receptor_of = rs.receptors(store.records(rs.AREA, "receptor"))
         recs = store.records(rs.AREA, "sent", latest_only=False)
         sent = rs.sent_records(recs)
-        items = rs.build_items(invoices, receptor_of, sent, today)
+        rules = load_remind()
+        items = rs.build_items(invoices, receptor_of, sent, today,
+                               count_drafts=rules.app.drafts_count_as_sent)
         chase_ids = {i.invoice_id for i in items}
 
         def status_changed(invoice_id: int, after: date) -> date | None:
             for h in store.history(invoice_id):
                 if (h.action == HistoryAction.STATUS and h.new != Status.PENDING.value
-                        and h.at.date() >= after):
-                    return h.at.date()
+                        and h.at.astimezone().date() >= after):
+                    return h.at.astimezone().date()
             return None
 
-        tables = ms.all_tables(invoices, people, receptor_of, sent, status_changed, chase_ids,
+        tables = ms.all_tables(invoices, people, items, sent, status_changed, chase_ids,
                                today, start, end)
         return tables, start, end
 

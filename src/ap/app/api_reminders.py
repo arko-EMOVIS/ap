@@ -8,6 +8,7 @@ drafted. Sending comes after Arko's OK (P7). The logic is in ``ap.app.reminders_
 
 from __future__ import annotations
 
+import logging
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field, ValidationError
@@ -31,6 +32,8 @@ RECORD: list[tuple[str, tuple]] = [
     ("reminder_history", (1,)),
 ]
 
+log = logging.getLogger(__name__)
+NAME_MAX = 120
 SEND_LATER = "Sending through Outlook comes after Arko's OK (P7)."
 KEY = r"^[0-9]+:[0-9]+:[a-z_]+$"
 
@@ -72,7 +75,8 @@ class RemindersApi(ApiParts):
                 + store.records(rs.AREA, "drafted", latest_only=False))
         sent = rs.sent_records(recs)
         items = rs.build_items(store.list_invoices(), rs.receptors(
-            store.records(rs.AREA, "receptor")), sent, today)
+            store.records(rs.AREA, "receptor")), sent, today,
+            count_drafts=rules.app.drafts_count_as_sent)
         bundles = rs.group_by_person(items, people, sent, today, rules, mode)
         me = people.get(self._config.user_name.casefold()) if self._config else None
         return {"rules": rules, "today": today, "people": people, "bundles": bundles,
@@ -149,6 +153,7 @@ class RemindersApi(ApiParts):
         out: dict[str, Any] = {
             "person": bundle.person, "status": bundle.status, "note": bundle.status_note,
             "email_address": bundle.email, "manager": bundle.manager, "lines": lines,
+            "warnings": bundle.warnings,
             "placeholder_wording": not rules.app.wording_approved, "mode": args.mode,
         }
         if email is None:
@@ -181,7 +186,7 @@ class RemindersApi(ApiParts):
         if self._store is None or self._config is None:
             return error("no_database", "There is no database yet.")
         w = self._reminder_world(args.mode)
-        rules, today, store = w["rules"], w["today"], self._store
+        today = w["today"]
         if args.mode == "test" and not w["user_email"]:
             return error("no_test_address", "Test emails go to you: add your own email to the "
                          "Directory first.")
@@ -195,33 +200,51 @@ class RemindersApi(ApiParts):
             if b.status != "Ready":
                 left_out.append({"person": b.person, "reason": b.status_note or b.status})
                 continue
-            email = rs.render_email(b, args.skipped, rules, today, mode=args.mode,
-                                    user_email=w["user_email"], user_name=self._config.user_name)
-            if email is None:
-                left_out.append({"person": b.person, "reason": "Every line is skipped."})
+            try:
+                done = self._save_one(b, args, w, folder)
+            except Exception:
+                log.exception("could not save the draft for one person")
+                left_out.append({"person": b.person, "reason":
+                                 "AP could not save this draft; the others went on."})
                 continue
-            data = rs.eml_bytes(email, rules.app.sender, self._config)
-            path = rs.save_draft(self._config, folder, f"{b.person} {today:%Y-%m-%d}", data,
-                                 "TEST " if args.mode == "test" else "")
-            rel = path.relative_to(self._config.sandbox_root).as_posix()
-            if args.mode == "draft":
-                with store.transaction():
-                    for item in b.items:
-                        if item.key not in email.lines:
-                            continue
-                        store.add_record(
-                            rs.AREA, "drafted", f"{today.isoformat()}|{item.key}",
-                            {"item_key": item.key, "person": b.person, "to": email.to,
-                             "cc": list(email.cc), "kind": item.kind, "line_no": item.line_no,
-                             "reminder_no": item.sent_count + 1, "mode": "drafted",
-                             "sent_on": today.isoformat(), "amount": rs.money_text(item.amount),
-                             "currency": item.currency, "file": path.name},
-                            by=self._config.user_name or PROGRAM, invoice_id=item.invoice_id)
-            saved.append({"person": b.person, "file": rel, "lines": len(email.lines),
-                          "to": email.to, "cc": list(email.cc)})
+            if isinstance(done, str):
+                left_out.append({"person": b.person, "reason": done})
+            else:
+                saved.append(done)
         return {"mode": args.mode, "saved": saved, "left_out": left_out,
                 "folder": folder.relative_to(self._config.sandbox_root).as_posix(),
                 "recorded": args.mode == "draft"}
+
+    def _save_one(self, b: rs.Bundle, args: _DraftsIn, w: dict[str, Any],
+                  folder: Any) -> dict[str, Any] | str:
+        """One person's draft file and records. Returns the saved row, or the reason it was
+        left out."""
+        assert self._config is not None and self._store is not None
+        rules, today, store = w["rules"], w["today"], self._store
+        email = rs.render_email(b, args.skipped, rules, today, mode=args.mode,
+                                user_email=w["user_email"], user_name=self._config.user_name)
+        if email is None:
+            return "Every line is skipped."
+        data = rs.eml_bytes(email, rules.app.sender, self._config)
+        stem = f"{rs.clean_header(b.person)[:NAME_MAX]} {today:%Y-%m-%d}"
+        path = rs.save_draft(self._config, folder, stem, data,
+                             "TEST " if args.mode == "test" else "")
+        rel = path.relative_to(self._config.sandbox_root).as_posix()
+        if args.mode == "draft":
+            with store.transaction():
+                for item in b.items:
+                    if item.key not in email.lines:
+                        continue
+                    store.add_record(
+                        rs.AREA, "drafted", f"{today.isoformat()}|{item.key}",
+                        {"item_key": item.key, "person": b.person, "to": email.to,
+                         "cc": list(email.cc), "kind": item.kind, "line_no": item.line_no,
+                         "reminder_no": item.sent_count + 1, "mode": "drafted",
+                         "sent_on": today.isoformat(), "amount": rs.money_text(item.amount),
+                         "currency": item.currency, "file": path.name},
+                        by=self._config.user_name or PROGRAM, invoice_id=item.invoice_id)
+        return {"person": b.person, "file": rel, "lines": len(email.lines), "to": email.to,
+                "cc": list(email.cc)}
 
     @_api()
     def reminders_send(self) -> dict[str, Any]:

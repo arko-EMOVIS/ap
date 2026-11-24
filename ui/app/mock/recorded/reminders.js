@@ -642,7 +642,8 @@ Object.assign(AP.mockRecorded, {
   "note": "",
   "person": "Alex Placeholder",
   "placeholder_wording": true,
-  "status": "Ready"
+  "status": "Ready",
+  "warnings": []
  },
  "reminders_preview|[\"(Nobody Named)\",\"draft\",[]]": {
   "email": {
@@ -683,7 +684,8 @@ Object.assign(AP.mockRecorded, {
   "note": "The invoice has no requestor, so AP does not know who to ask.",
   "person": "(Nobody Named)",
   "placeholder_wording": true,
-  "status": "Check"
+  "status": "Check",
+  "warnings": []
  },
  "reminders_preview|[\"(Nobody Named)\",\"send\",[]]": {
   "email": {
@@ -724,7 +726,8 @@ Object.assign(AP.mockRecorded, {
   "note": "The invoice has no requestor, so AP does not know who to ask.",
   "person": "(Nobody Named)",
   "placeholder_wording": true,
-  "status": "Check"
+  "status": "Check",
+  "warnings": []
  },
  "reminders_preview|[\"(Nobody Named)\",\"test\",[]]": {
   "email": {
@@ -765,7 +768,8 @@ Object.assign(AP.mockRecorded, {
   "note": "The invoice has no requestor, so AP does not know who to ask.",
   "person": "(Nobody Named)",
   "placeholder_wording": true,
-  "status": "Check"
+  "status": "Check",
+  "warnings": []
  },
  "reminders_preview|[\"Alex Placeholder\",\"draft\",[]]": {
   "email": {
@@ -825,7 +829,8 @@ Object.assign(AP.mockRecorded, {
   "note": "",
   "person": "Alex Placeholder",
   "placeholder_wording": true,
-  "status": "Ready"
+  "status": "Ready",
+  "warnings": []
  },
  "reminders_preview|[\"Alex Placeholder\",\"send\",[]]": {
   "email": {
@@ -885,7 +890,8 @@ Object.assign(AP.mockRecorded, {
   "note": "",
   "person": "Alex Placeholder",
   "placeholder_wording": true,
-  "status": "Ready"
+  "status": "Ready",
+  "warnings": []
  },
  "reminders_preview|[\"Alex Placeholder\",\"test\",[]]": {
   "email": {
@@ -943,7 +949,8 @@ Object.assign(AP.mockRecorded, {
   "note": "",
   "person": "Alex Placeholder",
   "placeholder_wording": true,
-  "status": "Ready"
+  "status": "Ready",
+  "warnings": []
  },
  "reminders_preview|[\"Jordan Demo\",\"draft\",[]]": {
   "email": {
@@ -1103,7 +1110,8 @@ Object.assign(AP.mockRecorded, {
   "note": "",
   "person": "Jordan Demo",
   "placeholder_wording": true,
-  "status": "Ready"
+  "status": "Ready",
+  "warnings": []
  },
  "reminders_preview|[\"Jordan Demo\",\"send\",[]]": {
   "email": {
@@ -1263,7 +1271,8 @@ Object.assign(AP.mockRecorded, {
   "note": "",
   "person": "Jordan Demo",
   "placeholder_wording": true,
-  "status": "Ready"
+  "status": "Ready",
+  "warnings": []
  },
  "reminders_preview|[\"Jordan Demo\",\"test\",[]]": {
   "email": {
@@ -1421,7 +1430,8 @@ Object.assign(AP.mockRecorded, {
   "note": "",
   "person": "Jordan Demo",
   "placeholder_wording": true,
-  "status": "Ready"
+  "status": "Ready",
+  "warnings": []
  },
  "reminders_preview|[\"Pat Example\",\"draft\",[]]": {
   "email": {
@@ -1484,7 +1494,8 @@ Object.assign(AP.mockRecorded, {
   "note": "",
   "person": "Pat Example",
   "placeholder_wording": true,
-  "status": "Ready"
+  "status": "Ready",
+  "warnings": []
  },
  "reminders_preview|[\"Pat Example\",\"send\",[]]": {
   "email": {
@@ -1547,7 +1558,8 @@ Object.assign(AP.mockRecorded, {
   "note": "",
   "person": "Pat Example",
   "placeholder_wording": true,
-  "status": "Ready"
+  "status": "Ready",
+  "warnings": []
  },
  "reminders_preview|[\"Pat Example\",\"test\",[]]": {
   "email": {
@@ -1608,7 +1620,8 @@ Object.assign(AP.mockRecorded, {
   "note": "",
   "person": "Pat Example",
   "placeholder_wording": true,
-  "status": "Ready"
+  "status": "Ready",
+  "warnings": []
  },
  "reminders_preview|[\"Robin Testcase\",\"draft\",[]]": {
   "email": {
@@ -1668,7 +1681,8 @@ Object.assign(AP.mockRecorded, {
   "note": "There is no email address for this person in the Directory.",
   "person": "Robin Testcase",
   "placeholder_wording": true,
-  "status": "Check"
+  "status": "Check",
+  "warnings": []
  },
  "reminders_preview|[\"Robin Testcase\",\"send\",[]]": {
   "email": {
@@ -1728,7 +1742,8 @@ Object.assign(AP.mockRecorded, {
   "note": "There is no email address for this person in the Directory.",
   "person": "Robin Testcase",
   "placeholder_wording": true,
-  "status": "Check"
+  "status": "Check",
+  "warnings": []
  },
  "reminders_preview|[\"Robin Testcase\",\"test\",[]]": {
   "email": {
@@ -1786,7 +1801,8 @@ Object.assign(AP.mockRecorded, {
   "note": "There is no email address for this person in the Directory.",
   "person": "Robin Testcase",
   "placeholder_wording": true,
-  "status": "Check"
+  "status": "Check",
+  "warnings": []
  },
  "reminders_preview|[\"Sam Sample\",\"draft\",[]]": {
   "email": {
@@ -1889,7 +1905,8 @@ Object.assign(AP.mockRecorded, {
   "note": "Emailed 11/22; the spam guard waits 2 days between emails.",
   "person": "Sam Sample",
   "placeholder_wording": true,
-  "status": "Held"
+  "status": "Held",
+  "warnings": []
  },
  "reminders_preview|[\"Sam Sample\",\"send\",[]]": {
   "email": {
@@ -1992,7 +2009,8 @@ Object.assign(AP.mockRecorded, {
   "note": "Emailed 11/22; the spam guard waits 2 days between emails.",
   "person": "Sam Sample",
   "placeholder_wording": true,
-  "status": "Held"
+  "status": "Held",
+  "warnings": []
  },
  "reminders_preview|[\"Sam Sample\",\"test\",[]]": {
   "email": {
@@ -2093,7 +2111,8 @@ Object.assign(AP.mockRecorded, {
   "note": "",
   "person": "Sam Sample",
   "placeholder_wording": true,
-  "status": "Ready"
+  "status": "Ready",
+  "warnings": []
  },
  "reminders_preview|[\"Taylor Mockup\",\"draft\",[]]": {
   "email": {
@@ -2136,7 +2155,8 @@ Object.assign(AP.mockRecorded, {
   "note": "",
   "person": "Taylor Mockup",
   "placeholder_wording": true,
-  "status": "Ready"
+  "status": "Ready",
+  "warnings": []
  },
  "reminders_preview|[\"Taylor Mockup\",\"send\",[]]": {
   "email": {
@@ -2179,7 +2199,8 @@ Object.assign(AP.mockRecorded, {
   "note": "",
   "person": "Taylor Mockup",
   "placeholder_wording": true,
-  "status": "Ready"
+  "status": "Ready",
+  "warnings": []
  },
  "reminders_preview|[\"Taylor Mockup\",\"test\",[]]": {
   "email": {
@@ -2220,6 +2241,7 @@ Object.assign(AP.mockRecorded, {
   "note": "",
   "person": "Taylor Mockup",
   "placeholder_wording": true,
-  "status": "Ready"
+  "status": "Ready",
+  "warnings": []
  }
 });

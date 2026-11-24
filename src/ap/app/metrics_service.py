@@ -56,6 +56,15 @@ def col(key: str, label: str, kind: str = "text") -> dict[str, str]:
     return {"key": key, "label": label, "kind": kind}
 
 
+def no_amount_note(note: str | None, invoices: Iterable[Invoice]) -> str | None:
+    """The note, with how many of ``invoices`` have no amount (counted, but adding nothing)."""
+    n = sum(1 for i in invoices if i.amount is None)
+    if not n:
+        return note
+    extra = f"{n} without an amount: counted, but they add nothing to the amounts."
+    return f"{note} {extra}" if note else extra
+
+
 def table(id_: str, title: str, columns: list[dict[str, str]], rows: list[dict[str, Any]], *,
           note: str | None = None, chart: dict[str, Any] | None = None,
           total: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -119,7 +128,7 @@ def _flag_rows(label_key: str, label_name: str, buckets: Mapping[str, list[Invoi
 
 
 def open_tables(invoices: Sequence[Invoice], people: Mapping[str, rs.Person],
-                receptor_of: Mapping[str, str]) -> list[dict[str, Any]]:
+                items: Sequence[rs.Item]) -> list[dict[str, Any]]:
     """Open invoices by flag, by requestor, receptor, department and manager."""
     open_inv = [i for i in invoices if i.status in NOT_RECORDED]
     by_req: dict[str, list[Invoice]] = defaultdict(list)
@@ -131,24 +140,23 @@ def open_tables(invoices: Sequence[Invoice], people: Mapping[str, rs.Person],
         p = people.get(who.casefold())
         by_dept[(p.department if p and p.department else None) or NONE].append(inv)
         by_mgr[(p.manager if p and p.manager else None) or NONE].append(inv)
+    by_id = {inv.id: inv for inv in open_inv}
     by_rec: dict[str, list[Invoice]] = defaultdict(list)
-    for inv in open_inv:
-        if "no_gr" not in _group_counts(inv):
+    seen: set[tuple[str, int]] = set()
+    for it in items:  # the same lines the chase list sends to the receptor
+        if it.kind != "missing_gr" or it.invoice_id not in by_id:
             continue
-        names = set()
-        for ln in inv.lines or ():
-            names.add(receptor_of.get((ln.po or "").strip())
-                      or (ln.requestor or inv.requestor or ""))
-        if not inv.lines:
-            names.add(receptor_of.get((inv.pr_po or "").strip()) or (inv.requestor or ""))
-        for n in names or {""}:
-            by_rec[n.strip() or NONE].append(inv)
+        who = it.person or NONE
+        if (who, it.invoice_id) not in seen:
+            seen.add((who, it.invoice_id))
+            by_rec[who].append(by_id[it.invoice_id])
     return [
         _flag_rows("requestor", "Requestor", by_req, "by_requestor",
                    "Without PO by Requestor",
                    "Open invoices (Pending or Ready to Record) by who asked for them.", "no_po"),
         _flag_rows("receptor", "Receptor", by_rec, "by_receptor", "Without GR by Receptor",
-                   "Invoices flagged No GR, by the PO's receptor when known, else the requestor.",
+                   "The goods-receipt lines of the chase list, by the PO's receptor when known, "
+                   "else the requestor.",
                    "no_gr"),
         _flag_rows("department", "Department", by_dept, "by_department", "By Department",
                    "From the Directory (Settings, People).", None),
@@ -189,7 +197,8 @@ def aging_tables(invoices: Sequence[Invoice], today: date,
                  "title": "Invoices by Age (Days)", "name": "Invoices"}
         out.append(table(tid, title, [col("band", "Days"), col("currency", "Currency"),
                                       col("invoices", "Invoices", "int"),
-                                      col("amount", "Amount", "money")], rows, note=note,
+                                      col("amount", "Amount", "money")], rows,
+                         note=no_amount_note(note, [i for g in groups.values() for i in g]),
                          chart=chart))
     return out
 
@@ -292,8 +301,10 @@ def accrual_table(invoices: Sequence[Invoice]) -> dict[str, Any]:
                  [col("company", "Company"), col("gl", "GL"), col("cost_center", "Cost Center"),
                   col("currency", "Currency"), col("invoices", "Invoices", "int"),
                   col("amount", "Amount", "money")], rows,
-                 note="The accrual list: invoices received but not yet recorded in SAP "
-                      "(Pending and Ready to Record). Each currency is summed on its own.",
+                 note=no_amount_note(
+                     "The accrual list: invoices received but not yet recorded in SAP "
+                     "(Pending and Ready to Record). Each currency is summed on its own.",
+                     [i for g in groups.values() for i in g]),
                  total={"label": "Total", "rows": total_rows})
 
 
@@ -311,7 +322,8 @@ def vendor_table(invoices: Sequence[Invoice], start: date, end: date) -> dict[st
     return table("per_vendor", "Invoices per Vendor",
                  [col("vendor", "Vendor"), col("currency", "Currency"),
                   col("invoices", "Invoices", "int"), col("amount", "Amount", "money")], rows,
-                 note="Invoices received in the range, Void left out.",
+                 note=no_amount_note("Invoices received in the range, Void left out.",
+                                     [i for g in groups.values() for i in g]),
                  chart={"type": "bar", "label_key": "vendor", "value_key": "invoices",
                         "limit": 10, "title": "Invoices per Vendor"})
 
@@ -340,19 +352,21 @@ def month_table(invoices: Sequence[Invoice], today: date) -> dict[str, Any]:
     return table("per_month", "Invoices per Month",
                  [col("month", "Month"), col("currency", "Currency"),
                   col("invoices", "Invoices", "int"), col("amount", "Amount", "money")], rows,
-                 note="Invoices received in each of the last 12 months, whatever the range.",
+                 note=no_amount_note(
+                     "Invoices received in each of the last 12 months, whatever the range.",
+                     [i for g in groups.values() for i in g]),
                  chart={"type": "column", "labels": list(per), "values": list(per.values()),
                         "title": "Invoices Received per Month", "name": "Invoices"})
 
 
 def all_tables(
-    invoices: Sequence[Invoice], people: Mapping[str, rs.Person], receptor_of: Mapping[str, str],
+    invoices: Sequence[Invoice], people: Mapping[str, rs.Person], items: Sequence[rs.Item],
     sent: Sequence[rs.SentRecord], status_changed: Callable[[int, date], date | None],
     chase_ids: set[int], today: date, start: date, end: date,
 ) -> list[dict[str, Any]]:
     by_id = {i.id: i for i in invoices}
     return [
-        *open_tables(invoices, people, receptor_of),
+        *open_tables(invoices, people, items),
         *aging_tables(invoices, today, chase_ids),
         days_table(invoices, start, end),
         reminders_table(sent, by_id, status_changed, start, end),
@@ -383,6 +397,21 @@ def _cell(kind: str, value: Any) -> Any:
     return value
 
 
+_FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _put(ws: Any, values: Sequence[Any]) -> None:
+    """Append a row; a text cell that starts like a formula is stored as plain text, never
+    run (a vendor name or a note could be anything)."""
+    ws.append([None] * len(values))
+    row = ws.max_row
+    for col_no, v in enumerate(values, start=1):
+        cell = ws.cell(row=row, column=col_no)
+        cell.value = v
+        if isinstance(v, str) and v.startswith(_FORMULA_START):
+            cell.data_type = "s"
+
+
 def workbook_bytes(tables: Sequence[dict[str, Any]], title: str, today: date) -> bytes:
     """One sheet per table (header row, the rows, then any totals), as an .xlsx."""
     wb = openpyxl.Workbook()
@@ -396,15 +425,15 @@ def workbook_bytes(tables: Sequence[dict[str, Any]], title: str, today: date) ->
             n += 1
         used.add(name.casefold())
         ws = wb.create_sheet(name)
-        ws.append([t["title"]])
+        _put(ws, [t["title"]])
         if t.get("note"):
-            ws.append([t["note"]])
-        ws.append([f"As of {today:%m/%d/%Y}. {title}"])
-        ws.append([c["label"] for c in t["columns"]])
+            _put(ws, [t["note"]])
+        _put(ws, [f"As of {today:%m/%d/%Y}. {title}"])
+        _put(ws, [c["label"] for c in t["columns"]])
         for r in t["rows"]:
-            ws.append([_cell(c["kind"], r.get(c["key"])) for c in t["columns"]])
+            _put(ws, [_cell(c["kind"], r.get(c["key"])) for c in t["columns"]])
         for tr in (t.get("total") or {}).get("rows", []):
-            ws.append([t["total"]["label"]] + [_cell(c["kind"], tr.get(c["key"]))
+            _put(ws, [t["total"]["label"]] + [_cell(c["kind"], tr.get(c["key"]))
                                               for c in t["columns"][1:]])
         for row in ws.iter_rows():
             for cell in row:

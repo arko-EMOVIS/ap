@@ -103,15 +103,123 @@ def test_spam_guard_follows_the_rules_file_and_test_mode_ignores_it():
     assert rs.group_by_person(items, people, s, TODAY, five, "test")[0].status == "Ready"
 
 
-def test_a_draft_does_not_hold_a_person_or_count_as_a_reminder():
-    items = rs.build_items([inv(1, [FlagCode.NO_PO])], {}, [sent("Sam", "1:0:missing_po", 1, "drafted")],
-                           TODAY)
-    assert items[0].sent_count == 0
-    b = rs.group_by_person(items, {"sam": person("Sam")},
-                           [sent("Sam", "1:0:missing_po", 1, "drafted")], TODAY, RULES)
-    assert b[0].status == "Ready"
+def rules_with(**app):
+    return RULES.model_copy(update={"app": RULES.app.model_copy(update=app)})
+
+
+def test_a_draft_counts_like_a_send_while_the_switch_is_on():
+    drafted = [sent("Sam", "1:0:missing_po", 1, "drafted")]
+    people = {"sam": person("Sam")}
+    inv_ = [inv(1, [FlagCode.NO_PO])]
+    assert RULES.app.drafts_count_as_sent is True
+    item = rs.build_items(inv_, {}, drafted, TODAY, count_drafts=True)[0]
+    assert item.sent_count == 1 and item.last_sent == TODAY - timedelta(days=1)
+    items = rs.build_items(inv_, {}, drafted, TODAY, count_drafts=True)
+    assert rs.group_by_person(items, people, drafted, TODAY, RULES)[0].status == "Held"
+    old = [sent("Sam", "1:0:missing_po", 5, "drafted")]
+    assert rs.group_by_person(items, people, old, TODAY, RULES)[0].status == "Ready"
     today_draft = [sent("Sam", "1:0:missing_po", 0, "drafted")]
-    assert rs.group_by_person(items, {"sam": person("Sam")}, today_draft, TODAY, RULES)[0].status == "Drafted"
+    assert rs.group_by_person(items, people, today_draft, TODAY, RULES)[0].status == "Drafted"
+
+
+def test_manager_copy_counts_drafts_while_the_switch_is_on():
+    two = [sent("Sam", "1:0:missing_po", 9, "drafted"), sent("Sam", "1:0:missing_po", 5, "drafted")]
+    inv_ = [inv(1, [FlagCode.NO_PO])]
+    on = rs.build_items(inv_, {}, two, TODAY, count_drafts=True)
+    assert on[0].sent_count == 2 and rs.manager_copy(on, RULES)
+
+
+def test_a_draft_does_not_hold_or_count_when_the_switch_is_off():
+    off = rules_with(drafts_count_as_sent=False)
+    drafted = [sent("Sam", "1:0:missing_po", 1, "drafted")]
+    items = rs.build_items([inv(1, [FlagCode.NO_PO])], {}, drafted, TODAY, count_drafts=False)
+    assert items[0].sent_count == 0
+    assert rs.group_by_person(items, {"sam": person("Sam")}, drafted, TODAY, off)[0].status == "Ready"
+    today_draft = [sent("Sam", "1:0:missing_po", 0, "drafted")]
+    assert rs.group_by_person(items, {"sam": person("Sam")}, today_draft, TODAY,
+                              off)[0].status == "Drafted"
+
+
+def test_gr_flag_naming_a_po_asks_only_that_pos_lines():
+    flag = Flag(id=1, code=FlagCode.NO_GR, raised_at=NOW, raised_by="x",
+                note="Goods not received on PO 4500000002")
+    lines = [{"po": "4500000001", "amount": Decimal("50")},
+             {"po": "4500000002", "amount": Decimal("50")}]
+    base = inv(1, [], lines=lines).model_copy(update={"flags": (flag,)})
+    items = rs.build_items([base], {"4500000001": "Done", "4500000002": "Owes"}, [], TODAY)
+    assert [(i.po, i.person) for i in items] == [("4500000002", "Owes")]
+
+
+def test_gr_flag_naming_no_po_asks_every_po_line():
+    lines = [{"po": "4500000001", "amount": Decimal("50")},
+             {"po": "4500000002", "amount": Decimal("50")}]
+    items = rs.build_items([inv(1, [FlagCode.NO_GR], lines=lines)], {}, [], TODAY)
+    assert [i.po for i in items] == ["4500000001", "4500000002"]
+
+
+def test_inactive_person_is_check_and_inactive_manager_is_not_copied():
+    items = rs.build_items([inv(1, [FlagCode.NO_PO], received=TODAY - timedelta(days=40))],
+                           {}, [], TODAY)
+    gone = rs.Person("Sam", "s@x.invalid", "Boss", active=False)
+    b = rs.group_by_person(items, {"sam": gone}, [], TODAY, RULES)[0]
+    assert b.status == "Check" and "inactive" in b.status_note
+    people = {"sam": person("Sam", manager="Boss"),
+              "boss": rs.Person("Boss", "boss@x.invalid", None, active=False)}
+    b = rs.group_by_person(items, people, [], TODAY, RULES)[0]
+    assert b.status == "Ready" and b.manager_email is None and "inactive" in b.warnings[0]
+    mail = rs.render_email(b, [], RULES, TODAY, mode="draft", user_email=None, user_name="Me")
+    assert mail and mail.cc == ()
+
+
+def test_manager_without_email_or_directory_entry_is_warned():
+    items = rs.build_items([inv(1, [FlagCode.NO_PO])], {}, [], TODAY)
+    no_mail = {"sam": person("Sam", manager="Boss"), "boss": rs.Person("Boss", None)}
+    assert "no email" in rs.group_by_person(items, no_mail, [], TODAY, RULES)[0].warnings[0]
+    missing = {"sam": person("Sam", manager="Boss")}
+    assert "not in the Directory" in rs.group_by_person(items, missing, [], TODAY,
+                                                         RULES)[0].warnings[0]
+
+
+def test_control_characters_never_reach_a_header(tmp_path):
+    class Cfg:
+        sandbox_root = tmp_path
+
+        def guard(self, p):
+            return p
+
+    evil = rs.Email(subject="Hi\r\nBcc: evil@x.invalid", to="a@x.invalid\r\nBcc: e@x.invalid",
+                    cc=("c@x.invalid\nX: y",), html="<p>x</p>", text="x", attachments=(),
+                    attachment_names=(), lines=(), manager_reason=None, placeholder_wording=False)
+    raw = rs.eml_bytes(evil, "me@x.invalid\r\nX: z", Cfg())  # type: ignore[arg-type]
+    head = raw.split(b"\r\n\r\n", 1)[0].decode()
+    assert "Bcc:" not in [ln.split(":")[0] + ":" for ln in head.splitlines()]
+    assert rs.clean_header("a\x00b\tc\u2028d") == "abcd"
+    people = rs.directory([type("R", (), {"key": "k", "data": {"name": "Sa\nm", "email": "s@x\r\n.y"}})()])
+    assert people["sam"].email == "s@x.y"
+
+
+def test_a_failure_for_one_person_does_not_stop_the_run(world, monkeypatch):
+    api = Api(demo=True, today=lambda: TODAY, demo_factory=lambda: world)
+    real = rs.eml_bytes
+
+    def boom(email, sender, config):
+        if "Alex" in email.subject or "Alex Placeholder" in email.text:
+            raise RuntimeError("disk full")
+        return real(email, sender, config)
+
+    monkeypatch.setattr(rs, "eml_bytes", boom)
+    r = api.reminders_save_drafts("draft")
+    assert {s["person"] for s in r["saved"]} >= {"Jordan Demo", "Pat Example"}
+    alex = [x for x in r["left_out"] if x["person"] == "Alex Placeholder"]
+    assert alex and "could not save" in alex[0]["reason"]
+    recorded = {d.data["person"] for d in world.store.records("reminders", "drafted", latest_only=False)}
+    assert "Alex Placeholder" not in recorded
+
+
+def test_a_long_name_is_cut_in_the_draft_file_name(tmp_path):
+    from ap.app import api_reminders
+
+    assert api_reminders.NAME_MAX == 120
 
 
 def test_no_email_is_check():

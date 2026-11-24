@@ -79,6 +79,10 @@ no_follow_up_column = "Due dates could not be checked: the tracker has no Follow
 # waited this many days (AP_Plan.md section 13 #4). Claude's reading, not confirmed.
 manager_copy_from_reminder = 3
 manager_copy_from_days = 20
+# Until Confirm Sent reads Outlook's Sent Items (P7), nothing records a real send, so a saved
+# draft counts like a send for the spam guard, the reminder number and the manager-copy count.
+# Claude's reading, not confirmed. Turn off once Confirm Sent exists.
+drafts_count_as_sent = true
 # The GR deadline line names the next date with this day of the month. PLACEHOLDER: the reminder
 # tool's "GR deadline day" setting is not in the repo; Arko to give the real day.
 gr_deadline_day = 25

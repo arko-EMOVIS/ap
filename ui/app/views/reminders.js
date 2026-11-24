@@ -132,6 +132,7 @@
     pane.innerHTML =
       '<div class="ap-rem-title"><h2 class="s4-title-large">' + esc(p.person) + '</h2>' + status(p) + '</div>' +
       (p.note ? '<p class="ap-rem-note">' + esc(p.note) + '</p>' : '') +
+      (p.warnings || []).map(function (w) { return '<p class="ap-rem-note"><span class="s4-status" data-tone="tertiary">Check</span> ' + esc(w) + '</p>'; }).join('') +
       (p.placeholder_wording ? '<div class="s4-banner" role="note" data-tone="secondary"><span class="s4-icon" data-icon="info"></span><p class="s4-banner-text">The wording is a placeholder until Arko approves the reminder tool’s wording for this app.</p></div>' : '') +
       head +
       '<section class="s4-pane" aria-labelledby="rem-lines"><h3 class="s4-pane-title" id="rem-lines">Invoices in This Email</h3>' +

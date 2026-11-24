@@ -99,7 +99,7 @@ def test_open_tables_by_requestor_department_and_manager():
                 inv(3, requestor="Alex", flags=[FlagCode.NO_GR]), inv(4, requestor="Alex"),
                 inv(5, requestor="Stranger", flags=[FlagCode.NO_PO]),
                 inv(6, status=Status.PAID, flags=[FlagCode.NO_PO])]
-    req, rec, dept, mgr = ms.open_tables(invoices, people, {})
+    req, rec, dept, mgr = ms.open_tables(invoices, people, rs.build_items(invoices, {}, [], TODAY))
     sam = next(r for r in rows(req) if r["requestor"] == "Sam")
     assert (sam["open"], sam["no_po"], sam["no_gr"], sam["flagged"]) == (2, 2, 1, 2)
     assert rows(req)[0]["requestor"] == "Sam"  # most without PO first
@@ -116,7 +116,8 @@ def test_receptor_table_uses_the_po_receptor():
     base = inv(1, flags=[FlagCode.NO_GR])
     line = InvoiceLine(id=1, line_no=1, po="4500000001", amount=Decimal("100"))
     invoices = [base.model_copy(update={"lines": (line,)})]
-    _, rec, _, _ = ms.open_tables(invoices, {}, {"4500000001": "Receiver"})
+    items = rs.build_items(invoices, {"4500000001": "Receiver"}, [], TODAY)
+    _, rec, _, _ = ms.open_tables(invoices, {}, items)
     assert [r["receptor"] for r in rows(rec)] == ["Receiver"]
 
 
@@ -228,3 +229,38 @@ def test_export_one_table_and_unknown_table(api, world):
     assert r["tables"] == 1 and "Not Recorded" in r["name"]
     assert api.metrics_export("../etc", "month")["error"]["code"] == "not_found"
     assert api.metrics_export("accrual", "forever")["error"]["code"] == "invalid_input"
+
+
+def test_no_amount_is_counted_but_noted():
+    blank = inv(1).model_copy(update={"amount": None})
+    t = ms.accrual_table([blank, inv(2, amount="5.00")])
+    assert "1 without an amount" in t["note"]
+    assert t["total"]["rows"][0]["invoices"] == 2 and t["total"]["rows"][0]["amount"] == "5.00"
+    assert "without an amount" not in ms.accrual_table([inv(2)])["note"]
+
+
+def test_receptor_table_matches_the_chase_list_lines():
+    from ap.record import InvoiceLine
+
+    flag = Flag(id=1, code=FlagCode.NO_GR, raised_at=NOW, raised_by="x",
+                note="PO 4500000002 not received")
+    lines = (InvoiceLine(id=1, line_no=1, po="4500000001", amount=Decimal("50")),
+             InvoiceLine(id=2, line_no=2, po="4500000002", amount=Decimal("50")))
+    base = inv(1).model_copy(update={"flags": (flag,), "lines": lines})
+    items = rs.build_items([base], {"4500000001": "Done", "4500000002": "Owes"}, [], TODAY)
+    _, rec, _, _ = ms.open_tables([base], {}, items)
+    assert [r["receptor"] for r in rows(rec)] == ["Owes"]  # the received PO's receptor is not asked
+
+
+@pytest.mark.parametrize("text", ["=1+1", "+SUM(A1)", "-2+3", "@cmd", "\tx", "\rx"])
+def test_export_never_writes_a_formula(text, tmp_path):
+    import io
+
+    t = ms.table("x", "Test", [ms.col("name", "Name")], [{"name": text}], note=text)
+    wb = openpyxl.load_workbook(io.BytesIO(ms.workbook_bytes([t], "Range", TODAY)))
+    ws = wb.worksheets[0]
+    for row in ws.iter_rows():
+        for cell in row:
+            assert cell.data_type != "f", cell.coordinate
+    if text != "\rx":  # XML turns a lone CR into a line break on the way back
+        assert any(c.value == text and c.data_type == "s" for r in ws.iter_rows() for c in r)

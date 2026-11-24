@@ -108,6 +108,7 @@ class Bundle:
     status: str = "Ready"
     status_note: str = ""
     last_emailed: date | None = None
+    warnings: list[str] = field(default_factory=list)
 
 
 # -- reading the record ----------------------------------------------------------------------
@@ -116,16 +117,22 @@ def money_text(value: Decimal | None) -> str | None:
     return None if value is None else format(value, "f")
 
 
+def clean_header(value: object) -> str:
+    """A header value with every control character (CR, LF, tab...) taken out."""
+    return _CONTROL.sub("", "" if value is None else str(value)).strip()
+
+
 def directory(person_records: Iterable[Any]) -> dict[str, Person]:
     """The Directory (``area="settings", kind="person"``) by lower-case name."""
     out: dict[str, Person] = {}
     for rec in person_records:
         d = rec.data
-        name = str(d.get("name") or rec.key).strip()
+        name = clean_header(d.get("name") or rec.key)
         if not name:
             continue
         out[name.casefold()] = Person(
-            name=name, email=(d.get("email") or None), manager=(d.get("manager") or None),
+            name=name, email=(clean_header(d.get("email")) or None),
+            manager=(clean_header(d.get("manager")) or None),
             department=(d.get("department") or None), active=bool(d.get("active", True)))
     return out
 
@@ -133,6 +140,11 @@ def directory(person_records: Iterable[Any]) -> dict[str, Person]:
 def receptors(records: Iterable[Any]) -> dict[str, str]:
     """PO -> the receptor named in the PO list (``area="reminders", kind="receptor"``)."""
     return {str(r.key): str(r.data["name"]) for r in records if r.data.get("name")}
+
+
+def counts_as_sent(s: SentRecord, count_drafts: bool) -> bool:
+    """A real send always counts; a saved draft only while ``drafts_count_as_sent`` is on."""
+    return s.mode == "sent" or (count_drafts and s.mode == "drafted")
 
 
 def sent_records(records: Iterable[Any]) -> list[SentRecord]:
@@ -150,8 +162,24 @@ def sent_records(records: Iterable[Any]) -> list[SentRecord]:
 
 # -- who gets which line -----------------------------------------------------------------------
 
-def _line_applies(kind: Kind, line: InvoiceLine, lines: Sequence[InvoiceLine]) -> bool:
+_PO_NUMBER = re.compile(r"(?<!\d)\d{10}(?!\d)")
+
+
+def gr_named_pos(inv: Invoice) -> set[str]:
+    """The PO numbers named in the notes of the invoice's GR flags (per-line GR flags carry
+    their PO in the note). Empty when no GR flag names one."""
+    named: set[str] = set()
+    for f in inv.flags:
+        if FLAG_KIND.get(f.code) == "missing_gr" and f.note:
+            named.update(_PO_NUMBER.findall(f.note))
+    return named
+
+
+def _line_applies(kind: Kind, line: InvoiceLine, lines: Sequence[InvoiceLine],
+                  named: set[str] = frozenset()) -> bool:  # type: ignore[assignment]
     if kind == "missing_gr":
+        if named:  # a GR flag names its PO: only the lines on that PO, not ones already received
+            return (line.po or "").strip() in named
         with_po = [ln for ln in lines if ln.po]
         return bool(line.po) or not with_po
     if kind == "missing_po":
@@ -165,13 +193,16 @@ def build_items(
     receptor_of: Mapping[str, str],
     sent: Sequence[SentRecord],
     today: date,
+    *,
+    count_drafts: bool = False,
 ) -> list[Item]:
     """The reminder lines of every Pending invoice, in invoice order. Void, Paid and the rest
-    are never chased; neither is a line the invoice's flags do not concern."""
+    are never chased; neither is a line the invoice's flags do not concern. With ``count_drafts``
+    a saved draft counts like a send for the reminder number and date."""
     counts: dict[str, int] = {}
     last: dict[str, date] = {}
     for s in sent:
-        if s.mode != "sent":
+        if not counts_as_sent(s, count_drafts):
             continue
         counts[s.item_key] = counts.get(s.item_key, 0) + 1
         if s.item_key not in last or s.sent_on > last[s.item_key]:
@@ -188,9 +219,10 @@ def build_items(
         if not kinds:
             continue
         lines: Sequence[InvoiceLine | None] = inv.lines or (None,)
+        named = gr_named_pos(inv)
         for kind in kinds:
             for ln in lines:
-                if ln is not None and not _line_applies(kind, ln, inv.lines):
+                if ln is not None and not _line_applies(kind, ln, inv.lines, named):
                     continue
                 items.append(_item(inv, ln, kind, receptor_of, counts, last, today))
     return items
@@ -246,9 +278,10 @@ def group_by_person(
             check.append(it)
     last_sent: dict[str, date] = {}
     today_marks: dict[str, set[str]] = {}
+    drafts = rules.app.drafts_count_as_sent
     for s in sent:
         who = s.person.casefold()
-        if s.mode == "sent" and (who not in last_sent or s.sent_on > last_sent[who]):
+        if counts_as_sent(s, drafts) and (who not in last_sent or s.sent_on > last_sent[who]):
             last_sent[who] = s.sent_on
         if s.sent_on == today:
             today_marks.setdefault(who, set()).add(s.mode)
@@ -262,11 +295,25 @@ def group_by_person(
                    manager=(p.manager if p else None),
                    manager_email=manager.email if manager else None, items=group,
                    last_emailed=last_sent.get(who))
-        if not p or not p.email:
+        if p and p.manager:
+            if manager is None:
+                b.warnings.append(f"Manager {p.manager} is not in the Directory: nobody is copied.")
+            elif not manager.active:
+                b.manager_email = None
+                b.warnings.append(
+                    f"Manager {p.manager} is inactive in the Directory: nobody is copied.")
+            elif not manager.email:
+                b.warnings.append(f"Manager {p.manager} has no email address: nobody is copied.")
+        if p and not p.active:
+            b.status = "Check"
+            b.status_note = "This person is inactive in the Directory: no email is drafted."
+        elif not p or not p.email:
             b.status = "Check"
             b.status_note = "There is no email address for this person in the Directory."
         elif mode != "test" and "sent" in today_marks.get(who, set()):
             b.status, b.status_note = "Sent", "Emailed today."
+        elif mode != "test" and drafts and "drafted" in today_marks.get(who, set()):
+            b.status, b.status_note = "Drafted", "A draft was saved today."
         elif mode != "test" and who in last_sent and (today - last_sent[who]).days < gap:
             b.status = "Held"
             b.status_note = (f"Emailed {last_sent[who]:%m/%d}; the spam guard waits "
@@ -447,6 +494,7 @@ def render_email(
 
 # -- drafts: new .eml files, never overwritten ---------------------------------------------------
 
+_CONTROL = re.compile(r"[\x00-\x1f\x7f\u2028\u2029]")
 _BAD = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
 
@@ -458,9 +506,10 @@ def drafts_folder(config: Config, today: date) -> Path:
 def eml_bytes(email: Email, sender: str, config: Config) -> bytes:
     """The draft as an ``.eml`` that Outlook opens as an unsent message (X-Unsent)."""
     msg = EmailMessage(policy=SMTP)
-    msg["From"], msg["To"], msg["Subject"] = sender, email.to, email.subject
+    msg["From"], msg["To"] = clean_header(sender), clean_header(email.to)
+    msg["Subject"] = clean_header(email.subject)
     if email.cc:
-        msg["Cc"] = ", ".join(email.cc)
+        msg["Cc"] = ", ".join(clean_header(c) for c in email.cc)
     msg["X-Unsent"] = "1"
     msg.set_content(email.text)
     msg.add_alternative(email.html, subtype="html")
@@ -473,7 +522,7 @@ def eml_bytes(email: Email, sender: str, config: Config) -> bytes:
             data = path.read_bytes()
         except OSError:  # a file still syncing: left off, the preview already lists it
             continue
-        name = path.name
+        name = clean_header(path.name)
         if name in used:
             continue
         used.add(name)

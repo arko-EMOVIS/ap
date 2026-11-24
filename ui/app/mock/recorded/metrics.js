@@ -175,7 +175,7 @@ Object.assign(AP.mockRecorded, {
      }
     ],
     "id": "by_receptor",
-    "note": "Invoices flagged No GR, by the PO's receptor when known, else the requestor.",
+    "note": "The goods-receipt lines of the chase list, by the PO's receptor when known, else the requestor.",
     "rows": [
      {
       "flagged": 3,
@@ -1398,7 +1398,7 @@ Object.assign(AP.mockRecorded, {
      }
     ],
     "id": "by_receptor",
-    "note": "Invoices flagged No GR, by the PO's receptor when known, else the requestor.",
+    "note": "The goods-receipt lines of the chase list, by the PO's receptor when known, else the requestor.",
     "rows": [
      {
       "flagged": 3,
@@ -2621,7 +2621,7 @@ Object.assign(AP.mockRecorded, {
      }
     ],
     "id": "by_receptor",
-    "note": "Invoices flagged No GR, by the PO's receptor when known, else the requestor.",
+    "note": "The goods-receipt lines of the chase list, by the PO's receptor when known, else the requestor.",
     "rows": [
      {
       "flagged": 3,
@@ -3856,7 +3856,7 @@ Object.assign(AP.mockRecorded, {
      }
     ],
     "id": "by_receptor",
-    "note": "Invoices flagged No GR, by the PO's receptor when known, else the requestor.",
+    "note": "The goods-receipt lines of the chase list, by the PO's receptor when known, else the requestor.",
     "rows": [
      {
       "flagged": 3,

@@ -110,6 +110,7 @@ class AppRemind(_M):
 
     manager_copy_from_reminder: int
     manager_copy_from_days: int
+    drafts_count_as_sent: bool
     gr_deadline_day: int
     sender: str
     wording_approved: bool
