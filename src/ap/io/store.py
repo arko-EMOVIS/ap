@@ -110,6 +110,15 @@ class Store(Protocol):
         self, invoice_id: int, document: DocumentFields, *, by: str, note: str | None = None
     ) -> Invoice: ...
 
+    def replace_document(
+        self, invoice_id: int, document: DocumentFields, *, by: str, note: str | None = None
+    ) -> Invoice:
+        """Make ``document`` the invoice's one current document: the earlier ones are kept,
+        marked superseded (when and by whom), as replaced lines are. For a PDF that moved or
+        was stamped (recording, paying, undoing either): the invoice then points at the file
+        as it is now. History: old path, new path."""
+        ...
+
     def history(self, invoice_id: int) -> list[HistoryEntry]:
         """Oldest first."""
         ...
