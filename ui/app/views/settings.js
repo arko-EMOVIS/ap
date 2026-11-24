@@ -4,6 +4,8 @@
 (function () {
   var CATS = [
     { id: 'appearance', icon: 'light-mode', label: 'Appearance' },
+    { id: 'folders', icon: 'folder', label: 'Folders' },
+    { id: 'people', icon: 'people', label: 'People' },
     { id: 'about', icon: 'info', label: 'About' }
   ];
   var ABOUT_ROWS = [
@@ -41,6 +43,29 @@
               '<button class="s4-button" type="button" value="1">High</button></div></div>' +
           '<div class="ap-set-row" data-words="colour color accent pink brand"><div><b>Accent</b><p>Emovis pink, the same as the bank rec app. It is fixed.</p></div>' +
             '<div><span class="s4-status">Emovis Pink</span></div></div>' +
+        '</div>' +
+
+        '<div class="ap-set-sec" data-cat="folders" hidden>' +
+          '<h2 class="s4-title-large">Folders</h2>' +
+          '<p class="ap-set-intro" data-folders-note>Where AP looks for invoices. Folder locations are set in local.toml for now.</p>' +
+          '<div data-folders-body><p class="ap-set-intro">Looking for the folders…</p></div>' +
+        '</div>' +
+
+        '<div class="ap-set-sec" data-cat="people" hidden>' +
+          '<h2 class="s4-title-large">People</h2>' +
+          '<p class="ap-set-intro">The Directory: who requests, approves and manages. Removing someone marks them Inactive; nothing is deleted.</p>' +
+          '<div class="s4-row"><button class="s4-button" data-variant="tonal" type="button" data-expand="ap-person-form" data-person-new><span class="s4-icon" data-icon="add"></span>Add Person</button></div>' +
+          '<div class="s4-expand" id="ap-person-form" data-variant="inset" hidden><form class="s4-expand-body" data-person-form novalidate>' +
+            '<div class="s4-text-field"><input id="ap-p-name" data-pf="name" maxlength="100" autocomplete="off"><label for="ap-p-name">Name</label></div>' +
+            '<div class="s4-text-field"><input id="ap-p-email" data-pf="email" maxlength="200" inputmode="email" autocomplete="off"><label for="ap-p-email">Email</label></div>' +
+            '<div class="s4-text-field"><select id="ap-p-manager" data-pf="manager"></select><label for="ap-p-manager">Manager</label></div>' +
+            '<div class="s4-text-field"><input id="ap-p-dept" data-pf="department" maxlength="100" list="ap-p-depts" autocomplete="off"><label for="ap-p-dept">Department</label><datalist id="ap-p-depts"></datalist></div>' +
+            '<label class="s4-checkbox"><input type="checkbox" data-pf="active" checked><span class="s4-checkbox-box"></span>Active</label>' +
+            '<p class="ap-edit-error" role="alert" data-person-error hidden></p>' +
+            '<div class="s4-expand-actions"><button class="s4-button" data-variant="text" type="button" data-expand-close="cancel">Cancel</button>' +
+            '<button class="s4-button" data-variant="tonal" type="submit" data-person-save>Save Person</button></div>' +
+          '</form></div>' +
+          '<div data-people-body><p class="ap-set-intro">Reading the Directory…</p></div>' +
         '</div>' +
 
         '<div class="ap-set-sec" data-cat="about" hidden>' +
@@ -102,6 +127,126 @@
     }
     search.addEventListener('input', filter);
     AP.settings = { show: function (id) { search.value = ''; filter(); show(id); } };
+    /* ---------- Folders: Present or Missing, Show in Explorer, Create Missing Folders ---------- */
+    var fbody = section.querySelector('[data-folders-body]');
+    var esc = AP.esc;
+    function statusWord(st) { return '<span class="s4-status" data-tone="' + (st === 'Missing' ? 'error' : 'success') + '">' + esc(st) + '</span>'; }
+    function folderRow(title, sub, st, company, key, words) {
+      return '<div class="ap-set-row" data-words="' + esc(words) + '"><div><b>' + esc(title) + '</b><p>' + esc(sub) + '</p></div>' +
+        '<div class="ap-set-ctl">' + statusWord(st) + '<button class="s4-button" data-variant="text" type="button" data-folder-open data-company="' + esc(company) + '" data-key="' + esc(key) + '"' +
+        (st === 'Missing' ? ' disabled' : '') + '>Show in Explorer</button></div></div>';
+    }
+    function drawFolders(f) {
+      var html = folderRow('Sandbox Root', f.root, f.root_status, '', 'root', 'sandbox root folder explorer');
+      f.companies.forEach(function (c) {
+        html += '<h3 class="s4-title-small ap-set-sub">' + esc(c.label) + '</h3>';
+        c.folders.forEach(function (x) { html += folderRow(x.name, x.path || x.relative, x.status, c.company, x.key, 'folder ' + c.company + ' ' + c.label + ' ' + x.name); });
+      });
+      var can = f.missing && f.root_status === 'Present';
+      html += '<div class="ap-set-row" data-words="create missing folders make"><div><b>Create Missing Folders</b><p>' +
+        (f.missing ? f.missing + (f.missing === 1 ? ' folder is' : ' folders are') + ' missing. Only missing ones are made, inside the sandbox root; nothing that exists is touched.' : 'Every folder is there.') +
+        '</p></div><div class="ap-set-ctl"><button class="s4-button" data-variant="tonal" type="button" data-folders-create' + (can ? '' : ' disabled') + '>Create Missing Folders</button></div></div>';
+      fbody.innerHTML = html; S4.init(fbody); filter();
+      var note = section.querySelector('[data-folders-note]'); if (f.note) note.textContent = 'Where AP looks for invoices. ' + f.note;
+    }
+    function loadFolders() {
+      AP.api.settings_folders().then(function (res) {
+        if (AP.isError(res)) { fbody.innerHTML = AP.views.empty({ icon: 'folder', title: 'No Folders To Show', text: res.error.message }); S4.init(fbody); return; }
+        drawFolders(res);
+      });
+    }
+    fbody.addEventListener('click', function (e) {
+      var open = e.target.closest('[data-folder-open]');
+      if (open && !open.disabled) {
+        AP.api.show_folder(open.dataset.company, open.dataset.key).then(function (r) { if (AP.isError(r)) S4.snackbar({ text: r.error.message }); });
+      }
+      var make = e.target.closest('[data-folders-create]');
+      if (make && !make.disabled) {
+        make.disabled = true;
+        AP.api.create_missing_folders().then(function (r) {
+          if (AP.isError(r)) { S4.snackbar({ text: r.error.message }); loadFolders(); return; }
+          S4.snackbar({ text: r.made.length ? 'Made ' + r.made.length + (r.made.length === 1 ? ' folder' : ' folders') : 'No folders were missing' });
+          drawFolders(r.folders);
+        });
+      }
+    });
+
+    /* ---------- People: the Directory ---------- */
+    var pbody = section.querySelector('[data-people-body]'), pform = section.querySelector('[data-person-form]');
+    var perr = pform.querySelector('[data-person-error]'), people = [], editing = null;
+    function pf(name) { return pform.querySelector('[data-pf="' + name + '"]'); }
+    function personRow(p) {
+      var bits = [p.department, p.manager ? 'Reports to ' + p.manager : '', p.email].filter(Boolean).join(' · ');
+      return '<div class="ap-set-row" data-words="' + esc(['person people directory', p.name, p.department, p.manager, p.email, p.active ? 'active' : 'inactive'].join(' ')) + '">' +
+        '<div><b>' + esc(p.name) + '</b>' + (p.active ? '' : ' <span class="s4-status">Inactive</span>') + '<p>' + esc(bits || 'No details yet') + '</p></div>' +
+        '<div class="ap-set-ctl"><button class="s4-button" data-variant="text" type="button" data-person-edit data-name="' + esc(p.name) + '">Edit</button>' +
+        '<button class="s4-button" data-variant="text" type="button" data-person-active data-name="' + esc(p.name) + '" data-on="' + (p.active ? '0' : '1') + '">' + (p.active ? 'Remove' : 'Restore') + '</button></div></div>';
+    }
+    function fillManagers(except) {
+      var sel = pf('manager'), keep = sel.value;
+      sel.innerHTML = '<option value=""></option>' + people.filter(function (p) { return p.active && p.name !== except; }).map(function (p) {
+        return '<option value="' + esc(p.name) + '">' + esc(p.name) + '</option>';
+      }).join('');
+      sel.value = keep;
+    }
+    function drawPeople(res) {
+      people = res.people;
+      pbody.innerHTML = people.length ? people.map(personRow).join('') : AP.views.empty({ icon: 'people', title: 'No People Yet', text: 'Add the people who request and manage invoices.' });
+      S4.init(pbody);
+      section.querySelector('#ap-p-depts').innerHTML = (res.departments || []).map(function (d) { return '<option value="' + esc(d) + '"></option>'; }).join('');
+      fillManagers(editing); filter();
+    }
+    function loadPeople() {
+      AP.api.people_list().then(function (res) {
+        if (AP.isError(res)) { pbody.innerHTML = AP.views.empty({ icon: 'people', title: 'No Directory To Show', text: res.error.message }); S4.init(pbody); return; }
+        drawPeople(res);
+      });
+    }
+    function resetForm(p) {
+      editing = p ? p.name : null; perr.hidden = true;
+      fillManagers(editing);
+      pf('name').value = p ? p.name : ''; pf('name').readOnly = !!p;
+      pf('email').value = p && p.email || ''; pf('manager').value = p && p.manager || '';
+      pf('department').value = p && p.department || ''; pf('active').checked = p ? p.active : true;
+      pform.querySelector('[data-person-save]').textContent = p ? 'Save Changes' : 'Save Person';
+    }
+    function personFields(p) { return { email: p.email, manager: p.manager, department: p.department, active: p.active }; }
+    function changePerson(name, changes, said, undo) {
+      return AP.api.person_update(name, changes).then(function (r) {
+        if (AP.isError(r)) { S4.snackbar({ text: r.error.message }); return r; }
+        drawPeople(r);
+        S4.snackbar(undo ? { text: said, action: 'Undo', onAction: function () { changePerson(name, undo, 'Change undone'); } } : { text: said });
+        return r;
+      });
+    }
+    section.querySelector('[data-person-new]').addEventListener('click', function () { resetForm(null); });
+    pbody.addEventListener('click', function (e) {
+      var name, p;
+      var edit = e.target.closest('[data-person-edit]'), act = e.target.closest('[data-person-active]');
+      if (edit) {
+        name = edit.dataset.name; p = people.filter(function (x) { return x.name === name; })[0]; if (!p) return;
+        resetForm(p); S4.expand.open('ap-person-form');
+      }
+      if (act) {
+        name = act.dataset.name; p = people.filter(function (x) { return x.name === name; })[0]; if (!p) return;
+        var on = act.dataset.on === '1';
+        changePerson(name, { active: on }, name + (on ? ' restored' : ' marked inactive'), { active: !on });
+      }
+    });
+    pform.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var data = { email: pf('email').value, manager: pf('manager').value, department: pf('department').value, active: pf('active').checked };
+      var before = editing && people.filter(function (x) { return x.name === editing; })[0];
+      var call = editing ? AP.api.person_update(editing, data) : AP.api.person_add(Object.assign({ name: pf('name').value }, data));
+      call.then(function (r) {
+        if (AP.isError(r)) { perr.textContent = r.error.message; perr.hidden = false; return; }
+        var was = editing; drawPeople(r); S4.expand.close('ap-person-form');
+        S4.snackbar(was && before ? { text: 'Changes saved', action: 'Undo', onAction: function () { changePerson(was, personFields(before), 'Change undone'); } } : { text: 'Person added' });
+      });
+    });
+    loadFolders(); loadPeople();
+    AP.on('backend', function () { loadFolders(); loadPeople(); });
+
     function about() {
       AP.api.app_info().then(function (info) {
         if (AP.isError(info)) info = {};

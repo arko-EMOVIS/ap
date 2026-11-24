@@ -1,1 +1,14 @@
 /* editing on the invoice page (AP_Design.md §5.4): this screen's own styles, Orion tokens only. */
+.ap-edit-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s4-space-2) var(--s4-space-4); margin-block: var(--s4-space-2); }
+.ap-edit-grid > .ap-field, .ap-edit-grid > .s4-text-field { min-inline-size: 0; }
+.ap-edit-wide { margin-block: var(--s4-space-2); }
+.ap-lines-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s4-space-3); }
+.ap-lines-head > h3 { margin: 0; color: var(--md-sys-color-on-surface-variant); }
+.ap-line-edit { display: flex; flex-direction: column; gap: var(--s4-space-2); margin: 0 0 var(--s4-space-3); padding: 0; border: 0; min-inline-size: 0; }
+.ap-line-edit > legend { padding: 0; color: var(--md-sys-color-on-surface-variant); }
+.ap-line-actions { display: flex; align-items: center; justify-content: space-between; gap: var(--s4-space-3); }
+.ap-edit-error { margin: 0; color: var(--md-sys-color-error); font-size: var(--md-sys-typescale-body-medium-size); line-height: var(--md-sys-typescale-body-medium-line-height); }
+.ap-void-banner { margin-block-end: var(--s4-space-3); }
+.ap-inv-head .ap-inv-actions { flex-wrap: wrap; }
+.ap-inv-head .ap-inv-actions > .s4-button { white-space: nowrap; }
+.ap-edit-grid .s4-inline-edit > input, .ap-edit-wide .s4-inline-edit > input { min-inline-size: calc(var(--s4-space-16) * 2); }

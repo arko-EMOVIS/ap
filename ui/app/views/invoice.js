@@ -1,6 +1,8 @@
 /* The invoice page (AP_Design.md §5.4): .s4-subpage[data-page="invoice"], a supporting split with the PDF viewer on the
-   left and Details · History on the right. P2 edits one field only, Notes (Enter saves, Escape reverts, Undo in a
-   snackbar); status is never typed. Match and Reminders tabs come with P4 and P7. */
+   left and Details · History on the right. P3 edits every spreadsheet field in place (Enter saves, Escape reverts, Undo
+   in a snackbar; each save is a store change with history), edits the PO lines in an expand, and voids from More with
+   a reason, inline. Status is never typed; the SAP fields are shown and are set on Record in SAP and Payments. Match
+   and Reminders tabs come with P4 and P7. */
 (function () {
   var AP = window.AP = window.AP || {};
   var esc = function (t) { return t == null ? '' : AP.esc(t); };
@@ -32,50 +34,239 @@
     $('[data-inv-meta]').innerHTML = meta;
   }
 
+  /* ---------- editing (AP_Design.md §5.4): every save goes through Python (edit_invoice), which checks it and writes the
+     history; the page redraws from what Python answers ---------- */
+  var info = { editable: null, read_only: {}, companies: [] };
+  AP.api.edit_info().then(function (r) { if (!AP.isError(r)) { info = r; if (current) details(current.invoice); } });
+  function canEdit(f) { return !info.editable || info.editable.indexOf(f) >= 0; }
+  function val(v) { return v == null ? '' : String(v); }
+  function toast(text) { S4.snackbar({ text: text }); }
+  function E(inv, field, label, o) {
+    o = o || {};
+    if (!canEdit(field)) return dl([R(label, val(inv[field]))]);
+    return '<div class="s4-inline-edit ap-field" data-field="' + field + '"><label for="f-' + field + '">' + esc(label) + '</label>' +
+      '<input id="f-' + field + '" value="' + esc(val(inv[field])) + '" maxlength="' + (o.max || 100) + '"' +
+      (o.mode ? ' inputmode="' + o.mode + '"' : '') + (o.ph ? ' placeholder="' + o.ph + '"' : '') +
+      ' data-undo-text="' + esc(label) + ' changed" autocomplete="off"></div>';
+  }
+  function money(inv, field, label) { return E(inv, field, label + (inv.currency ? ' (' + inv.currency + ')' : ''), { mode: 'decimal', ph: '0.00', max: 20 }); }
+  function dateField(inv, field, label) { return E(inv, field, label, { ph: 'YYYY-MM-DD', max: 10 }); }
+  function companyField(inv) {
+    var opts = '<option value=""></option>', seen = false;
+    info.companies.forEach(function (c) {
+      if (c.code === inv.company) seen = true;
+      opts += '<option value="' + esc(c.code) + '"' + (c.code === inv.company ? ' selected' : '') + '>' + esc(c.label) + '</option>';
+    });
+    if (inv.company && !seen) opts += '<option value="' + esc(inv.company) + '" selected>' + esc(inv.company) + '</option>';
+    return '<div class="s4-text-field ap-field" data-field="company"><select id="f-company" data-previous="' + esc(val(inv.company)) + '">' + opts + '</select><label for="f-company">Company</label></div>';
+  }
+  function grid(items) { return '<div class="ap-edit-grid">' + items.join('') + '</div>'; }
+
+  /* cents from text, for the little "adds up" note only: Python is the one that decides */
+  function cents(t) {
+    if (t == null || String(t).trim() === '') return null;
+    var m = /^\s*([-(]?)\$?([0-9,]*)(?:\.([0-9]*))?\)?\s*$/.exec(String(t)); if (!m || (m[2] === '' && !m[3])) return NaN;
+    var whole = m[2].replace(/,/g, '') || '0', frac = ((m[3] || '') + '00').slice(0, 2), v = parseInt(whole + frac, 10);
+    return m[1] ? -v : v;
+  }
+  function fmtCents(c) { var a = Math.abs(c), t = Math.floor(a / 100).toLocaleString('en-US') + '.' + ('0' + (a % 100)).slice(-2); return (c < 0 ? '-' : '') + t; }
+  function splitNote(amounts, total) {
+    var filled = amounts.filter(function (a) { return a != null; });
+    if (!amounts.length) return '';
+    if (!filled.length) return 'Not split yet: no line has an amount.';
+    if (filled.length !== amounts.length) return 'Fill in every line’s amount, or leave them all blank.';
+    if (filled.some(isNaN)) return 'One of the amounts is not a number.';
+    var sum = filled.reduce(function (a, b) { return a + b; }, 0);
+    if (total == null || isNaN(total)) return 'Lines add up to ' + fmtCents(sum) + '. Set the invoice amount to check them.';
+    return sum === total ? 'Lines add up to the invoice amount (' + fmtCents(sum) + ').'
+      : 'Lines add up to ' + fmtCents(sum) + ' of ' + fmtCents(total) + ': ' + (sum < total ? 'short' : 'over') + ' by ' + fmtCents(Math.abs(total - sum)) + '.';
+  }
+  function lineSummary(inv) { return splitNote(inv.lines.map(function (l) { return cents(l.amount); }), cents(inv.amount)); }
+
+  function linesSection(inv) {
+    var list = inv.lines.length ? '<ul class="s4-list" data-density="compact">' + inv.lines.map(function (l) {
+      return '<li><div class="s4-list-item"><span class="s4-list-content"><span class="s4-list-headline s4-num">' + esc(l.po || l.pr || (l.no_po_needed ? 'No PO Needed' : 'No PO')) + '</span>' +
+        '<span class="s4-list-supporting">' + esc([l.requestor, l.gl, l.cost_center, l.note].filter(Boolean).join(' · ')) + '</span></span>' +
+        '<span class="s4-list-trailing"><span class="s4-list-amount s4-num">' + (l.amount ? AP.moneyHtml(l.amount, inv.currency) : 'Not Split') + '</span></span></div></li>';
+    }).join('') + '</ul>' : '<p class="ap-notes-help">No PO lines yet. Add one when an invoice covers several POs or requestors.</p>';
+    return '<section class="ap-lines" aria-label="PO Lines"><div class="ap-lines-head"><h3 class="s4-title-small">PO Lines</h3>' +
+      '<button class="s4-button" data-variant="text" data-size="s" type="button" data-expand="inv-lines-edit" data-lines-open>Edit Lines</button></div>' +
+      list + '<p class="ap-notes-help" data-lines-note>' + esc(lineSummary(inv)) + '</p>' +
+      '<div class="s4-expand" id="inv-lines-edit" data-variant="inset" hidden><form class="s4-expand-body" data-lines-form novalidate>' +
+        '<div data-lines-rows></div>' +
+        '<p class="ap-notes-help" data-lines-sum aria-live="polite"></p>' +
+        '<p class="ap-edit-error" role="alert" data-lines-error hidden></p>' +
+        '<div class="s4-expand-actions"><button class="s4-button" data-variant="text" type="button" data-lines-add><span class="s4-icon" data-icon="add"></span>Add Line</button>' +
+        '<button class="s4-button" data-variant="text" type="button" data-expand-close="cancel">Cancel</button>' +
+        '<button class="s4-button" data-variant="tonal" type="submit">Save Lines</button></div>' +
+      '</form></div></section>';
+  }
+  var LINE_FIELDS = [['po', 'PO', 40], ['pr', 'PR', 40], ['amount', 'Amount', 20], ['requestor', 'Requestor', 100], ['gl', 'GL', 40], ['cost_center', 'Cost Center / WBS', 60], ['note', 'Note', 500]];
+  function lineRow(l, n) {
+    var id = 'ln-' + n + '-';
+    return '<fieldset class="ap-line-edit" data-minor="' + (l.minor_pr ? 1 : 0) + '"><legend class="s4-title-small">Line ' + (n + 1) + '</legend>' +
+      '<div class="ap-edit-grid">' + LINE_FIELDS.map(function (f) {
+        return '<div class="s4-text-field"><input id="' + id + f[0] + '" data-lf="' + f[0] + '" value="' + esc(val(l[f[0]])) + '" maxlength="' + f[2] + '"' +
+          (f[0] === 'amount' ? ' inputmode="decimal"' : '') + ' autocomplete="off"><label for="' + id + f[0] + '">' + f[1] + '</label></div>';
+      }).join('') + '</div>' +
+      '<div class="ap-line-actions"><label class="s4-checkbox"><input type="checkbox" data-lf="no_po_needed"' + (l.no_po_needed ? ' checked' : '') + '><span class="s4-checkbox-box"></span>No PO Needed</label>' +
+      '<button class="s4-button" data-variant="text" data-size="s" type="button" data-line-remove aria-label="Remove Line ' + (n + 1) + '"><span class="s4-icon" data-icon="close"></span>Remove Line</button></div></fieldset>';
+  }
+  function readLines(form) {
+    return Array.prototype.map.call(form.querySelectorAll('.ap-line-edit'), function (fs) {
+      var o = { minor_pr: fs.dataset.minor === '1' };
+      fs.querySelectorAll('[data-lf]').forEach(function (i) { o[i.dataset.lf] = i.type === 'checkbox' ? i.checked : i.value; });
+      return o;
+    });
+  }
+  function wireLines(box, inv) {
+    var form = box.querySelector('[data-lines-form]'), rows = form.querySelector('[data-lines-rows]');
+    var err = form.querySelector('[data-lines-error]'), sum = form.querySelector('[data-lines-sum]');
+    function note() {
+      sum.textContent = splitNote(readLines(form).map(function (l) { return cents(l.amount); }), cents(inv.amount));
+    }
+    function draw(lines) { rows.innerHTML = lines.map(lineRow).join(''); S4.init(rows); err.hidden = true; note(); }
+    function snapshot() {
+      return inv.lines.map(function (l) {
+        return { po: l.po, pr: l.pr, minor_pr: l.minor_pr, no_po_needed: l.no_po_needed, amount: l.amount, requestor: l.requestor, gl: l.gl, cost_center: l.cost_center, note: l.note };
+      });
+    }
+    box.querySelector('[data-lines-open]').addEventListener('click', function () { draw(snapshot()); });
+    form.addEventListener('input', note);
+    form.addEventListener('click', function (e) {
+      if (e.target.closest('[data-lines-add]')) { var ls = readLines(form); ls.push({}); draw(ls); return; }
+      var rm = e.target.closest('[data-line-remove]');
+      if (rm) {
+        var all = readLines(form), idx = Array.prototype.indexOf.call(form.querySelectorAll('.ap-line-edit'), rm.closest('.ap-line-edit'));
+        all.splice(idx, 1); draw(all);
+      }
+    });
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var before = snapshot(), id = inv.id;
+      AP.api.edit_lines(id, readLines(form)).then(function (res) {
+        if (AP.isError(res)) { err.textContent = res.error.message; err.hidden = false; return; }
+        accept(res, true);
+        S4.snackbar({ text: 'PO lines changed', action: 'Undo', onAction: function () {
+          AP.api.edit_lines(id, before).then(function (r2) { if (AP.isError(r2)) toast(r2.error.message); else accept(r2, true); });
+        } });
+      });
+    });
+  }
+
+  /* ---------- Void: an inline question with a reason, never a dialog (AP_Design.md §11) ---------- */
+  function voidReason(h) {
+    for (var i = h.length - 1; i >= 0; i--) if (h[i].action === 'status' && h[i].new === 'Void') return h[i].note || '';
+    return '';
+  }
+  function voidForm(inv) {
+    if (inv.status === 'Void') return '';
+    var insap = inv.status === 'Recorded' || inv.status === 'Paid';
+    return '<div class="s4-expand" id="inv-void" data-variant="inset" hidden><form class="s4-expand-body" data-void-form novalidate>' +
+      '<p>Void this invoice? It stays in the record with the status Void, and Undo puts it back.</p>' +
+      (insap ? '<label class="s4-checkbox"><input type="checkbox" data-void-sap><span class="s4-checkbox-box"></span>This invoice is ' + esc(inv.status) + ' in SAP. I know voiding it here does not change SAP.</label>' : '') +
+      '<div class="s4-text-field"><input id="inv-void-reason" maxlength="500" data-void-reason autocomplete="off"><label for="inv-void-reason">Reason</label></div>' +
+      '<p class="ap-edit-error" role="alert" data-void-error hidden></p>' +
+      '<div class="s4-expand-actions"><button class="s4-button" data-variant="text" type="button" data-expand-close="cancel">Cancel</button>' +
+      '<button class="s4-button" data-variant="tonal" data-color="error" type="submit">Void Invoice</button></div></form></div>';
+  }
+  function wireVoid(box, inv) {
+    var form = box.querySelector('[data-void-form]'); if (!form) return;
+    var err = form.querySelector('[data-void-error]');
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var sap = form.querySelector('[data-void-sap]'), id = inv.id;
+      AP.api.void_invoice(id, form.querySelector('[data-void-reason]').value, sap ? sap.checked : false).then(function (res) {
+        if (AP.isError(res)) { err.textContent = res.error.message; err.hidden = false; return; }
+        accept(res, true);
+        S4.snackbar({ text: 'Invoice voided', action: 'Undo', onAction: function () {
+          AP.api.undo_void(id).then(function (r2) { if (AP.isError(r2)) toast(r2.error.message); else accept(r2, true); });
+        } });
+      });
+    });
+  }
+  function openVoid() {
+    var inv = AP.invoicePage.current(); if (!inv || inv.status === 'Void') return;
+    var tab = document.getElementById('inv-tab-details'); if (tab && tab.getAttribute('aria-selected') !== 'true') tab.click();
+    var f = $('[data-void-form]'); if (f) { f.querySelector('[data-void-error]').hidden = true; S4.expand.open('inv-void'); }
+  }
+
+  /* a redraw from what Python answered (after lines or Void); one field only refreshes what depends on it */
+  function accept(res, redraw) {
+    current = res;
+    header(res.invoice); history(res.history);
+    if (redraw) details(res.invoice);
+    if (AP.invoices && AP.invoices.reload) AP.invoices.reload();
+    AP.emit('invoice-position'); S4.commands.refresh();
+  }
+  function ageText(inv) { return inv.age_days != null && AP.invoices.OPEN.indexOf(inv.status) >= 0 ? inv.age_days + ' Days' : '—'; }
+  function saveField(field, value, previous, put) {
+    var id = current.invoice.id, changes = {};
+    changes[field] = value;
+    AP.api.edit_invoice(id, changes).then(function (res) {
+      if (AP.isError(res)) { put(previous); toast(res.error.message); return; }
+      if (!current || current.invoice.id !== id) return;
+      accept(res, false);
+      put(res.invoice[field]);
+      var inv = res.invoice;
+      if (field === 'currency') { details(inv); return; }
+      if (field === 'amount') { var n = $('[data-lines-note]'); if (n) n.textContent = lineSummary(inv); }
+      if (field === 'date_received') { var a = $('[data-age]'); if (a) a.textContent = ageText(inv); }
+    });
+  }
+
   function details(inv) {
-    var age = inv.age_days != null && AP.invoices.OPEN.indexOf(inv.status) >= 0 ? ' · ' + inv.age_days + ' Days' : '';
-    var lines = inv.lines.length ? '<section class="ap-lines" aria-label="PO Lines"><h3 class="s4-title-small">PO Lines</h3><ul class="s4-list" data-density="compact">' +
-      inv.lines.map(function (l) {
-        return '<li><div class="s4-list-item"><span class="s4-list-content"><span class="s4-list-headline s4-num">' + esc(l.po || l.pr || 'No PO') + '</span>' +
-          '<span class="s4-list-supporting">' + esc([l.requestor, l.note].filter(Boolean).join(' · ')) + '</span></span>' +
-          '<span class="s4-list-trailing"><span class="s4-list-amount s4-num">' + (l.amount ? AP.moneyHtml(l.amount, inv.currency) : 'Not Split') + '</span></span></div></li>';
-      }).join('') + '</ul></section>' : '';
     var flags = inv.flags.length
       ? '<ul class="ap-flag-list">' + inv.flags.map(function (f) { return '<li><b>' + esc(f.label) + '</b>' + (f.note ? '<span>' + esc(f.note) + '</span>' : '') + '</li>'; }).join('') + '</ul>'
       : '';
-    var out =
-      dl([H('Status', AP.invoices.statusPill(inv.status), true), H('Flags', flags || 'None', true),
-        R('Vendor', inv.vendor_name, true), R('Vendor ID', inv.vendor_id), R('Company', inv.company_label, true), R('Invoice No.', inv.invoice_number, true),
-        R('Invoice Date', AP.invoices.dateText(inv.invoice_date), true), R('Received', AP.invoices.dateText(inv.date_received) + age, true),
-        H('Amount', AP.moneyHtml(inv.amount, inv.currency), true), H('Tax', AP.moneyHtml(inv.tax, inv.currency)), H('GST', AP.moneyHtml(inv.gst, inv.currency)), H('QST', AP.moneyHtml(inv.qst, inv.currency)),
-        R('Description', inv.description), R('Requestor', inv.requestor), R('PO / PR', inv.pr_po, true), R('GR', inv.gr), R('GR Variance', inv.gr_variance)]) +
-      lines +
+    var banner = inv.status === 'Void'
+      ? '<div class="s4-banner ap-void-banner" role="status" data-tone="error"><span class="s4-icon" data-icon="warning"></span><p class="s4-banner-text"><b>This invoice is void.</b> Reason: ' +
+        esc(voidReason(current ? current.history : []) || 'none written') + '. It stays in the record.</p></div>'
+      : '';
+    var out = banner + voidForm(inv) +
+      dl([H('Status', AP.invoices.statusPill(inv.status), true), H('Flags', flags || 'None', true)]) +
+      grid([E(inv, 'vendor_name', 'Vendor', { max: 200 }), E(inv, 'vendor_id', 'Vendor ID', { max: 20 }), companyField(inv),
+        E(inv, 'invoice_number', 'Invoice No.'), dateField(inv, 'invoice_date', 'Invoice Date'), dateField(inv, 'date_received', 'Received'),
+        E(inv, 'currency', 'Currency', { max: 3, ph: 'USD' }), money(inv, 'amount', 'Amount'), money(inv, 'tax', 'Tax'), money(inv, 'gst', 'GST'), money(inv, 'qst', 'QST'),
+        E(inv, 'requestor', 'Requestor'), E(inv, 'pr_po', 'PO / PR')]) +
+      '<div class="ap-edit-wide">' + E(inv, 'description', 'Description', { max: 500 }) + '</div>' +
+      dl([H('Age', '<span data-age>' + esc(ageText(inv)) + '</span>', true), R('GR', inv.gr), R('GR Variance', inv.gr_variance)]) +
+      '<p class="ap-notes-help">GR and GR Variance are worked out by AP from the SAP exports, never typed.</p>' +
+      linesSection(inv) +
       '<h3 class="s4-title-small ap-dl-head">Coding</h3>' +
-      dl([R('GL', inv.gl), R('Cost Center / WBS', inv.cost_center), R('Service Period', inv.service_period), R('Passthrough', inv.passthrough),
-        R('Passthrough Month', AP.invoices.dateText(inv.passthrough_month)), R('Project', inv.project)]) +
+      grid([E(inv, 'gl', 'GL', { max: 40 }), E(inv, 'cost_center', 'Cost Center / WBS', { max: 60 }), E(inv, 'service_period', 'Service Period', { max: 60 }),
+        E(inv, 'passthrough', 'Passthrough', { max: 60 }), dateField(inv, 'passthrough_month', 'Passthrough Month'), E(inv, 'project', 'Project')]) +
       '<h3 class="s4-title-small ap-dl-head">SAP</h3>' +
-      dl([R('SAP Doc #', inv.sap_doc, true), R('Recorder', inv.recorder), R('Date Recorded', AP.invoices.dateText(inv.date_recorded)), R('Paid By', inv.paid_by),
-        R('Payment Date', AP.invoices.dateText(inv.payment_date)), R('SAP Payment #', inv.sap_payment), R('Reviewed By', inv.reviewed_by),
-        R('Follow-Up Attempts', inv.follow_up_attempts == null ? '' : String(inv.follow_up_attempts)), R('Follow-Up Date', AP.invoices.dateText(inv.follow_up_date))]) +
-      '<div class="s4-inline-edit ap-notes"><label for="inv-notes">Notes</label><input id="inv-notes" maxlength="4000" value="' + esc(inv.notes || '') + '" data-undo-text="Notes changed" autocomplete="off"></div>' +
-      '<p class="ap-notes-help">Notes are the one thing you can change here. Enter saves, Escape puts it back.</p>';
+      dl([R('SAP Doc #', inv.sap_doc, true), R('Recorder', inv.recorder), R('Date Recorded', AP.invoices.dateText(inv.date_recorded)),
+        R('Paid By', inv.paid_by), R('Payment Date', AP.invoices.dateText(inv.payment_date)), R('SAP Payment #', inv.sap_payment)]) +
+      '<p class="ap-notes-help">Set on Record in SAP (document number, recorder, date recorded) and on Payments (payment number, paid by, payment date). They are shown here, not typed.</p>' +
+      '<h3 class="s4-title-small ap-dl-head">Review and Follow-Up</h3>' +
+      grid([E(inv, 'reviewed_by', 'Reviewed By'), E(inv, 'follow_up_attempts', 'Follow-Up Attempts', { max: 4, mode: 'numeric' }), dateField(inv, 'follow_up_date', 'Follow-Up Date')]) +
+      '<div class="ap-edit-wide ap-notes">' + E(inv, 'notes', 'Notes', { max: 4000 }) + '</div>' +
+      '<p class="ap-notes-help">Every field here can be changed in place. Enter saves, Escape puts it back, and Undo is in the snackbar. Status is never typed: AP works it out.</p>';
     var box = $('[data-inv-details]');
     box.innerHTML = out;
     S4.init(box);
-    var input = box.querySelector('#inv-notes'), wrapEl = input.closest('.s4-inline-edit');
-    wrapEl.addEventListener('s4-change', function (e) {
-      var value = e.detail.value, previous = e.detail.previous, id = inv.id;
-      AP.api.update_notes(id, value).then(function (res) {
-        if (AP.isError(res)) { S4.inlineEdit.set(wrapEl, previous == null ? '' : previous); S4.snackbar({ text: res.error.message }); return; }
-        if (current && current.invoice.id === id) { current = res; history(res.history); }
+    box.querySelectorAll('.s4-inline-edit[data-field]').forEach(function (el) {
+      el.addEventListener('s4-change', function (e) {
+        saveField(el.dataset.field, e.detail.value, e.detail.previous == null ? '' : e.detail.previous, function (v) { S4.inlineEdit.set(el, v == null ? '' : v); });
       });
     });
+    var sel = box.querySelector('select#f-company');
+    if (sel) sel.addEventListener('change', function () {
+      var previous = sel.dataset.previous || '', now = sel.value;
+      sel.dataset.previous = now;
+      var put = function (v) { sel.value = v == null ? '' : v; sel.dataset.previous = sel.value; };
+      saveField('company', now, previous, put);
+      S4.snackbar({ text: 'Company changed', action: 'Undo', onAction: function () { put(previous); saveField('company', previous, now, put); } });
+    });
+    wireLines(box, inv); wireVoid(box, inv);
   }
 
   function describe(h) {
     var name = h.field_label || h.field || '';
     if (h.action === 'created') return ['Invoice Added', ''];
-    if (h.action === 'status') return ['Status Changed', (h.old || '—') + ' → ' + (h.new || '—')];
+    if (h.action === 'status') return [h.new === 'Void' ? 'Invoice Voided' : 'Status Changed', (h.old || '—') + ' → ' + (h.new || '—') + (h.note ? ' · ' + h.note : '')];
     if (h.action === 'edited') return [name + ' Changed', (h.old == null ? 'Blank' : h.old) + ' → ' + (h.new == null ? 'Blank' : h.new)];
     if (h.action === 'lines') return ['PO Lines Changed', h.new || h.note || ''];
     if (h.action === 'flags') return ['Flags Changed', h.new || h.note || ''];
@@ -146,6 +337,11 @@
     isOpen: function () { return !page.hidden; }
   };
   $('[data-inv-acrobat]').addEventListener('click', function () { if (viewer) viewer.openExternal(); });
+  /* the commands this page owns (Match and Record in SAP are stubs in commands.js until their screens register them) */
+  AP.commandsFor('edit', [
+    { id: 'invoice.void', label: 'Void', group: 'Invoice', keywords: 'cancel remove delete duplicate',
+      enabled: function () { var i = AP.invoicePage.isOpen() && AP.invoicePage.current(); return !!i && i.status !== 'Void'; }, run: openVoid }
+  ]);
   document.getElementById('inv-more').addEventListener('s4-select', function (e) {
     var inv = AP.invoicePage.current(); if (!inv) return;
     if (e.detail.value === 'copyno') AP.invoices.copyText(inv.invoice_number || '', 'Copied ' + (inv.invoice_number || 'invoice number'));
