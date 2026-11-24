@@ -1,12 +1,57 @@
 # Handoff: building AP
 
 Build order and done criteria for the AP app. The spec is `AP_Plan.md`;
-progress and decisions are in `STATUS.md`. The milestones M0 to M6 of the
-earlier AP Agent are done and their handoff is in
-`history/HANDOFF_agent_M0-M6.md`. Their modules are the engine this app
-runs on.
+progress and decisions are in `STATUS.md`. The earlier AP Agent (M0 to M6)
+is in `archive/`; its modules are the engine this app uses.
 
-## Milestones
+## Current build order: the demo first (Decisions 46)
+
+The next build is a bare-minimum end-to-end demo that Arko can click
+through: an email arrives, becomes an invoice, is matched, recorded in SAP
+(by hand, with copy boxes), paid by hand, and the PDF moves through folders
+as it goes. It runs on a **demo folder area** the person picks: AP creates
+`Inbox`, `Pending Invoices`, `Recorded Invoices` and `Paid Invoices` there.
+A picked folder inside live AP data is refused. Every move is a rename
+that cannot overwrite, logged before and after, undoable, never a delete,
+and happens only on a person's confirm (hard rules 1 and 2).
+
+Each piece is one or more PRs; "done" means the tests pass and Arko has
+clicked it through on made-up data.
+
+**D1. The demo folder area and the email Inbox.**
+- Settings: pick the demo folder area; AP creates the four folders; refuse a
+  folder inside live AP data.
+- Inbox reads Outlook `.msg` emails and their attachments; each attachment
+  is flagged as invoice or statement (a person can change the flag).
+- The intake form (`AP_Design.md` §5.2); *Add Invoice* names the PDF and
+  moves it from `Inbox` to `Pending Invoices`; Undo.
+
+**D2. Match in the Inbox; statuses by hand.**
+- The Match view: PO lines, receipts, GR. Selecting a GR that covers the
+  invoice marks it Ready to Record automatically.
+- Mark Ready to Record, Mark Paid and the other statuses set by hand from
+  the Invoices list; every one written to History with the person's name
+  and shown as "set by hand".
+
+**D3. Record in SAP and Payments, on the demo folders.**
+- Record in SAP: copy boxes, the SAP Document box, *Confirm Recorded*:
+  stamp (checked before and after), move to `Recorded Invoices`, ledger,
+  undo.
+- Payments: a placeholder list of recorded invoices and *Mark Paid* by hand
+  (who, date, SAP payment number typed or pasted): stamp, move to `Paid
+  Invoices`.
+
+**D4. Reminders, a rough draft.**
+- The Reminders screen with the approved wording, per requestor, as drafts
+  only (nothing sent); Test mode to Arko only comes with P7.
+
+## The milestones after the demo
+
+The demo uses the real pieces where they exist (the store, the Invoices
+screen, editing, demo mode). What follows is the full build; P0 to P3 are
+done or partly done (see `STATUS.md`).
+
+## Milestones (P0 to P10)
 
 Each milestone is one or more pieces; each piece is one branch and one
 PR. "Done" means the tests pass on the branch head and Arko has seen it
@@ -15,7 +60,7 @@ the live folders until P10.
 
 **P0. Realign the repo.** (November 22, 2026)
 - `CLAUDE.md`, `README.md`, this file and `STATUS.md` describe AP.
-- `AP_Plan.md` written; older plans moved to `history/`.
+- `AP_Plan.md` written; older plans moved to `archive/`.
 
 Done: merged.
 
@@ -51,7 +96,7 @@ matches the tracker column by column; independent review (the record).
 - Intake folder watcher; intake screen (PDF viewer and form, §4.2,
   fields settled with Arko first); suggestions; duplicate and sanity
   checks; naming and moving into *Not Recorded In SAP* (sandbox), via the
-  ledger.
+  ledger. (The demo's D1 to D3 do this on the demo folders first.)
 
 Done: 20 sandbox invoices taken in from start to finish; no file
 overwritten; independent review (file moves).

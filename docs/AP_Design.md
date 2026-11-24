@@ -497,7 +497,8 @@ Made for the second monitor while Arko types into SAP.
     with the same checks as the invoice page; Enter saves through the store
     with history and an Undo snackbar, Esc cancels. Editing an amount, PO
     or company re-runs the flags, so the invoice can leave Ready to Record
-    if GR no longer covers it (hard rule 4).
+    if GR no longer covers it (the Ready to Record rule, Decisions 46; a status
+    set by hand stays as set, shown "set by hand").
   - A non-PO invoice shows its GL lines instead, with one **Copy Lines**
     button. It copies the lines in the column layout SAP's line grid
     accepts, if the mapping finds one.

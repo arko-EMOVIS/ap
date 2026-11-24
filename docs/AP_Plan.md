@@ -6,10 +6,10 @@ build order and done criteria are in `HANDOFF.md`; how each screen is
 drawn in S4 Orion is in `AP_Design.md`; progress is in
 `STATUS.md`.
 
-This replaces the AP Agent plan (`AP_Automation_Plan.md`), which stays
-the reference for the engine rules already built and reviewed (GR
+This replaces the AP Agent plan (`archive/AP_Automation_Plan.md`), which
+stays the reference for the engine rules already built and reviewed (GR
 calculation, PR/PO reading, naming, stamps, folders). Earlier drafts and
-the options weighed are in `history/`.
+the options weighed are in `archive/`.
 
 Details marked **(to settle)** are discussed with Arko when that piece
 is built (§13).
@@ -72,7 +72,7 @@ GR = Yes any way other than by the calculation.
 3. **Status and flags.** Each time the day's SAP exports are loaded, every
    open invoice's flags are worked out again: no PO, PR or PO pending
    approval, no GR, partial GR, vendor not set up, ready to record (§5).
-   Nobody types a status.
+   Nobody types a status (but see the note in §5, Decisions 46).
 4. **Reminders.** Per requestor, as the AP Reminder Emails tool does today,
    upgraded for invoices with several requestors or POs (AWS) (§6).
 5. **Ready to Record.** Arko works down the list with the app on his
@@ -176,6 +176,14 @@ for you to resolve. The move is in the ledger before and after (§9.3).
 *Paid*, or *Void*. **Flags** say why an invoice is still pending. All are
 worked out from the invoice and the latest exports, never typed. A person
 can add a manual flag with a note.
+
+> **Changed November 24, 2026 (Decisions 46):** status is not only
+> worked out. In the Match view, selecting a GR that covers the invoice
+> marks it Ready to Record automatically, and Arko can set any status by
+> hand (Mark Ready to Record, Mark Paid, from the Invoices list). Every
+> hand-set status is written to History with the person's name and shown
+> as "set by hand". Where this section and §3 say "never typed" or "nobody
+> types a status", read them with this change.
 
 | Flag | When | Who is chased |
 |---|---|---|
@@ -368,7 +376,7 @@ step becomes a report, not a chore.
 - **When IT provides it** ("most likely", after the first version has
   proved itself): one SQL Server database. Arko and his manager both edit
   directly (one at a time, or both later) and viewers see it live. The
-  request to IT is drafted in `history/AP_App_Plan_2026-11-19.md`, §16.3.
+  request to IT is drafted in `archive/AP_App_Plan_2026-11-19.md`, §16.3.
 
 ---
 
