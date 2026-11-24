@@ -5,6 +5,13 @@
   var list = {};
   function esc(t) { return String(t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   AP.esc = esc;
+  /* A screen's own commands (see commands.js): queued until AP.setupCommands has added the stubs, then added at once.
+     A command whose id is a stub's replaces it. Callable from a view file at load. */
+  AP._commandsByArea = AP._commandsByArea || {};
+  AP.commandsFor = function (area, list) {
+    AP._commandsByArea[area] = (AP._commandsByArea[area] || []).concat(list);
+    if (AP._commandsReady) S4.commands.add(list);
+  };
   AP.views = {
     register: function (name, view) { list[name] = view; },
     get: function (name) { return list[name]; },
