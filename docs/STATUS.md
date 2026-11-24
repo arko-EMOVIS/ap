@@ -104,6 +104,13 @@ in `DATA_PROFILE.md`.
     never through a link) and Settings → People (the Directory).
     Independent review: 1 must-fix (folders through a link), fixed;
     second pass clean.
+  - **P7 Reminders and P8 Metrics** (PR 82, Decisions 46): the chase list
+    by person from the database (each person only their lines; GR to the
+    PO's receptor), spam guard, manager copy, Test / Draft modes writing
+    `.eml` drafts into `AP App/Reminder Drafts/<date>/`; **nothing is
+    sent, Outlook is not touched**; the email wording is a marked
+    placeholder. Metrics tables with a dated Excel export. Independent
+    review: 1 must-fix (the spam guard ignored drafts), fixed.
 
 - **P2 built (November 22, PRs 69 to 72), on made-up data only.** The
   cloud container has no sandbox; the run on the real Beta tracker is
@@ -1841,6 +1848,21 @@ Answers from Arko to questions raised during the build, with the date.
       marks them inactive. A manager must be in the Directory; no loops.
     - Fields stay editable at every status, including Paid and Void
       (question for Arko, below).
+
+46. (Nov 24, 2026) **P7/P8: Claude's readings, not confirmed.**
+    - Managers are copied when the email would be the 3rd reminder for a
+      line, or the invoice has waited 20 days since Date Received
+      (`rules/remind.toml`, `[app]`).
+    - Until Confirm Sent reads Outlook's Sent Items, a saved draft counts
+      as a send for the 2-day guard, the reminder number and the manager
+      rule (`drafts_count_as_sent = true`).
+    - Each PO's receptor comes from the PO export (SAP Data writes it);
+      without one, goods receipt requests go to the requestor.
+    - Vendor setup gets its own table; New PO Needed goes in Missing PO.
+    - Drafts and exports are new files only; they are not moves, so they
+      are not in the ledger.
+    - The email wording, the GR deadline day and the AP mailbox address
+      are placeholders (questions for Arko).
 
 ## Open questions for Arko
 

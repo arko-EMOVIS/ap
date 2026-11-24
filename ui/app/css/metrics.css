@@ -1,1 +1,12 @@
 /* Metrics (AP_Design.md §5.8): this screen's own styles, Orion tokens only. */
+.ap-met { display: flex; flex-direction: column; gap: var(--s4-space-4); min-inline-size: 0; }
+.ap-met-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4-space-3); }
+.ap-met-grow { flex: 1 1 0; }
+.ap-met-custom { display: flex; align-items: end; gap: var(--s4-space-2); }
+.ap-met-days { margin: 0; color: var(--md-sys-color-on-surface-variant); font-size: var(--md-sys-typescale-body-medium-size); line-height: var(--md-sys-typescale-body-medium-line-height); }
+.ap-met-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--s4-space-16) * 10)), 1fr)); gap: var(--s4-space-4); align-items: start; }
+.ap-met-pane { min-inline-size: 0; }
+.ap-met-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s4-space-3); }
+.ap-met-head > h2 { margin: 0; }
+.ap-met-table { max-block-size: calc(var(--s4-space-16) * 6); overflow: auto; }
+.ap-met-empty, .ap-met-none { color: var(--md-sys-color-on-surface-variant); }

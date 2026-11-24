@@ -404,3 +404,11 @@ def test_approvals_must_carry_the_same_supplier_id(tmp_path):
     # a name-only approval applies to a vendor with no ID; one with an ID does not
     assert only(build(no_id, folders=["Widgets LLC"], approvals=name_only)).approved
     assert not only(build(no_id, folders=["Widgets LLC"], approvals=[ap()])).approved
+
+
+def test_a_trailing_dot_is_ignored_as_windows_drops_it():
+    from ap.vendor_folders import _name_key, resolve_folder
+
+    assert _name_key("Example Freight Co.") == _name_key("Example Freight Co")
+    folders = ["Example Freight Co", "Other"]
+    assert resolve_folder("Example Freight Co.", folders) == "Example Freight Co"
