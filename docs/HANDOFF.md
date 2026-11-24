@@ -37,7 +37,8 @@ Done: Arko installs it on his laptop, and it looks and feels like the
 Windows app he wants.
 
 **P2. The database and the tracker import.**
-- Tables and history; store interface (SQLite now, SQL Server later);
+- Tables and history; store interface (SQLite now, Azure SQL later); the editing-lock interface
+  (`AP_Plan.md` §9.4);
   migrations; daily backup.
 - Import of the Beta tracker copy (all 1,643 rows), linked to the PDFs in
   the sandbox folders.
@@ -114,7 +115,9 @@ P2, if Arko wants updates without reinstalling.*
 
 Done: Arko decides.
 
-**Later:** SQL Server and two editors; collecting from the mailbox;
+**Later:** the editing lock folder with published snapshots (§9.4 stage 1,
+before a second person uses the app); Azure SQL with Entra sign-in (§9.4
+stage 2); collecting from the mailbox;
 Claude pre-fill (`AP_Plan.md` §12).
 
 ## How to work

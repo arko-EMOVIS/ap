@@ -34,9 +34,12 @@ language.
   - `arko-EMOVIS/bank-reconciliation-app`, whose copy boxes, SAP Document box
     and *Remember This* rules are the pattern for the SAP entry helper.
 
-Nothing is in production. Azure, Microsoft Graph and the Claude API are off
-(Decisions 34). The app runs on the laptops with SharePoint/OneDrive sync
-only; a SQL Server database may come later (§9.4).
+Nothing is in production. For the AP Agent, Azure, Microsoft Graph and the
+Claude API stay off (Decisions 34). The app runs on the laptops with
+SharePoint/OneDrive sync only, with one editor at a time through a lock
+folder (§9.4 stage 1). An **Azure SQL Database** with Microsoft Entra
+sign-in is the planned stage 2 for the app (Decisions 44); nothing is
+built on it until Arko says so.
 
 ## Hard rules
 
@@ -143,7 +146,7 @@ covers what they do. The package was renamed `apagent` → `ap` in P1.
   `sweep`, `posted`, `remind`, `ledger`, `scorecard` and the rest. Business
   logic takes and returns plain data (pydantic models) and does no I/O.
 - **I/O behind small interfaces** in `ap/io/`: files, PDFs, the tracker,
-  SAP exports, Outlook and the **store** (SQLite now, SQL Server later). The
+  SAP exports, Outlook and the **store** (SQLite now, Azure SQL later), with the editing lock behind its own small interface. The
   app and the tests use the same interfaces.
 - **App:** a `pywebview` window (WebView2). Screens are HTML in `ui/` using the
   pinned S4 Orion files in `ui/vendor/orion/` and PDF.js in `ui/vendor/pdfjs/`;

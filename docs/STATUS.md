@@ -18,6 +18,11 @@ in `DATA_PROFILE.md`.
     agent-only parts (AP Review workbook, Moves.bat, question-file runs) are
     no longer the plan.
 
+- **November 24, 2026: multi-user plan agreed** (Decisions 44). Azure SQL
+  with Entra sign-in for stage 2; stage 1 is a lock folder with published
+  snapshots on SharePoint. Docs updated; no code yet. The lock interface
+  and its stage 1 implementation come with P2's store.
+
 - **P1 built (November 22, PRs 64 to 67).** Not done until Arko has
   installed it and it feels like the Windows app he wants (`HANDOFF.md`).
   - PR 64: the package is `ap` (CLI `ap`, `python -m ap`).
@@ -1815,6 +1820,33 @@ Answers from Arko to questions raised during the build, with the date.
       delete them by hand.
     - The browser preview (cloud checks, screenshots) answers from
       recordings made from the same demo world.
+
+44. (Nov 24, 2026) **Azure SQL is in the plan for the app; one editor at a
+    time by a lock** (Arko's answers; the design is Claude's reading, not
+    confirmed).
+    - The "no Azure" decision (34) was about the AP Agent. For the app,
+      stage 2 is an **Azure SQL Database with Microsoft Entra ID sign-in**:
+      company SSO, no VPN, usable from anywhere, access by Entra group (AP
+      Editors, AP Viewers), IT manages membership.
+    - Whichever stage: **one editor, everyone else views** the saved
+      record, with "Arko is editing since 9:42", *Ask to Edit*, *Hand Over*
+      and *Take Over*. Viewers are never blocked.
+    - **Stage 1 (no IT):** the live database stays on the editor's laptop;
+      `AP App\Shared` on SharePoint holds per-person lock files (heartbeat
+      every minute, stale after about 5) and dated published snapshots.
+      Settings → Editing: *My Name*, *I Can Edit*. A courtesy lock: OneDrive
+      delay can let two people start at once (rare, accepted for two
+      editors); viewers see the last snapshot; unpublished work stays on the
+      editor's laptop after a crash.
+    - **Stage 2:** the lock is a database row, taken atomically and checked
+      inside every save; the app refreshes every 15 to 30 seconds. Both
+      stages sit behind one lock interface in `ap/io/`, so the screens do
+      not change.
+    - Plan §9.4, §12, §13 (10, 11); `CLAUDE.md`, `HANDOFF.md` and
+      `AP_Design.md` updated. Nothing is built yet.
+    - Open: the lock numbers (§13 item 10) and the request to IT, whose
+      draft is in `history/AP_App_Plan_2026-11-19.md` §16.3 (written for
+      SQL Server; reword for Azure SQL).
 
 ## Open questions for Arko
 

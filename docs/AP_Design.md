@@ -158,7 +158,7 @@ parts AP needs:
 | Content | `.s4-app-body` > `.s4-top-app-bar` + `main.s4-content` with one `.s4-view` per destination | §5 to §10 |
 | Pages | `.s4-subpage[data-page]` via `S4.pages` | The invoice page, Record a Batch, Pay a Batch, a person's reminders |
 | Inspector | `.s4-inspector[data-resize-key="ap-inspector"][data-density="compact"]` | The selected invoice's summary on the Invoices view; toggled with Ctrl+Alt+I |
-| Status bar | `.s4-statusbar` | Save state; who is editing; SAP export date (error tone when stale); last checkpoint; position ("Invoice 3 of 214"); the app version (opens Updates) |
+| Status bar | `.s4-statusbar` | Save state; who is editing ("Editing: you", or "Viewing: Arko is editing since 9:42", always a word, never colour alone); SAP export date (error tone when stale); last checkpoint; position ("Invoice 3 of 214"); the app version (opens Updates) |
 
 Root: `<div class="s4-app" data-window>`. The window never scrolls as a
 page; each pane scrolls on its own.
@@ -626,7 +626,8 @@ A view, never a dialog (0062), opened with Ctrl+comma.
   - *Vendor Folders* (the directory and approvals);
   - *Rules* (tolerance and company map, shown read-only with where they
     are kept);
-  - *Editing* (who holds editing, *Hand Over*);
+  - *Editing* (*My Name*, *I Can Edit*, who holds editing and since when,
+    *Hand Over*, *Take Over*; `AP_Plan.md` §9.4);
   - *Updates* (version, check, the GitHub token status: set / expires on;
     the token itself is never shown);
   - *About* (versions, the credit "Solar icons by 480 Design (CC BY 4.0)",
@@ -881,8 +882,13 @@ never the only way to do something: each also has a button or menu item.
 | Dialog | Question | Answers |
 |---|---|---|
 | Send reminders | "Send 9 emails to 9 people?" | Cancel · Send 9 Emails |
-| Take over editing | "Take over editing from <name>? Their unsaved work is kept separately." | Cancel · Take Over |
+| Take over editing | "Take over editing from <name>? Their last flag is <n> minutes old. Their unpublished work stays on their laptop." | Cancel · Take Over |
 | Update and restart | "Restart AP to update to 0.4.0? Your work is saved and backed up first." | Later · Restart and Update |
+
+When someone else holds editing, every screen is read only: edit controls
+are disabled with the reason as their tooltip, and a banner at the top of the
+page (Orion's banner, as the other screens use it) reads "Arko is editing
+since 9:42" with *Ask to Edit* (`AP_Plan.md` §9.4). It is not a dialog.
 
 Everything else either happens at once with Undo, expands in place, or is
 a page. Voiding an invoice, un-recording, moving a file back and removing
