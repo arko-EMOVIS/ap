@@ -647,6 +647,25 @@ class SQLiteStore:
             self._touch(current.id, at)
         return self.get_invoice(current.id)
 
+    def replace_document(self, invoice_id: int, document: DocumentFields, *, by: str,
+                         note: str | None = None) -> Invoice:
+        by = _by(by)
+        current = self.get_invoice(invoice_id)
+        doc = DocumentFields.model_validate(document.model_dump())
+        at = self._stamp()
+        old = ", ".join(d.path for d in current.documents) or None
+        with self.transaction():
+            self._exec(
+                "UPDATE documents SET superseded_at = ?, superseded_by = ? "
+                "WHERE invoice_id = ? AND superseded_at IS NULL",
+                (at.isoformat(), by, current.id),
+            )
+            self._insert_document(current.id, doc, at, by)
+            self._history(current.id, at, by, HistoryAction.DOCUMENT, "document", old,
+                          doc.path, note)
+            self._touch(current.id, at)
+        return self.get_invoice(current.id)
+
     # -- imports ---------------------------------------------------------------------------
     def _import(self, import_id: int) -> ImportRecord:
         r = self._conn.execute("SELECT * FROM imports WHERE id = ?", (int(import_id),)).fetchone()

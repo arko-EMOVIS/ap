@@ -1,1 +1,9 @@
 /* Payments (AP_Design.md §5.6): this screen's own styles, Orion tokens only. */
+.ap-pay-view { display: flex; flex-direction: column; gap: var(--s4-space-4); }
+.ap-pay-panel .s4-expand-body { display: flex; flex-direction: column; gap: var(--s4-space-3); }
+.ap-pay-file { display: inline-flex; flex-direction: column; align-items: flex-start; }
+.ap-pay-results { display: flex; flex-direction: column; gap: var(--s4-space-2); }
+.ap-folder-choices { display: flex; flex-wrap: wrap; gap: var(--s4-space-2); }
+.ap-folder-word { display: block; font-weight: var(--md-sys-typescale-emphasized-label-large-weight); }
+.ap-match-pill { white-space: nowrap; }
+.ap-folder-cell { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s4-space-1) var(--s4-space-3); }

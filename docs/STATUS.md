@@ -123,6 +123,25 @@ questions) is in `archive/STATUS_agent_era.md`.
     never through a link) and Settings → People (the Directory).
     Independent review: 1 must-fix (folders through a link), fixed;
     second pass clean.
+  - **P3 Inbox** (PR 86, Decisions 49): each company's `AP Inbox` PDFs
+    beside the intake form; suggestions from the PDF text; checks; Add
+    Invoice names and moves the PDF to `1 To Record` with Undo; Not an
+    Invoice with Undo; "Needs a Look" for a file moved without its
+    invoice. Independent review: 2 must-fix (an orphaned PDF while the
+    screen said nothing moved; a silent failed roll-back), fixed; second
+    pass clean.
+  - **P7 Reminders and P8 Metrics** (PR 82, Decisions 46): the chase list
+    by person from the database (each person only their lines; GR to the
+    PO's receptor), spam guard, manager copy, Test / Draft modes writing
+    `.eml` drafts into `AP App/Reminder Drafts/<date>/`; **nothing is
+    sent, Outlook is not touched**; the email wording is a marked
+    placeholder. Metrics tables with a dated Excel export. Independent
+    review: 1 must-fix (the spam guard ignored drafts), fixed.
+  - **P4 SAP Data, flags, Match, Overview** (PR 83, Decisions 47):
+    `ap.flags` works out the §5 flags per PO/PR and Ready to Record from
+    the M2 GR calculation; *Load Today's Exports* recomputes Pending and
+    Ready invoices only; the Match page; Overview. Independent review: 3
+    must-fix (ways to a wrong Ready), fixed; second pass clean.
 
 - **P2 built (November 22, PRs 69 to 72), on made-up data only.** The
   cloud container has no sandbox; the run on the real Beta tracker is
@@ -465,6 +484,39 @@ Answers from Arko to questions raised during the build, with the date. Decisions
     - Fields stay editable at every status, including Paid and Void
       (question for Arko, below).
 
+46. (Nov 24, 2026) **P7/P8: Claude's readings, not confirmed.**
+    - Managers are copied when the email would be the 3rd reminder for a
+      line, or the invoice has waited 20 days since Date Received
+      (`rules/remind.toml`, `[app]`).
+    - Until Confirm Sent reads Outlook's Sent Items, a saved draft counts
+      as a send for the 2-day guard, the reminder number and the manager
+      rule (`drafts_count_as_sent = true`).
+    - Each PO's receptor comes from the PO export (SAP Data writes it);
+      without one, goods receipt requests go to the requestor.
+    - Vendor setup gets its own table; New PO Needed goes in Missing PO.
+    - Drafts and exports are new files only; they are not moves, so they
+      are not in the ledger.
+    - The email wording, the GR deadline day and the AP mailbox address
+      are placeholders (questions for Arko).
+
+47. (Nov 24, 2026) **P4: Claude's readings, not confirmed.**
+    - A load is refused unless all four exports are present, readable and
+      dated today.
+    - A manual or import flag (including Not Reviewed on migrated rows)
+      blocks Ready until a person clears it.
+    - Vendor Not Set Up is raised only when the invoice has no SAP vendor
+      ID (no vendor master export yet).
+    - Several PO lines need every line's amount, adding up to the net
+      amount (for 1320, the amount less GST and QST).
+    - An invoice that cannot be worked out claims its whole amount on each
+      of its POs; Recorded or Paid invoices recorded on or after the
+      exports' date (or with no Date Recorded) claim their GR first.
+    - Ready invoices stay Ready while the exports are old ("Ready at the
+      time"); Overview says so.
+    - The program does not write GR or GR Variance into the record yet.
+    - Arko's Decisions 48 (a GR picked in Match marks Ready; statuses by
+      hand) comes on top of this engine in the demo.
+
 48. (Nov 24, 2026) **Ready to Record, and demo first.** Replaces the old
     hard rule 4 ("Code decides, Claude advises": nobody sets Ready to Record
     by hand).
@@ -486,6 +538,19 @@ Answers from Arko to questions raised during the build, with the date. Decisions
       PDF moves through them as the invoice is added, recorded and paid
       (a rename that cannot overwrite, logged, undoable, never a delete). A
       picked folder inside live AP data is refused.
+
+49. (Nov 24, 2026) **P3 Inbox: Claude's readings, not confirmed.**
+    - A kept check warning becomes a flag with the note "Check at
+      intake: …"; a possible duplicate never blocks Add Invoice.
+    - Add Invoice counts as accepting the suggestions still marked; the
+      history note names them.
+    - GL lines for No PO Needed must add up to the amount (or the amount
+      less taxes); one Cost Center/WBS field.
+    - Add Invoice refuses a name clash; Not an Invoice adds "(2)".
+    - Undo is refused if the invoice moved on, the PDF is not where AP put
+      it, or the old name is taken again.
+    - A very long vendor name is cut so the file name stays within 150
+      characters.
 
 ## Open questions for Arko
 
