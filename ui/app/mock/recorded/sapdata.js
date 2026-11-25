@@ -110,7 +110,7 @@ Object.assign(AP.mockRecorded, {
      "rejected_rows": [],
      "rows_kept": 34,
      "rows_read": 34,
-     "size": 8322,
+     "size": 8321,
      "title": "Purchase Order List"
     },
     {
@@ -124,7 +124,7 @@ Object.assign(AP.mockRecorded, {
      "rejected_rows": [],
      "rows_kept": 64,
      "rows_read": 64,
-     "size": 7748,
+     "size": 7747,
      "title": "Material Documents"
     },
     {
@@ -138,7 +138,7 @@ Object.assign(AP.mockRecorded, {
      "rejected_rows": [],
      "rows_kept": 39,
      "rows_read": 39,
-     "size": 6071,
+     "size": 6070,
      "title": "Requisition to Procurement"
     },
     {
@@ -152,7 +152,7 @@ Object.assign(AP.mockRecorded, {
      "rejected_rows": [],
      "rows_kept": 0,
      "rows_read": 0,
-     "size": 4901,
+     "size": 4900,
      "title": "Minor Purchasing"
     },
     {
@@ -163,7 +163,7 @@ Object.assign(AP.mockRecorded, {
      "rejected": 0,
      "rows_kept": 1,
      "rows_read": 1,
-     "size": 5114,
+     "size": 5113,
      "title": "Vendor Items"
     },
     {
@@ -174,7 +174,7 @@ Object.assign(AP.mockRecorded, {
      "rejected": 0,
      "rows_kept": 1,
      "rows_read": 1,
-     "size": 5113,
+     "size": 5112,
      "title": "Vendor Items"
     },
     {
@@ -185,7 +185,7 @@ Object.assign(AP.mockRecorded, {
      "rejected": 0,
      "rows_kept": 3,
      "rows_read": 3,
-     "size": 5269,
+     "size": 5268,
      "title": "Vendor Items"
     },
     {
@@ -196,7 +196,7 @@ Object.assign(AP.mockRecorded, {
      "rejected": 0,
      "rows_kept": 3,
      "rows_read": 4,
-     "size": 5338,
+     "size": 5337,
      "title": "Vendor Items"
     }
    ],
@@ -389,7 +389,7 @@ Object.assign(AP.mockRecorded, {
      "rejected_rows": [],
      "rows_kept": 34,
      "rows_read": 34,
-     "size": 8322,
+     "size": 8321,
      "title": "Purchase Order List"
     },
     {
@@ -403,7 +403,7 @@ Object.assign(AP.mockRecorded, {
      "rejected_rows": [],
      "rows_kept": 64,
      "rows_read": 64,
-     "size": 7748,
+     "size": 7747,
      "title": "Material Documents"
     },
     {
@@ -417,7 +417,7 @@ Object.assign(AP.mockRecorded, {
      "rejected_rows": [],
      "rows_kept": 39,
      "rows_read": 39,
-     "size": 6071,
+     "size": 6070,
      "title": "Requisition to Procurement"
     },
     {
@@ -431,7 +431,7 @@ Object.assign(AP.mockRecorded, {
      "rejected_rows": [],
      "rows_kept": 0,
      "rows_read": 0,
-     "size": 4901,
+     "size": 4900,
      "title": "Minor Purchasing"
     },
     {
@@ -442,7 +442,7 @@ Object.assign(AP.mockRecorded, {
      "rejected": 0,
      "rows_kept": 1,
      "rows_read": 1,
-     "size": 5114,
+     "size": 5113,
      "title": "Vendor Items"
     },
     {
@@ -453,7 +453,7 @@ Object.assign(AP.mockRecorded, {
      "rejected": 0,
      "rows_kept": 1,
      "rows_read": 1,
-     "size": 5113,
+     "size": 5112,
      "title": "Vendor Items"
     },
     {
@@ -464,7 +464,7 @@ Object.assign(AP.mockRecorded, {
      "rejected": 0,
      "rows_kept": 3,
      "rows_read": 3,
-     "size": 5269,
+     "size": 5268,
      "title": "Vendor Items"
     },
     {
@@ -475,7 +475,7 @@ Object.assign(AP.mockRecorded, {
      "rejected": 0,
      "rows_kept": 3,
      "rows_read": 4,
-     "size": 5338,
+     "size": 5337,
      "title": "Vendor Items"
     }
    ],
@@ -696,7 +696,7 @@ Object.assign(AP.mockRecorded, {
    "parts": [],
    "ready": false,
    "words": [
-    "Tick the PO line or lines this invoice is for, and the goods receipt it was delivered on."
+    "Tick the PO line or lines this invoice is for. The answer is worked out on the PO's open GR (Delivered − Invoiced); a goods receipt ticked records which GR it is for."
    ]
   },
   "exports": {
@@ -811,7 +811,7 @@ Object.assign(AP.mockRecorded, {
    "parts": [],
    "ready": false,
    "words": [
-    "Tick the PO line or lines this invoice is for, and the goods receipt it was delivered on."
+    "Tick the PO line or lines this invoice is for. The answer is worked out on the PO's open GR (Delivered − Invoiced); a goods receipt ticked records which GR it is for."
    ]
   },
   "exports": {
@@ -1185,7 +1185,7 @@ Object.assign(AP.mockRecorded, {
   "parts": [],
   "ready": false,
   "words": [
-   "Tick the PO line or lines this invoice is for, and the goods receipt it was delivered on."
+   "Tick the PO line or lines this invoice is for. The answer is worked out on the PO's open GR (Delivered − Invoiced); a goods receipt ticked records which GR it is for."
   ]
  },
  "sapdata_match_check|[22,{\"lines\":[{\"po\":\"4510795987\",\"item\":\"10\"}],\"receipts\":[],\"amounts\":[]}]": {
@@ -2845,7 +2845,7 @@ Object.assign(AP.mockRecorded, {
      "name": "Purchase Order list 11-23-2026.xlsx",
      "required": true,
      "rows": 34,
-     "size": 8322,
+     "size": 8321,
      "state": "Loaded",
      "title": "Purchase Order List"
     },
@@ -2859,7 +2859,7 @@ Object.assign(AP.mockRecorded, {
      "name": "Material Documents 11-23-2026.xlsx",
      "required": true,
      "rows": 64,
-     "size": 7748,
+     "size": 7747,
      "state": "Loaded",
      "title": "Material Documents"
     },
@@ -2873,7 +2873,7 @@ Object.assign(AP.mockRecorded, {
      "name": "Requisition to Procurement 11-23-2026.xlsx",
      "required": true,
      "rows": 39,
-     "size": 6071,
+     "size": 6070,
      "state": "Loaded",
      "title": "Requisition to Procurement"
     },
@@ -2887,7 +2887,7 @@ Object.assign(AP.mockRecorded, {
      "name": "Minor Purchasing 11-23-2026.xlsx",
      "required": true,
      "rows": 0,
-     "size": 4901,
+     "size": 4900,
      "state": "Loaded",
      "title": "Minor Purchasing"
     },
@@ -2901,7 +2901,7 @@ Object.assign(AP.mockRecorded, {
      "name": "1279 Vendor Items 11-23-2026.xlsx",
      "required": false,
      "rows": 1,
-     "size": 5114,
+     "size": 5113,
      "state": "Loaded",
      "title": "Vendor Items"
     },
@@ -2915,7 +2915,7 @@ Object.assign(AP.mockRecorded, {
      "name": "1280 Vendor Items 11-23-2026.xlsx",
      "required": false,
      "rows": 1,
-     "size": 5113,
+     "size": 5112,
      "state": "Loaded",
      "title": "Vendor Items"
     },
@@ -2929,7 +2929,7 @@ Object.assign(AP.mockRecorded, {
      "name": "1320 Vendor Items 11-23-2026.xlsx",
      "required": false,
      "rows": 3,
-     "size": 5269,
+     "size": 5268,
      "state": "Loaded",
      "title": "Vendor Items"
     },
@@ -2943,7 +2943,7 @@ Object.assign(AP.mockRecorded, {
      "name": "1391 Vendor Items 11-23-2026.xlsx",
      "required": false,
      "rows": 4,
-     "size": 5338,
+     "size": 5337,
      "state": "Loaded",
      "title": "Vendor Items"
     },
@@ -3073,7 +3073,7 @@ Object.assign(AP.mockRecorded, {
      "rejected_rows": [],
      "rows_kept": 34,
      "rows_read": 34,
-     "size": 8322,
+     "size": 8321,
      "title": "Purchase Order List"
     },
     {
@@ -3087,7 +3087,7 @@ Object.assign(AP.mockRecorded, {
      "rejected_rows": [],
      "rows_kept": 64,
      "rows_read": 64,
-     "size": 7748,
+     "size": 7747,
      "title": "Material Documents"
     },
     {
@@ -3101,7 +3101,7 @@ Object.assign(AP.mockRecorded, {
      "rejected_rows": [],
      "rows_kept": 39,
      "rows_read": 39,
-     "size": 6071,
+     "size": 6070,
      "title": "Requisition to Procurement"
     },
     {
@@ -3115,7 +3115,7 @@ Object.assign(AP.mockRecorded, {
      "rejected_rows": [],
      "rows_kept": 0,
      "rows_read": 0,
-     "size": 4901,
+     "size": 4900,
      "title": "Minor Purchasing"
     },
     {
@@ -3126,7 +3126,7 @@ Object.assign(AP.mockRecorded, {
      "rejected": 0,
      "rows_kept": 1,
      "rows_read": 1,
-     "size": 5114,
+     "size": 5113,
      "title": "Vendor Items"
     },
     {
@@ -3137,7 +3137,7 @@ Object.assign(AP.mockRecorded, {
      "rejected": 0,
      "rows_kept": 1,
      "rows_read": 1,
-     "size": 5113,
+     "size": 5112,
      "title": "Vendor Items"
     },
     {
@@ -3148,7 +3148,7 @@ Object.assign(AP.mockRecorded, {
      "rejected": 0,
      "rows_kept": 3,
      "rows_read": 3,
-     "size": 5269,
+     "size": 5268,
      "title": "Vendor Items"
     },
     {
@@ -3159,7 +3159,7 @@ Object.assign(AP.mockRecorded, {
      "rejected": 0,
      "rows_kept": 3,
      "rows_read": 4,
-     "size": 5338,
+     "size": 5337,
      "title": "Vendor Items"
     }
    ],
@@ -3278,7 +3278,7 @@ Object.assign(AP.mockRecorded, {
      "name": "Purchase Order list 11-23-2026.xlsx",
      "required": true,
      "rows": 34,
-     "size": 8322,
+     "size": 8321,
      "state": "Loaded",
      "title": "Purchase Order List"
     },
@@ -3292,7 +3292,7 @@ Object.assign(AP.mockRecorded, {
      "name": "Material Documents 11-23-2026.xlsx",
      "required": true,
      "rows": 64,
-     "size": 7748,
+     "size": 7747,
      "state": "Loaded",
      "title": "Material Documents"
     },
@@ -3306,7 +3306,7 @@ Object.assign(AP.mockRecorded, {
      "name": "Requisition to Procurement 11-23-2026.xlsx",
      "required": true,
      "rows": 39,
-     "size": 6071,
+     "size": 6070,
      "state": "Loaded",
      "title": "Requisition to Procurement"
     },
@@ -3320,7 +3320,7 @@ Object.assign(AP.mockRecorded, {
      "name": "Minor Purchasing 11-23-2026.xlsx",
      "required": true,
      "rows": 0,
-     "size": 4901,
+     "size": 4900,
      "state": "Loaded",
      "title": "Minor Purchasing"
     },
@@ -3334,7 +3334,7 @@ Object.assign(AP.mockRecorded, {
      "name": "1279 Vendor Items 11-23-2026.xlsx",
      "required": false,
      "rows": 1,
-     "size": 5114,
+     "size": 5113,
      "state": "Loaded",
      "title": "Vendor Items"
     },
@@ -3348,7 +3348,7 @@ Object.assign(AP.mockRecorded, {
      "name": "1280 Vendor Items 11-23-2026.xlsx",
      "required": false,
      "rows": 1,
-     "size": 5113,
+     "size": 5112,
      "state": "Loaded",
      "title": "Vendor Items"
     },
@@ -3362,7 +3362,7 @@ Object.assign(AP.mockRecorded, {
      "name": "1320 Vendor Items 11-23-2026.xlsx",
      "required": false,
      "rows": 3,
-     "size": 5269,
+     "size": 5268,
      "state": "Loaded",
      "title": "Vendor Items"
     },
@@ -3376,7 +3376,7 @@ Object.assign(AP.mockRecorded, {
      "name": "1391 Vendor Items 11-23-2026.xlsx",
      "required": false,
      "rows": 4,
-     "size": 5338,
+     "size": 5337,
      "state": "Loaded",
      "title": "Vendor Items"
     },
@@ -3506,7 +3506,7 @@ Object.assign(AP.mockRecorded, {
      "rejected_rows": [],
      "rows_kept": 34,
      "rows_read": 34,
-     "size": 8322,
+     "size": 8321,
      "title": "Purchase Order List"
     },
     {
@@ -3520,7 +3520,7 @@ Object.assign(AP.mockRecorded, {
      "rejected_rows": [],
      "rows_kept": 64,
      "rows_read": 64,
-     "size": 7748,
+     "size": 7747,
      "title": "Material Documents"
     },
     {
@@ -3534,7 +3534,7 @@ Object.assign(AP.mockRecorded, {
      "rejected_rows": [],
      "rows_kept": 39,
      "rows_read": 39,
-     "size": 6071,
+     "size": 6070,
      "title": "Requisition to Procurement"
     },
     {
@@ -3548,7 +3548,7 @@ Object.assign(AP.mockRecorded, {
      "rejected_rows": [],
      "rows_kept": 0,
      "rows_read": 0,
-     "size": 4901,
+     "size": 4900,
      "title": "Minor Purchasing"
     },
     {
@@ -3559,7 +3559,7 @@ Object.assign(AP.mockRecorded, {
      "rejected": 0,
      "rows_kept": 1,
      "rows_read": 1,
-     "size": 5114,
+     "size": 5113,
      "title": "Vendor Items"
     },
     {
@@ -3570,7 +3570,7 @@ Object.assign(AP.mockRecorded, {
      "rejected": 0,
      "rows_kept": 1,
      "rows_read": 1,
-     "size": 5113,
+     "size": 5112,
      "title": "Vendor Items"
     },
     {
@@ -3581,7 +3581,7 @@ Object.assign(AP.mockRecorded, {
      "rejected": 0,
      "rows_kept": 3,
      "rows_read": 3,
-     "size": 5269,
+     "size": 5268,
      "title": "Vendor Items"
     },
     {
@@ -3592,7 +3592,7 @@ Object.assign(AP.mockRecorded, {
      "rejected": 0,
      "rows_kept": 3,
      "rows_read": 4,
-     "size": 5338,
+     "size": 5337,
      "title": "Vendor Items"
     }
    ],

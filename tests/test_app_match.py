@@ -232,7 +232,8 @@ def test_undo_restores_lines_status_and_flags(loaded):
     out = api.sapdata_match_undo(12)
     assert "error" not in out and out["undo"] is False
     assert _snapshot(loaded.store) == before
-    assert _status_history(loaded.store, 12)[-1].note == service.UNDO_NOTE
+    assert _status_history(loaded.store, 12)[-1].new == "Pending"  # worked out again
+    assert any(h.note == service.UNDO_NOTE for h in loaded.store.history(12))
     _is_error(api.sapdata_match_undo(12), "nothing_to_undo")
 
 
@@ -317,3 +318,102 @@ def test_several_pos_need_an_amount_each(loaded):
     check = api.sapdata_match_check(2, picks)
     assert check["covers"] is None and "amount on each" in check["words"][0]
     _is_error(api.sapdata_match_pick(2, picks), "invalid_input")
+
+
+# -- GR review (Nov 25, 2026): never two invoices Ready on one GR ----------------------------
+
+def _ready_ids(store):
+    return {i.id for i in store.list_invoices() if i.status == Status.READY}
+
+
+def test_undo_works_the_invoice_out_again_instead_of_copying_its_old_status(loaded):
+    api = _api(loaded)
+    x = next(b for b in api.sapdata_match_candidates(1)["pos"] if not b["named"])
+    assert api.sapdata_match_pick(1, _picks(x))["result"]["ready"]  # A Ready on PO X
+    y = next(b for b in api.sapdata_match_candidates(22)["pos"] if b["named"])
+    assert not api.sapdata_match_pick(1, _picks(y, receipts=False))["result"]["ready"]  # mistake
+    older = _twin(loaded, 1, date(2026, 9, 1))
+    assert api.sapdata_match_pick(older.id, _picks(x))["result"]["ready"]  # B takes X's GR
+    out = api.sapdata_match_undo(1)  # A back on X: B is older, so A cannot be Ready
+    assert "error" not in out, out
+    a = loaded.store.get_invoice(1)
+    assert [ln.po for ln in a.lines] == [x["po"]]
+    assert a.status == Status.PENDING
+    assert loaded.store.get_invoice(older.id).status == Status.READY
+    assert not {1, older.id} <= _ready_ids(loaded.store)
+
+
+def test_undo_keeps_flags_raised_since_the_pick(loaded):
+    from ap.record import FlagCode, FlagFields
+
+    api = _api(loaded)
+    x = next(b for b in api.sapdata_match_candidates(12)["pos"] if not b["named"])
+    api.sapdata_match_pick(12, _picks(x))
+    now = loaded.store.get_invoice(12)
+    mine = FlagFields(code=FlagCode.MANUAL, note="Ask the vendor", manual=True)
+    loaded.store.set_flags(12, [*[FlagFields(code=f.code, note=f.note, manual=f.manual)
+                                  for f in now.flags], mine], by="Pat")
+    api.sapdata_match_undo(12)
+    flags = loaded.store.get_invoice(12).flags
+    assert any(f.manual and f.note == "Ask the vendor" for f in flags)
+    assert loaded.store.get_invoice(12).status == Status.PENDING
+
+
+def test_undo_with_old_exports_never_leaves_a_stale_ready(world):
+    api = _api(world)  # yesterday's load only: no GR call
+    inv = next(i for i in world.store.list_invoices()
+               if i.status == Status.READY and len(i.lines) == 1 and i.lines[0].po)
+    block = next(b for b in api.sapdata_match_candidates(inv.id)["pos"] if b["named"])
+    api.sapdata_match_pick(inv.id, _picks(block, receipts=False))
+    assert world.store.get_invoice(inv.id).status == Status.PENDING
+    api.sapdata_match_undo(inv.id)
+    assert world.store.get_invoice(inv.id).status == Status.PENDING
+
+
+def test_a_pick_reworks_invoices_that_reach_the_po_through_a_requisition(loaded):
+    api = _api(loaded)
+    assert loaded.store.get_invoice(10).status == Status.READY  # PR line; its PR became PO X
+    x = next(b for b in api.sapdata_match_candidates(10)["pos"] if b["named"])
+    older = _twin(loaded, 10, date(2026, 9, 1))
+    assert api.sapdata_match_pick(older.id, _picks(x))["result"]["ready"]
+    assert loaded.store.get_invoice(10).status == Status.PENDING
+    assert not {10, older.id} <= _ready_ids(loaded.store)
+    api.sapdata_match_undo(older.id)  # the GR goes back to invoice 10
+    assert loaded.store.get_invoice(10).status == Status.READY
+
+
+@pytest.mark.parametrize("amounts", [("0.00", "6112.40"), ("-100.00", "6212.40")])
+def test_a_po_amount_of_zero_or_below_is_refused(loaded, amounts):
+    api = _api(loaded)
+    x = next(b for b in api.sapdata_match_candidates(1)["pos"] if not b["named"])
+    y = next(b for b in api.sapdata_match_candidates(22)["pos"] if b["named"])
+    picks = {"lines": [{"po": x["po"], "item": "10"}, {"po": y["po"], "item": "10"}],
+             "amounts": [{"po": x["po"], "amount": amounts[0]},
+                         {"po": y["po"], "amount": amounts[1]}]}
+    out = api.sapdata_match_pick(1, picks)
+    _is_error(out, "invalid_input")
+    assert "above zero" in out["error"]["message"]
+
+
+def test_amounts_twice_or_for_a_po_not_ticked_are_refused(loaded):
+    api = _api(loaded)
+    x = next(b for b in api.sapdata_match_candidates(1)["pos"] if not b["named"])
+    line = [{"po": x["po"], "item": "10"}]
+    _is_error(api.sapdata_match_pick(1, {"lines": line, "amounts": [
+        {"po": x["po"], "amount": "1.00"}, {"po": x["po"], "amount": "2.00"}]}), "invalid_input")
+    out = api.sapdata_match_pick(1, {"lines": line, "amounts": [
+        {"po": "4510795987", "amount": "1.00"}]})
+    _is_error(out, "invalid_input")
+    assert "not ticked" in out["error"]["message"]
+
+
+def test_undo_sets_a_ready_set_by_hand_again_by_hand(loaded):
+    api = _api(loaded)
+    assert "error" not in api.set_status_by_hand(22, "Ready to Record", "accepted", False)
+    block = next(b for b in api.sapdata_match_candidates(22)["pos"] if b["named"])
+    api.sapdata_match_pick(22, _picks(block))
+    assert loaded.store.get_invoice(22).status == Status.PENDING  # short
+    api.sapdata_match_undo(22)
+    last = _status_history(loaded.store, 22)[-1]
+    assert last.new == "Ready to Record" and last.note.startswith("Set by hand")
+    assert last.by == loaded.user

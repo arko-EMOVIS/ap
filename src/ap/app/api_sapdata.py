@@ -124,6 +124,13 @@ class _PicksIn(BaseModel):
     receipts: list[_PickReceipt] = Field(default_factory=list, max_length=200)
     amounts: list[_PickedLine] = Field(default_factory=list, max_length=20)
 
+    @model_validator(mode="after")
+    def _once_each(self) -> _PicksIn:
+        pos = [a.po.strip() for a in self.amounts]
+        if len(set(pos)) != len(pos):
+            raise ValueError("an amount is given twice for one PO")
+        return self
+
     def as_picks(self) -> service.Picks:
         return service.Picks(
             lines=tuple((ln.po, ln.item) for ln in self.lines),

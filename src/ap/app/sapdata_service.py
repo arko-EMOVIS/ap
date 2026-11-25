@@ -33,7 +33,15 @@ from ap.exports import (
     build_export_set,
     summarize_pos,
 )
-from ap.flags import OPEN, FlagRun, InvoiceFlags, amount_text, exact_text, work_out
+from ap.flags import (
+    OPEN,
+    FlagRun,
+    InvoiceFlags,
+    amount_text,
+    exact_text,
+    kept_flags,
+    work_out,
+)
 from ap.io.export_files import find_export_files, find_vendor_items_files, load_vendor_items
 from ap.io.files import FileBusyError
 from ap.io.store import PROGRAM, Store
@@ -1039,6 +1047,13 @@ def _split(inv: Invoice, pos: Sequence[str], typed: Mapping[str, str | None],
         return [net]
     if any(a is None for a in amounts):
         raise SapDataProblem("With several POs, give the amount on each.", "invalid_input")
+    for po, a in zip(pos, amounts, strict=True):
+        if a is not None and net > 0 and a <= 0:
+            raise SapDataProblem(f"The amount on PO {po} must be above zero, as the invoice "
+                                 f"is.", "invalid_input")
+        if a is not None and net < 0 and a >= 0:
+            raise SapDataProblem(f"The amount on PO {po} must be below zero, as the credit "
+                                 f"memo is.", "invalid_input")
     total = sum((a for a in amounts if a is not None), Decimal(0))
     if total != net:
         what = "the amount less GST and QST" if net != inv.amount else "the invoice amount"
@@ -1088,6 +1103,10 @@ def _checked_picks(inv: Invoice, picks: Picks, exports: ExportSet, rules: Rules
     if any(not (ln.po or "").strip() for ln in inv.lines):
         raise SapDataProblem("This invoice has requisition or No PO Needed lines. Change them on "
                              "the invoice page; Match only sets PO lines.", "refused")
+    extra = [po for po in (picks.amounts or {}) if po not in pos]
+    if extra:
+        raise SapDataProblem(f"An amount is given for PO {extra[0]}, which is not ticked.",
+                             "invalid_input")
     amounts = _split(inv, pos, picks.amounts or {}, rules)
     old = {(ln.po or "").strip(): ln for ln in inv.lines}
     lines = []
@@ -1289,7 +1308,9 @@ def match_candidates(folder: Path, store: Store, today: date, *, invoice_id: int
     blocks += [block(s, False) for s in vendor_pos[:room]]
     shown = {b["po"] for b in blocks}
     picks = Picks(tuple(p for p in picks.lines if p[0] in shown),
-                  tuple(p for p in picks.receipts if p[0] in shown), picks.amounts)
+                  tuple(p for p in picks.receipts if p[0] in shown),
+                  {po: a for po, a in (picks.amounts or {}).items()
+                   if any(po == ln[0] for ln in picks.lines if ln[0] in shown)})
     return {
         "invoice": head,
         "exports": {"as_of": last.get("as_of"), "fresh": exports.is_fresh(today),
@@ -1313,8 +1334,9 @@ def _live(store: Store, today: date, inv: Invoice, picks: Picks, exports: Export
     if inv.status not in OPEN:
         return _empty_check(f"This invoice is {inv.status.value}, so Match only shows it.")
     if not picks.lines:
-        return _empty_check("Tick the PO line or lines this invoice is for, and the goods "
-                            "receipt it was delivered on.")
+        return _empty_check("Tick the PO line or lines this invoice is for. The answer is "
+                            "worked out on the PO's open GR (Delivered − Invoiced); a goods "
+                            "receipt ticked records which GR it is for.")
     try:
         _pos, lines, _receipts = _checked_picks(inv, picks, exports, rules)
     except SapDataProblem as exc:
@@ -1335,24 +1357,27 @@ def match_check(folder: Path, store: Store, today: date, *, invoice_id: int | No
     return _live(store, today, inv, picks, exports, rules, (last_load(store) or {}).get("as_of"))
 
 
-def _pos_of_state(lines: Sequence[Mapping[str, Any]]) -> set[str]:
-    return {str(ln.get("po") or "").strip() for ln in lines if ln.get("po")}
-
-
-def _rework_others(store: Store, exports: ExportSet, rules: Rules, today: date, skip: int,
-                   pos: set[str]) -> dict[str, Any] | None:
-    """Work the record out again and make the other open invoices on ``pos`` agree with it (a
-    pick can change who gets a PO's open GR first). The picked invoice is left as it is."""
+def _rework(store: Store, exports: ExportSet, rules: Rules, today: date,
+            skip: int | None = None) -> dict[str, Any] | None:
+    """Work the whole record out again and make every open invoice agree with it (except
+    ``skip``, the invoice just picked, whose status the pick has set from the same engine), as a
+    load and Use These Lines do: a pick can change who gets a PO's open GR first, and an
+    invoice may reach the PO through its requisition. None when the exports are not today's."""
     run = work_out(store.list_invoices(), exports, rules.companies, rules.matching, today)
     if not run.fresh:
         return None
-    mine = {iid: res for iid, res in run.results.items() if iid != skip and pos & set(
-        _invoice_pos(store.get_invoice(iid), rules.matching)[0])}
-    if not mine:
-        return {"became_ready": [], "back_to_pending": []}
+    mine = {iid: res for iid, res in run.results.items() if iid != skip}
     last = last_load(store) or {}
     changed = apply_run(store, FlagRun(fresh=True, results=mine), as_of=last.get("as_of"))
     return {"became_ready": changed["became_ready"], "back_to_pending": changed["back_to_pending"]}
+
+
+def _by_hand(store: Store, inv: Invoice) -> bool:
+    """Whether the invoice's present status was set by hand (its last status change)."""
+    from ap.app.status_service import HAND
+
+    last = [h for h in store.history(inv.id) if h.action.value == "status"]
+    return bool(last) and (last[-1].note or "").startswith(HAND)
 
 
 def match_pick(folder: Path, store: Store, today: date, user: str, invoice_id: int,
@@ -1370,7 +1395,7 @@ def match_pick(folder: Path, store: Store, today: date, user: str, invoice_id: i
     if exports is None:
         raise SapDataProblem(why or "No SAP exports are loaded.", "no_exports")
     pos, lines, receipts = _checked_picks(inv, picks, exports, rules)
-    before = _state_of(inv)
+    before = {**_state_of(inv), "by_hand": _by_hand(store, inv)}
     as_of = (last_load(store) or {}).get("as_of")
     words: list[str]
     others: dict[str, Any] | None = None
@@ -1399,8 +1424,7 @@ def match_pick(folder: Path, store: Store, today: date, user: str, invoice_id: i
                 why_not = next((f.note for f in outcome.all_flags if f.note), "") or ""
                 store.set_status(inv.id, Status.PENDING, by=user,
                                  note=f"Pending after Match: {why_not}".rstrip(": "))
-            others = _rework_others(store, exports, rules, today, inv.id,
-                                    set(pos) | _pos_of_state(before["lines"]))
+            others = _rework(store, exports, rules, today, skip=inv.id)
         else:
             after_edit(store, inv.id, user)
             when = f" of {as_of}" if as_of else ""
@@ -1426,9 +1450,11 @@ def match_pick(folder: Path, store: Store, today: date, user: str, invoice_id: i
 
 def match_undo(folder: Path, store: Store, today: date, user: str, invoice_id: int,
                rules: Rules | None = None) -> dict[str, Any]:
-    """Put back the lines, PR/PO, flags and status the last pick changed, then work out the
-    other open invoices on the same POs again. Refused when the invoice has moved on since
-    (other lines, another status)."""
+    """Put back the lines and PR/PO the last pick changed, then work the invoice (and every
+    other open invoice) out again with the engine: its status follows from the calculation, as
+    after a load, except a Ready to Record a person had set by hand, which is set again by hand.
+    Without today's exports it goes (or stays) Pending. Refused when the invoice has moved on
+    since the pick (other lines, another status)."""
     rules = rules or load_rules()
     inv = store.get_invoice(invoice_id)
     data = _latest_pick(store, inv.id)
@@ -1446,20 +1472,28 @@ def match_undo(folder: Path, store: Store, today: date, user: str, invoice_id: i
                         note=UNDO_NOTE)
         if inv.pr_po != before["pr_po"]:
             store.update_invoice(inv.id, {"pr_po": before["pr_po"]}, by=user, note=UNDO_NOTE)
-        flags = [FlagFields(**f) for f in before["flags"]]
+        # Never the old flags or status copied back: the record may have moved on since (a
+        # newer load, an older invoice now taking the GR). The flags a person or the import
+        # raised stay as they are now; the rest, and the status, the engine works out again.
         now = store.get_invoice(inv.id)
-        if _plain_flags(now.flags) != _plain_flags(flags):
-            store.set_flags(inv.id, flags, by=user, note=UNDO_NOTE)
-        if now.status.value != before["status"]:
-            store.set_status(inv.id, Status(before["status"]), by=user, note=UNDO_NOTE)
+        kept = list(kept_flags(now.flags))
+        if _plain_flags(now.flags) != _plain_flags(kept):
+            store.set_flags(inv.id, kept, by=user, note=UNDO_NOTE)
         exports, _why = exports_of_last_load(folder, store, rules)
         if exports is not None and exports.is_fresh(today):
-            others = _rework_others(store, exports, rules, today, inv.id,
-                                    _pos_of_state(before["lines"])
-                                    | _pos_of_state(data["after"]["lines"]))
+            others = _rework(store, exports, rules, today)
+        if others is None:  # no GR call possible: never Ready by the calculation
+            after_edit(store, inv.id, user)
+        now = store.get_invoice(inv.id)
+        if before["status"] == Status.READY.value and before.get("by_hand") \
+                and now.status != Status.READY:
+            from ap.app.status_service import HAND
+
+            store.set_status(inv.id, Status.READY, by=user,
+                             note=f"{HAND}: put back by {UNDO_NOTE}")
         store.add_record(AREA, MATCH_KIND, str(inv.id),
                          {**data, "state": "undone", "undo_others": others},
                          by=user, invoice_id=inv.id, note=UNDO_NOTE)
     view = match_candidates(folder, store, today, invoice_id=inv.id, rules=rules)
-    view["result"] = {"status": before["status"], "others": others}
+    view["result"] = {"status": store.get_invoice(inv.id).status.value, "others": others}
     return view

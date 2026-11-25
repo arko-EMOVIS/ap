@@ -81,7 +81,7 @@
         '<span class="ap-mp-meta s4-num">Net ' + money(inv.net, inv.currency) + ' · ' + esc(asOf) + '</span></div>';
       var note = inv.read_only ? '<p class="ap-sd-note"><span class="s4-icon" data-icon="lock"></span>' + esc(inv.read_only) + '</p>' :
         inv.draft ? '<p class="ap-sd-note"><span class="s4-icon" data-icon="info"></span>Add the invoice first; then its PO and GR can be picked here.</p>' :
-        editable ? '<p class="ap-sd-note"><span class="s4-icon" data-icon="info"></span>Tick the PO line or lines this invoice is for and the goods receipt it was delivered on. AP works out whether the open GR covers it; if it does, Use This Match marks it Ready to Record.</p>' : '';
+        editable ? '<p class="ap-sd-note"><span class="s4-icon" data-icon="info"></span>Tick the PO line or lines this invoice is for. AP works out on each PO’s open GR (Delivered − Invoiced, older invoices first) whether it covers the invoice; if it does, Use This Match marks it Ready to Record. Ticking a goods receipt records which GR the invoice is for; it does not change the answer.</p>' : '';
       var body;
       if (!m.exports) {
         body = AP.views.empty({ icon: 'refresh', title: 'No SAP Exports Loaded', text: m.message || 'Load today’s exports on SAP Data.' });
