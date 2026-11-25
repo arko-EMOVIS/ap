@@ -40,7 +40,15 @@ from ap.io.store import PROGRAM, Store
 from ap.io.tables import Table, TableError, read_table
 from ap.match_rules import MatchResult, PoMatch, gr_amount, parse_pr_po
 from ap.posted import find_posted
-from ap.record import FLAG_LABELS, FlagCode, FlagFields, Invoice, LineFields, Status
+from ap.record import (
+    FLAG_LABELS,
+    FlagCode,
+    FlagFields,
+    Invoice,
+    InvoiceLine,
+    LineFields,
+    Status,
+)
 from ap.rules import (
     CompanyRules,
     ExportRules,
@@ -927,4 +935,531 @@ def use_lines(folder: Path, store: Store, today: date, user: str, invoice_id: in
             after_edit(store, inv.id, user)
     view = match_view(folder, store, today, inv.id, rules)
     view["recomputed"] = recomputed
+    return view
+
+
+# ---------- the Match panel (Decisions 48) ------------------------------------------------------
+#
+# The person ticks PO line(s) and goods receipt(s); the picked POs become the invoice's lines (one
+# per PO, with its amount). Whether the GR covers the invoice is the M2 engine's answer
+# (``flags.work_out`` over the whole record, so each PO's open GR is shared oldest invoice first
+# and GR already claimed by older invoices, or by invoices recorded since the exports, is never
+# used twice). If it covers, the invoice becomes Ready to Record at once, by the person, with the
+# note ``READY_NOTE``; if not, it stays Pending with the shortfall in words, and the page offers
+# *Mark Ready to Record by Hand* (``status_service``). The receipts ticked are kept with the pick
+# as the GR the invoice is for; the coverage is worked out on the PO (Delivered − Invoiced), never
+# by adding receipts up here. Every pick can be undone.
+
+MATCH_KIND = "match"
+READY_NOTE = "Ready: GR picked in Match"
+PICK_NOTE = "Picked in Match"
+UNDO_NOTE = "Match pick undone"
+MAX_RECEIPTS = 60  # receipts listed per PO on the panel
+_APPROVED = re.compile(r"approved|without release strategy", re.IGNORECASE)
+
+
+@dataclass(frozen=True)
+class Picks:
+    """What a person ticked: PO lines ``(po, item)``, receipts ``(po, ref)`` (``ref`` is the
+    material document, with ``/item`` when it has one) and, with several POs, the amount on each
+    (text, as typed)."""
+
+    lines: tuple[tuple[str, str], ...] = ()
+    receipts: tuple[tuple[str, str], ...] = ()
+    amounts: Mapping[str, str | None] | None = None
+
+
+@dataclass(frozen=True)
+class Draft:
+    """An invoice not added yet (the Inbox form): only for looking, never saved."""
+
+    company: str | None
+    amount: Decimal | None
+    currency: str | None = None
+    vendor_id: str | None = None
+    vendor_name: str | None = None
+    gst: Decimal | None = None
+    qst: Decimal | None = None
+    invoice_date: date | None = None
+    po_numbers: tuple[str, ...] = ()
+
+
+def receipt_ref(g: Any) -> str:
+    return f"{g.material_document}/{g.item}" if g.item else str(g.material_document)
+
+
+def _draft_invoice(draft: Draft, today: date) -> Invoice:
+    now = datetime.now().astimezone()
+    pos = [p.strip() for p in draft.po_numbers if p and p.strip()]
+    return Invoice(
+        id=0, status=Status.PENDING, created_at=now, updated_at=now,
+        company=(draft.company or "").strip() or None, amount=draft.amount,
+        currency=draft.currency, vendor_id=(draft.vendor_id or "").strip() or None,
+        vendor_name=draft.vendor_name, gst=draft.gst, qst=draft.qst,
+        invoice_date=draft.invoice_date, date_received=today,
+        pr_po=" / ".join(dict.fromkeys(pos)) or None,
+    )
+
+
+def _target(store: Store, today: date, invoice_id: int | None, draft: Draft | None) -> Invoice:
+    if invoice_id is not None:
+        return store.get_invoice(invoice_id)
+    if draft is None:
+        raise SapDataProblem("Say which invoice to match.", "invalid_input")
+    return _draft_invoice(draft, today)
+
+
+def _plain_lines(inv: Invoice) -> list[dict[str, Any]]:
+    """The invoice's lines as JSON-safe dicts, in order (what a pick saves and Undo compares)."""
+    fields = set(LineFields.model_fields)
+    return [LineFields(**ln.model_dump(include=fields)).model_dump(mode="json")
+            for ln in sorted(inv.lines, key=lambda ln: ln.line_no)]
+
+
+def _plain_flag_list(inv: Invoice) -> list[dict[str, Any]]:
+    return [FlagFields(code=f.code, note=f.note, manual=f.manual).model_dump(mode="json")
+            for f in inv.flags]
+
+
+def _state_of(inv: Invoice) -> dict[str, Any]:
+    return {"lines": _plain_lines(inv), "pr_po": inv.pr_po, "status": inv.status.value,
+            "flags": _plain_flag_list(inv)}
+
+
+def _split(inv: Invoice, pos: Sequence[str], typed: Mapping[str, str | None],
+           rules: Rules) -> list[Decimal]:
+    """The amount on each picked PO: with one PO, what the POs have to cover; with several, the
+    amounts typed, which must add up to it (as Use These Lines)."""
+    net = _gr_amount_of(inv, rules)
+    if net is None:
+        raise SapDataProblem("The invoice needs its company and amount before it can be "
+                             "matched.", "refused")
+    amounts = [parse_amount(typed.get(po)) for po in pos]
+    if len(pos) == 1 and amounts[0] is None:
+        return [net]
+    if any(a is None for a in amounts):
+        raise SapDataProblem("With several POs, give the amount on each.", "invalid_input")
+    total = sum((a for a in amounts if a is not None), Decimal(0))
+    if total != net:
+        what = "the amount less GST and QST" if net != inv.amount else "the invoice amount"
+        raise SapDataProblem(f"The amounts on the POs add up to {amount_text(total)}; they must "
+                             f"add up to {what}, {amount_text(net)}.", "invalid_input")
+    return [a for a in amounts if a is not None]
+
+
+def _checked_picks(inv: Invoice, picks: Picks, exports: ExportSet, rules: Rules
+                   ) -> tuple[list[str], list[LineFields], list[dict[str, Any]]]:
+    """The picked POs (in the order first ticked), the invoice lines they make and the receipts
+    ticked. Refused in words when a pick is not in the loaded exports or does not fit."""
+    if not picks.lines:
+        raise SapDataProblem("Tick the PO line or lines this invoice is for.", "invalid_input")
+    summaries = _summaries(exports.po_lines)
+    pos: list[str] = []
+    items: dict[str, list[str]] = {}
+    for po, item in picks.lines:
+        po, item = (po or "").strip(), (item or "").strip()
+        if not re.fullmatch(rules.matching.pr_po.po_number, po):
+            raise SapDataProblem(f"{po or 'That'} is not a PO number.", "invalid_input")
+        s = summaries.get(po)
+        if s is None:
+            raise SapDataProblem(f"PO {po} is not in the loaded PO list.", "invalid_input")
+        if item not in {ln.item for ln in s.lines}:
+            raise SapDataProblem(f"PO {po} has no line {item or '(blank)'}.", "invalid_input")
+        if item in items.setdefault(po, []):
+            raise SapDataProblem(f"PO {po} line {item} is ticked twice.", "invalid_input")
+        if po not in pos:
+            pos.append(po)
+        items[po].append(item)
+    receipts: list[dict[str, Any]] = []
+    by_ref = {(g.po, receipt_ref(g)): g for g in exports.gr_lines}
+    for po, ref in picks.receipts:
+        po, ref = (po or "").strip(), (ref or "").strip()
+        if po not in pos:
+            raise SapDataProblem(f"The receipt {ref or '(none)'} is on PO {po or '(none)'}, "
+                                 f"which is not ticked.", "invalid_input")
+        g = by_ref.get((po, ref))
+        if g is None:
+            raise SapDataProblem(f"There is no goods receipt {ref or '(none)'} on PO {po} in "
+                                 f"the loaded exports.", "invalid_input")
+        if any(r["po"] == po and r["ref"] == ref for r in receipts):
+            raise SapDataProblem(f"The receipt {ref} is ticked twice.", "invalid_input")
+        receipts.append({"po": po, "ref": ref, "material_document": g.material_document,
+                         "amount": _text(g.amount), "movement_type": g.movement_type})
+    if any(not (ln.po or "").strip() for ln in inv.lines):
+        raise SapDataProblem("This invoice has requisition or No PO Needed lines. Change them on "
+                             "the invoice page; Match only sets PO lines.", "refused")
+    amounts = _split(inv, pos, picks.amounts or {}, rules)
+    old = {(ln.po or "").strip(): ln for ln in inv.lines}
+    lines = []
+    for po, amount in zip(pos, amounts, strict=True):
+        was = old.get(po)
+        lines.append(LineFields(
+            po=po, amount=amount, requestor=was.requestor if was else inv.requestor,
+            gl=was.gl if was else inv.gl, cost_center=was.cost_center if was else inv.cost_center,
+            note=was.note if was else None))
+    return pos, lines, receipts
+
+
+def _with_lines(inv: Invoice, lines: Sequence[LineFields]) -> Invoice:
+    return inv.model_copy(update={
+        "lines": tuple(InvoiceLine(id=-(n + 1), line_no=n + 1, **ln.model_dump())
+                       for n, ln in enumerate(lines)),
+        "pr_po": " / ".join(dict.fromkeys(ln.po or "" for ln in lines)) or inv.pr_po,
+    })
+
+
+def _trial(store: Store, trial: Invoice, exports: ExportSet, rules: Rules, today: date
+           ) -> tuple[FlagRun, InvoiceFlags | None]:
+    """The engine's answer for ``trial`` (an invoice with the picked lines, or a draft) among
+    every other invoice of the record, without saving anything."""
+    invoices = [i for i in store.list_invoices() if i.id != trial.id] + [trial]
+    run = work_out(invoices, exports, rules.companies, rules.matching, today)
+    return run, run.results.get(trial.id)
+
+
+def _part_words(m: PoMatch) -> str:
+    g = m.gr
+    older = ""
+    if m.taken_by_older > 0:
+        who = f" ({', '.join(m.older_invoices)})" if m.older_invoices else ""
+        older = (f" Older invoices on PO {m.po}{who} take {amount_text(m.taken_by_older)} of its "
+                 f"open GR first.")
+    if g is None:
+        return f"PO {m.po}: " + str(_gr_part(m)["words"]) + older
+    left = max(g.open_gr, Decimal(0))
+    if g.net_amount <= 0:
+        return f"PO {m.po}, credit memo: {g.reason}." + older
+    if g.gr == "Yes":
+        return (f"Covers: open GR {amount_text(left)} vs net {amount_text(g.net_amount)}, within "
+                f"{exact_text(g.tolerance)}." + older)
+    if g.gr == "Partial":
+        return (f"Short: open GR {amount_text(left)} vs net {amount_text(g.net_amount)}, short "
+                f"{amount_text(g.shortfall)}, more than the tolerance of "
+                f"{exact_text(g.tolerance)}." + older)
+    if g.gr == "No":
+        return (f"Not covered: open GR {amount_text(left)} vs net "
+                f"{amount_text(g.net_amount)}; nothing is left for this invoice." + older)
+    return f"PO {m.po}: a person decides: {g.reason}." + older
+
+
+def _empty_check(words: str, **extra: Any) -> dict[str, Any]:
+    return {"covers": None, "ready": False, "words": [words], "parts": [], "blockers": [],
+            **extra}
+
+
+def _check(run: FlagRun, outcome: InvoiceFlags | None, as_of: str | None) -> dict[str, Any]:
+    """The live answer under the panel, in words. ``covers`` is True only when the engine says
+    Ready (every PO's GR in place by the calculation and nothing else in the way)."""
+    if outcome is None:
+        return _empty_check("AP could not work this out.")
+    if not run.fresh:
+        when = f" of {as_of}" if as_of else ""
+        return _empty_check(run.po_problem or (
+            f"The SAP exports{when} are not today's, so AP does not check the GR. Load today's "
+            f"exports on SAP Data, or mark it Ready to Record by hand."))
+    r = outcome.result
+    parts = [{"po": m.po, "call": m.gr.gr if m.gr else None, "words": _part_words(m),
+              "amount": _text(m.amount)} for m in (r.pos if r is not None else ())]
+    # the flags that are not just "the GR of a PO above is short" (that is said in the parts)
+    po_codes = {FlagCode.NO_GR, FlagCode.PARTIAL_GR}
+    blockers = [{"label": FLAG_LABELS[f.code], "note": f.note} for f in outcome.all_flags
+                if f.manual or not (f.code in po_codes and parts)]
+    words = [p["words"] for p in parts]
+    covers: bool | None
+    if outcome.ready:
+        covers = True
+        words.append("Use This Match marks it Ready to Record.")
+    else:
+        called = [p for p in parts if p["call"] is not None]
+        covers = False if called and any(p["call"] != "Yes" for p in called) else None
+        words += [b["note"] or b["label"] for b in blockers][:4]
+        if parts and not blockers and covers is None:
+            words += [f.note for f in outcome.all_flags if f.note][:2]
+        words.append("It stays Pending. You can mark it Ready to Record by hand.")
+    return {"covers": covers, "ready": outcome.ready, "words": words, "parts": parts,
+            "blockers": blockers, "net": _text(r.net_amount) if r is not None else None}
+
+
+def _latest_pick(store: Store, invoice_id: int) -> dict[str, Any] | None:
+    found = store.records(AREA, MATCH_KIND, key=str(invoice_id))
+    return found[-1].data if found else None
+
+
+def _undo_open(store: Store, inv: Invoice) -> bool:
+    data = _latest_pick(store, inv.id)
+    if not data or data.get("state") != "picked":
+        return False
+    after = data["after"]
+    return (_plain_lines(inv) == after["lines"] and inv.pr_po == after["pr_po"]
+            and inv.status.value == after["status"])
+
+
+def _receipt_row(g: Any) -> dict[str, Any]:
+    return {"ref": receipt_ref(g), "po": g.po, "item": g.item,
+            "material_document": g.material_document,
+            "posting_date": g.posting_date.isoformat() if g.posting_date else None,
+            "movement_type": g.movement_type, "amount": _text(g.amount), "currency": g.currency,
+            "reference": g.reference}
+
+
+def match_candidates(folder: Path, store: Store, today: date, *, invoice_id: int | None = None,
+                     draft: Draft | None = None, picks: Picks | None = None,
+                     rules: Rules | None = None) -> dict[str, Any]:
+    """What the Match panel shows for an invoice (or a draft from the Inbox form): the POs on
+    it and the vendor's other POs from the last loaded exports (lines with ordered, delivered,
+    invoiced and open GR; the receipts), what is ticked now, and the live check for it."""
+    rules = rules or load_rules()
+    inv = _target(store, today, invoice_id, draft)
+    is_draft = invoice_id is None
+    editable = not is_draft and inv.status in OPEN
+    net = _gr_amount_of(inv, rules)
+    head = {
+        **_brief(inv), "status": inv.status.value, "pr_po": inv.pr_po,
+        "vendor_id": inv.vendor_id, "net": _text(net), "draft": is_draft,
+        "lines": [{"line_no": ln.line_no, "po": ln.po, "pr": ln.pr,
+                   "no_po_needed": ln.no_po_needed, "amount": _text(ln.amount)}
+                  for ln in inv.lines],
+        "editable": editable,
+        "read_only": None if editable or is_draft else
+        f"This invoice is {inv.status.value}, so Match only shows it.",
+    }
+    by_hand = editable and inv.status == Status.PENDING
+    undo = (not is_draft) and _undo_open(store, inv)
+    exports, why = exports_of_last_load(folder, store, rules)
+    if exports is None:
+        return {"invoice": head, "exports": None, "message": why, "pos": [], "missing_pos": [],
+                "more_pos": 0, "picked": {"lines": [], "receipts": [], "amounts": {}},
+                "check": _empty_check(why or ""), "can_pick": False,
+                "can_mark_ready": by_hand, "undo": undo}
+    last = last_load(store) or {}
+    summaries = _summaries(exports.po_lines)
+    named, prs = _invoice_pos(inv, rules.matching)
+    for pr in prs:
+        for c in exports.conversions:
+            if c.pr == pr and c.company == inv.company and c.po and c.po not in named:
+                named.append(c.po)
+    # what is ticked: the picks asked for, else the last pick if the invoice still has its
+    # lines, else the POs on the invoice (all their lines, no receipt)
+    if picks is None:
+        data = _latest_pick(store, inv.id) if not is_draft else None
+        if data and data.get("state") == "picked" and _plain_lines(inv) == data["after"]["lines"]:
+            p = data["picks"]
+            picks = Picks(tuple((a, b) for a, b in p["lines"]),
+                          tuple((a, b) for a, b in p["receipts"]), p.get("amounts") or {})
+        else:
+            on = [po for po in named if po in summaries]
+            amounts = {(ln.po or "").strip(): _text(ln.amount) for ln in inv.lines
+                       if ln.po and len(inv.lines) > 1}
+            picks = Picks(tuple((po, ln.item) for po in on for ln in summaries[po].lines),
+                          (), amounts)
+    users: dict[str, list[dict[str, Any]]] = {}
+    for other in store.list_invoices():
+        if other.id == inv.id or other.status not in OPEN:
+            continue
+        for po in _invoice_pos(other, rules.matching)[0]:
+            users.setdefault(po, []).append({**_brief(other), "status": other.status.value})
+    vendor = _supplier(inv.vendor_id)
+    receipts: dict[str, list[Any]] = {}
+    for g in exports.gr_lines:
+        receipts.setdefault(g.po, []).append(g)
+    picked_lines = set(picks.lines)
+    picked_pos = {po for po, _ in picks.lines}
+    picked_refs = set(picks.receipts)
+
+    def block(s: PoSummary, on_invoice: bool) -> dict[str, Any]:
+        b = _po_block(s, on_invoice, users.get(s.po, []))
+        b["approved"] = bool(s.statuses) and all(
+            _APPROVED.fullmatch(st.strip()) for st in s.statuses)
+        for ln in b["lines"]:
+            ln["picked"] = (s.po, ln["item"]) in picked_lines
+        rows = sorted(receipts.get(s.po, []), key=lambda g: (
+            g.posting_date or date.min, g.material_document), reverse=True)[:MAX_RECEIPTS]
+        b["receipts"] = [{**_receipt_row(g), "picked": (s.po, receipt_ref(g)) in picked_refs}
+                         for g in rows]
+        b["picked"] = s.po in picked_pos
+        b["amount"] = (picks.amounts or {}).get(s.po)
+        return b
+
+    blocks = [block(summaries[po], True) for po in named if po in summaries]
+    vendor_pos = sorted(
+        (s for s in summaries.values() if s.po not in named and vendor
+         and _supplier(s.supplier_id) == vendor and s.company == inv.company),
+        key=lambda s: (s.po not in picked_pos, s.open_gr <= 0, -s.open_gr, s.po))
+    room = max(0, MAX_POS - len(blocks))
+    blocks += [block(s, False) for s in vendor_pos[:room]]
+    shown = {b["po"] for b in blocks}
+    picks = Picks(tuple(p for p in picks.lines if p[0] in shown),
+                  tuple(p for p in picks.receipts if p[0] in shown), picks.amounts)
+    return {
+        "invoice": head,
+        "exports": {"as_of": last.get("as_of"), "fresh": exports.is_fresh(today),
+                    "at": last.get("at")},
+        "message": None,
+        "pos": blocks,
+        "missing_pos": [po for po in named if po not in summaries],
+        "more_pos": max(0, len(vendor_pos) - room),
+        "picked": {"lines": [list(p) for p in picks.lines],
+                   "receipts": [list(p) for p in picks.receipts],
+                   "amounts": dict(picks.amounts or {})},
+        "check": _live(store, today, inv, picks, exports, rules, last.get("as_of")),
+        "can_pick": editable,
+        "can_mark_ready": by_hand,
+        "undo": undo,
+    }
+
+
+def _live(store: Store, today: date, inv: Invoice, picks: Picks, exports: ExportSet,
+          rules: Rules, as_of: str | None) -> dict[str, Any]:
+    if inv.status not in OPEN:
+        return _empty_check(f"This invoice is {inv.status.value}, so Match only shows it.")
+    if not picks.lines:
+        return _empty_check("Tick the PO line or lines this invoice is for, and the goods "
+                            "receipt it was delivered on.")
+    try:
+        _pos, lines, _receipts = _checked_picks(inv, picks, exports, rules)
+    except SapDataProblem as exc:
+        return _empty_check(str(exc), problem=True)
+    run, outcome = _trial(store, _with_lines(inv, lines), exports, rules, today)
+    return _check(run, outcome, as_of)
+
+
+def match_check(folder: Path, store: Store, today: date, *, invoice_id: int | None = None,
+                draft: Draft | None = None, picks: Picks, rules: Rules | None = None
+                ) -> dict[str, Any]:
+    """The live check for what is ticked, from the engine, without saving anything."""
+    rules = rules or load_rules()
+    inv = _target(store, today, invoice_id, draft)
+    exports, why = exports_of_last_load(folder, store, rules)
+    if exports is None:
+        return _empty_check(why or "")
+    return _live(store, today, inv, picks, exports, rules, (last_load(store) or {}).get("as_of"))
+
+
+def _pos_of_state(lines: Sequence[Mapping[str, Any]]) -> set[str]:
+    return {str(ln.get("po") or "").strip() for ln in lines if ln.get("po")}
+
+
+def _rework_others(store: Store, exports: ExportSet, rules: Rules, today: date, skip: int,
+                   pos: set[str]) -> dict[str, Any] | None:
+    """Work the record out again and make the other open invoices on ``pos`` agree with it (a
+    pick can change who gets a PO's open GR first). The picked invoice is left as it is."""
+    run = work_out(store.list_invoices(), exports, rules.companies, rules.matching, today)
+    if not run.fresh:
+        return None
+    mine = {iid: res for iid, res in run.results.items() if iid != skip and pos & set(
+        _invoice_pos(store.get_invoice(iid), rules.matching)[0])}
+    if not mine:
+        return {"became_ready": [], "back_to_pending": []}
+    last = last_load(store) or {}
+    changed = apply_run(store, FlagRun(fresh=True, results=mine), as_of=last.get("as_of"))
+    return {"became_ready": changed["became_ready"], "back_to_pending": changed["back_to_pending"]}
+
+
+def match_pick(folder: Path, store: Store, today: date, user: str, invoice_id: int,
+               picks: Picks, rules: Rules | None = None) -> dict[str, Any]:
+    """*Use This Match*: the picked POs become the invoice's lines; if the engine says the GR
+    covers the invoice it becomes Ready to Record (by ``user``, note ``READY_NOTE``), else it
+    stays (or goes back to) Pending with the reason. Other open invoices on the same POs are
+    worked out again. Recorded, Paid and Void are refused; so is a pick without exports."""
+    rules = rules or load_rules()
+    inv = store.get_invoice(invoice_id)
+    if inv.status not in OPEN:
+        raise SapDataProblem(f"This invoice is {inv.status.value}, so Match only shows it.",
+                             "read_only")
+    exports, why = exports_of_last_load(folder, store, rules)
+    if exports is None:
+        raise SapDataProblem(why or "No SAP exports are loaded.", "no_exports")
+    pos, lines, receipts = _checked_picks(inv, picks, exports, rules)
+    before = _state_of(inv)
+    as_of = (last_load(store) or {}).get("as_of")
+    words: list[str]
+    others: dict[str, Any] | None = None
+    recomputed = False
+    with store.transaction():
+        store.set_lines(inv.id, lines, by=user, note=PICK_NOTE)
+        cell = " / ".join(pos)
+        if (inv.pr_po or "").strip() != cell:
+            store.update_invoice(inv.id, {"pr_po": cell}, by=user, note=PICK_NOTE)
+        run = work_out(store.list_invoices(), exports, rules.companies, rules.matching, today) \
+            if exports.is_fresh(today) else None
+        outcome = run.results.get(inv.id) if run is not None and run.fresh else None
+        if run is not None and outcome is not None:
+            recomputed = True
+            now = store.get_invoice(inv.id)
+            when = f" (SAP exports of {as_of})" if as_of else ""
+            if _plain_flags(now.flags) != _plain_flags(outcome.all_flags):
+                store.set_flags(inv.id, outcome.all_flags, by=PROGRAM,
+                                note=f"Worked out in Match{when}")
+            words = [w for w in _check(run, outcome, as_of)["words"]
+                     if not w.startswith("Use This Match")]
+            if outcome.ready:
+                if now.status != Status.READY:
+                    store.set_status(inv.id, Status.READY, by=user, note=READY_NOTE)
+            elif now.status == Status.READY:
+                why_not = next((f.note for f in outcome.all_flags if f.note), "") or ""
+                store.set_status(inv.id, Status.PENDING, by=user,
+                                 note=f"Pending after Match: {why_not}".rstrip(": "))
+            others = _rework_others(store, exports, rules, today, inv.id,
+                                    set(pos) | _pos_of_state(before["lines"]))
+        else:
+            after_edit(store, inv.id, user)
+            when = f" of {as_of}" if as_of else ""
+            words = [f"The lines are set. The SAP exports{when} are not today's, so AP did not "
+                     f"check the GR and it stays Pending. Load today's exports, or mark it Ready "
+                     f"to Record by hand."]
+        after = store.get_invoice(inv.id)
+        store.add_record(AREA, MATCH_KIND, str(inv.id), {
+            "state": "picked", "before": before,
+            "after": {"lines": _plain_lines(after), "pr_po": after.pr_po,
+                      "status": after.status.value},
+            "picks": {"lines": [list(p) for p in picks.lines],
+                      "receipts": [[r["po"], r["ref"]] for r in receipts],
+                      "amounts": {po: _text(ln.amount) for po, ln in zip(pos, lines, strict=True)}
+                      if len(pos) > 1 else {}},
+            "receipts": receipts, "others": others,
+        }, by=user, invoice_id=inv.id, note=PICK_NOTE)
+    view = match_candidates(folder, store, today, invoice_id=inv.id, rules=rules)
+    view["result"] = {"status": after.status.value, "ready": after.status == Status.READY,
+                      "words": words, "others": others, "recomputed": recomputed}
+    return view
+
+
+def match_undo(folder: Path, store: Store, today: date, user: str, invoice_id: int,
+               rules: Rules | None = None) -> dict[str, Any]:
+    """Put back the lines, PR/PO, flags and status the last pick changed, then work out the
+    other open invoices on the same POs again. Refused when the invoice has moved on since
+    (other lines, another status)."""
+    rules = rules or load_rules()
+    inv = store.get_invoice(invoice_id)
+    data = _latest_pick(store, inv.id)
+    if not data or data.get("state") != "picked":
+        raise SapDataProblem("There is no Match pick to undo for this invoice.",
+                             "nothing_to_undo")
+    if not _undo_open(store, inv):
+        raise SapDataProblem(f"This invoice has changed since the pick (it is "
+                             f"{inv.status.value} now), so the pick can no longer be undone "
+                             f"here.", "moved_on")
+    before = data["before"]
+    others = None
+    with store.transaction():
+        store.set_lines(inv.id, [LineFields(**ln) for ln in before["lines"]], by=user,
+                        note=UNDO_NOTE)
+        if inv.pr_po != before["pr_po"]:
+            store.update_invoice(inv.id, {"pr_po": before["pr_po"]}, by=user, note=UNDO_NOTE)
+        flags = [FlagFields(**f) for f in before["flags"]]
+        now = store.get_invoice(inv.id)
+        if _plain_flags(now.flags) != _plain_flags(flags):
+            store.set_flags(inv.id, flags, by=user, note=UNDO_NOTE)
+        if now.status.value != before["status"]:
+            store.set_status(inv.id, Status(before["status"]), by=user, note=UNDO_NOTE)
+        exports, _why = exports_of_last_load(folder, store, rules)
+        if exports is not None and exports.is_fresh(today):
+            others = _rework_others(store, exports, rules, today, inv.id,
+                                    _pos_of_state(before["lines"])
+                                    | _pos_of_state(data["after"]["lines"]))
+        store.add_record(AREA, MATCH_KIND, str(inv.id),
+                         {**data, "state": "undone", "undo_others": others},
+                         by=user, invoice_id=inv.id, note=UNDO_NOTE)
+    view = match_candidates(folder, store, today, invoice_id=inv.id, rules=rules)
+    view["result"] = {"status": before["status"], "others": others}
     return view

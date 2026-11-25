@@ -193,7 +193,9 @@ def _build(ctx: DemoContext, open_invoices: list[Invoice], stories: dict[int, st
         elif story == "none":
             po(ref, net, got=Decimal(0))
         elif story == "missing":
-            pass  # the PO is not in the PO list
+            # the PO on the invoice is not in the PO list (a typo on the invoice); the vendor's
+            # right PO is, with its goods receipt: picking it on Match makes the invoice Ready
+            po(f"4593{100000 + inv.id:06d}", net)
         elif story == "arrives":
             po(ref, net, got=Decimal(0) if yesterday else net)
         elif story == "inside":

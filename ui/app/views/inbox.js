@@ -610,6 +610,7 @@
         var at = index(); clearDraft(dkey(f)); S.dirty = false;
         S4.snackbar({ text: r.message + (r.notice ? '. ' + r.notice : ''), action: 'Undo', multiline: !!r.notice, duration: r.notice ? 12000 : undefined, onAction: function () { undoAdd(r.token); } });
         AP.emit('inbox-changed');
+        if (AP.matchPanel && r.invoice_id) AP.matchPanel.offer($('[data-in-match]'), r.invoice_id, r.label);
         if (isEmail(f)) { afterEmailAdd(r, f); return; }
         refresh({ after: at });
       });
@@ -629,6 +630,7 @@
   function undoAdd(token) {
     AP.api.inbox_undo_add(token).then(function (r) {
       if (AP.isError(r)) { say(r.error.message); return; }
+      var mm = $('[data-in-match]'); if (mm) mm.innerHTML = '';   /* the Match Now step was for that invoice */
       say(r.message + (r.notice ? '. ' + r.notice : '')); AP.emit('inbox-changed'); refresh({ open: r.file_id });
     });
   }
@@ -690,6 +692,7 @@
         return '<button class="s4-menu-item" type="button" value="' + esc(r) + '">' + esc(r) + '</button>'; }).join('') + '</div>' +
     '</div>' +
     '<div data-in-look class="ap-in-look"></div>' +
+    '<div data-in-match></div>' +   /* "Match Now" for the invoice just added (elements/match_panel.js) */
     '<div class="s4-split ap-in-split" data-layout="supporting" data-resizable data-resize-key="intake" data-in-split hidden>' +
       '<section class="s4-split-pane ap-in-main" aria-label="Invoice PDF or email"><div class="ap-em-tabs" data-in-tabs hidden></div>' +
         '<div data-in-viewer data-context-menu="viewer-selection"></div>' +

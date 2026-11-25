@@ -112,7 +112,7 @@ Object.assign(AP.mockRecorded, {
   "sheets": [
    "Open Items"
   ],
-  "size": 5007,
+  "size": 5008,
   "truncated": false
  },
  "inbox_check|*": {
@@ -168,7 +168,7 @@ Object.assign(AP.mockRecorded, {
     "index": 1,
     "kind": "sheet",
     "name": "Statement November.xlsx",
-    "size": 5007
+    "size": 5008
    }
   ],
   "body": {
@@ -206,7 +206,7 @@ Object.assign(AP.mockRecorded, {
     "index": 1,
     "kind": "sheet",
     "name": "Statement November.xlsx",
-    "size": 5007
+    "size": 5008
    }
   ],
   "body": {
