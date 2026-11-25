@@ -22,6 +22,7 @@ import hashlib
 import json
 import logging
 import os
+import tomllib
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -31,14 +32,14 @@ from ap.app import settings_service
 from ap.app.layout import APP_FOLDER, FLAT_FOLDERS
 from ap.config import Config, Paths, StoreSettings, SyncedDatabaseError, User, app_data_dir
 from ap.io.store_sqlite import SQLiteStore
-from ap.rules import load_companies
+from ap.rules import RULES_DIR, load_companies
 
 log = logging.getLogger(__name__)
 
 DATABASES = "Demo Folders"
 DATABASE = "AP.sqlite"
 REMEMBERED = "demo-folders.jsonl"
-LIVE_AP = "accounts payable"  # a path part holding this is live AP data
+RULES = "demo_folders.toml"  # the names that mark live AP data (rules/, Arko may change them)
 NOT_A_TRACKER = "No Tracker.xlsx"  # named in the config only; never made or read
 
 
@@ -93,7 +94,12 @@ def _real(path: Path) -> Path:
 
 def check_pick(raw: Any, real: Config | None) -> Path:
     """The picked folder as its real path, or ``WorkspaceProblem`` with a plain sentence.
-    ``real`` is the person's own config (its sandbox root says where live AP data starts)."""
+
+    ``real`` is the person's own config: a folder inside its sandbox root is allowed, and
+    anything else in the library that holds the sandbox's company folder, or holding the sandbox,
+    is refused. With no real config (``None``) there is no sandbox exception and no library is
+    known, but the name rules still apply: a path part or a child folder that is live AP data by
+    its name (``rules/demo_folders.toml`` and the company folders) is refused."""
     text = str(raw or "").strip()
     if not text or len(text) > 400 or "\x00" in text:
         raise WorkspaceProblem("Pick a folder.", "invalid_input")
@@ -117,15 +123,75 @@ def check_pick(raw: Any, real: Config | None) -> Path:
                                "or AppData). Pick a folder of your own, for example in "
                                "Documents.")
     sandbox = Path(real.paths.sandbox_root) if real is not None else None
-    in_sandbox = sandbox is not None and _inside(path, sandbox)
-    live_part = any(LIVE_AP in part.casefold() for part in (*path.parts, *given.parts))
-    if sandbox is not None and not in_sandbox:
-        if _inside(path, sandbox.parent) or _inside(sandbox, path):
-            live_part = True  # beside the sandbox (live AP data), or a folder that holds it
-    if live_part and not in_sandbox:
-        raise WorkspaceProblem("That folder is in or holds live AP data (an Accounts Payable "
-                               "folder). Pick a folder outside it, for example in Documents.")
+    if sandbox is not None and _inside(path, sandbox):
+        return path  # the sandbox is AP's own test area
+    names = LiveNames.load()
+    live = any(names.is_live(part) for part in (*path.parts, *given.parts))
+    if sandbox is not None:
+        library = _library_root(sandbox, names)
+        if _inside(path, library) or _inside(sandbox, path):
+            live = True  # in the library that holds the live company folders, or holds it
+    if not live:
+        live = any(names.is_live(child) for child in _children(path))
+    if live:
+        raise WorkspaceProblem("That folder is in or holds live AP data (a company or Accounts "
+                               "Payable folder, or the Finance library). Pick a folder outside "
+                               "it, for example in Documents.")
     return path
+
+
+@dataclass(frozen=True)
+class LiveNames:
+    """The names that mark live AP data: ``rules/demo_folders.toml`` and the company folders
+    and codes of ``rules/companies.toml``. All compared casefolded."""
+
+    contains: tuple[str, ...]
+    equals: tuple[str, ...]
+    company_word: str
+    companies: tuple[str, ...]
+    codes: tuple[str, ...]
+
+    @classmethod
+    def load(cls) -> LiveNames:
+        with (RULES_DIR / RULES).open("rb") as fh:
+            raw = tomllib.load(fh)
+        rules = load_companies()
+        return cls(
+            contains=tuple(str(x).casefold() for x in raw.get("contains", ())),
+            equals=tuple(str(x).casefold() for x in raw.get("equals", ())),
+            company_word=str(raw.get("company_word", "")).casefold(),
+            companies=tuple(c.folder.casefold() for c in rules.company),
+            codes=tuple(c.code.casefold() for c in rules.company))
+
+    def is_company(self, part: str) -> bool:
+        name = part.casefold().strip()
+        if name in self.companies:
+            return True
+        return bool(self.company_word) and self.company_word in name and any(
+            name.startswith(code) for code in self.codes)
+
+    def is_live(self, part: str) -> bool:
+        name = part.casefold().strip()
+        return (any(w in name for w in self.contains) or name in self.equals
+                or self.is_company(part))
+
+
+def _library_root(sandbox: Path, names: LiveNames) -> Path:
+    """The folder that holds the live company folders: the parent of the highest folder above
+    the sandbox named as a company folder. Without one, the sandbox's own parent."""
+    found = None
+    for folder in Path(os.path.abspath(sandbox)).parents:
+        if names.is_company(folder.name):
+            found = folder
+    return found.parent if found is not None else Path(os.path.abspath(sandbox)).parent
+
+
+def _children(path: Path) -> list[str]:
+    try:
+        return [e.name for e in os.scandir(path) if e.is_dir(follow_symlinks=False)
+                or e.is_symlink()]
+    except OSError:
+        return []
 
 
 # -- where its database is, and which ones were used -----------------------------------------
@@ -207,16 +273,21 @@ def _open_store(config: Config) -> SQLiteStore:
     return SQLiteStore.open(db)
 
 
+def _check_four(root: Path) -> None:
+    """Each of the four folders that is there must be a real folder, not a link or a file."""
+    for name in FLAT_FOLDERS:
+        there = root / name
+        if there.is_symlink() or there.is_junction() or (there.exists() and not there.is_dir()):
+            raise WorkspaceProblem(f"{name} in that folder is a link, shortcut or file, so AP "
+                                   "will not use the folder. Pick another one.")
+
+
 def set_up(raw: Any, real: Config | None, user: str,
            now: datetime | None = None) -> tuple[Workspace, list[str]]:
     """Check the folder, make the missing ones of the four folders and the database (or open
     it if this folder was set up before). Returns the workspace and the folders made."""
     root = check_pick(raw, real)
-    for name in FLAT_FOLDERS:  # one that is there must be a real folder, not a link
-        there = root / name
-        if there.is_symlink() or there.is_junction() or (there.exists() and not there.is_dir()):
-            raise WorkspaceProblem(f"{name} in that folder is a link, shortcut or file, so AP "
-                                   "will not use the folder. Pick another one.")
+    _check_four(root)
     config = folder_config(root, user)
     fresh = not config.database_path.exists()
     try:
@@ -237,6 +308,7 @@ def open_folder(raw: Any, real: Config | None, user: str,
                 now: datetime | None = None) -> Workspace:
     """Open a demo folder set up before (its database is there). Nothing is made in it."""
     root = check_pick(raw, real)
+    _check_four(root)
     config = folder_config(root, user)
     if not config.database_path.exists():
         raise WorkspaceProblem("That folder is not a demo folder yet. Use Set Up a Demo "

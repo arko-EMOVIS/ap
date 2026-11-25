@@ -99,13 +99,14 @@ def test_without_move_only_the_status_changes(api, world):
     assert api.undo_status_by_hand(inv.id)["invoice"]["status"] == "Ready to Record"
 
 
-def test_paid_and_void_leave_the_pdf_in_the_company_folders(api, world):
+def test_paid_leaves_the_pdf_in_the_company_folders_and_void_is_refused(api, world):
     inv = with_pdf(world, Status.READY)
     src = pdf_of(world, inv)
     r = api.set_status_by_hand(inv.id, "Paid")
     assert r["done"] == {"status": "Paid", "moved_to": None} and src.is_file()
-    r = api.set_status_by_hand(inv.id, "Void", "duplicate")
-    assert r["invoice"]["status"] == "Void" and src.is_file()
+    assert "Void Invoice" in err(api.set_status_by_hand(inv.id, "Void", "duplicate"),
+                                 "use_void")
+    assert world.store.get_invoice(inv.id).status == Status.PAID and src.is_file()
 
 
 def test_a_name_taken_in_the_target_is_refused_and_nothing_changes(api, world):
