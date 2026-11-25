@@ -77,6 +77,7 @@ CURRENCIES = ("USD", "CAD", "EUR", "GBP")
 NOTE_MAX = 4000
 _ID_CHARS = re.compile(r"^[A-Za-z0-9_.-]{3,400}$")
 _MOVE_KIND = "inbox_move"
+_CREATE_KIND = "inbox_create"  # a PDF written from an email attachment (ap.app.email_service)
 
 
 class InboxError(Exception):
@@ -149,9 +150,11 @@ def file_id(code: str, name: str) -> str:
 
 
 def parse_file_id(value: str, companies: CompanyRules | None = None,
-                  keys: Sequence[str] | None = None) -> tuple[str, str]:
+                  keys: Sequence[str] | None = None,
+                  suffixes: Sequence[str] = (".pdf",)) -> tuple[str, str]:
     """(inbox key, file name); ``InboxError`` for anything that is not an id AP made. The keys
-    are the layout's inbox keys (the company codes unless ``keys`` says otherwise)."""
+    are the layout's inbox keys (the company codes unless ``keys`` says otherwise); the file
+    name must end in one of ``suffixes`` (a PDF, or an email for the email screen)."""
     bad = InboxError("There is no such file in the inbox.", "not_found")
     if not _ID_CHARS.match(value) or "." not in value:
         raise bad
@@ -163,7 +166,7 @@ def parse_file_id(value: str, companies: CompanyRules | None = None,
     except (ValueError, UnicodeDecodeError):
         raise bad from None
     if (not name or name in (".", "..") or any(c in name for c in '/\\:\x00')
-            or Path(name).suffix.casefold() != ".pdf"):
+            or Path(name).suffix.casefold() not in suffixes):
         raise bad
     return code, name
 
@@ -172,10 +175,12 @@ def _keys(config: Config, companies: CompanyRules | None = None) -> list[str]:
     return [d.key for d in _inbox_dirs(config, companies)]
 
 
-def resolve_file(config: Config, value: str, companies: CompanyRules | None = None) -> Path:
-    """The real file for an id: a regular ``.pdf`` directly inside that company's ``AP Inbox``
-    folder, links not followed out of the sandbox. ``InboxError`` otherwise."""
-    code, name = parse_file_id(value, companies, _keys(config, companies))
+def resolve_file(config: Config, value: str, companies: CompanyRules | None = None,
+                 suffixes: Sequence[str] = (".pdf",)) -> Path:
+    """The real file for an id: a regular ``.pdf`` (or, for the email screen, an email file)
+    directly inside that company's ``AP Inbox`` folder, links not followed out of the sandbox.
+    ``InboxError`` otherwise."""
+    code, name = parse_file_id(value, companies, _keys(config, companies), suffixes)
     folder = inbox_folder(config, code, companies)
     path = folder / name
     try:
@@ -375,9 +380,14 @@ def suggest(config: Config, store: Store | None, value: str,
     path = resolve_file(config, value, companies)
     key, _ = parse_file_id(value, companies, _keys(config, companies))
     code = _inbox_dir(config, key, companies).company
+    return suggest_from_bytes(store, code, read_file(path))
+
+
+def suggest_from_bytes(store: Store | None, code: str | None, data: bytes) -> dict[str, Any]:
+    """``suggest`` for a PDF already in memory (an email attachment)."""
     out: dict[str, Any] = {"company": code, "note": None, "vendor": None, "invoice_number": None,
                            "invoice_date": None, "amount": None, "credit": False, "po_numbers": []}
-    text = _page_text(read_file(path))
+    text = _page_text(data)
     if not text.strip():
         out["note"] = ("No text could be read from this PDF (it may be a scan). "
                        "Fill the form by hand.")
@@ -883,6 +893,29 @@ _SUGGESTED_LABELS = {"vendor_name": "vendor", "invoice_number": "invoice no.",
                      "invoice_date": "invoice date", "amount": "amount", "po_numbers": "PO / PR"}
 
 
+def _new_invoice(r: ReadForm, warnings: Sequence[dict[str, str]], document: str, sha: str,
+                 size: int) -> NewInvoice:
+    """The invoice Add Invoice records for a form read without problems (a PDF already filed
+    at ``document``, a path inside the root)."""
+    assert r.company and r.vendor_name and r.invoice_number and r.invoice_date
+    assert r.amount is not None
+    no_po = r.coding == "no_po"
+    gl_text = (", ".join(g for g, *_ in r.gl_lines if g) or None) if no_po else None
+    cc_text = (", ".join(c for _, c, *_ in r.gl_lines if c) or None) if no_po else None
+    return NewInvoice(
+        date_received=r.date_received, company=r.company, vendor_id=r.vendor_id,
+        vendor_name=r.vendor_name, invoice_number=r.invoice_number,
+        invoice_date=r.invoice_date, currency=r.currency, tax=r.tax,
+        gst=r.gst, qst=r.qst, amount=r.amount, description=r.description,
+        requestor=r.requestor, pr_po=r.pr_po_cell,
+        gl=gl_text, cost_center=cc_text,
+        service_period=r.service_period, passthrough=r.passthrough, project=r.project,
+        passthrough_month=r.passthrough_month, notes=r.notes,
+        status=Status.PENDING, lines=tuple(_lines(r)), flags=tuple(_flags(r, warnings)),
+        documents=(DocumentFields(path=document, sha256=sha, size=size),),
+    )
+
+
 def house_name(r: ReadForm, folder: Path | None = None) -> str:
     """The house-rule file name (``ap.naming``), with the vendor part cut when the whole would be
     longer than ``NAME_MAX`` characters or the full path (``folder`` plus the name) longer than
@@ -941,9 +974,6 @@ def add_invoice(config: Config, store: Store, today: date, file_value: str, form
     dst = target_folder / name
     warnings = check_form(store, today, r)
     token = _new_token()
-    no_po = r.coding == "no_po"
-    gl_text = (", ".join(g for g, *_ in r.gl_lines if g) or None) if no_po else None
-    cc_text = (", ".join(c for _, c, *_ in r.gl_lines if c) or None) if no_po else None
     accepted = [_SUGGESTED_LABELS[k] for k in form.suggested if k in _SUGGESTED_LABELS]
     note = "Added from the Inbox"
     if accepted:
@@ -952,18 +982,8 @@ def add_invoice(config: Config, store: Store, today: date, file_value: str, form
     by = _stamp(config)
     try:
         with store.transaction():
-            inv = store.add_invoice(NewInvoice(
-                date_received=r.date_received, company=r.company, vendor_id=r.vendor_id,
-                vendor_name=r.vendor_name, invoice_number=r.invoice_number,
-                invoice_date=r.invoice_date, currency=r.currency, tax=r.tax,
-                gst=r.gst, qst=r.qst, amount=r.amount, description=r.description,
-                requestor=r.requestor, pr_po=r.pr_po_cell,
-                gl=gl_text, cost_center=cc_text,
-                service_period=r.service_period, passthrough=r.passthrough, project=r.project,
-                passthrough_month=r.passthrough_month, notes=r.notes,
-                status=Status.PENDING, lines=tuple(_lines(r)), flags=tuple(_flags(r, warnings)),
-                documents=(DocumentFields(path=_rel(config, dst), sha256=sha, size=len(data)),),
-            ), by=by, note=note)
+            inv = store.add_invoice(
+                _new_invoice(r, warnings, _rel(config, dst), sha, len(data)), by=by, note=note)
             store.add_record(AREA, "move", token, {
                 "state": "added", "invoice_id": inv.id, "from": _rel(config, src),
                 "to": _rel(config, dst), "sha256": sha, "name": src.name,
@@ -1144,19 +1164,26 @@ def needs_a_look(config: Config, store: Store | None) -> list[dict[str, Any]]:
             return []
         ledger = Ledger(LocalFileStore(config.agent_state_dir))
         found: list[dict[str, Any]] = []
-        for action in ledger.actions(_MOVE_KIND):
+        actions = ledger.actions(_MOVE_KIND) + ledger.actions(_CREATE_KIND)
+        for action in actions:
             kind, _, token = action.action_id.removeprefix("inbox-").partition("-")
-            if kind not in ("add", "notinv") or store.records(AREA, "move", key=token):
+            if kind not in ("add", "notinv", "emailadd", "emaildone") \
+                    or store.records(AREA, "move", key=token):
                 continue
             to = config.guard(root / str(action.params.get("to", "")))
-            origin = config.guard(root / str(action.params.get("from", "")))
+            origin = config.guard(root / str(action.params.get("from", "")).partition("#")[0])
             if not to.is_file():
                 continue  # it is not there (never moved, or put back): nothing to look at
-            what = ("It is filed, but AP has no invoice for it. Move it back into the inbox "
-                    "folder yourself and add it again."
-                    if kind == "add" else
-                    "It was moved out of the inbox, but AP did not save why. It can stay there, "
-                    "or move it back by hand.")
+            what = {
+                "add": "It is filed, but AP has no invoice for it. Move it back into the inbox "
+                       "folder yourself and add it again.",
+                "emailadd": "AP wrote this PDF from an email attachment, but has no invoice for "
+                            "it. The email is still in the inbox: move this PDF out of the "
+                            "filing folder yourself, then add it again from the email.",
+                "emaildone": "The email was moved to Done, but AP did not save that. It can "
+                             "stay there, or move it back by hand.",
+                "notinv": "It was moved out of the inbox, but AP did not save why. It can stay "
+                          "there, or move it back by hand."}[kind]
             found.append({"name": origin.name, "where": to.relative_to(root).as_posix(),
                           "action": kind, "what": what})
         return found
