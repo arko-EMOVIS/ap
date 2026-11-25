@@ -84,8 +84,10 @@ IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
                ".gif": "image/gif", ".webp": "image/webp", ".bmp": "image/bmp"}
 # The only kinds of file AP hands to Windows, from a temporary copy (an allow-list: the sender
 # chooses the name). No macro-enabled formats, no scripts, no web pages, archives or emails.
+# The old binary Office formats (.xls, .doc) are left out too: they can carry macros, and the
+# Mark of the Web that makes Office block them is only best effort.
 OPEN_SUFFIXES = {".pdf", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".txt", ".csv",
-                 ".xlsx", ".xls", ".docx", ".doc"}
+                 ".xlsx", ".docx"}
 NAME_MAX_CHARS = 100
 _BIDI = "\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069\u200e\u200f\u061c"
 _NAME_STRIP = re.compile(r'[\x00-\x1f\x7f:<>"|?*\\/' + _BIDI + "]")
