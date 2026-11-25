@@ -1,5 +1,6 @@
 """Statuses set by hand (Arko's decision, Decisions 48): a person may put an invoice in any status
-(Pending, Ready to Record, Recorded, Paid, Void). The change is written through
+(Pending, Ready to Record, Recorded, Paid;
+Void has its own Void Invoice, with a reason). The change is written through
 ``Store.set_status`` with ``by`` = that person and a history note starting "Set by hand", and it
 can be undone.
 
@@ -88,6 +89,10 @@ def set_status_by_hand(
     """Set the status a person chose; move the PDF too when asked and the layout has a folder
     for it. Returns ``{status, moved_to}`` (``moved_to`` is the folder name, or None)."""
     new = parse_status(status)
+    if new == Status.VOID:
+        raise Refused("To void an invoice use Void Invoice on its page: it asks for a reason "
+                      "and, for a recorded or paid invoice, that you know SAP is not changed.",
+                      "use_void")
     text = parse_note(note)
     if not isinstance(move, bool):
         raise Refused("That move value is not valid.", "invalid_input")

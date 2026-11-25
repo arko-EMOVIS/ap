@@ -24,7 +24,7 @@ from typing import Any
 
 from ap.app import filing_ops, services
 from ap.app.filing_ops import StepError
-from ap.app.layout import layout_of
+from ap.app.layout import MissingFolder, layout_of
 from ap.app.record_service import (
     MATCHED,
     PENDING,
@@ -120,7 +120,8 @@ def _vendor_files(config: Config, companies: CompanyRules) -> tuple[
 class Folders:
     """What is known about vendor folders, worked out once per request."""
 
-    def __init__(self, store: Store, config: Config) -> None:
+    def __init__(self, store: Store, config: Config, today: date | None = None) -> None:
+        self.today = today or date.today()
         self.companies = load_companies()
         self.layout = layout_of(config, self.companies)
         if self.layout.needs_vendor_folder:
@@ -149,7 +150,7 @@ class Folders:
 
     def state(self, inv: Invoice) -> dict[str, Any]:
         if not self.layout.needs_vendor_folder:
-            paid = self.layout.paid_dir(inv.company, None, date.today())
+            paid = self.layout.paid_dir(inv.company, None, self.today)
             return {"state": "ready", "folder": paid.name,
                     "detail": f"Paid PDFs go to the {paid.name} folder.", "candidates": []}
         m = self.match(inv)
@@ -178,7 +179,7 @@ def _row(inv: Invoice, today: date, labels: dict[str, str], posted: set[tuple[st
 def payments_list(store: Store, config: Config, today: date, user: str) -> dict[str, Any]:
     posted, loaded = vendor_items_state(config)
     labels = services.company_labels()
-    folders = Folders(store, config)
+    folders = Folders(store, config, today)
     waiting = sorted(store.list_invoices(statuses=[Status.RECORDED]),
                      key=lambda i: (i.date_recorded or i.date_received or date.max, i.id))
     recent = [i for i in store.list_invoices(statuses=[Status.PAID])
@@ -198,9 +199,10 @@ def payments_list(store: Store, config: Config, today: date, user: str) -> dict[
     }
 
 
-def folder_info(store: Store, config: Config, invoice_id: int) -> dict[str, Any]:
+def folder_info(store: Store, config: Config, invoice_id: int,
+                today: date | None = None) -> dict[str, Any]:
     inv = _invoice(store, invoice_id)
-    info = Folders(store, config).state(inv)
+    info = Folders(store, config, today).state(inv)
     return {"invoice_id": inv.id, "vendor": inv.vendor_name, "company": inv.company, **info}
 
 
@@ -272,6 +274,15 @@ def confirm_paid(
         raise Refused("This vendor has no confirmed folder yet, so the invoice waits. Pick the "
                       "folder first.", "folder_needed")
     lay = folders.layout
+    try:
+        return _pay_into(store, config, lay, state, inv, doc, number, payer, paid_on, user,
+                         warning)
+    except MissingFolder as exc:
+        raise Refused(f"{exc} Nothing was changed.", "no_folder") from None
+
+
+def _pay_into(store, config, lay, state, inv, doc, number, payer, paid_on, user,
+              warning) -> dict[str, Any]:
     if lay.needs_vendor_folder:
         # Vendors' Files/<Vendor>/YYYY/MM YYYY: the vendor folder must exist (AP never makes
         # one); the year and month below it are made on confirm
@@ -373,11 +384,12 @@ def _do_pay(store, config, inv, doc, number, payer, paid_on, user, month_dir, ma
 
 
 def pay_many(store: Store, config: Config, invoice_ids: list[int], payment_date: Any,
-             paid_by: Any, sap_payment: Any, user: str, accept_warning: bool) -> dict[str, Any]:
+             paid_by: Any, sap_payment: Any, user: str, accept_warning: bool,
+             today: date | None = None) -> dict[str, Any]:
     """Pay each selected invoice with the same payment number (one SAP payment can cover
     several invoices). Each is complete or untouched; one failing does not stop the others,
     except a ledger or lock failure."""
-    folders = Folders(store, config)
+    folders = Folders(store, config, today)
     results = []
     for invoice_id in invoice_ids:
         ident = {"invoice_id": invoice_id}

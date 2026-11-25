@@ -391,3 +391,105 @@ def test_paid_by_hand_moves_to_paid_invoices_and_undo_brings_it_back(pick, real,
     assert (root / "Pending Invoices" / added["file_name"]).is_file()
     assert not (root / "Paid Invoices" / added["file_name"]).exists()
     err(api.undo_status_by_hand(inv_id), "nothing_to_undo")
+
+
+# -- the real shape of the live folders (review of d1-workspace) -------------------------------
+
+LIBRARY = "Finance NA - General"
+C1391, C1279 = "1391 - Emovis US, Inc", "1279 - Emovis Technologies US"
+
+
+@pytest.fixture
+def arko(tmp_path):
+    """Arko's real layout: the sandbox deep inside the 1391 company folder of the library."""
+    lib = tmp_path / "Users" / "Arko" / "Emovis Operations Ireland" / LIBRARY
+    sandbox = lib / C1391 / "Accounts Payable" / "Claude Automation" / "AP Folders"
+    (sandbox / C1391 / "Accounts Payable").mkdir(parents=True)  # the sandbox mirrors it
+    (lib / C1279 / "Accounts Payable").mkdir(parents=True)
+    (lib / "Other Team").mkdir()
+    cfg = Config(paths=Paths(sandbox_root=sandbox, automation=Path("Automation"),
+                             tracker=Path("t.xlsx")), user=User(name=USER))
+    return cfg, lib, sandbox
+
+
+@pytest.mark.parametrize("where", [
+    lambda lib: lib / C1279,                       # a sibling company folder
+    lambda lib: lib / "Other Team",                 # another team's folder in the library
+    lambda lib: lib,                                # the library root itself
+    lambda lib: lib.parent,                         # a folder that holds the library
+])
+def test_live_company_folders_and_the_library_are_refused(arko, local, where):
+    cfg, lib, _ = arko
+    folder = where(lib)
+    folder.mkdir(parents=True, exist_ok=True)
+    for real in (cfg, None):
+        with pytest.raises(workspace.WorkspaceProblem, match="live AP data"):
+            workspace.check_pick(str(folder), real)
+        with pytest.raises(workspace.WorkspaceProblem):
+            workspace.set_up(str(folder), real, USER)
+    assert not any((folder / n).exists() for n in FLAT_FOLDERS)
+
+
+def test_a_onedrive_shortcut_to_the_library_is_refused(tmp_path, arko, local):
+    cfg, _, _ = arko
+    short = tmp_path / "Users" / "Arko" / "OneDrive - Emovis" / LIBRARY / C1391 / "Demo"
+    short.mkdir(parents=True)
+    other = tmp_path / "Users" / "Arko" / "OneDrive - Emovis" / "Shared" / "1279 - Emovis Tech"
+    other.mkdir(parents=True)
+    for real in (cfg, None):
+        for folder in (short, short.parent, other):
+            with pytest.raises(workspace.WorkspaceProblem, match="live AP data"):
+                workspace.check_pick(str(folder), real)
+
+
+def test_a_folder_holding_live_folders_is_refused(tmp_path, arko, local):
+    cfg, _, _ = arko
+    holds_ap = tmp_path / "Docs" / "Copy"
+    (holds_ap / "accounts payable").mkdir(parents=True)
+    holds_company = tmp_path / "Docs" / "Copy2"
+    (holds_company / C1279).mkdir(parents=True)
+    for real in (cfg, None):
+        for folder in (holds_ap, holds_company):
+            with pytest.raises(workspace.WorkspaceProblem, match="live AP data"):
+                workspace.check_pick(str(folder), real)
+
+
+def test_a_plain_documents_folder_and_the_sandbox_are_fine(tmp_path, arko, local):
+    cfg, _, sandbox = arko
+    docs = tmp_path / "Users" / "x" / "Documents" / "AP Demo"
+    docs.mkdir(parents=True)
+    assert workspace.check_pick(str(docs), cfg) == docs.resolve()
+    assert workspace.check_pick(str(docs), None) == docs.resolve()
+    inside = sandbox / "Demo Here"
+    inside.mkdir()
+    assert workspace.check_pick(str(inside), cfg) == inside.resolve()
+    with pytest.raises(workspace.WorkspaceProblem):  # without the config, the names still count
+        workspace.check_pick(str(inside), None)
+
+
+def test_open_refuses_a_link_among_the_four_folders(tmp_path, pick, real, local):
+    ws, _ = workspace.set_up(str(pick), real, USER)
+    ws.store.close()
+    out = tmp_path / "Outside"
+    out.mkdir()
+    (pick / "Paid Invoices").rename(tmp_path / "moved away")
+    (pick / "Paid Invoices").symlink_to(out, target_is_directory=True)
+    with pytest.raises(workspace.WorkspaceProblem, match="link"):
+        workspace.open_folder(str(pick), real, USER)
+
+
+def test_pay_says_so_when_the_paid_folder_is_missing(pick, real, local):
+    api = Api(config=real, today=lambda: TODAY)
+    api.demo_folder_setup(str(pick))
+    root = pick.resolve()
+    pdf = invoice_pdf(vendor="Made Up Cloud", invoice_no="DF-1001", invoice_date=TODAY,
+                      amount=Decimal("1250.00"), bill_to="Sample Company (made up)")
+    (root / "Inbox" / "a.pdf").write_bytes(pdf)
+    added = api.inbox_add(api.inbox_files()["files"][0]["id"], FORM)
+    inv_id = added["invoice_id"]
+    api.set_status_by_hand(inv_id, "Ready to Record")
+    assert "error" not in api.record_confirm(inv_id, "5500001234", USER, TODAY.isoformat())
+    (root / "Paid Invoices").rename(root.parent / "paid elsewhere")
+    r = api.payments_pay([inv_id], TODAY.isoformat(), USER, "1500004321")
+    res = r["results"][0]
+    assert res["ok"] is False and res["code"] == "no_folder" and "Paid Invoices" in res["message"]
