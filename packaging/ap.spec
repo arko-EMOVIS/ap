@@ -25,6 +25,7 @@ exe = EXE(  # noqa: F821
     exclude_binaries=True,
     name="AP",
     console=False,
+    icon=common.ICON,
     version=None,
 )
 coll = COLLECT(  # noqa: F821
