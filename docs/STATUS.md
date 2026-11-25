@@ -104,6 +104,13 @@ in `DATA_PROFILE.md`.
     never through a link) and Settings → People (the Directory).
     Independent review: 1 must-fix (folders through a link), fixed;
     second pass clean.
+  - **P3 Inbox** (PR 86, Decisions 49): each company's `AP Inbox` PDFs
+    beside the intake form; suggestions from the PDF text; checks; Add
+    Invoice names and moves the PDF to `1 To Record` with Undo; Not an
+    Invoice with Undo; "Needs a Look" for a file moved without its
+    invoice. Independent review: 2 must-fix (an orphaned PDF while the
+    screen said nothing moved; a silent failed roll-back), fixed; second
+    pass clean.
   - **P7 Reminders and P8 Metrics** (PR 82, Decisions 46): the chase list
     by person from the database (each person only their lines; GR to the
     PO's receptor), spam guard, manager copy, Test / Draft modes writing
@@ -1863,6 +1870,19 @@ Answers from Arko to questions raised during the build, with the date.
       are not in the ledger.
     - The email wording, the GR deadline day and the AP mailbox address
       are placeholders (questions for Arko).
+
+49. (Nov 24, 2026) **P3 Inbox: Claude's readings, not confirmed.**
+    - A kept check warning becomes a flag with the note "Check at
+      intake: …"; a possible duplicate never blocks Add Invoice.
+    - Add Invoice counts as accepting the suggestions still marked; the
+      history note names them.
+    - GL lines for No PO Needed must add up to the amount (or the amount
+      less taxes); one Cost Center/WBS field.
+    - Add Invoice refuses a name clash; Not an Invoice adds "(2)".
+    - Undo is refused if the invoice moved on, the PDF is not where AP put
+      it, or the old name is taken again.
+    - A very long vendor name is cut so the file name stays within 150
+      characters.
 
 ## Open questions for Arko
 

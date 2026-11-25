@@ -1,1 +1,49 @@
 /* Inbox (AP_Design.md §5.2): this screen's own styles, Orion tokens only. */
+
+/* the view fills the room under the top app bar (the view carries .ap-fill, see ap.css): a bar, then the split */
+.s4-view[data-view="inbox"].ap-fill > .ap-in-bar { flex: 0 0 auto; }
+.ap-in-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4-space-2) var(--s4-space-3); padding-block-end: var(--s4-space-3); }
+.ap-in-count { margin: 0; white-space: nowrap; }
+.ap-in-which { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--md-sys-color-on-surface-variant); font-size: var(--md-sys-typescale-body-medium-size); }
+.ap-in-grow { flex: 1 1 0; min-inline-size: 0; }
+
+.ap-in-split { --s4-split-support: 44%; }
+@container s4-app (width >= 1900px) { .ap-in-split { --s4-split-support: 40%; } }
+.ap-in-split:not([hidden]) { display: grid; }
+.ap-fill > .ap-in-split[hidden] { display: none; }
+.ap-in-main, .ap-in-side { min-inline-size: 0; }
+.ap-in-main { display: flex; flex-direction: column; }
+.ap-in-main > [data-in-viewer] { display: flex; flex-direction: column; flex: 1 1 0; min-block-size: 0; }
+.ap-fill .ap-in-side { position: static; max-block-size: none; overflow-y: auto; overscroll-behavior: contain; padding-inline-end: var(--s4-space-2); }
+.ap-in-empty[hidden] { display: none; }
+
+/* the form */
+.ap-in-form { display: flex; flex-direction: column; gap: var(--s4-space-4); padding-block-end: var(--s4-space-6); }
+.ap-in-group { display: flex; flex-direction: column; gap: var(--s4-space-3); margin: 0; padding: 0; border: 0; min-inline-size: 0; }
+.ap-in-group > legend { padding: 0; margin-block-end: var(--s4-space-2); }
+.ap-in-form .s4-form-row > * { min-inline-size: 0; }
+.ap-in-gst { display: contents; }
+.ap-in-gst[hidden] { display: none; }
+.ap-in-coding { display: flex; flex-wrap: wrap; gap: var(--s4-space-2) var(--s4-space-6); }
+.ap-in-actions { position: sticky; inset-block-end: 0; padding-block: var(--s4-space-3); background: var(--md-sys-color-surface); }
+
+/* warnings: one banner above the form */
+.ap-in-warnings { margin: var(--s4-space-1) 0 var(--s4-space-2); padding-inline-start: var(--s4-space-5); }
+.ap-in-warn-note { color: var(--md-sys-color-on-surface-variant); font-size: var(--md-sys-typescale-body-small-size); }
+
+/* the suggestion mark (AP_Design.md §6.5): a sparkle and the word, and a tint, until the person accepts or changes it */
+.ap-suggested-slot { margin-inline-start: var(--s4-space-2); }
+.ap-suggested-mark { display: inline-flex; align-items: center; gap: var(--s4-space-1); color: var(--md-sys-color-on-secondary-container); font-size: var(--md-sys-typescale-label-small-size); }
+.ap-suggested-word { font-weight: var(--md-sys-typescale-emphasized-label-large-weight); }
+.ap-suggested.s4-text-field { --md-sys-color-surface-container-highest: var(--md-sys-color-secondary-container); }
+
+/* the GL line editor for No PO Needed (§6.4): one row per line, and the foot says what is left to allocate */
+.ap-in-lines { display: flex; flex-direction: column; gap: var(--s4-space-2); }
+.ap-in-lines > [data-in-gl-list] { display: flex; flex-direction: column; gap: var(--s4-space-3); }
+.ap-in-gl { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1.2fr) minmax(0, 1.4fr) auto; align-items: start; gap: var(--s4-space-2); }
+@container s4-app (width < 1500px) { .ap-in-gl { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; } }
+.ap-in-lines-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s4-space-2) var(--s4-space-4); }
+.ap-in-alloc { color: var(--md-sys-color-on-surface-variant); font-size: var(--md-sys-typescale-body-medium-size); font-variant-numeric: tabular-nums; }
+
+.s4-view[data-view="inbox"].ap-fill > .ap-in-look { flex: 0 0 auto; }
+.ap-in-look:not(:empty) { padding-block-end: var(--s4-space-3); }
