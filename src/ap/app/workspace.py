@@ -74,12 +74,29 @@ def _inside(path: Path, root: Path) -> bool:
     return _norm(path).is_relative_to(_norm(root))
 
 
+SYSTEM_VARS = ("SystemRoot", "WINDIR", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432",
+               "ProgramData", "APPDATA", "LOCALAPPDATA")
+
+
+def _home() -> Path:
+    """The user's folder, from the environment as Windows sets it (USERPROFILE, else
+    HOMEDRIVE + HOMEPATH), else HOME, else Python's own answer."""
+    env = os.environ
+    if env.get("USERPROFILE"):
+        return Path(env["USERPROFILE"])
+    if env.get("HOMEDRIVE") and env.get("HOMEPATH"):
+        return Path(env["HOMEDRIVE"] + env["HOMEPATH"])
+    if env.get("HOME"):
+        return Path(env["HOME"])
+    return Path.home()
+
+
 def _system_roots() -> list[Path]:
-    """Windows' own folders and every AppData folder (the app's own data is there too)."""
-    names = ("SystemRoot", "WINDIR", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432",
-             "ProgramData", "APPDATA", "LOCALAPPDATA")
-    roots = [Path(v) for k in names if (v := os.environ.get(k))]
-    roots.append(Path.home() / "AppData")
+    """Windows' own folders and every AppData folder (the app's own data is there too), all
+    read from the environment: the folders named by ``SYSTEM_VARS``, ``<user folder>/AppData``
+    and AP's own data folder. No name is refused just for containing "AppData"."""
+    roots = [Path(v) for k in SYSTEM_VARS if (v := os.environ.get(k))]
+    roots.append(_home() / "AppData")
     roots.append(app_data_dir())
     return roots
 
@@ -115,7 +132,7 @@ def check_pick(raw: Any, real: Config | None) -> Path:
     if path.parent == path:
         raise WorkspaceProblem("That is a whole drive. Make a folder on it for the demo and "
                                "pick that.")
-    if _norm(path) == _norm(Path.home()):
+    if _norm(path) == _norm(_home()):
         raise WorkspaceProblem("That is your whole user folder. Make a folder for the demo "
                                "(for example in Documents) and pick that.")
     if any(_inside(path, r) for r in _system_roots()):
