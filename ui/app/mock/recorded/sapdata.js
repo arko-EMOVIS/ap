@@ -108,9 +108,9 @@ Object.assign(AP.mockRecorded, {
      "other_companies": 0,
      "rejected": 0,
      "rejected_rows": [],
-     "rows_kept": 32,
-     "rows_read": 32,
-     "size": 8149,
+     "rows_kept": 34,
+     "rows_read": 34,
+     "size": 8321,
      "title": "Purchase Order List"
     },
     {
@@ -122,9 +122,9 @@ Object.assign(AP.mockRecorded, {
      "other_companies": 0,
      "rejected": 0,
      "rejected_rows": [],
-     "rows_kept": 60,
-     "rows_read": 60,
-     "size": 7585,
+     "rows_kept": 64,
+     "rows_read": 64,
+     "size": 7747,
      "title": "Material Documents"
     },
     {
@@ -136,9 +136,9 @@ Object.assign(AP.mockRecorded, {
      "other_companies": 0,
      "rejected": 0,
      "rejected_rows": [],
-     "rows_kept": 37,
-     "rows_read": 37,
-     "size": 6009,
+     "rows_kept": 39,
+     "rows_read": 39,
+     "size": 6070,
      "title": "Requisition to Procurement"
     },
     {
@@ -201,9 +201,9 @@ Object.assign(AP.mockRecorded, {
     }
    ],
    "lines": {
-    "conversions": 37,
-    "gr_lines": 60,
-    "po_lines": 32,
+    "conversions": 39,
+    "gr_lines": 64,
+    "po_lines": 34,
     "vendor_items": 8
    },
    "posted": [
@@ -269,7 +269,7 @@ Object.assign(AP.mockRecorded, {
     }
    ],
    "receptors_changed": 4,
-   "record_id": 72,
+   "record_id": 74,
    "totals": {
     "back_to_pending": 2,
     "became_ready": 3,
@@ -387,9 +387,9 @@ Object.assign(AP.mockRecorded, {
      "other_companies": 0,
      "rejected": 0,
      "rejected_rows": [],
-     "rows_kept": 32,
-     "rows_read": 32,
-     "size": 8149,
+     "rows_kept": 34,
+     "rows_read": 34,
+     "size": 8321,
      "title": "Purchase Order List"
     },
     {
@@ -401,9 +401,9 @@ Object.assign(AP.mockRecorded, {
      "other_companies": 0,
      "rejected": 0,
      "rejected_rows": [],
-     "rows_kept": 60,
-     "rows_read": 60,
-     "size": 7585,
+     "rows_kept": 64,
+     "rows_read": 64,
+     "size": 7747,
      "title": "Material Documents"
     },
     {
@@ -415,9 +415,9 @@ Object.assign(AP.mockRecorded, {
      "other_companies": 0,
      "rejected": 0,
      "rejected_rows": [],
-     "rows_kept": 37,
-     "rows_read": 37,
-     "size": 6009,
+     "rows_kept": 39,
+     "rows_read": 39,
+     "size": 6070,
      "title": "Requisition to Procurement"
     },
     {
@@ -480,9 +480,9 @@ Object.assign(AP.mockRecorded, {
     }
    ],
    "lines": {
-    "conversions": 37,
-    "gr_lines": 60,
-    "po_lines": 32,
+    "conversions": 39,
+    "gr_lines": 64,
+    "po_lines": 34,
     "vendor_items": 8
    },
    "posted": [
@@ -548,7 +548,7 @@ Object.assign(AP.mockRecorded, {
     }
    ],
    "receptors_changed": 4,
-   "record_id": 72,
+   "record_id": 74,
    "totals": {
     "back_to_pending": 2,
     "became_ready": 3,
@@ -559,6 +559,670 @@ Object.assign(AP.mockRecorded, {
    "vendor_items_problems": []
   },
   "ok": true
+ },
+ "sapdata_match_candidates|*": {
+  "can_mark_ready": true,
+  "can_pick": true,
+  "check": {
+   "blockers": [],
+   "covers": false,
+   "net": "1089.13",
+   "parts": [
+    {
+     "amount": "1089.13",
+     "call": "Partial",
+     "po": "4510795987",
+     "words": "Short: open GR 1,083.67 vs net 1,089.13, short 5.46, more than the tolerance of 5.44565."
+    }
+   ],
+   "ready": false,
+   "words": [
+    "Short: open GR 1,083.67 vs net 1,089.13, short 5.46, more than the tolerance of 5.44565.",
+    "It stays Pending. You can mark it Ready to Record by hand."
+   ]
+  },
+  "exports": {
+   "as_of": "2026-11-23",
+   "at": "2026-11-23T12:00:00+00:00",
+   "fresh": true
+  },
+  "invoice": {
+   "amount": "1089.13",
+   "company": "1391",
+   "currency": "USD",
+   "draft": false,
+   "editable": true,
+   "id": 22,
+   "invoice_number": "80990",
+   "label": "Pretend Power & Light Inv. 80990",
+   "lines": [
+    {
+     "amount": "1089.13",
+     "line_no": 1,
+     "no_po_needed": false,
+     "po": "4510795987",
+     "pr": null
+    }
+   ],
+   "net": "1089.13",
+   "pr_po": "4510795987",
+   "read_only": null,
+   "status": "Pending",
+   "vendor_id": "100110",
+   "vendor_name": "Pretend Power & Light"
+  },
+  "message": null,
+  "missing_pos": [],
+  "more_pos": 0,
+  "picked": {
+   "amounts": {},
+   "lines": [
+    [
+     "4510795987",
+     "10"
+    ]
+   ],
+   "receipts": []
+  },
+  "pos": [
+   {
+    "amount": null,
+    "approved": true,
+    "company": "1391",
+    "currency": "USD",
+    "delivered": "5097.67",
+    "funds_left": "1861.41",
+    "invoiced": "4014.00",
+    "lines": [
+     {
+      "delivered": "5097.67",
+      "delivery_date": "2026-11-03",
+      "invoiced": "4014.00",
+      "item": "10",
+      "open": "1083.67",
+      "ordered": "5875.41",
+      "picked": true,
+      "receptor": "Jordan Demo",
+      "short_text": "Electricity, October",
+      "status": "Approved"
+     }
+    ],
+    "named": true,
+    "open_gr": "1083.67",
+    "ordered": "5875.41",
+    "other_invoices": [],
+    "picked": true,
+    "po": "4510795987",
+    "receipts": [
+     {
+      "amount": "1083.67",
+      "currency": "USD",
+      "item": "",
+      "material_document": "5007959871",
+      "movement_type": "101",
+      "picked": false,
+      "po": "4510795987",
+      "posting_date": "2026-11-19",
+      "ref": "5007959871",
+      "reference": ""
+     },
+     {
+      "amount": "4014.00",
+      "currency": "USD",
+      "item": "",
+      "material_document": "5007959870",
+      "movement_type": "101",
+      "picked": false,
+      "po": "4510795987",
+      "posting_date": "2026-10-20",
+      "ref": "5007959870",
+      "reference": ""
+     }
+    ],
+    "statuses": [
+     "Approved"
+    ],
+    "supplier_id": "100110"
+   }
+  ],
+  "undo": false
+ },
+ "sapdata_match_candidates|[12]": {
+  "can_mark_ready": true,
+  "can_pick": true,
+  "check": {
+   "blockers": [],
+   "covers": null,
+   "parts": [],
+   "ready": false,
+   "words": [
+    "Tick the PO line or lines this invoice is for. The answer is worked out on the PO's open GR (Delivered − Invoiced); a goods receipt ticked records which GR it is for."
+   ]
+  },
+  "exports": {
+   "as_of": "2026-11-23",
+   "at": "2026-11-23T12:00:00+00:00",
+   "fresh": true
+  },
+  "invoice": {
+   "amount": "4466.98",
+   "company": "1279",
+   "currency": "USD",
+   "draft": false,
+   "editable": true,
+   "id": 12,
+   "invoice_number": "88060",
+   "label": "Fabricated Furniture Inv. 88060",
+   "lines": [
+    {
+     "amount": "4466.98",
+     "line_no": 1,
+     "no_po_needed": false,
+     "po": "4510723262",
+     "pr": null
+    }
+   ],
+   "net": "4466.98",
+   "pr_po": "4510723262",
+   "read_only": null,
+   "status": "Pending",
+   "vendor_id": "100112",
+   "vendor_name": "Fabricated Furniture"
+  },
+  "message": null,
+  "missing_pos": [
+   "4510723262"
+  ],
+  "more_pos": 0,
+  "picked": {
+   "amounts": {},
+   "lines": [],
+   "receipts": []
+  },
+  "pos": [
+   {
+    "amount": null,
+    "approved": true,
+    "company": "1279",
+    "currency": "USD",
+    "delivered": "7110.98",
+    "funds_left": "6083.72",
+    "invoiced": "2644.00",
+    "lines": [
+     {
+      "delivered": "7110.98",
+      "delivery_date": "2026-11-03",
+      "invoiced": "2644.00",
+      "item": "10",
+      "open": "4466.98",
+      "ordered": "8727.72",
+      "picked": false,
+      "receptor": "Alex Placeholder",
+      "short_text": "Desks and chairs",
+      "status": "Approved"
+     }
+    ],
+    "named": false,
+    "open_gr": "4466.98",
+    "ordered": "8727.72",
+    "other_invoices": [],
+    "picked": false,
+    "po": "4593100012",
+    "receipts": [
+     {
+      "amount": "4466.98",
+      "currency": "USD",
+      "item": "",
+      "material_document": "5001000121",
+      "movement_type": "101",
+      "picked": false,
+      "po": "4593100012",
+      "posting_date": "2026-11-19",
+      "ref": "5001000121",
+      "reference": ""
+     },
+     {
+      "amount": "2644.00",
+      "currency": "USD",
+      "item": "",
+      "material_document": "5001000120",
+      "movement_type": "101",
+      "picked": false,
+      "po": "4593100012",
+      "posting_date": "2026-10-21",
+      "ref": "5001000120",
+      "reference": ""
+     }
+    ],
+    "statuses": [
+     "Approved"
+    ],
+    "supplier_id": "100112"
+   }
+  ],
+  "undo": false
+ },
+ "sapdata_match_candidates|[1]": {
+  "can_mark_ready": true,
+  "can_pick": true,
+  "check": {
+   "blockers": [],
+   "covers": null,
+   "parts": [],
+   "ready": false,
+   "words": [
+    "Tick the PO line or lines this invoice is for. The answer is worked out on the PO's open GR (Delivered − Invoiced); a goods receipt ticked records which GR it is for."
+   ]
+  },
+  "exports": {
+   "as_of": "2026-11-23",
+   "at": "2026-11-23T12:00:00+00:00",
+   "fresh": true
+  },
+  "invoice": {
+   "amount": "6112.40",
+   "company": "1391",
+   "currency": "USD",
+   "draft": false,
+   "editable": true,
+   "id": 1,
+   "invoice_number": "82737",
+   "label": "Made Up Cloud Inv. 82737",
+   "lines": [],
+   "net": "6112.40",
+   "pr_po": "No",
+   "read_only": null,
+   "status": "Pending",
+   "vendor_id": "100101",
+   "vendor_name": "Made Up Cloud"
+  },
+  "message": null,
+  "missing_pos": [],
+  "more_pos": 0,
+  "picked": {
+   "amounts": {},
+   "lines": [],
+   "receipts": []
+  },
+  "pos": [
+   {
+    "amount": null,
+    "approved": true,
+    "company": "1391",
+    "currency": "USD",
+    "delivered": "7249.40",
+    "funds_left": "8140.50",
+    "invoiced": "1137.00",
+    "lines": [
+     {
+      "delivered": "7249.40",
+      "delivery_date": "2026-11-03",
+      "invoiced": "1137.00",
+      "item": "10",
+      "open": "6112.40",
+      "ordered": "9277.50",
+      "picked": false,
+      "receptor": "Robin Testcase",
+      "short_text": "Hosting, November",
+      "status": "Approved"
+     }
+    ],
+    "named": false,
+    "open_gr": "6112.40",
+    "ordered": "9277.50",
+    "other_invoices": [],
+    "picked": false,
+    "po": "4590100001",
+    "receipts": [
+     {
+      "amount": "6112.40",
+      "currency": "USD",
+      "item": "",
+      "material_document": "5001000011",
+      "movement_type": "101",
+      "picked": false,
+      "po": "4590100001",
+      "posting_date": "2026-11-20",
+      "ref": "5001000011",
+      "reference": ""
+     },
+     {
+      "amount": "1137.00",
+      "currency": "USD",
+      "item": "",
+      "material_document": "5001000010",
+      "movement_type": "101",
+      "picked": false,
+      "po": "4590100001",
+      "posting_date": "2026-10-23",
+      "ref": "5001000010",
+      "reference": ""
+     }
+    ],
+    "statuses": [
+     "Approved"
+    ],
+    "supplier_id": "100101"
+   }
+  ],
+  "undo": false
+ },
+ "sapdata_match_candidates|[22]": {
+  "can_mark_ready": true,
+  "can_pick": true,
+  "check": {
+   "blockers": [],
+   "covers": false,
+   "net": "1089.13",
+   "parts": [
+    {
+     "amount": "1089.13",
+     "call": "Partial",
+     "po": "4510795987",
+     "words": "Short: open GR 1,083.67 vs net 1,089.13, short 5.46, more than the tolerance of 5.44565."
+    }
+   ],
+   "ready": false,
+   "words": [
+    "Short: open GR 1,083.67 vs net 1,089.13, short 5.46, more than the tolerance of 5.44565.",
+    "It stays Pending. You can mark it Ready to Record by hand."
+   ]
+  },
+  "exports": {
+   "as_of": "2026-11-23",
+   "at": "2026-11-23T12:00:00+00:00",
+   "fresh": true
+  },
+  "invoice": {
+   "amount": "1089.13",
+   "company": "1391",
+   "currency": "USD",
+   "draft": false,
+   "editable": true,
+   "id": 22,
+   "invoice_number": "80990",
+   "label": "Pretend Power & Light Inv. 80990",
+   "lines": [
+    {
+     "amount": "1089.13",
+     "line_no": 1,
+     "no_po_needed": false,
+     "po": "4510795987",
+     "pr": null
+    }
+   ],
+   "net": "1089.13",
+   "pr_po": "4510795987",
+   "read_only": null,
+   "status": "Pending",
+   "vendor_id": "100110",
+   "vendor_name": "Pretend Power & Light"
+  },
+  "message": null,
+  "missing_pos": [],
+  "more_pos": 0,
+  "picked": {
+   "amounts": {},
+   "lines": [
+    [
+     "4510795987",
+     "10"
+    ]
+   ],
+   "receipts": []
+  },
+  "pos": [
+   {
+    "amount": null,
+    "approved": true,
+    "company": "1391",
+    "currency": "USD",
+    "delivered": "5097.67",
+    "funds_left": "1861.41",
+    "invoiced": "4014.00",
+    "lines": [
+     {
+      "delivered": "5097.67",
+      "delivery_date": "2026-11-03",
+      "invoiced": "4014.00",
+      "item": "10",
+      "open": "1083.67",
+      "ordered": "5875.41",
+      "picked": true,
+      "receptor": "Jordan Demo",
+      "short_text": "Electricity, October",
+      "status": "Approved"
+     }
+    ],
+    "named": true,
+    "open_gr": "1083.67",
+    "ordered": "5875.41",
+    "other_invoices": [],
+    "picked": true,
+    "po": "4510795987",
+    "receipts": [
+     {
+      "amount": "1083.67",
+      "currency": "USD",
+      "item": "",
+      "material_document": "5007959871",
+      "movement_type": "101",
+      "picked": false,
+      "po": "4510795987",
+      "posting_date": "2026-11-19",
+      "ref": "5007959871",
+      "reference": ""
+     },
+     {
+      "amount": "4014.00",
+      "currency": "USD",
+      "item": "",
+      "material_document": "5007959870",
+      "movement_type": "101",
+      "picked": false,
+      "po": "4510795987",
+      "posting_date": "2026-10-20",
+      "ref": "5007959870",
+      "reference": ""
+     }
+    ],
+    "statuses": [
+     "Approved"
+    ],
+    "supplier_id": "100110"
+   }
+  ],
+  "undo": false
+ },
+ "sapdata_match_candidates|[33]": {
+  "can_mark_ready": false,
+  "can_pick": false,
+  "check": {
+   "blockers": [],
+   "covers": null,
+   "parts": [],
+   "ready": false,
+   "words": [
+    "This invoice is Recorded, so Match only shows it."
+   ]
+  },
+  "exports": {
+   "as_of": "2026-11-23",
+   "at": "2026-11-23T12:00:00+00:00",
+   "fresh": true
+  },
+  "invoice": {
+   "amount": "14577.39",
+   "company": "1320",
+   "currency": "CAD",
+   "draft": false,
+   "editable": false,
+   "id": 33,
+   "invoice_number": "86726",
+   "label": "Specimen Software GmbH Inv. 86726",
+   "lines": [
+    {
+     "amount": "14577.39",
+     "line_no": 1,
+     "no_po_needed": false,
+     "po": "4510161249",
+     "pr": null
+    }
+   ],
+   "net": "12394.48",
+   "pr_po": "4510161249",
+   "read_only": "This invoice is Recorded, so Match only shows it.",
+   "status": "Recorded",
+   "vendor_id": "100109",
+   "vendor_name": "Specimen Software GmbH"
+  },
+  "message": null,
+  "missing_pos": [
+   "4510161249"
+  ],
+  "more_pos": 0,
+  "picked": {
+   "amounts": {},
+   "lines": [],
+   "receipts": []
+  },
+  "pos": [],
+  "undo": false
+ },
+ "sapdata_match_check|*": {
+  "blockers": [],
+  "covers": true,
+  "net": "4466.98",
+  "parts": [
+   {
+    "amount": "4466.98",
+    "call": "Yes",
+    "po": "4593100012",
+    "words": "Covers: open GR 4,466.98 vs net 4,466.98, within 22.3349."
+   }
+  ],
+  "ready": true,
+  "words": [
+   "Covers: open GR 4,466.98 vs net 4,466.98, within 22.3349.",
+   "Use This Match marks it Ready to Record."
+  ]
+ },
+ "sapdata_match_check|[1,{\"lines\":[{\"po\":\"4590100001\",\"item\":\"10\"}],\"receipts\":[],\"amounts\":[]}]": {
+  "blockers": [],
+  "covers": true,
+  "net": "6112.40",
+  "parts": [
+   {
+    "amount": "6112.40",
+    "call": "Yes",
+    "po": "4590100001",
+    "words": "Covers: open GR 6,112.40 vs net 6,112.40, within 25.00."
+   }
+  ],
+  "ready": true,
+  "words": [
+   "Covers: open GR 6,112.40 vs net 6,112.40, within 25.00.",
+   "Use This Match marks it Ready to Record."
+  ]
+ },
+ "sapdata_match_check|[1,{\"lines\":[{\"po\":\"4590100001\",\"item\":\"10\"}],\"receipts\":[{\"po\":\"4590100001\",\"ref\":\"5001000011\"}],\"amounts\":[]}]": {
+  "blockers": [],
+  "covers": true,
+  "net": "6112.40",
+  "parts": [
+   {
+    "amount": "6112.40",
+    "call": "Yes",
+    "po": "4590100001",
+    "words": "Covers: open GR 6,112.40 vs net 6,112.40, within 25.00."
+   }
+  ],
+  "ready": true,
+  "words": [
+   "Covers: open GR 6,112.40 vs net 6,112.40, within 25.00.",
+   "Use This Match marks it Ready to Record."
+  ]
+ },
+ "sapdata_match_check|[12,{\"lines\":[{\"po\":\"4593100012\",\"item\":\"10\"}],\"receipts\":[],\"amounts\":[]}]": {
+  "blockers": [],
+  "covers": true,
+  "net": "4466.98",
+  "parts": [
+   {
+    "amount": "4466.98",
+    "call": "Yes",
+    "po": "4593100012",
+    "words": "Covers: open GR 4,466.98 vs net 4,466.98, within 22.3349."
+   }
+  ],
+  "ready": true,
+  "words": [
+   "Covers: open GR 4,466.98 vs net 4,466.98, within 22.3349.",
+   "Use This Match marks it Ready to Record."
+  ]
+ },
+ "sapdata_match_check|[12,{\"lines\":[{\"po\":\"4593100012\",\"item\":\"10\"}],\"receipts\":[{\"po\":\"4593100012\",\"ref\":\"5001000121\"}],\"amounts\":[]}]": {
+  "blockers": [],
+  "covers": true,
+  "net": "4466.98",
+  "parts": [
+   {
+    "amount": "4466.98",
+    "call": "Yes",
+    "po": "4593100012",
+    "words": "Covers: open GR 4,466.98 vs net 4,466.98, within 22.3349."
+   }
+  ],
+  "ready": true,
+  "words": [
+   "Covers: open GR 4,466.98 vs net 4,466.98, within 22.3349.",
+   "Use This Match marks it Ready to Record."
+  ]
+ },
+ "sapdata_match_check|[22,{\"lines\":[],\"receipts\":[],\"amounts\":[]}]": {
+  "blockers": [],
+  "covers": null,
+  "parts": [],
+  "ready": false,
+  "words": [
+   "Tick the PO line or lines this invoice is for. The answer is worked out on the PO's open GR (Delivered − Invoiced); a goods receipt ticked records which GR it is for."
+  ]
+ },
+ "sapdata_match_check|[22,{\"lines\":[{\"po\":\"4510795987\",\"item\":\"10\"}],\"receipts\":[],\"amounts\":[]}]": {
+  "blockers": [],
+  "covers": false,
+  "net": "1089.13",
+  "parts": [
+   {
+    "amount": "1089.13",
+    "call": "Partial",
+    "po": "4510795987",
+    "words": "Short: open GR 1,083.67 vs net 1,089.13, short 5.46, more than the tolerance of 5.44565."
+   }
+  ],
+  "ready": false,
+  "words": [
+   "Short: open GR 1,083.67 vs net 1,089.13, short 5.46, more than the tolerance of 5.44565.",
+   "It stays Pending. You can mark it Ready to Record by hand."
+  ]
+ },
+ "sapdata_match_check|[22,{\"lines\":[{\"po\":\"4510795987\",\"item\":\"10\"}],\"receipts\":[{\"po\":\"4510795987\",\"ref\":\"5007959871\"}],\"amounts\":[]}]": {
+  "blockers": [],
+  "covers": false,
+  "net": "1089.13",
+  "parts": [
+   {
+    "amount": "1089.13",
+    "call": "Partial",
+    "po": "4510795987",
+    "words": "Short: open GR 1,083.67 vs net 1,089.13, short 5.46, more than the tolerance of 5.44565."
+   }
+  ],
+  "ready": false,
+  "words": [
+   "Short: open GR 1,083.67 vs net 1,089.13, short 5.46, more than the tolerance of 5.44565.",
+   "It stays Pending. You can mark it Ready to Record by hand."
+  ]
  },
  "sapdata_match|*": {
   "exports": {
@@ -700,6 +1364,147 @@ Object.assign(AP.mockRecorded, {
     "material_document": "5007959871",
     "movement_type": "101",
     "po": "4510795987",
+    "posting_date": "2026-11-19",
+    "reference": ""
+   }
+  ]
+ },
+ "sapdata_match|[12]": {
+  "exports": {
+   "as_of": "2026-11-23",
+   "at": "2026-11-23T12:00:00+00:00",
+   "fresh": true,
+   "po_problem": null
+  },
+  "gr_check": {
+   "as_of": "2026-11-23",
+   "available": true,
+   "flags": [
+    {
+     "code": "no_gr",
+     "label": "No GR",
+     "note": "PO 4510723262 is not in the PO list, so its GR cannot be checked."
+    }
+   ],
+   "fresh": true,
+   "gr": "Unclear",
+   "kept": [],
+   "net_amount": "4466.98",
+   "parts": [
+    {
+     "amount": "4466.98",
+     "call": null,
+     "funds_left": null,
+     "new_po_needed": false,
+     "older_invoices": [],
+     "open_gr": null,
+     "po": "4510723262",
+     "problems": [
+      "po_not_in_exports"
+     ],
+     "taken_by_older": "0",
+     "words": "No GR check: the PO is not in the PO list."
+    }
+   ],
+   "ready": false,
+   "reasons": [
+    "PO 4510723262 is not in the PO list, so its GR cannot be checked.",
+    "PO 4510723262 is not in today's PO list."
+   ],
+   "status": "Pending",
+   "variance": null
+  },
+  "invoice": {
+   "amount": "4466.98",
+   "company": "1279",
+   "currency": "USD",
+   "doc_id": "doc-12-11",
+   "editable": true,
+   "flags": [
+    {
+     "code": "no_gr",
+     "label": "No GR",
+     "manual": false,
+     "note": "PO 4510723262 is not in the PO list, so its GR cannot be checked."
+    }
+   ],
+   "gst": null,
+   "id": 12,
+   "invoice_date": "2026-11-11",
+   "invoice_number": "88060",
+   "label": "Fabricated Furniture Inv. 88060",
+   "lines": [
+    {
+     "amount": "4466.98",
+     "line_no": 1,
+     "minor_pr": false,
+     "no_po_needed": false,
+     "po": "4510723262",
+     "pr": null,
+     "requestor": "Sam Sample"
+    }
+   ],
+   "pr_po": "4510723262",
+   "qst": null,
+   "status": "Pending",
+   "vendor_id": "100112",
+   "vendor_name": "Fabricated Furniture"
+  },
+  "message": null,
+  "missing_pos": [
+   "4510723262"
+  ],
+  "more_pos": 0,
+  "pos": [
+   {
+    "company": "1279",
+    "currency": "USD",
+    "delivered": "7110.98",
+    "funds_left": "6083.72",
+    "invoiced": "2644.00",
+    "lines": [
+     {
+      "delivered": "7110.98",
+      "delivery_date": "2026-11-03",
+      "invoiced": "2644.00",
+      "item": "10",
+      "open": "4466.98",
+      "ordered": "8727.72",
+      "receptor": "Alex Placeholder",
+      "short_text": "Desks and chairs",
+      "status": "Approved"
+     }
+    ],
+    "named": false,
+    "open_gr": "4466.98",
+    "ordered": "8727.72",
+    "other_invoices": [],
+    "po": "4593100012",
+    "statuses": [
+     "Approved"
+    ],
+    "supplier_id": "100112"
+   }
+  ],
+  "prs": [],
+  "receipts": [
+   {
+    "amount": "2644.00",
+    "currency": "USD",
+    "item": "",
+    "material_document": "5001000120",
+    "movement_type": "101",
+    "po": "4593100012",
+    "posting_date": "2026-10-21",
+    "reference": ""
+   },
+   {
+    "amount": "4466.98",
+    "currency": "USD",
+    "item": "",
+    "material_document": "5001000121",
+    "movement_type": "101",
+    "po": "4593100012",
     "posting_date": "2026-11-19",
     "reference": ""
    }
@@ -2039,8 +2844,8 @@ Object.assign(AP.mockRecorded, {
      "modified": "2026-11-23T07:40",
      "name": "Purchase Order list 11-23-2026.xlsx",
      "required": true,
-     "rows": 32,
-     "size": 8149,
+     "rows": 34,
+     "size": 8321,
      "state": "Loaded",
      "title": "Purchase Order List"
     },
@@ -2053,8 +2858,8 @@ Object.assign(AP.mockRecorded, {
      "modified": "2026-11-23T07:40",
      "name": "Material Documents 11-23-2026.xlsx",
      "required": true,
-     "rows": 60,
-     "size": 7585,
+     "rows": 64,
+     "size": 7747,
      "state": "Loaded",
      "title": "Material Documents"
     },
@@ -2067,8 +2872,8 @@ Object.assign(AP.mockRecorded, {
      "modified": "2026-11-23T07:40",
      "name": "Requisition to Procurement 11-23-2026.xlsx",
      "required": true,
-     "rows": 37,
-     "size": 6009,
+     "rows": 39,
+     "size": 6070,
      "state": "Loaded",
      "title": "Requisition to Procurement"
     },
@@ -2266,9 +3071,9 @@ Object.assign(AP.mockRecorded, {
      "other_companies": 0,
      "rejected": 0,
      "rejected_rows": [],
-     "rows_kept": 32,
-     "rows_read": 32,
-     "size": 8149,
+     "rows_kept": 34,
+     "rows_read": 34,
+     "size": 8321,
      "title": "Purchase Order List"
     },
     {
@@ -2280,9 +3085,9 @@ Object.assign(AP.mockRecorded, {
      "other_companies": 0,
      "rejected": 0,
      "rejected_rows": [],
-     "rows_kept": 60,
-     "rows_read": 60,
-     "size": 7585,
+     "rows_kept": 64,
+     "rows_read": 64,
+     "size": 7747,
      "title": "Material Documents"
     },
     {
@@ -2294,9 +3099,9 @@ Object.assign(AP.mockRecorded, {
      "other_companies": 0,
      "rejected": 0,
      "rejected_rows": [],
-     "rows_kept": 37,
-     "rows_read": 37,
-     "size": 6009,
+     "rows_kept": 39,
+     "rows_read": 39,
+     "size": 6070,
      "title": "Requisition to Procurement"
     },
     {
@@ -2359,9 +3164,9 @@ Object.assign(AP.mockRecorded, {
     }
    ],
    "lines": {
-    "conversions": 37,
-    "gr_lines": 60,
-    "po_lines": 32,
+    "conversions": 39,
+    "gr_lines": 64,
+    "po_lines": 34,
     "vendor_items": 8
    },
    "posted": [
@@ -2427,7 +3232,7 @@ Object.assign(AP.mockRecorded, {
     }
    ],
    "receptors_changed": 4,
-   "record_id": 72,
+   "record_id": 74,
    "totals": {
     "back_to_pending": 2,
     "became_ready": 3,
@@ -2472,8 +3277,8 @@ Object.assign(AP.mockRecorded, {
      "modified": "2026-11-23T07:40",
      "name": "Purchase Order list 11-23-2026.xlsx",
      "required": true,
-     "rows": 32,
-     "size": 8149,
+     "rows": 34,
+     "size": 8321,
      "state": "Loaded",
      "title": "Purchase Order List"
     },
@@ -2486,8 +3291,8 @@ Object.assign(AP.mockRecorded, {
      "modified": "2026-11-23T07:40",
      "name": "Material Documents 11-23-2026.xlsx",
      "required": true,
-     "rows": 60,
-     "size": 7585,
+     "rows": 64,
+     "size": 7747,
      "state": "Loaded",
      "title": "Material Documents"
     },
@@ -2500,8 +3305,8 @@ Object.assign(AP.mockRecorded, {
      "modified": "2026-11-23T07:40",
      "name": "Requisition to Procurement 11-23-2026.xlsx",
      "required": true,
-     "rows": 37,
-     "size": 6009,
+     "rows": 39,
+     "size": 6070,
      "state": "Loaded",
      "title": "Requisition to Procurement"
     },
@@ -2699,9 +3504,9 @@ Object.assign(AP.mockRecorded, {
      "other_companies": 0,
      "rejected": 0,
      "rejected_rows": [],
-     "rows_kept": 32,
-     "rows_read": 32,
-     "size": 8149,
+     "rows_kept": 34,
+     "rows_read": 34,
+     "size": 8321,
      "title": "Purchase Order List"
     },
     {
@@ -2713,9 +3518,9 @@ Object.assign(AP.mockRecorded, {
      "other_companies": 0,
      "rejected": 0,
      "rejected_rows": [],
-     "rows_kept": 60,
-     "rows_read": 60,
-     "size": 7585,
+     "rows_kept": 64,
+     "rows_read": 64,
+     "size": 7747,
      "title": "Material Documents"
     },
     {
@@ -2727,9 +3532,9 @@ Object.assign(AP.mockRecorded, {
      "other_companies": 0,
      "rejected": 0,
      "rejected_rows": [],
-     "rows_kept": 37,
-     "rows_read": 37,
-     "size": 6009,
+     "rows_kept": 39,
+     "rows_read": 39,
+     "size": 6070,
      "title": "Requisition to Procurement"
     },
     {
@@ -2792,9 +3597,9 @@ Object.assign(AP.mockRecorded, {
     }
    ],
    "lines": {
-    "conversions": 37,
-    "gr_lines": 60,
-    "po_lines": 32,
+    "conversions": 39,
+    "gr_lines": 64,
+    "po_lines": 34,
     "vendor_items": 8
    },
    "posted": [
@@ -2860,7 +3665,7 @@ Object.assign(AP.mockRecorded, {
     }
    ],
    "receptors_changed": 4,
-   "record_id": 72,
+   "record_id": 74,
    "totals": {
     "back_to_pending": 2,
     "became_ready": 3,

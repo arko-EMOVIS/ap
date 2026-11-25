@@ -61,3 +61,38 @@
 
 /* money inside a running line (AP.moneyHtml is a block for table cells) */
 .ap-m-meta .ap-money, .ap-m-po-sum .ap-money { display: inline; }
+
+/* ---------- Match panel (ui/app/elements/match_panel.js, AP_Design.md §6.3) ---------- */
+.ap-match { display: flex; flex-direction: column; gap: var(--s4-space-3); min-inline-size: 0; }
+.ap-mp-head, .ap-mp-po-head, .ap-mp-check-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4-space-2); }
+.ap-mp-head > h3, .ap-mp-po-head > h4, .ap-mp-check-head > h4 { margin: 0; }
+.ap-mp-meta { color: var(--md-sys-color-on-surface-variant); }
+.ap-mp-grid { display: flex; flex-direction: column; gap: var(--s4-space-4); min-inline-size: 0; }
+.ap-mp-pos { display: flex; flex-direction: column; gap: var(--s4-space-2); min-inline-size: 0; }
+.ap-mp-side { display: flex; flex-direction: column; gap: var(--s4-space-3); min-inline-size: 0; }
+/* one column (the Match page's side pane): the live check and the actions above the PO blocks, so they never sink out of sight */
+.ap-mp-grid > .ap-mp-side { order: -1; }
+.ap-mp-po { display: flex; flex-direction: column; gap: var(--s4-space-2); padding: var(--s4-space-3); border-radius: var(--md-sys-shape-corner-medium); background: var(--md-sys-color-surface-container-low); }
+.ap-mp-po-sum { margin-inline-start: auto; text-align: end; color: var(--md-sys-color-on-surface-variant); font-size: var(--md-sys-typescale-label-large-size); }
+.ap-mp-table + .ap-mp-table { margin-block-start: var(--s4-space-2); }
+.ap-mp-others { margin: 0; color: var(--md-sys-color-on-surface-variant); font-size: var(--md-sys-typescale-body-small-size); }
+.ap-mp-amount { inline-size: calc(var(--s4-space-16) * 3); }
+.ap-mp-check { padding: var(--s4-space-3); border-radius: var(--md-sys-shape-corner-medium); background: var(--md-sys-color-surface-container); }
+.ap-mp-words { display: flex; flex-direction: column; gap: var(--s4-space-1); margin: var(--s4-space-2) 0 0; padding: 0; list-style: none; font-size: var(--md-sys-typescale-body-large-size); line-height: var(--md-sys-typescale-body-large-line-height); }
+.ap-mp-words > li + li { color: var(--md-sys-color-on-surface-variant); font-size: var(--md-sys-typescale-body-medium-size); line-height: var(--md-sys-typescale-body-medium-line-height); }
+.ap-mp-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4-space-2); }
+.ap-mp-head .ap-money, .ap-mp-po-sum .ap-money { display: inline; }
+
+/* the Inbox's "Match Now" step: a strip above the PDF and the form; the panel opens in it and scrolls on its own */
+.ap-mp-offer { display: flex; flex-direction: column; gap: var(--s4-space-3); margin-block-end: var(--s4-space-3); }
+.ap-mp-offer-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4-space-3); }
+.ap-mp-offer-text { flex: 1 1 auto; min-inline-size: 0; }
+.ap-mp-host { max-block-size: calc(var(--s4-space-16) * 7); overflow: auto; }
+/* wide room (the Inbox strip): the PO blocks beside the check and the actions */
+.ap-mp-host .ap-mp-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); align-items: start; }
+.ap-mp-host .ap-mp-grid > .ap-mp-side { order: 0; position: sticky; inset-block-start: 0; }
+@media (max-width: 1200px) {
+  .ap-mp-host .ap-mp-grid { grid-template-columns: minmax(0, 1fr); }
+}
+/* the Match page gives the PO lines (with the tick column) half the room; the divider still resizes it */
+.ap-inv-split.ap-m-split { --s4-split-support: 50%; }
