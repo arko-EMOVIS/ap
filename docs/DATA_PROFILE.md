@@ -414,7 +414,7 @@ triage. Senders are given by domain only.
 
 ## Plan vs. data
 
-Where the real files differ from `AP_Automation_Plan.md`. One line each,
+Where the real files differ from `archive/AP_Automation_Plan.md`. One line each,
 with what was decided.
 
 - **The inbox is not only vendor mail** (§4.1 #2 has seven email types).
