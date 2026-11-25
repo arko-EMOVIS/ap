@@ -16,7 +16,7 @@
   var PREFIX = { USD: '$', CAD: 'CAD$', EUR: '€', GBP: '£' };
   var REASONS = ['Statement', 'Remittance', 'Reminder', 'Not AP', 'Duplicate'];
 
-  var S = { files: [], labels: {}, today: '', companies: [], current: null, busy: false, loaded: false, error: null,
+  var S = { email: null, att: -1, attData: {}, files: [], labels: {}, today: '', companies: [], current: null, busy: false, loaded: false, error: null,
             needsLook: [], quiet: false, suggested: {}, touched: {}, dirty: false, vendors: {}, selText: '', token: 0, sig: '', loadedPdf: null };
   var root = null, section = null, viewer = null, pollTimer = null, checkTimer = null, checkToken = 0;
   var $ = function (sel) { return root && root.querySelector(sel); };
@@ -25,6 +25,9 @@
   /* ---------- small helpers ---------- */
   function bytes(b64) { var s = atob(b64), a = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; }
   function active() { return !!section && !section.hidden; }
+  function isEmail(f) { return !!f && f.kind === 'email'; }
+  function dkey(f) { return f ? (isEmail(f) ? f.id + '#' + S.att : f.id) : ''; }
+  function where(f) { return f.company ? ' · ' + f.company : ''; }
   function currentFile() { return S.files.filter(function (f) { return f.id === S.current; })[0] || null; }
   function index() { for (var i = 0; i < S.files.length; i++) if (S.files[i].id === S.current) return i; return -1; }
   function dateText(iso) { return AP.invoices ? AP.invoices.dateText(iso) : (iso || ''); }
@@ -122,7 +125,7 @@
   }
 
   function blank(file) {
-    var company = file ? file.company : (S.companies[0] || '1391');
+    var company = (file && file.company) || S.companies[0] || '1391';
     return { date_received: S.today, company: company, vendor_id: '', vendor_name: '', invoice_number: '', invoice_date: '', currency: defaultCurrency(company),
       tax: '', gst: '', qst: '', amount: '', description: '', requestor: '', coding: 'po', po_numbers: [], gl_lines: [], service_period: '',
       passthrough: '', project: '', passthrough_month: '', notes: '' };
@@ -217,7 +220,7 @@
   function saveDraft() {
     var f = currentFile(); if (!f || !S.dirty) return;
     var v = collect(); v._suggested = Object.keys(S.suggested);
-    writeDraft(f.id, v); renderTree();
+    writeDraft(dkey(f), v); renderTree();
   }
 
   /* ---------- wiring the form's controls ---------- */
@@ -307,24 +310,177 @@
     viewer.show(AP.api.inbox_pdf(id).then(function (r) { return AP.isError(r) ? r : { name: r.name, data: bytes(r.data_base64) }; }));
   }
 
+  function showPane(which) {   /* the left pane shows one thing: 'pdf' (the viewer), 'email', 'sheet', 'image' or 'other' */
+    ['pdf', 'email', 'sheet', 'image', 'other'].forEach(function (k) {
+      var el = k === 'pdf' ? $('[data-in-viewer]') : $('[data-in-pane="' + k + '"]');
+      if (el) el.hidden = k !== which;
+    });
+    var tabs = $('[data-in-tabs]'); if (tabs) tabs.hidden = !isEmail(currentFile());
+  }
+
   function openFile(id, quiet) {
     var file = S.files.filter(function (f) { return f.id === id; })[0];
     if (!file) { return; }
     var mine = ++S.token;
     if (S.current && S.current !== id && S.dirty) saveDraft();
-    S.current = id; S.selText = '';
+    S.current = id; S.selText = ''; S.email = null; S.att = -1;
     $('[data-in-split]').hidden = false; $('[data-in-empty]').hidden = true;
+    if (isEmail(file)) { openEmail(file, mine); return; }
+    showPane('pdf'); $('[data-in-atts]').innerHTML = ''; $('[data-in-tabs]').innerHTML = '';
     loadPdf(file);
-    var draft = readDraft(id), values = blank(file);
+    openForm(file, mine);
+  }
+  function openForm(file, mine) {
+    var key = dkey(file), draft = readDraft(key), values = blank(file);
     if (draft) { for (var k in draft) if (k.charAt(0) !== '_') values[k] = draft[k]; }
     renderForm(values);
     S.dirty = !!draft;
     chrome(); renderTree();
     runCheck(false);
     if (draft) return;
-    AP.api.inbox_suggest(id).then(function (s) {
+    var call = isEmail(file) ? AP.api.inbox_attachment_suggest(file.id, S.att) : AP.api.inbox_suggest(file.id);
+    call.then(function (s) {
       if (mine !== S.token || AP.isError(s)) return;
       applySuggestions(s);
+    });
+  }
+
+  /* ---------- an email: shown like the email, each attachment viewable and flagged ---------- */
+  var SIZE_UNITS = ['bytes', 'KB', 'MB'];
+  function sizeText(n) { var i = 0; while (n >= 1024 && i < 2) { n /= 1024; i++; } return (i ? n.toFixed(1) : n) + ' ' + SIZE_UNITS[i]; }
+  function sentText(iso) { if (!iso) return ''; try { return new Date(iso).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }); } catch (e) { return iso; } }
+  var FLAGS = [['invoice', 'Invoice'], ['statement', 'Statement'], ['other', 'Other']];
+  function openEmail(file, mine) {
+    showPane('email');
+    $('[data-in-pane="email"]').innerHTML = '<p class="ap-em-note" role="status">Opening the email…</p>';
+    $('[data-in-form]').innerHTML = ''; $('[data-in-atts]').innerHTML = ''; $('[data-in-tabs]').innerHTML = '';
+    chrome(); renderTree();
+    AP.api.inbox_email(file.id).then(function (r) {
+      if (mine !== S.token) return;
+      if (AP.isError(r)) { $('[data-in-pane="email"]').innerHTML = '<p class="ap-em-note" role="alert">' + esc(r.error.message) + '</p>'; return; }
+      S.email = r; S.attData = {};
+      renderEmail(); renderAtts(); renderTabs(); selectAtt(-1);
+    });
+  }
+  function renderEmail() {
+    var e = S.email, host = $('[data-in-pane="email"]');
+    var rows = [['From', e.from], ['To', (e.to || []).join('; ')], ['Cc', (e.cc || []).join('; ')], ['Date', sentText(e.sent)]].filter(function (r) { return r[1]; });
+    var pics = e.body.removed_images;
+    host.innerHTML =
+      '<article class="ap-em" aria-label="Email">' +
+        '<header class="ap-em-head"><h2 class="s4-title-medium ap-em-subject">' + esc(e.subject) + '</h2>' +
+          '<dl class="ap-em-meta">' + rows.map(function (r) { return '<dt>' + r[0] + '</dt><dd>' + esc(r[1]) + '</dd>'; }).join('') + '</dl></header>' +
+        (pics || e.body.removed_links ? '<p class="ap-em-note">For safety AP does not load pictures from the internet or follow links in emails' +
+          (pics ? ' (' + pics + ' picture' + (pics > 1 ? 's' : '') + ' not shown)' : '') + '. Hover a link to see where it goes.</p>' : '') +
+        '<iframe class="ap-em-body" sandbox title="Email body" data-in-frame></iframe>' +
+      '</article>';
+    host.querySelector('[data-in-frame]').srcdoc = e.body.doc;
+  }
+  function renderTabs() {
+    var e = S.email, tabs = $('[data-in-tabs]');
+    tabs.innerHTML = '<div class="s4-button-group" data-connected data-select="single" data-fit="content" aria-label="Show">' +
+      '<button class="s4-button" type="button" data-in-tab="-1" aria-pressed="' + (S.att === -1) + '">Email</button>' +
+      e.attachments.map(function (a) { return '<button class="s4-button" type="button" data-in-tab="' + a.index + '" aria-pressed="' + (S.att === a.index) + '">' + esc(a.name) + '</button>'; }).join('') + '</div>';
+    S4.init(tabs);
+  }
+  function renderAtts() {
+    var e = S.email, host = $('[data-in-atts]'); if (!e) { host.innerHTML = ''; return; }
+    var rows = e.attachments.map(function (a) {
+      var seg = '<div class="s4-button-group" data-connected data-fit="content" aria-label="' + esc(a.name) + ' is">' + FLAGS.map(function (f) {
+        var off = a.added || (f[0] === 'invoice' && a.kind !== 'pdf');
+        return '<button class="s4-button" type="button" data-in-flag="' + a.index + '" value="' + f[0] + '" aria-pressed="' + (a.flag === f[0]) + '"' + (off ? ' disabled' : '') + '>' + f[1] + '</button>'; }).join('') + '</div>';
+      var state = a.added ? '<span class="s4-status" data-tone="success">Added</span> ' + esc(a.added.label || '') + ' <button class="s4-button" data-variant="text" type="button" data-in-att-undo="' + esc(a.added.token || '') + '">Undo</button>'
+        : a.flag === 'invoice' ? '<span class="s4-status" data-tone="tertiary">To Add</span>'
+        : a.flag ? '<span class="s4-status" data-tone="neutral">Handled</span>' : '<span class="s4-status" data-tone="tertiary">To Do</span>';
+      return '<li class="ap-em-att" data-in-att-row="' + a.index + '"><div class="ap-em-att-name"><button class="s4-button" data-variant="text" type="button" data-in-tab="' + a.index + '"><span class="s4-icon" data-icon="document"></span>' + esc(a.name) + '</button>' +
+        '<span class="ap-em-att-meta">' + esc(sizeText(a.size)) + '</span></div><div class="ap-em-att-flag">' + seg + '</div><div class="ap-em-att-state">' + state + '</div></li>';
+    }).join('');
+    host.innerHTML = '<section class="ap-in-group ap-em-atts" aria-label="Attachments"><h3 class="s4-title-small">Attachments</h3>' +
+      (e.attachments.length ? '<ul class="ap-em-att-list">' + rows + '</ul><p class="ap-em-note">' + e.handled + ' of ' + e.total + ' handled. Statement and Other only mark the attachment: no file is written. When all are handled the email moves to Done.</p>'
+        : '<p class="ap-em-note">This email has no attachment.</p>') +
+      (e.attachments.length === 0 || e.complete ? '<div><button class="s4-button" data-variant="tonal" type="button" data-in-done><span class="s4-icon" data-icon="check"></span>Mark Email Done</button></div>' : '') + '</section>';
+    S4.init(host);
+  }
+  function selectAtt(i) {
+    var e = S.email, f = currentFile(); if (!e || !f) return;
+    if (S.dirty) saveDraft();
+    var mine = ++S.token; S.att = i; S.selText = '';
+    $$('[data-in-tabs] [data-in-tab]').forEach(function (b) { b.setAttribute('aria-pressed', String(Number(b.dataset.inTab) === i)); });
+    $$('[data-in-att-row]').forEach(function (r) { r.classList.toggle('ap-em-att-open', Number(r.dataset.inAttRow) === i); });
+    var a = i >= 0 ? e.attachments[i] : null;
+    if (!a) { showPane('email'); chrome(); formFor(null, mine); return; }
+    var got = S.attData[i] ? Promise.resolve(S.attData[i]) : AP.api.inbox_attachment(f.id, i).then(function (r) { if (!AP.isError(r)) S.attData[i] = r; return r; });
+    if (a.kind === 'pdf') {
+      showPane('pdf'); viewer.docId = f.id + '#' + i; viewer.local = false; viewer.name = a.name; S.loadedPdf = null;
+      viewer.show(got.then(function (r) { return AP.isError(r) ? r : { name: r.name, data: bytes(r.data_base64) }; }));
+    } else got.then(function (r) { if (mine === S.token) showAttachment(a, r); });
+    chrome(); formFor(a, mine);
+  }
+  function showAttachment(a, r) {
+    if (AP.isError(r)) { showPane('other'); $('[data-in-pane="other"]').innerHTML = '<p class="ap-em-note" role="alert">' + esc(r.error.message) + '</p>'; return; }
+    if (r.kind === 'sheet') {
+      showPane('sheet');
+      var rows = r.rows || [];
+      $('[data-in-pane="sheet"]').innerHTML = '<div class="ap-em-sheet-head"><b>' + esc(r.name) + '</b> · Sheet ' + esc(r.sheet || '') + ' · Values Only' + (r.truncated ? ' · First ' + rows.length + ' Rows' : '') + '</div>' +
+        '<div class="ap-em-sheet-scroll"><table class="s4-table ap-em-sheet" aria-label="' + esc(r.name) + '"><tbody>' + rows.map(function (row, n) {
+          return '<tr><th scope="row" class="ap-em-rowno">' + (n + 1) + '</th>' + row.map(function (c) { return '<td>' + esc(c) + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table></div>';
+    } else if (r.kind === 'image') {
+      showPane('image');
+      $('[data-in-pane="image"]').innerHTML = '<img class="ap-em-image" alt="' + esc(r.name) + '" src="data:' + esc(r.mime) + ';base64,' + r.data_base64 + '">';
+    } else {
+      showPane('other');
+      $('[data-in-pane="other"]').innerHTML = '<div class="ap-em-other"><span class="s4-icon" data-icon="document"></span><b>' + esc(r.name) + '</b><span class="ap-em-note">' + esc(sizeText(r.size || 0)) + '</span>' +
+        '<p class="ap-em-note">' + esc(r.note || 'AP cannot show this kind of file here.') + '</p>' +
+        '<button class="s4-button" data-variant="tonal" type="button" data-in-open-att="' + a.index + '"><span class="s4-icon" data-icon="export"></span>Open in Default App</button></div>';
+      S4.init($('[data-in-pane="other"]'));
+    }
+  }
+  /* the form shows beside a PDF flagged Invoice that is not added yet; otherwise a sentence says what to do */
+  function formFor(a, mine) {
+    var host = $('[data-in-form]'), f = currentFile();
+    S.dirty = false;
+    if (a && a.kind === 'pdf' && a.flag === 'invoice' && !a.added) { openForm(f, mine); return; }
+    S.suggested = {}; S.touched = {};
+    host.innerHTML = '<p class="ap-em-note">' + (!a ? 'Open an attachment, then flag it Invoice, Statement or Other.' :
+      a.added ? 'This invoice is added. Use Undo in the list above to take it back.' :
+      a.kind === 'pdf' ? 'Flag this PDF as an Invoice to fill in the form.' : 'Flag this attachment Statement or Other. Only a PDF can be an invoice.') + '</p>';
+    chrome();
+  }
+  function flagAtt(i, flag) {
+    var f = currentFile(); if (!f || S.busy || !S.email) return;
+    S.busy = true;
+    AP.api.inbox_email_flag(f.id, i, flag).then(function (r) {
+      S.busy = false;
+      if (AP.isError(r)) { say(r.error.message); return; }
+      var e = S.email; e.attachments[i].flag = flag;
+      e.handled = e.attachments.filter(function (a) { return a.flag && (a.flag !== 'invoice' || a.added); }).length;
+      e.complete = e.handled === e.total;
+      if (r.done) { emailDone(r.done); return; }
+      renderAtts(); selectAtt(flag === 'invoice' ? i : S.att); AP.emit('inbox-changed'); refresh();
+    });
+  }
+  function emailDone(done) {
+    var at = index(); AP.emit('inbox-changed');
+    var text = done.message + (done.notice ? '. ' + done.notice : '');
+    if (!done.token || done.undo_available === false) S4.snackbar({ text: text, multiline: true, duration: 12000 });
+    else S4.snackbar({ text: text, multiline: !!done.notice, action: 'Undo', onAction: function () {
+      AP.api.inbox_email_undo_done(done.token).then(function (u) { if (AP.isError(u)) { say(u.error.message); return; } say(u.message); refresh({ open: u.id }); }); } });
+    refresh({ after: at });
+  }
+  function markDone() {
+    var f = currentFile(); if (!f || S.busy) return;
+    S.busy = true;
+    AP.api.inbox_email_done(f.id).then(function (r) { S.busy = false; if (AP.isError(r)) { say(r.error.message); return; } emailDone(r); });
+  }
+  function reloadEmail(keep) {
+    var f = currentFile(); if (!f || !isEmail(f)) return;
+    AP.api.inbox_email(f.id).then(function (e) { if (!AP.isError(e)) { S.email = e; renderAtts(); selectAtt(keep); } });
+  }
+  function undoEmailAdd(token) {
+    AP.api.inbox_email_undo_add(token).then(function (r) {
+      if (AP.isError(r)) { say(r.error.message); return; }
+      say(r.message + (r.notice ? '. ' + r.notice : '')); AP.emit('inbox-changed');
+      reloadEmail(S.att); refresh();
     });
   }
 
@@ -362,15 +518,16 @@
   function renderTree() {
     var tree = document.getElementById('inbox-files'), empty = document.getElementById('inbox-files-empty');
     if (!tree) return;
-    var sig = JSON.stringify(S.files.map(function (f) { return [f.id, hasDraft(f.id), f.id === S.current]; }));
+    var sig = JSON.stringify(S.files.map(function (f) { return [f.id, hasDraft(f.id), f.id === S.current, f.todo]; }));
     if (empty) { empty.hidden = !!S.files.length; empty.textContent = S.loaded ? 'No files waiting. PDFs put in a company’s AP Inbox folder show here.' : 'Looking for files…'; }
     if (sig === S.sig) return; S.sig = sig;
     S4.tree.render(tree, S.files.map(function (f) {
-      return { id: f.id, label: f.name.replace(/\.pdf$/i, ''), icon: 'document', count: hasDraft(f.id) ? 'Draft' : '', selected: f.id === S.current };
+      return { id: f.id, label: isEmail(f) ? (f.subject || f.name) : f.name.replace(/\.pdf$/i, ''), icon: isEmail(f) ? 'mail' : 'document',
+        count: isEmail(f) ? (f.todo ? f.todo + ' To Do' : (f.attachments ? 'Handled' : '')) : (hasDraft(f.id) ? 'Draft' : ''), selected: f.id === S.current };
     }));
     tree.querySelectorAll('.s4-tree-item').forEach(function (it, i) {
       var f = S.files[i]; if (!f) return;
-      it.dataset.fileId = f.id; it.title = f.name + ' · ' + f.company + ' · added ' + dateText(f.added);   /* the date added is in the tooltip: a date beside the name squeezed it */
+      it.dataset.fileId = f.id; it.title = f.name + where(f) + ' · ' + (isEmail(f) ? 'received ' : 'added ') + dateText(f.added);   /* the date added is in the tooltip: a date beside the name squeezed it */
     });
   }
   /* files AP moved but has no record of (a stop halfway): listed with where they are and what to do; nothing is fixed for you */
@@ -387,8 +544,8 @@
     $('[data-in-count]').textContent = n ? n + ' Waiting' : 'Nothing Waiting';
     $('[data-in-prev]').disabled = i <= 0; $('[data-in-next]').disabled = i < 0 || i >= n - 1;
     var f = currentFile();
-    $('[data-in-which]').textContent = f ? f.name + ' · ' + f.company : '';
-    $('[data-in-notinv]').disabled = !f;
+    $('[data-in-which]').textContent = f ? (isEmail(f) ? (f.subject || f.name) : f.name) + where(f) : '';
+    $('[data-in-notinv]').disabled = !f || isEmail(f);
     S4.commands.refresh();
   }
   function showEmpty() {
@@ -414,7 +571,7 @@
       if (opts.open && S.files.some(function (f) { return f.id === opts.open; })) { openFile(opts.open); return; }
       if (opts.after != null && !cur) { openFile(S.files[Math.min(Math.max(opts.after, 0), S.files.length - 1)].id); return; }
       if (!cur) { openFile(S.files[Math.min(Math.max(before, 0), S.files.length - 1)].id); return; }
-      if (cur && viewer && S.loadedPdf === cur.id && !cur.busy && viewer.doc == null && !viewer.area.hasAttribute('aria-busy') && was === cur.id) loadPdf(cur);  /* it finished syncing: try again */
+      if (cur && !isEmail(cur) && viewer && S.loadedPdf === cur.id && !cur.busy && viewer.doc == null && !viewer.area.hasAttribute('aria-busy') && was === cur.id) loadPdf(cur);  /* it finished syncing: try again */
       chrome(); renderTree();
     });
   }
@@ -432,7 +589,7 @@
     return order.filter(function (k) { return keys[k]; })[0];
   }
   function add() {
-    var f = currentFile(); if (!f || S.busy) return;
+    var f = currentFile(); if (!f || S.busy || !$('[data-in-add]')) return;
     S.busy = true; S4.commands.refresh();
     var status = $('[data-in-status]'); if (status) status.textContent = 'Adding…';
     var values = collect();
@@ -446,15 +603,28 @@
         if (el) { el.scrollIntoView({ block: 'center' }); el.focus(); }
         return;
       }
-      return AP.api.inbox_add(f.id, values).then(function (r) {
+      var sent = isEmail(f) ? AP.api.inbox_email_add(f.id, S.att, values) : AP.api.inbox_add(f.id, values);
+      return sent.then(function (r) {
         S.busy = false; if (status) status.textContent = '';
         if (AP.isError(r)) { S.error = r.error.message; showCheck(res, false); S4.commands.refresh(); return; }
-        var at = index(); clearDraft(f.id); S.dirty = false;
+        var at = index(); clearDraft(dkey(f)); S.dirty = false;
         S4.snackbar({ text: r.message + (r.notice ? '. ' + r.notice : ''), action: 'Undo', multiline: !!r.notice, duration: r.notice ? 12000 : undefined, onAction: function () { undoAdd(r.token); } });
         AP.emit('inbox-changed');
+        if (isEmail(f)) { afterEmailAdd(r, f); return; }
         refresh({ after: at });
       });
     }).then(function () { S.busy = false; S4.commands.refresh(); });
+  }
+  /* an attachment's invoice is added: the email stays open for its other attachments, unless that was the last one */
+  function afterEmailAdd(r, f) {
+    if (r.done) {
+      var text = r.message + '. The email is done and moved to Done' + (r.notice ? '. ' + r.notice : '');
+      S4.snackbar({ text: text, multiline: true, duration: 10000, action: r.done.token ? 'Undo Done' : undefined, onAction: function () {
+        AP.api.inbox_email_undo_done(r.done.token).then(function (u) { if (AP.isError(u)) { say(u.error.message); return; } say(u.message); refresh({ open: u.id }); }); } });
+      refresh({ after: index() }); return;
+    }
+    S4.snackbar({ text: r.message + (r.notice ? '. ' + r.notice : ''), action: 'Undo', multiline: !!r.notice, duration: r.notice ? 12000 : undefined, onAction: function () { undoEmailAdd(r.token); } });
+    reloadEmail(S.att); refresh();
   }
   function undoAdd(token) {
     AP.api.inbox_undo_add(token).then(function (r) {
@@ -521,8 +691,11 @@
     '</div>' +
     '<div data-in-look class="ap-in-look"></div>' +
     '<div class="s4-split ap-in-split" data-layout="supporting" data-resizable data-resize-key="intake" data-in-split hidden>' +
-      '<section class="s4-split-pane ap-in-main" aria-label="Invoice PDF"><div data-in-viewer data-context-menu="viewer-selection"></div></section>' +
-      '<aside class="s4-split-pane ap-in-side" data-sticky aria-label="Invoice form"><form class="s4-form ap-in-form" data-in-form novalidate autocomplete="off"></form></aside>' +
+      '<section class="s4-split-pane ap-in-main" aria-label="Invoice PDF or email"><div class="ap-em-tabs" data-in-tabs hidden></div>' +
+        '<div data-in-viewer data-context-menu="viewer-selection"></div>' +
+        '<div class="ap-em-pane" data-in-pane="email" hidden></div><div class="ap-em-pane" data-in-pane="sheet" hidden></div>' +
+        '<div class="ap-em-pane" data-in-pane="image" hidden></div><div class="ap-em-pane" data-in-pane="other" hidden></div></section>' +
+      '<aside class="s4-split-pane ap-in-side" data-sticky aria-label="Invoice form"><div data-in-atts></div><form class="s4-form ap-in-form" data-in-form novalidate autocomplete="off"></form></aside>' +
     '</div>' +
     '<div class="ap-in-empty" data-in-empty hidden>' +
       AP.views.empty({ icon: 'inbox', title: 'No Files Waiting',
@@ -537,8 +710,17 @@
     viewer = AP.viewer.mount($('[data-in-viewer]'));
     viewer.openExternal = function () {
       if (!S.current) return;
+      if (S.email) { if (S.att >= 0) AP.api.inbox_attachment_open(S.current, S.att).then(function (r) { if (AP.isError(r)) say(r.error.message); }); return; }
       AP.api.inbox_open(S.current).then(function (r) { if (AP.isError(r)) say(r.error.message); });
     };
+    sec.addEventListener('click', function (e) {
+      var t = e.target.closest ? e.target.closest('[data-in-tab], [data-in-flag], [data-in-att-undo], [data-in-done], [data-in-open-att]') : null; if (!t || !S.email) return;
+      if (t.dataset.inTab != null) selectAtt(Number(t.dataset.inTab));
+      else if (t.dataset.inFlag != null) flagAtt(Number(t.dataset.inFlag), t.value);
+      else if (t.dataset.inAttUndo) undoEmailAdd(t.dataset.inAttUndo);
+      else if (t.dataset.inDone != null) markDone();
+      else if (t.dataset.inOpenAtt != null) AP.api.inbox_attachment_open(S.current, Number(t.dataset.inOpenAtt)).then(function (r) { if (AP.isError(r)) say(r.error.message); });
+    });
     sec.querySelector('#in-notinv-menu').addEventListener('s4-select', function (e) { notInvoice(e.detail.value); });
     var tree = document.getElementById('inbox-files');
     tree.addEventListener('s4-change', function (e) {
@@ -568,11 +750,11 @@
   /* ---------- commands (AP.commandsFor: they replace the stubs in commands.js) ---------- */
   var ok = function () { return active() && !!currentFile(); };
   var use = function (id, label, kind) { return { id: id, label: label, group: 'Use Selection as', palette: true, paletteLabel: 'Use Selection as ' + label, icon: 'sparkle', enabled: function () { return ok() && !!S.selText; }, run: function () { useSelection(kind); } }; };
-  var not = function (id, label, reason) { return { id: id, label: label, group: 'Not an Invoice', palette: false, enabled: function () { return ok() && !S.busy; }, run: function () { notInvoice(reason); } }; };
+  var not = function (id, label, reason) { return { id: id, label: label, group: 'Not an Invoice', palette: false, enabled: function () { return ok() && !isEmail(currentFile()) && !S.busy; }, run: function () { notInvoice(reason); } }; };
   /* registered at load once AP.commandsFor is there (views.js); until then, from wire() */
   var registered = false;
   function registerCommands() { if (registered || !AP.commandsFor) return; registered = true; AP.commandsFor('inbox', [
-    { id: 'invoice.add', label: 'Add Invoice', group: 'Invoice', icon: 'check', shortcut: 'mod+enter', enabled: function () { return ok() && !S.busy; }, run: function () { add(); } },
+    { id: 'invoice.add', label: 'Add Invoice', group: 'Invoice', icon: 'check', shortcut: 'mod+enter', enabled: function () { return ok() && !S.busy && !!$('[data-in-add]'); }, run: function () { add(); } },
     { id: 'go.next', label: 'Next', group: 'Go', icon: 'forward', shortcut: 'mod+j', enabled: function () { return active() && index() >= 0 && index() < S.files.length - 1; }, run: function () { go(1); } },
     { id: 'go.previous', label: 'Previous', group: 'Go', icon: 'back', shortcut: 'mod+shift+j', enabled: function () { return active() && index() > 0; }, run: function () { go(-1); } },
     use('use.invoiceNo', 'Invoice No.', 'invoice_no'), use('use.invoiceDate', 'Invoice Date', 'date'), use('use.amount', 'Amount', 'amount'), use('use.po', 'PO', 'po'),

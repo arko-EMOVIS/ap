@@ -47,3 +47,37 @@
 
 .s4-view[data-view="inbox"].ap-fill > .ap-in-look { flex: 0 0 auto; }
 .ap-in-look:not(:empty) { padding-block-end: var(--s4-space-3); }
+
+/* the email (Arko, November 24, 2026): shown like an email in the left pane, each attachment a tab beside it */
+.ap-in-main > [data-in-viewer][hidden] { display: none; }
+.ap-em-tabs { flex: 0 0 auto; padding-block-end: var(--s4-space-3); overflow-x: auto; }
+.ap-em-tabs[hidden] { display: none; }
+.ap-em-pane { flex: 1 1 0; min-block-size: 0; overflow: auto; }
+.ap-em-pane[hidden] { display: none; }
+.ap-em-pane[data-in-pane="email"]:not([hidden]) { display: flex; flex-direction: column; }
+.ap-em { display: flex; flex-direction: column; flex: 1 1 0; min-block-size: 0; gap: var(--s4-space-3); padding: var(--s4-space-4); border: var(--s4-size-divider) solid var(--md-sys-color-outline-variant); border-radius: var(--s4-shape-pane); background: var(--md-sys-color-surface-container-lowest); }
+.ap-em-head { display: flex; flex-direction: column; gap: var(--s4-space-2); padding-block-end: var(--s4-space-3); border-block-end: var(--s4-size-divider) solid var(--md-sys-color-outline-variant); }
+.ap-em-subject { margin: 0; overflow-wrap: anywhere; }
+.ap-em-meta { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s4-space-1) var(--s4-space-3); margin: 0; font-size: var(--md-sys-typescale-body-medium-size); }
+.ap-em-meta > dt { color: var(--md-sys-color-on-surface-variant); }
+.ap-em-meta > dd { margin: 0; overflow-wrap: anywhere; }
+.ap-em-note { margin: 0; color: var(--md-sys-color-on-surface-variant); font-size: var(--md-sys-typescale-body-small-size); }
+.ap-em-body { flex: 1 1 0; min-block-size: var(--s4-space-12); inline-size: 100%; border: 0; border-radius: var(--s4-shape-pane); }
+
+/* the attachments: one row each, with the segmented flag */
+.ap-em-att-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.ap-em-att { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4-space-2) var(--s4-space-4); padding-block: var(--s4-space-2); border-block-end: var(--s4-size-divider) solid var(--md-sys-color-outline-variant); }
+.ap-em-att:last-child { border-block-end: 0; }
+.ap-em-att-open .ap-em-att-name > .s4-button { font-weight: var(--md-sys-typescale-emphasized-label-large-weight); }
+.ap-em-att-name { display: flex; flex-direction: column; flex: 1 1 12rem; min-inline-size: 0; align-items: flex-start; }
+.ap-em-att-name > .s4-button { max-inline-size: 100%; }
+.ap-em-att-meta { padding-inline-start: var(--s4-space-3); color: var(--md-sys-color-on-surface-variant); font-size: var(--md-sys-typescale-body-small-size); }
+.ap-em-att-state { display: flex; align-items: center; gap: var(--s4-space-2); flex: 1 1 100%; min-inline-size: 0; overflow-wrap: anywhere; }
+
+/* an attachment spreadsheet: values only, a table you can scroll both ways */
+.ap-em-sheet-head { padding-block-end: var(--s4-space-2); color: var(--md-sys-color-on-surface-variant); font-size: var(--md-sys-typescale-body-medium-size); }
+.ap-em-sheet-scroll { overflow: auto; max-block-size: 100%; border: var(--s4-size-divider) solid var(--md-sys-color-outline-variant); border-radius: var(--s4-shape-pane); }
+.ap-em-sheet :is(th, td) { white-space: nowrap; padding: var(--s4-space-1) var(--s4-space-3); text-align: start; border-block-end: var(--s4-size-divider) solid var(--md-sys-color-outline-variant); font-variant-numeric: tabular-nums; }
+.ap-em-rowno { color: var(--md-sys-color-on-surface-variant); font-weight: normal; text-align: end; }
+.ap-em-image { display: block; max-inline-size: 100%; margin-inline: auto; }
+.ap-em-other { display: flex; flex-direction: column; align-items: center; gap: var(--s4-space-3); padding: var(--s4-space-8); text-align: center; }

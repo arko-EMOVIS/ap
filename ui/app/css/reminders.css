@@ -16,6 +16,8 @@
 .ap-rem-line { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: var(--s4-space-3); padding-block: var(--s4-space-2); border-block-end: var(--s4-size-divider) solid var(--md-sys-color-outline-variant); }
 .ap-rem-line:last-child { border-block-end: 0; }
 .ap-rem-line-text { display: flex; flex-direction: column; min-inline-size: 0; }
+/* a narrow window: the name gets the whole row, so no word is broken to fit */
+@container s4-app (width < 600px) { .ap-rem-line { grid-template-columns: auto minmax(0, 1fr); } .ap-rem-line-text { grid-column: 2; } }
 .ap-rem-line-meta { color: var(--md-sys-color-on-surface-variant); font-size: var(--md-sys-typescale-body-small-size); line-height: var(--md-sys-typescale-body-small-line-height); }
 
 /* the email as Outlook will show it (AP_Design.md 6.7): a framed document, read-only, with the paper's own white in
