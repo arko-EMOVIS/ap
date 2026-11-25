@@ -10,6 +10,8 @@ ROOT = Path(__file__).resolve().parent.parent
 ENTRY = str(ROOT / "packaging" / "launch.py")
 PATHEX = [str(ROOT / "src")]
 EXCLUDES = ["tkinter"]
+# The app's icon (Arko, November 25, 2026): AP.exe, AP-Beta.exe, the window and the installer.
+ICON = str(ROOT / "packaging" / "ap.ico")
 
 
 def datas():

@@ -31,5 +31,6 @@ exe = EXE(  # noqa: F821
     [],
     name="AP-Beta",
     console=False,
+    icon=common.ICON,
     version=None,
 )
