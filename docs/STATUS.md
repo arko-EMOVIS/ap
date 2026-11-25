@@ -552,6 +552,28 @@ Answers from Arko to questions raised during the build, with the date. Decisions
     - A very long vendor name is cut so the file name stays within 150
       characters.
 
+50. (Nov 25, 2026) **Demo folder area and statuses by hand: Claude's
+    readings, not confirmed** (built in PR d1-workspace, from Decisions 48).
+    - File → Set Up a Demo Folder… makes `Inbox`, `Pending Invoices`,
+      `Recorded Invoices`, `Paid Invoices` in a folder the person picks
+      (only missing ones; nothing existing is touched). Its database is
+      outside the folder, in `%LOCALAPPDATA%\AP\Demo Folders\<hash>`; AP's
+      own files (move log, originals, drafts) go in `<folder>\AP App`.
+    - Refused: a drive, the home folder, system folders, and live AP data
+      (any "Accounts Payable" folder, any company folder, the Finance NA
+      library and its OneDrive shortcut, a folder holding one of those;
+      names in `rules/demo_folders.toml`). A folder named like a company
+      ("1391 Emovis demo") is refused too, on the safe side.
+    - In a demo folder, paid invoices go flat into `Paid Invoices` (no
+      vendor folders).
+    - Statuses by hand: Mark Pending / Ready to Record / Recorded / Paid
+      from the invoice page and the register's row menu, written to History
+      as "Set by hand" with the person's name; "Move the PDF too" moves it
+      to the matching folder (Paid only in a demo folder); Undo puts both
+      back. Void stays its own action (it needs a reason).
+    - The made-up demo (Help → Show Demo Data) stays on the company
+      folders.
+
 ## Open questions for Arko
 
 **AP app (current):** the open details are in `docs/AP_Plan.md` §13, each

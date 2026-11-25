@@ -7,11 +7,17 @@ Owned by that screen's builder; see ``ap.app.bridge_base`` for how a method is w
 
 from __future__ import annotations
 
+import getpass
+import logging
 from typing import Any
 
 from ap.app import settings_service as svc
+from ap.app import workspace
 from ap.app.bridge_base import ApiParts, _api, error
 from ap.rules import load_companies
+
+log = logging.getLogger(__name__)
+NOT_IN_WINDOW = "Picking a folder works in the AP window."
 
 # Calls recorded for the browser preview by ``scripts/make_mock_data.py``: (method, args), each
 # run on the demo world and written to ``ui/app/mock/recorded/settings.js``. The first call of a
@@ -96,3 +102,68 @@ class SettingsApi(ApiParts):
         except svc.SettingsProblem as exc:
             return error(exc.code, str(exc))
         return self.people_list()
+
+    # -- the demo folder (File, Set Up / Open a Demo Folder…) ------------------------------
+
+    def _person(self) -> str:
+        real = self._real_config
+        return real.user_name if real is not None else getpass.getuser()
+
+    def _pick_folder(self) -> tuple[str | None, dict[str, Any] | None]:
+        """Windows' folder dialog: (path, None), (None, None) when cancelled, or (None, error).
+        Runs outside the Api's lock: the dialog waits for the person."""
+        win = self._window
+        if win is None:
+            return None, error("not_available", NOT_IN_WINDOW)
+        try:
+            import webview
+
+            kind = getattr(getattr(webview, "FileDialog", None), "FOLDER", None)
+            chosen = win.create_file_dialog(kind if kind is not None else webview.FOLDER_DIALOG)
+        except Exception:
+            log.exception("the folder dialog failed")
+            return None, error("not_available", "The folder dialog could not be opened.")
+        if not chosen:
+            return None, None
+        return str(chosen[0] if isinstance(chosen, list | tuple) else chosen), None
+
+    def _into_folder(self, path: Any, make: bool) -> dict[str, Any]:
+        picked = path
+        if picked is None:
+            picked, problem = self._pick_folder()
+            if problem is not None:
+                return problem
+            if picked is None:
+                return {"ok": False, "cancelled": True}
+        with self._lock:
+            try:
+                if make:
+                    ws, made = workspace.set_up(picked, self._real_config, self._person())
+                else:
+                    ws, made = workspace.open_folder(picked, self._real_config,
+                                                     self._person()), []
+            except workspace.WorkspaceProblem as exc:
+                return error(exc.code, str(exc))
+            self._enter_folder(ws)
+            return {"ok": True, "mode": "folder", "folder": workspace.describe(ws),
+                    "made": made}
+
+    @_api(locked=False)
+    def demo_folder_setup(self, path: Any = None) -> dict[str, Any]:
+        """Set Up a Demo Folder…: ``path`` (or the folder dialog when it is not given) is
+        checked, its four folders are made where missing, its database is made outside it, and
+        AP switches to it. ``{ok, mode, folder: {name, path, folders}, made}``, or
+        ``{ok: false, cancelled: true}`` when the dialog was closed."""
+        return self._into_folder(path, make=True)
+
+    @_api(locked=False)
+    def demo_folder_open(self, path: Any = None) -> dict[str, Any]:
+        """Open a Demo Folder…: like ``demo_folder_setup`` for a folder set up before; nothing
+        is made in it."""
+        return self._into_folder(path, make=False)
+
+    @_api()
+    def demo_folders_recent(self) -> dict[str, Any]:
+        """The demo folders used on this laptop, newest first (path, name, created,
+        last_opened, present)."""
+        return {"folders": workspace.recent()}

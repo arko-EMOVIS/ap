@@ -315,6 +315,7 @@
       else if (a === 'acrobat') openAcrobat(r.id);
       else if (a === 'copyno') copyText(r.invoice_number || '', 'Copied ' + (r.invoice_number || 'invoice number'));
       else if (a === 'copytext') copyText(label(r), 'Copied ' + label(r));
+      else if (/^status:/.test(a || '')) { AP.invoicePage.markStatus(r.id, a.slice(7)); openPage(r.id); }
     });
 
     /* first widths for the columns whose cells are wider than their numbers; a width the person set is kept */

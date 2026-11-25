@@ -39,7 +39,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from ap.app import services
-from ap.app.demo import layout
+from ap.app.layout import FolderLayout, InboxDir, layout_of
 from ap.check import check_totals
 from ap.config import Config, OutsideSandboxError
 from ap.invoice_number import compare
@@ -97,17 +97,35 @@ def company_codes(companies: CompanyRules | None = None) -> list[str]:
     return [c.code for c in _companies(companies).company]
 
 
+def _layout(config: Config, companies: CompanyRules | None = None) -> FolderLayout:
+    return layout_of(config, companies)
+
+
+def _inbox_dirs(config: Config, companies: CompanyRules | None = None) -> list[InboxDir]:
+    return _layout(config, companies).inbox_dirs()
+
+
+def _inbox_dir(config: Config, key: str, companies: CompanyRules | None = None) -> InboxDir:
+    for d in _inbox_dirs(config, companies):
+        if d.key == key:
+            return d
+    raise InboxError("There is no such file in the inbox.", "not_found")
+
+
 def ap_folder(config: Config, code: str, companies: CompanyRules | None = None) -> Path:
     c = _companies(companies)
     return config.guard(config.sandbox_root / c.by_code(code).folder / c.folders.ap)
 
 
 def inbox_folder(config: Config, code: str, companies: CompanyRules | None = None) -> Path:
-    return config.guard(ap_folder(config, code, companies) / layout.AP_INBOX)
+    """The inbox folder whose key is ``code`` (a company code; ``inbox`` in a demo folder)."""
+    return _inbox_dir(config, code, companies).path
 
 
-def to_record_folder(config: Config, code: str, companies: CompanyRules | None = None) -> Path:
-    return config.guard(ap_folder(config, code, companies) / layout.TO_RECORD)
+def to_record_folder(config: Config, code: str | None,
+                     companies: CompanyRules | None = None) -> Path:
+    """Where an added invoice's PDF goes (``1 To Record``; ``Pending Invoices``)."""
+    return _layout(config, companies).pending_dir(code)
 
 
 def _rel(config: Config, path: Path) -> str:
@@ -130,13 +148,15 @@ def file_id(code: str, name: str) -> str:
     return f"{code}.{raw}"
 
 
-def parse_file_id(value: str, companies: CompanyRules | None = None) -> tuple[str, str]:
-    """(company, file name); ``InboxError`` for anything that is not an id AP made."""
+def parse_file_id(value: str, companies: CompanyRules | None = None,
+                  keys: Sequence[str] | None = None) -> tuple[str, str]:
+    """(inbox key, file name); ``InboxError`` for anything that is not an id AP made. The keys
+    are the layout's inbox keys (the company codes unless ``keys`` says otherwise)."""
     bad = InboxError("There is no such file in the inbox.", "not_found")
     if not _ID_CHARS.match(value) or "." not in value:
         raise bad
     code, _, raw = value.partition(".")
-    if code not in company_codes(companies) or not raw:
+    if code not in (company_codes(companies) if keys is None else keys) or not raw:
         raise bad
     try:
         name = base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4)).decode("utf-8")
@@ -148,10 +168,14 @@ def parse_file_id(value: str, companies: CompanyRules | None = None) -> tuple[st
     return code, name
 
 
+def _keys(config: Config, companies: CompanyRules | None = None) -> list[str]:
+    return [d.key for d in _inbox_dirs(config, companies)]
+
+
 def resolve_file(config: Config, value: str, companies: CompanyRules | None = None) -> Path:
     """The real file for an id: a regular ``.pdf`` directly inside that company's ``AP Inbox``
     folder, links not followed out of the sandbox. ``InboxError`` otherwise."""
-    code, name = parse_file_id(value, companies)
+    code, name = parse_file_id(value, companies, _keys(config, companies))
     folder = inbox_folder(config, code, companies)
     path = folder / name
     try:
@@ -175,8 +199,8 @@ def list_inbox(config: Config, companies: CompanyRules | None = None) -> list[di
     first. A file that is locked or still syncing is listed with ``busy`` true, never an
     error."""
     found: list[dict[str, Any]] = []
-    for code in company_codes(companies):
-        folder = inbox_folder(config, code, companies)
+    for box in _inbox_dirs(config, companies):
+        code, folder = box.key, box.path
         try:
             entries = sorted(os.scandir(folder), key=lambda e: e.name.casefold())
         except FileNotFoundError:
@@ -194,7 +218,7 @@ def list_inbox(config: Config, companies: CompanyRules | None = None) -> list[di
             except OSError:
                 size, added, busy = None, None, True
             found.append({
-                "id": file_id(code, entry.name), "name": entry.name, "company": code,
+                "id": file_id(code, entry.name), "name": entry.name, "company": box.company,
                 "size": size, "added": added.isoformat() if added else None, "busy": busy,
             })
     found.sort(key=lambda f: (f["added"] or "9999", f["name"].casefold()), reverse=False)
@@ -349,7 +373,8 @@ def suggest(config: Config, store: Store | None, value: str,
     from; nothing is filled in by the program. Never raises for a PDF that cannot be read: the
     answer is then empty with a ``note``."""
     path = resolve_file(config, value, companies)
-    code, _ = parse_file_id(value, companies)
+    key, _ = parse_file_id(value, companies, _keys(config, companies))
+    code = _inbox_dir(config, key, companies).company
     out: dict[str, Any] = {"company": code, "note": None, "vendor": None, "invoice_number": None,
                            "invoice_date": None, "amount": None, "credit": False, "po_numbers": []}
     text = _page_text(read_file(path))
@@ -1033,9 +1058,9 @@ def undo_add(config: Config, store: Store, token: str) -> dict[str, Any]:
 
 
 def _code_of(config: Config, path: Path, companies: CompanyRules | None) -> str:
-    for code in company_codes(companies):
-        if _inside(path, inbox_folder(config, code, companies)):
-            return code
+    for box in _inbox_dirs(config, companies):
+        if _inside(path, box.path):
+            return box.key
     raise InboxError("That path is not in an inbox folder.")
 
 
@@ -1050,10 +1075,10 @@ def not_invoice(config: Config, store: Store, file_value: str, reason: str,
     if not known or len(word) > 200:
         raise InboxError("Choose Statement, Remittance, Reminder, Not AP or Duplicate.",
                          "invalid_input")
-    code, _ = parse_file_id(file_value, companies)
+    code, _ = parse_file_id(file_value, companies, _keys(config, companies))
     src = resolve_file(config, file_value, companies)
     sha = hashlib.sha256(read_file(src)).hexdigest()
-    folder = config.guard(inbox_folder(config, code, companies) / NOT_INVOICES)
+    folder = _layout(config, companies).not_invoices_dir(inbox_folder(config, code, companies))
     dst = folder / src.name
     n = 2
     while dst.exists():

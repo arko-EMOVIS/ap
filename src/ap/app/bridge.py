@@ -5,9 +5,15 @@ JSON-safe dict. A failure returns ``{"error": {"code", "message"}}`` with a plai
 never a traceback. Attributes whose names start with ``_`` are not exposed to the page.
 
 ``Api`` is put together from one mixin per screen (``ap.app.api_<area>``, see
-``ap.app.bridge_base``) plus the shell's own methods below. In demo mode (Help, Show Demo Data)
-``_config`` and ``_store`` are those of a made-up world (``ap.app.demo``), built on first need;
-every method then works on it, and the real config and store are kept, untouched.
+``ap.app.bridge_base``) plus the shell's own methods below. It works in one of three modes:
+
+- ``real``: the person's own config and database;
+- ``demo`` (Help, Show Demo Data): ``_config`` and ``_store`` are those of a made-up world
+  (``ap.app.demo``), built on first need;
+- ``folder`` (File, Set Up / Open a Demo Folder…): those of a demo folder the person picked
+  (``ap.app.workspace``: the flat layout and its own database).
+
+Every method then works on that, and the real config and store are kept, untouched.
 """
 
 from __future__ import annotations
@@ -27,7 +33,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from pydantic import BaseModel, ValidationError
 
 from ap import __version__
-from ap.app import services
+from ap.app import services, workspace
 from ap.app.api_edit import EditApi
 from ap.app.api_inbox import InboxApi
 from ap.app.api_metrics import MetricsApi
@@ -51,6 +57,7 @@ from ap.io.store import NotFoundError, Store, StoreError
 
 if TYPE_CHECKING:
     from ap.app.demo import DemoWorld
+    from ap.app.workspace import Workspace
 
 log = logging.getLogger(__name__)
 
@@ -138,6 +145,7 @@ class Api(
         self._demo_base = demo_base
         self._demo_factory = demo_factory
         self._world: DemoWorld | None = None
+        self._workspace: Workspace | None = None  # the demo folder, while that mode is on
         self._demo_problem: str | None = None
         self._lock = threading.RLock()  # one store connection, many pywebview threads
         self._window: Any = None
@@ -146,10 +154,18 @@ class Api(
 
     # -- the data every method uses: the real one, or the demo world's ----------------------
     @property
+    def _mode(self) -> str:
+        if self._demo:
+            return "demo"
+        return "folder" if self._workspace is not None else "real"
+
+    @property
     def _config(self) -> Config | None:
         if self._demo:
             world = self._demo_world()
             return world.config if world else None
+        if self._workspace is not None:
+            return self._workspace.config
         return self._real_config
 
     @property
@@ -157,6 +173,8 @@ class Api(
         if self._demo:
             world = self._demo_world()
             return world.store if world else None
+        if self._workspace is not None:
+            return self._workspace.store
         return self._real_store
 
     @property
@@ -202,21 +220,42 @@ class Api(
             "pdfjs": _vendor_version("pdfjs"),
             "platform": sys.platform,
             "demo": self._demo,
+            "mode": self._mode,
+            "folder": workspace.describe(self._workspace) if self._mode == "folder" else None,
             "build": build_label(),
             "database": services.database_state(self._store, self._current_notice),
         }
 
     @_api()
     def set_demo(self, on: Any = None) -> dict[str, Any]:
-        """Switch to made-up data (Help, Show Demo Data) or back to the real record. The real
-        config and store are not opened, closed or written: they are only set aside while demo
-        is on. Turning demo on makes the demo world now (once), so a failure is said here."""
+        """Switch to made-up data (Help, Show Demo Data) or back to the real record (Show My
+        Data, which also leaves a demo folder). The real config and store are not opened,
+        closed or written: they are only set aside while another mode is on. Turning demo on
+        makes the demo world now (once), so a failure is said here."""
         if not isinstance(on, bool):
             return error("invalid_input", "That value is not valid.")
         if on and self._demo_world() is None:
             return error("demo_failed", self._demo_problem or DEMO_FAILED)
         self._demo = on
+        if not on:
+            self._leave_folder()
         return {"ok": True, "demo": self._demo}
+
+    def _leave_folder(self) -> None:
+        """Back from a demo folder: its database is closed; nothing in it is touched."""
+        ws, self._workspace = self._workspace, None
+        if ws is not None:
+            try:
+                ws.store.close()
+            except Exception:  # closing a read connection cannot lose anything
+                log.exception("closing the demo folder's database failed")
+
+    def _enter_folder(self, ws: Workspace) -> None:
+        """Into a demo folder (from any mode); a demo folder open before is left first."""
+        if self._workspace is not None and self._workspace.store is not ws.store:
+            self._leave_folder()
+        self._workspace = ws
+        self._demo = False
 
     @_api()
     def window_action(self, action: Any = None) -> dict[str, Any]:

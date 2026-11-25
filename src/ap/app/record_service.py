@@ -416,18 +416,15 @@ def gl_ready_to_copy(store: Store, inv: Invoice) -> bool:
 
 # -- Confirm Recorded -----------------------------------------------------------------------
 
-def awaiting_folder(config: Config, company: str) -> Path:
-    """The company's Awaiting Payment folder as it is on disk now (the new name, else the old
-    one); never made here."""
-    from ap.app.demo import layout
+def awaiting_folder(config: Config, company: str | None) -> Path:
+    """Where a recorded invoice's PDF goes, as it is on disk now (the layout's recorded folder:
+    ``2 Awaiting Payment`` or its old name; ``Recorded Invoices``); never made here."""
+    from ap.app.layout import MissingFolder, layout_of
 
-    rules = load_companies()
-    ap = config.sandbox_root / rules.by_code(company).folder / rules.folders.ap
-    for name in (layout.AWAITING_PAYMENT, rules.folders.awaiting_payment):
-        if (ap / name).is_dir():
-            return config.guard(ap / name)
-    raise Refused("This company's Awaiting Payment folder is not there, and AP does not make "
-                  "folders here.", "no_folder")
+    try:
+        return layout_of(config).recorded_dir(company)
+    except MissingFolder as exc:
+        raise Refused(str(exc), "no_folder") from None
 
 
 def _recorded_state(store: Store, invoice_id: int) -> dict[str, Any] | None:

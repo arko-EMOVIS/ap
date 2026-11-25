@@ -68,7 +68,7 @@ class PaymentsApi(ApiParts):
             data = _InvoiceIn(invoice_id=invoice_id)
         except ValidationError as exc:
             return _invalid(exc)
-        return self._pay_call(lambda s, c: svc.folder_info(s, c, data.invoice_id))
+        return self._pay_call(lambda s, c: svc.folder_info(s, c, data.invoice_id, self._today()))
 
     @_api()
     def payments_pick_folder(self, invoice_id: Any = None, folder: Any = None) -> dict[str, Any]:
@@ -80,7 +80,7 @@ class PaymentsApi(ApiParts):
 
         def run(store, config):
             svc.pick_folder(store, config, data.invoice_id, data.folder, self._payer())
-            return svc.folder_info(store, config, data.invoice_id)
+            return svc.folder_info(store, config, data.invoice_id, self._today())
         return self._pay_call(run)
 
     @_api()
@@ -94,7 +94,7 @@ class PaymentsApi(ApiParts):
             return _invalid(exc)
         return self._pay_call(lambda s, c: svc.pay_many(
             s, c, data.invoice_ids, data.payment_date, data.paid_by, data.sap_payment,
-            self._payer(), data.accept_warning))
+            self._payer(), data.accept_warning, self._today()))
 
     @_api()
     def payments_undo(self, invoice_id: Any = None) -> dict[str, Any]:

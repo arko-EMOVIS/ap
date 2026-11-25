@@ -1,0 +1,14 @@
+# Which folders AP refuses as a demo folder because they are (or hold) live AP data
+# (Decisions 50; ap.app.workspace.check_pick). Compared without regard to case. A folder inside
+# the configured sandbox root is never refused by these names. The company folders themselves
+# (e.g. "1391 - Emovis US, Inc") come from companies.toml and are refused too.
+
+# A path part that CONTAINS one of these is live AP data.
+contains = ["accounts payable"]
+
+# A path part that IS one of these is live AP data (the SharePoint library and its shortcuts).
+equals = ["finance na - general"]
+
+# A path part that contains this word AND starts with a company code from companies.toml
+# (e.g. "1279 - Emovis Technologies US", or a renamed copy) is a live company folder.
+company_word = "emovis"
