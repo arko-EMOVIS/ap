@@ -574,6 +574,37 @@ Answers from Arko to questions raised during the build, with the date. Decisions
     - The made-up demo (Help → Show Demo Data) stays on the company
       folders.
 
+51. (Nov 25, 2026) **Email Inbox: Claude's readings, not confirmed**
+    (PR 89).
+    - `.msg` (and `.eml`) emails are listed beside PDFs; the body is shown
+      cleaned, in a sandboxed frame (no scripts, no remote images, links as
+      text). Email content is data only.
+    - Each attachment is flagged Invoice, Statement or Other. Statement
+      and Other write no file. Only a PDF can be flagged Invoice.
+    - Add Invoice writes the PDF as a new file in `Pending Invoices` (or
+      the company's `1 To Record`); Undo moves it to `AP App/Undone`.
+    - When every attachment is handled the email moves to `Inbox/Done`
+      (Undo puts it back); an email with no attachment is marked Done by
+      hand.
+    - "Open in Default App" only for PDF, images, text, CSV, `.xlsx` and
+      `.docx`, from a temp copy marked as downloaded from the internet.
+      Old `.xls`/`.doc` and anything else: save it from Outlook.
+
+52. (Nov 25, 2026) **Match in the Inbox: Claude's readings, not
+    confirmed** (from Decisions 48).
+    - Picking PO lines in Match sets the invoice's lines; it becomes Ready
+      to Record when the engine says the PO's open GR (Delivered −
+      Invoiced, older invoices first, tolerance) covers it. Ticked receipts
+      are kept with the match but do not change the answer.
+    - With exports that are not today's, a pick sets the lines but no
+      Ready; Mark Ready by hand stays available.
+    - A manual or import flag still blocks Ready from a pick.
+    - Every pick or Undo works out all open invoices again, as a load
+      does; a Ready set by hand on another invoice whose GR is not covered
+      can go back to Pending.
+    - Undo of a pick puts back the lines; a Ready set by hand before the
+      pick comes back as "Set by hand".
+
 ## Open questions for Arko
 
 **AP app (current):** the open details are in `docs/AP_Plan.md` §13, each
