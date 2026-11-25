@@ -30,14 +30,21 @@ TODAY = date(2026, 11, 23)
 USER = "Pat Example"
 
 
-@pytest.fixture
+@pytest.fixture(autouse=True)
 def local(tmp_path, monkeypatch):
-    """AP's own data folder (%LOCALAPPDATA%), inside tmp_path."""
+    """The Windows folders as the environment names them, pointed at folders of their own in
+    tmp_path that do NOT hold the test folders (on a Windows runner tmp_path itself is under the
+    real AppData, which check_pick rightly refuses). Returns %LOCALAPPDATA%."""
     base = tmp_path / "local"
     base.mkdir()
+    home = tmp_path / "home"
+    (home / "AppData").mkdir(parents=True)
     monkeypatch.setenv("LOCALAPPDATA", str(base))
+    monkeypatch.setenv("APPDATA", str(home / "AppData" / "Roaming"))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setenv("HOME", str(home))
     for k in ("SystemRoot", "WINDIR", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432",
-              "ProgramData", "APPDATA", "USERPROFILE"):
+              "ProgramData", "HOMEDRIVE", "HOMEPATH"):
         monkeypatch.delenv(k, raising=False)
     return base
 
@@ -131,7 +138,7 @@ def test_drive_root_home_and_missing_are_refused(tmp_path, real, local, monkeypa
     with pytest.raises(workspace.WorkspaceProblem, match="whole drive"):
         workspace.check_pick(Path(tmp_path.anchor), real)
     (tmp_path / "Documents").mkdir()
-    monkeypatch.setenv("HOME", str(tmp_path / "Documents"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "Documents"))
     with pytest.raises(workspace.WorkspaceProblem, match="user folder"):
         workspace.check_pick(str(tmp_path / "Documents"), real)
     with pytest.raises(workspace.WorkspaceProblem, match="not there"):
@@ -493,3 +500,23 @@ def test_pay_says_so_when_the_paid_folder_is_missing(pick, real, local):
     r = api.payments_pay([inv_id], TODAY.isoformat(), USER, "1500004321")
     res = r["results"][0]
     assert res["ok"] is False and res["code"] == "no_folder" and "Paid Invoices" in res["message"]
+
+
+def test_folders_under_the_environments_appdata_are_still_refused(tmp_path, real, local,
+                                                                 monkeypatch):
+    home = tmp_path / "home"
+    for folder in (home / "AppData" / "Roaming" / "Demo", home / "AppData" / "Other" / "Demo"):
+        folder.mkdir(parents=True)
+        with pytest.raises(workspace.WorkspaceProblem, match="system"):
+            workspace.check_pick(str(folder), real)
+    # a folder merely NAMED AppData somewhere else is not refused for its name
+    elsewhere = tmp_path / "Projects" / "AppData Tools" / "Demo"
+    elsewhere.mkdir(parents=True)
+    assert workspace.check_pick(str(elsewhere), real) == elsewhere.resolve()
+    # Windows' way when USERPROFILE is not set: HOMEDRIVE + HOMEPATH
+    monkeypatch.delenv("USERPROFILE")
+    monkeypatch.setenv("HOMEDRIVE", "")
+    monkeypatch.setenv("HOMEPATH", "")
+    monkeypatch.setenv("HOME", str(home))
+    with pytest.raises(workspace.WorkspaceProblem, match="system"):
+        workspace.check_pick(str(home / "AppData" / "Other" / "Demo"), real)
