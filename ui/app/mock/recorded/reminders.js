@@ -24,13 +24,13 @@ Object.assign(AP.mockRecorded, {
     "counts": {
      "missing_gr": 0,
      "missing_po": 1,
-     "pending_approval": 1,
+     "pending_approval": 2,
      "vendor_setup": 0
     },
     "has_email": true,
-    "invoices": 2,
+    "invoices": 3,
     "last_emailed": "2026-11-19",
-    "lines": 2,
+    "lines": 3,
     "manager": "Quinn Fictional",
     "manager_copy": false,
     "note": "",
@@ -39,15 +39,15 @@ Object.assign(AP.mockRecorded, {
    },
    {
     "counts": {
-     "missing_gr": 2,
-     "missing_po": 2,
+     "missing_gr": 3,
+     "missing_po": 1,
      "pending_approval": 1,
-     "vendor_setup": 1
+     "vendor_setup": 0
     },
     "has_email": true,
-    "invoices": 6,
-    "last_emailed": "2026-11-17",
-    "lines": 6,
+    "invoices": 5,
+    "last_emailed": "2026-11-20",
+    "lines": 5,
     "manager": "Quinn Fictional",
     "manager_copy": false,
     "note": "",
@@ -63,7 +63,7 @@ Object.assign(AP.mockRecorded, {
     },
     "has_email": true,
     "invoices": 2,
-    "last_emailed": "2026-11-18",
+    "last_emailed": "2026-11-11",
     "lines": 2,
     "manager": "Morgan Placeholder",
     "manager_copy": false,
@@ -93,12 +93,12 @@ Object.assign(AP.mockRecorded, {
      "missing_gr": 0,
      "missing_po": 1,
      "pending_approval": 1,
-     "vendor_setup": 0
+     "vendor_setup": 1
     },
     "has_email": true,
-    "invoices": 2,
+    "invoices": 3,
     "last_emailed": null,
-    "lines": 2,
+    "lines": 3,
     "manager": "Quinn Fictional",
     "manager_copy": false,
     "note": "",
@@ -108,14 +108,14 @@ Object.assign(AP.mockRecorded, {
    {
     "counts": {
      "missing_gr": 3,
-     "missing_po": 1,
+     "missing_po": 0,
      "pending_approval": 0,
      "vendor_setup": 0
     },
     "has_email": true,
-    "invoices": 4,
+    "invoices": 3,
     "last_emailed": "2026-11-22",
-    "lines": 4,
+    "lines": 3,
     "manager": "Pat Example",
     "manager_copy": false,
     "note": "",
@@ -185,13 +185,13 @@ Object.assign(AP.mockRecorded, {
     "counts": {
      "missing_gr": 0,
      "missing_po": 1,
-     "pending_approval": 1,
+     "pending_approval": 2,
      "vendor_setup": 0
     },
     "has_email": true,
-    "invoices": 2,
+    "invoices": 3,
     "last_emailed": "2026-11-19",
-    "lines": 2,
+    "lines": 3,
     "manager": "Quinn Fictional",
     "manager_copy": true,
     "note": "",
@@ -200,15 +200,15 @@ Object.assign(AP.mockRecorded, {
    },
    {
     "counts": {
-     "missing_gr": 2,
-     "missing_po": 2,
+     "missing_gr": 3,
+     "missing_po": 1,
      "pending_approval": 1,
-     "vendor_setup": 1
+     "vendor_setup": 0
     },
     "has_email": true,
-    "invoices": 6,
-    "last_emailed": "2026-11-17",
-    "lines": 6,
+    "invoices": 5,
+    "last_emailed": "2026-11-20",
+    "lines": 5,
     "manager": "Quinn Fictional",
     "manager_copy": true,
     "note": "",
@@ -224,7 +224,7 @@ Object.assign(AP.mockRecorded, {
     },
     "has_email": true,
     "invoices": 2,
-    "last_emailed": "2026-11-18",
+    "last_emailed": "2026-11-11",
     "lines": 2,
     "manager": "Morgan Placeholder",
     "manager_copy": true,
@@ -254,12 +254,12 @@ Object.assign(AP.mockRecorded, {
      "missing_gr": 0,
      "missing_po": 1,
      "pending_approval": 1,
-     "vendor_setup": 0
+     "vendor_setup": 1
     },
     "has_email": true,
-    "invoices": 2,
+    "invoices": 3,
     "last_emailed": null,
-    "lines": 2,
+    "lines": 3,
     "manager": "Quinn Fictional",
     "manager_copy": true,
     "note": "",
@@ -269,14 +269,14 @@ Object.assign(AP.mockRecorded, {
    {
     "counts": {
      "missing_gr": 3,
-     "missing_po": 1,
+     "missing_po": 0,
      "pending_approval": 0,
      "vendor_setup": 0
     },
     "has_email": true,
-    "invoices": 4,
+    "invoices": 3,
     "last_emailed": "2026-11-22",
-    "lines": 4,
+    "lines": 3,
     "manager": "Pat Example",
     "manager_copy": true,
     "note": "Emailed 11/22; the spam guard waits 2 days between emails.",
@@ -346,13 +346,13 @@ Object.assign(AP.mockRecorded, {
     "counts": {
      "missing_gr": 0,
      "missing_po": 1,
-     "pending_approval": 1,
+     "pending_approval": 2,
      "vendor_setup": 0
     },
     "has_email": true,
-    "invoices": 2,
+    "invoices": 3,
     "last_emailed": "2026-11-19",
-    "lines": 2,
+    "lines": 3,
     "manager": "Quinn Fictional",
     "manager_copy": true,
     "note": "",
@@ -361,15 +361,15 @@ Object.assign(AP.mockRecorded, {
    },
    {
     "counts": {
-     "missing_gr": 2,
-     "missing_po": 2,
+     "missing_gr": 3,
+     "missing_po": 1,
      "pending_approval": 1,
-     "vendor_setup": 1
+     "vendor_setup": 0
     },
     "has_email": true,
-    "invoices": 6,
-    "last_emailed": "2026-11-17",
-    "lines": 6,
+    "invoices": 5,
+    "last_emailed": "2026-11-20",
+    "lines": 5,
     "manager": "Quinn Fictional",
     "manager_copy": true,
     "note": "",
@@ -385,7 +385,7 @@ Object.assign(AP.mockRecorded, {
     },
     "has_email": true,
     "invoices": 2,
-    "last_emailed": "2026-11-18",
+    "last_emailed": "2026-11-11",
     "lines": 2,
     "manager": "Morgan Placeholder",
     "manager_copy": true,
@@ -415,12 +415,12 @@ Object.assign(AP.mockRecorded, {
      "missing_gr": 0,
      "missing_po": 1,
      "pending_approval": 1,
-     "vendor_setup": 0
+     "vendor_setup": 1
     },
     "has_email": true,
-    "invoices": 2,
+    "invoices": 3,
     "last_emailed": null,
-    "lines": 2,
+    "lines": 3,
     "manager": "Quinn Fictional",
     "manager_copy": true,
     "note": "",
@@ -430,14 +430,14 @@ Object.assign(AP.mockRecorded, {
    {
     "counts": {
      "missing_gr": 3,
-     "missing_po": 1,
+     "missing_po": 0,
      "pending_approval": 0,
      "vendor_setup": 0
     },
     "has_email": true,
-    "invoices": 4,
+    "invoices": 3,
     "last_emailed": "2026-11-22",
-    "lines": 4,
+    "lines": 3,
     "manager": "Pat Example",
     "manager_copy": true,
     "note": "Emailed 11/22; the spam guard waits 2 days between emails.",
@@ -507,13 +507,13 @@ Object.assign(AP.mockRecorded, {
     "counts": {
      "missing_gr": 0,
      "missing_po": 1,
-     "pending_approval": 1,
+     "pending_approval": 2,
      "vendor_setup": 0
     },
     "has_email": true,
-    "invoices": 2,
+    "invoices": 3,
     "last_emailed": "2026-11-19",
-    "lines": 2,
+    "lines": 3,
     "manager": "Quinn Fictional",
     "manager_copy": false,
     "note": "",
@@ -522,15 +522,15 @@ Object.assign(AP.mockRecorded, {
    },
    {
     "counts": {
-     "missing_gr": 2,
-     "missing_po": 2,
+     "missing_gr": 3,
+     "missing_po": 1,
      "pending_approval": 1,
-     "vendor_setup": 1
+     "vendor_setup": 0
     },
     "has_email": true,
-    "invoices": 6,
-    "last_emailed": "2026-11-17",
-    "lines": 6,
+    "invoices": 5,
+    "last_emailed": "2026-11-20",
+    "lines": 5,
     "manager": "Quinn Fictional",
     "manager_copy": false,
     "note": "",
@@ -546,7 +546,7 @@ Object.assign(AP.mockRecorded, {
     },
     "has_email": true,
     "invoices": 2,
-    "last_emailed": "2026-11-18",
+    "last_emailed": "2026-11-11",
     "lines": 2,
     "manager": "Morgan Placeholder",
     "manager_copy": false,
@@ -576,12 +576,12 @@ Object.assign(AP.mockRecorded, {
      "missing_gr": 0,
      "missing_po": 1,
      "pending_approval": 1,
-     "vendor_setup": 0
+     "vendor_setup": 1
     },
     "has_email": true,
-    "invoices": 2,
+    "invoices": 3,
     "last_emailed": null,
-    "lines": 2,
+    "lines": 3,
     "manager": "Quinn Fictional",
     "manager_copy": false,
     "note": "",
@@ -591,14 +591,14 @@ Object.assign(AP.mockRecorded, {
    {
     "counts": {
      "missing_gr": 3,
-     "missing_po": 1,
+     "missing_po": 0,
      "pending_approval": 0,
      "vendor_setup": 0
     },
     "has_email": true,
-    "invoices": 4,
+    "invoices": 3,
     "last_emailed": "2026-11-22",
-    "lines": 4,
+    "lines": 3,
     "manager": "Pat Example",
     "manager_copy": false,
     "note": "",
@@ -660,10 +660,10 @@ Object.assign(AP.mockRecorded, {
     "Mockingbird Services Inv. 88567 11-16-2026 $9,478.58.pdf"
    ],
    "cc": [],
-   "html": "<p>Hello Alex Placeholder,</p>\n<p>AP cannot record the invoices below in SAP yet. Please take the action named for each one.</p>\n<h3>Missing PO</h3>\n<p>Send AP the PO number, or raise a requisition if there is none.</p>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px\">\n<tr><th align=\"left\">Vendor</th><th align=\"left\">Invoice #</th><th align=\"left\">Invoice Date</th><th align=\"left\">PO / PR</th><th align=\"left\">Line Amount</th><th align=\"left\">Invoice Total</th><th align=\"left\">Days</th><th align=\"left\">Reminder</th></tr>\n<tr><td>Mockingbird Services</td><td>88567</td><td>11/16/2026</td><td>No</td><td>$9,478.58</td><td>$9,478.58</td><td>3</td><td>3</td></tr>\n</table>\n<h3>Pending Approval</h3>\n<p>Follow up the approval of the PR or PO.</p>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px\">\n<tr><th align=\"left\">Vendor</th><th align=\"left\">Invoice #</th><th align=\"left\">Invoice Date</th><th align=\"left\">PO / PR</th><th align=\"left\">Line Amount</th><th align=\"left\">Invoice Total</th><th align=\"left\">Days</th><th align=\"left\">Reminder</th></tr>\n<tr><td>Pretend Power &amp; Light</td><td>87850</td><td>10/28/2026</td><td>2000253468</td><td>$4,130.54</td><td>$4,130.54</td><td>17</td><td>3</td></tr>\n</table>\n<p>The invoice PDFs are attached (none for Pending Approval).</p>\n<p>Thank you,<br>Accounts Payable</p>",
+   "html": "<p>Hello Alex Placeholder,</p>\n<p>AP cannot record the invoices below in SAP yet. Please take the action named for each one.</p>\n<h3>Missing PO</h3>\n<p>Send AP the PO number, or raise a requisition if there is none.</p>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px\">\n<tr><th align=\"left\">Vendor</th><th align=\"left\">Invoice #</th><th align=\"left\">Invoice Date</th><th align=\"left\">PO / PR</th><th align=\"left\">Line Amount</th><th align=\"left\">Invoice Total</th><th align=\"left\">Days</th><th align=\"left\">Reminder</th></tr>\n<tr><td>Mockingbird Services</td><td>88567</td><td>11/16/2026</td><td>No</td><td>$9,478.58</td><td>$9,478.58</td><td>3</td><td>3</td></tr>\n</table>\n<h3>Pending Approval</h3>\n<p>Follow up the approval of the PR or PO.</p>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px\">\n<tr><th align=\"left\">Vendor</th><th align=\"left\">Invoice #</th><th align=\"left\">Invoice Date</th><th align=\"left\">PO / PR</th><th align=\"left\">Line Amount</th><th align=\"left\">Invoice Total</th><th align=\"left\">Days</th><th align=\"left\">Reminder</th></tr>\n<tr><td>Pretend Power &amp; Light</td><td>87850</td><td>10/28/2026</td><td>2000253468</td><td>$4,130.54</td><td>$4,130.54</td><td>17</td><td>3</td></tr>\n<tr><td>Demo Telecom</td><td>85637</td><td>10/28/2026</td><td>4510183180</td><td>CAD$11,184.49</td><td>CAD$11,184.49</td><td>18</td><td>3</td></tr>\n</table>\n<p>The invoice PDFs are attached (none for Pending Approval).</p>\n<p>Thank you,<br>Accounts Payable</p>",
    "manager_missing": false,
    "manager_reason": null,
-   "subject": "[TEST for Alex Placeholder] Action Required: Invoices Missing PO / Approval (2 Invoices)",
+   "subject": "[TEST for Alex Placeholder] Action Required: Invoices Missing PO / Approval (3 Invoices)",
    "to": "pat.example@example.invalid"
   },
   "email_address": "alex.placeholder@example.invalid",
@@ -703,6 +703,23 @@ Object.assign(AP.mockRecorded, {
     "reminder_no": 3,
     "skipped": false,
     "vendor": "Pretend Power & Light"
+   },
+   {
+    "amount": "11184.49",
+    "attachments": [],
+    "currency": "CAD",
+    "days_waiting": 18,
+    "invoice_amount": "11184.49",
+    "invoice_id": 18,
+    "invoice_number": "85637",
+    "key": "18:1:pending_approval",
+    "kind": "pending_approval",
+    "kind_label": "Pending Approval",
+    "last_sent": "2026-11-19",
+    "po": "4510183180",
+    "reminder_no": 3,
+    "skipped": false,
+    "vendor": "Demo Telecom"
    }
   ],
   "manager": "Quinn Fictional",
@@ -847,10 +864,10 @@ Object.assign(AP.mockRecorded, {
    "cc": [
     "quinn.fictional@example.invalid"
    ],
-   "html": "<p>Hello Alex Placeholder,</p>\n<p>AP cannot record the invoices below in SAP yet. Please take the action named for each one.</p>\n<h3>Missing PO</h3>\n<p>Send AP the PO number, or raise a requisition if there is none.</p>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px\">\n<tr><th align=\"left\">Vendor</th><th align=\"left\">Invoice #</th><th align=\"left\">Invoice Date</th><th align=\"left\">PO / PR</th><th align=\"left\">Line Amount</th><th align=\"left\">Invoice Total</th><th align=\"left\">Days</th><th align=\"left\">Reminder</th></tr>\n<tr><td>Mockingbird Services</td><td>88567</td><td>11/16/2026</td><td>No</td><td>$9,478.58</td><td>$9,478.58</td><td>3</td><td>3</td></tr>\n</table>\n<h3>Pending Approval</h3>\n<p>Follow up the approval of the PR or PO.</p>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px\">\n<tr><th align=\"left\">Vendor</th><th align=\"left\">Invoice #</th><th align=\"left\">Invoice Date</th><th align=\"left\">PO / PR</th><th align=\"left\">Line Amount</th><th align=\"left\">Invoice Total</th><th align=\"left\">Days</th><th align=\"left\">Reminder</th></tr>\n<tr><td>Pretend Power &amp; Light</td><td>87850</td><td>10/28/2026</td><td>2000253468</td><td>$4,130.54</td><td>$4,130.54</td><td>17</td><td>3</td></tr>\n</table>\n<p>The invoice PDFs are attached (none for Pending Approval).</p>\n<p>Your manager is copied on this reminder.</p>\n<p>Thank you,<br>Accounts Payable</p>",
+   "html": "<p>Hello Alex Placeholder,</p>\n<p>AP cannot record the invoices below in SAP yet. Please take the action named for each one.</p>\n<h3>Missing PO</h3>\n<p>Send AP the PO number, or raise a requisition if there is none.</p>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px\">\n<tr><th align=\"left\">Vendor</th><th align=\"left\">Invoice #</th><th align=\"left\">Invoice Date</th><th align=\"left\">PO / PR</th><th align=\"left\">Line Amount</th><th align=\"left\">Invoice Total</th><th align=\"left\">Days</th><th align=\"left\">Reminder</th></tr>\n<tr><td>Mockingbird Services</td><td>88567</td><td>11/16/2026</td><td>No</td><td>$9,478.58</td><td>$9,478.58</td><td>3</td><td>3</td></tr>\n</table>\n<h3>Pending Approval</h3>\n<p>Follow up the approval of the PR or PO.</p>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px\">\n<tr><th align=\"left\">Vendor</th><th align=\"left\">Invoice #</th><th align=\"left\">Invoice Date</th><th align=\"left\">PO / PR</th><th align=\"left\">Line Amount</th><th align=\"left\">Invoice Total</th><th align=\"left\">Days</th><th align=\"left\">Reminder</th></tr>\n<tr><td>Pretend Power &amp; Light</td><td>87850</td><td>10/28/2026</td><td>2000253468</td><td>$4,130.54</td><td>$4,130.54</td><td>17</td><td>3</td></tr>\n<tr><td>Demo Telecom</td><td>85637</td><td>10/28/2026</td><td>4510183180</td><td>CAD$11,184.49</td><td>CAD$11,184.49</td><td>18</td><td>3</td></tr>\n</table>\n<p>The invoice PDFs are attached (none for Pending Approval).</p>\n<p>Your manager is copied on this reminder.</p>\n<p>Thank you,<br>Accounts Payable</p>",
    "manager_missing": false,
    "manager_reason": "Reminder 3 for Mockingbird Services Inv. 88567",
-   "subject": "Action Required: Invoices Missing PO / Approval (2 Invoices)",
+   "subject": "Action Required: Invoices Missing PO / Approval (3 Invoices)",
    "to": "alex.placeholder@example.invalid"
   },
   "email_address": "alex.placeholder@example.invalid",
@@ -890,6 +907,23 @@ Object.assign(AP.mockRecorded, {
     "reminder_no": 3,
     "skipped": false,
     "vendor": "Pretend Power & Light"
+   },
+   {
+    "amount": "11184.49",
+    "attachments": [],
+    "currency": "CAD",
+    "days_waiting": 18,
+    "invoice_amount": "11184.49",
+    "invoice_id": 18,
+    "invoice_number": "85637",
+    "key": "18:1:pending_approval",
+    "kind": "pending_approval",
+    "kind_label": "Pending Approval",
+    "last_sent": "2026-11-19",
+    "po": "4510183180",
+    "reminder_no": 3,
+    "skipped": false,
+    "vendor": "Demo Telecom"
    }
   ],
   "manager": "Quinn Fictional",
@@ -908,10 +942,10 @@ Object.assign(AP.mockRecorded, {
    "cc": [
     "quinn.fictional@example.invalid"
    ],
-   "html": "<p>Hello Alex Placeholder,</p>\n<p>AP cannot record the invoices below in SAP yet. Please take the action named for each one.</p>\n<h3>Missing PO</h3>\n<p>Send AP the PO number, or raise a requisition if there is none.</p>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px\">\n<tr><th align=\"left\">Vendor</th><th align=\"left\">Invoice #</th><th align=\"left\">Invoice Date</th><th align=\"left\">PO / PR</th><th align=\"left\">Line Amount</th><th align=\"left\">Invoice Total</th><th align=\"left\">Days</th><th align=\"left\">Reminder</th></tr>\n<tr><td>Mockingbird Services</td><td>88567</td><td>11/16/2026</td><td>No</td><td>$9,478.58</td><td>$9,478.58</td><td>3</td><td>3</td></tr>\n</table>\n<h3>Pending Approval</h3>\n<p>Follow up the approval of the PR or PO.</p>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px\">\n<tr><th align=\"left\">Vendor</th><th align=\"left\">Invoice #</th><th align=\"left\">Invoice Date</th><th align=\"left\">PO / PR</th><th align=\"left\">Line Amount</th><th align=\"left\">Invoice Total</th><th align=\"left\">Days</th><th align=\"left\">Reminder</th></tr>\n<tr><td>Pretend Power &amp; Light</td><td>87850</td><td>10/28/2026</td><td>2000253468</td><td>$4,130.54</td><td>$4,130.54</td><td>17</td><td>3</td></tr>\n</table>\n<p>The invoice PDFs are attached (none for Pending Approval).</p>\n<p>Your manager is copied on this reminder.</p>\n<p>Thank you,<br>Accounts Payable</p>",
+   "html": "<p>Hello Alex Placeholder,</p>\n<p>AP cannot record the invoices below in SAP yet. Please take the action named for each one.</p>\n<h3>Missing PO</h3>\n<p>Send AP the PO number, or raise a requisition if there is none.</p>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px\">\n<tr><th align=\"left\">Vendor</th><th align=\"left\">Invoice #</th><th align=\"left\">Invoice Date</th><th align=\"left\">PO / PR</th><th align=\"left\">Line Amount</th><th align=\"left\">Invoice Total</th><th align=\"left\">Days</th><th align=\"left\">Reminder</th></tr>\n<tr><td>Mockingbird Services</td><td>88567</td><td>11/16/2026</td><td>No</td><td>$9,478.58</td><td>$9,478.58</td><td>3</td><td>3</td></tr>\n</table>\n<h3>Pending Approval</h3>\n<p>Follow up the approval of the PR or PO.</p>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px\">\n<tr><th align=\"left\">Vendor</th><th align=\"left\">Invoice #</th><th align=\"left\">Invoice Date</th><th align=\"left\">PO / PR</th><th align=\"left\">Line Amount</th><th align=\"left\">Invoice Total</th><th align=\"left\">Days</th><th align=\"left\">Reminder</th></tr>\n<tr><td>Pretend Power &amp; Light</td><td>87850</td><td>10/28/2026</td><td>2000253468</td><td>$4,130.54</td><td>$4,130.54</td><td>17</td><td>3</td></tr>\n<tr><td>Demo Telecom</td><td>85637</td><td>10/28/2026</td><td>4510183180</td><td>CAD$11,184.49</td><td>CAD$11,184.49</td><td>18</td><td>3</td></tr>\n</table>\n<p>The invoice PDFs are attached (none for Pending Approval).</p>\n<p>Your manager is copied on this reminder.</p>\n<p>Thank you,<br>Accounts Payable</p>",
    "manager_missing": false,
    "manager_reason": "Reminder 3 for Mockingbird Services Inv. 88567",
-   "subject": "Action Required: Invoices Missing PO / Approval (2 Invoices)",
+   "subject": "Action Required: Invoices Missing PO / Approval (3 Invoices)",
    "to": "alex.placeholder@example.invalid"
   },
   "email_address": "alex.placeholder@example.invalid",
@@ -951,6 +985,23 @@ Object.assign(AP.mockRecorded, {
     "reminder_no": 3,
     "skipped": false,
     "vendor": "Pretend Power & Light"
+   },
+   {
+    "amount": "11184.49",
+    "attachments": [],
+    "currency": "CAD",
+    "days_waiting": 18,
+    "invoice_amount": "11184.49",
+    "invoice_id": 18,
+    "invoice_number": "85637",
+    "key": "18:1:pending_approval",
+    "kind": "pending_approval",
+    "kind_label": "Pending Approval",
+    "last_sent": "2026-11-19",
+    "po": "4510183180",
+    "reminder_no": 3,
+    "skipped": false,
+    "vendor": "Demo Telecom"
    }
   ],
   "manager": "Quinn Fictional",
@@ -967,10 +1018,10 @@ Object.assign(AP.mockRecorded, {
     "Mockingbird Services Inv. 88567 11-16-2026 $9,478.58.pdf"
    ],
    "cc": [],
-   "html": "<p>Hello Alex Placeholder,</p>\n<p>AP cannot record the invoices below in SAP yet. Please take the action named for each one.</p>\n<h3>Missing PO</h3>\n<p>Send AP the PO number, or raise a requisition if there is none.</p>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px\">\n<tr><th align=\"left\">Vendor</th><th align=\"left\">Invoice #</th><th align=\"left\">Invoice Date</th><th align=\"left\">PO / PR</th><th align=\"left\">Line Amount</th><th align=\"left\">Invoice Total</th><th align=\"left\">Days</th><th align=\"left\">Reminder</th></tr>\n<tr><td>Mockingbird Services</td><td>88567</td><td>11/16/2026</td><td>No</td><td>$9,478.58</td><td>$9,478.58</td><td>3</td><td>3</td></tr>\n</table>\n<h3>Pending Approval</h3>\n<p>Follow up the approval of the PR or PO.</p>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px\">\n<tr><th align=\"left\">Vendor</th><th align=\"left\">Invoice #</th><th align=\"left\">Invoice Date</th><th align=\"left\">PO / PR</th><th align=\"left\">Line Amount</th><th align=\"left\">Invoice Total</th><th align=\"left\">Days</th><th align=\"left\">Reminder</th></tr>\n<tr><td>Pretend Power &amp; Light</td><td>87850</td><td>10/28/2026</td><td>2000253468</td><td>$4,130.54</td><td>$4,130.54</td><td>17</td><td>3</td></tr>\n</table>\n<p>The invoice PDFs are attached (none for Pending Approval).</p>\n<p>Thank you,<br>Accounts Payable</p>",
+   "html": "<p>Hello Alex Placeholder,</p>\n<p>AP cannot record the invoices below in SAP yet. Please take the action named for each one.</p>\n<h3>Missing PO</h3>\n<p>Send AP the PO number, or raise a requisition if there is none.</p>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px\">\n<tr><th align=\"left\">Vendor</th><th align=\"left\">Invoice #</th><th align=\"left\">Invoice Date</th><th align=\"left\">PO / PR</th><th align=\"left\">Line Amount</th><th align=\"left\">Invoice Total</th><th align=\"left\">Days</th><th align=\"left\">Reminder</th></tr>\n<tr><td>Mockingbird Services</td><td>88567</td><td>11/16/2026</td><td>No</td><td>$9,478.58</td><td>$9,478.58</td><td>3</td><td>3</td></tr>\n</table>\n<h3>Pending Approval</h3>\n<p>Follow up the approval of the PR or PO.</p>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px\">\n<tr><th align=\"left\">Vendor</th><th align=\"left\">Invoice #</th><th align=\"left\">Invoice Date</th><th align=\"left\">PO / PR</th><th align=\"left\">Line Amount</th><th align=\"left\">Invoice Total</th><th align=\"left\">Days</th><th align=\"left\">Reminder</th></tr>\n<tr><td>Pretend Power &amp; Light</td><td>87850</td><td>10/28/2026</td><td>2000253468</td><td>$4,130.54</td><td>$4,130.54</td><td>17</td><td>3</td></tr>\n<tr><td>Demo Telecom</td><td>85637</td><td>10/28/2026</td><td>4510183180</td><td>CAD$11,184.49</td><td>CAD$11,184.49</td><td>18</td><td>3</td></tr>\n</table>\n<p>The invoice PDFs are attached (none for Pending Approval).</p>\n<p>Thank you,<br>Accounts Payable</p>",
    "manager_missing": false,
    "manager_reason": null,
-   "subject": "[TEST for Alex Placeholder] Action Required: Invoices Missing PO / Approval (2 Invoices)",
+   "subject": "[TEST for Alex Placeholder] Action Required: Invoices Missing PO / Approval (3 Invoices)",
    "to": "pat.example@example.invalid"
   },
   "email_address": "alex.placeholder@example.invalid",
@@ -1010,6 +1061,23 @@ Object.assign(AP.mockRecorded, {
     "reminder_no": 3,
     "skipped": false,
     "vendor": "Pretend Power & Light"
+   },
+   {
+    "amount": "11184.49",
+    "attachments": [],
+    "currency": "CAD",
+    "days_waiting": 18,
+    "invoice_amount": "11184.49",
+    "invoice_id": 18,
+    "invoice_number": "85637",
+    "key": "18:1:pending_approval",
+    "kind": "pending_approval",
+    "kind_label": "Pending Approval",
+    "last_sent": "2026-11-19",
+    "po": "4510183180",
+    "reminder_no": 3,
+    "skipped": false,
+    "vendor": "Demo Telecom"
    }
   ],
   "manager": "Quinn Fictional",
@@ -1023,19 +1091,18 @@ Object.assign(AP.mockRecorded, {
  "reminders_preview|[\"Jordan Demo\",\"draft\",[]]": {
   "email": {
    "attachments": [
-    "Made Up Cloud Inv. 89601 11-1-2026 $1,685.17.pdf",
     "Fictional Fasteners Inv. 82115 10-13-2026 $3,296.02.pdf",
     "Sample Supplies Ltd. Inv. 81606 10-7-2026 CAD$3,616.14.pdf",
-    "Example Freight Co. Inv. 82521 11-6-2026 $13,096.21.pdf",
-    "Imaginary Insurance Inv. CM-3301 10-14-2026 $(412.50).pdf"
+    "Sample Supplies Ltd. Inv. 80422 11-19-2026 $766.44.pdf",
+    "Example Freight Co. Inv. 82521 11-6-2026 $13,096.21.pdf"
    ],
    "cc": [
     "quinn.fictional@example.invalid"
    ],
-   "html": "<p>Hello Jordan Demo,</p>\n<p>AP cannot record the invoices below in SAP yet. Please take the action named for each one.</p>\n<h3>Missing PO</h3>\n<p>Send AP the PO number, or raise a requisition if there is none.</p>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px\">\n<tr><th align=\"left\">Vendor</th><th align=\"left\">Invoice #</th><th align=\"left\">Invoice Date</th><th align=\"left\">PO / PR</th><th align=\"left\">Line Amount</th><th align=\"left\">Invoice Total</th><th align=\"left\">Days</th><th align=\"left\">Reminder</th></tr>\n<tr><td>Made Up Cloud</td><td>89601</td><td>11/01/2026</td><td>4500100013</td><td>$842.58</td><td>$1,685.17</td><td>19</td><td>2</td></tr>\n<tr><td>Fictional Fasteners</td><td>82115</td><td>10/13/2026</td><td>No</td><td>$3,296.02</td><td>$3,296.02</td><td>29</td><td>2</td></tr>\n</table>\n<h3>Pending Approval</h3>\n<p>Follow up the approval of the PR or PO.</p>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px\">\n<tr><th align=\"left\">Vendor</th><th align=\"left\">Invoice #</th><th align=\"left\">Invoice Date</th><th align=\"left\">PO / PR</th><th align=\"left\">Line Amount</th><th align=\"left\">Invoice Total</th><th align=\"left\">Days</th><th align=\"left\">Reminder</th></tr>\n<tr><td>Example Freight Co.</td><td>81469</td><td>10/16/2026</td><td>2000838171</td><td>$1,020.43</td><td>$1,020.43</td><td>25</td><td>2</td></tr>\n</table>\n<h3>Missing GR</h3>\n<p>Post the goods receipt in SAP.</p>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px\">\n<tr><th align=\"left\">Vendor</th><th align=\"left\">Invoice #</th><th align=\"left\">Invoice Date</th><th align=\"left\">PO / PR</th><th align=\"left\">Line Amount</th><th align=\"left\">Invoice Total</th><th align=\"left\">Days</th><th align=\"left\">Reminder</th></tr>\n<tr><td>Sample Supplies Ltd.</td><td>81606</td><td>10/07/2026</td><td>4500100002</td><td>CAD$1,808.07</td><td>CAD$3,616.14</td><td>38</td><td>2</td></tr>\n<tr><td>Example Freight Co.</td><td>82521</td><td>11/06/2026</td><td>4510619982</td><td>$13,096.21</td><td>$13,096.21</td><td>8</td><td>2</td></tr>\n</table>\n<h3>Vendor Not Set Up</h3>\n<p>Send AP what the vendor setup needs.</p>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px\">\n<tr><th align=\"left\">Vendor</th><th align=\"left\">Invoice #</th><th align=\"left\">Invoice Date</th><th align=\"left\">PO / PR</th><th align=\"left\">Line Amount</th><th align=\"left\">Invoice Total</th><th align=\"left\">Days</th><th align=\"left\">Reminder</th></tr>\n<tr><td>Imaginary Insurance</td><td>CM-3301</td><td>10/14/2026</td><td>4510502467</td><td>($412.50)</td><td>($412.50)</td><td>32</td><td>2</td></tr>\n</table>\n<p>Goods receipts posted after 11/25/2026 are recorded in the next period.</p>\n<p>The invoice PDFs are attached (none for Pending Approval).</p>\n<p>Your manager is copied on this reminder.</p>\n<p>Thank you,<br>Accounts Payable</p>",
+   "html": "<p>Hello Jordan Demo,</p>\n<p>AP cannot record the invoices below in SAP yet. Please take the action named for each one.</p>\n<h3>Missing PO</h3>\n<p>Send AP the PO number, or raise a requisition if there is none.</p>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px\">\n<tr><th align=\"left\">Vendor</th><th align=\"left\">Invoice #</th><th align=\"left\">Invoice Date</th><th align=\"left\">PO / PR</th><th align=\"left\">Line Amount</th><th align=\"left\">Invoice Total</th><th align=\"left\">Days</th><th align=\"left\">Reminder</th></tr>\n<tr><td>Fictional Fasteners</td><td>82115</td><td>10/13/2026</td><td>No</td><td>$3,296.02</td><td>$3,296.02</td><td>29</td><td>2</td></tr>\n</table>\n<h3>Pending Approval</h3>\n<p>Follow up the approval of the PR or PO.</p>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px\">\n<tr><th align=\"left\">Vendor</th><th align=\"left\">Invoice #</th><th align=\"left\">Invoice Date</th><th align=\"left\">PO / PR</th><th align=\"left\">Line Amount</th><th align=\"left\">Invoice Total</th><th align=\"left\">Days</th><th align=\"left\">Reminder</th></tr>\n<tr><td>Example Freight Co.</td><td>81469</td><td>10/16/2026</td><td>2000838171</td><td>$1,020.43</td><td>$1,020.43</td><td>25</td><td>2</td></tr>\n</table>\n<h3>Missing GR</h3>\n<p>Post the goods receipt in SAP.</p>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px\">\n<tr><th align=\"left\">Vendor</th><th align=\"left\">Invoice #</th><th align=\"left\">Invoice Date</th><th align=\"left\">PO / PR</th><th align=\"left\">Line Amount</th><th align=\"left\">Invoice Total</th><th align=\"left\">Days</th><th align=\"left\">Reminder</th></tr>\n<tr><td>Sample Supplies Ltd.</td><td>81606</td><td>10/07/2026</td><td>4500100002</td><td>CAD$1,808.07</td><td>CAD$3,616.14</td><td>38</td><td>2</td></tr>\n<tr><td>Sample Supplies Ltd.</td><td>80422</td><td>11/19/2026</td><td>4510026824</td><td>$766.44</td><td>$766.44</td><td>1</td><td>2</td></tr>\n<tr><td>Example Freight Co.</td><td>82521</td><td>11/06/2026</td><td>4510619982</td><td>$13,096.21</td><td>$13,096.21</td><td>8</td><td>2</td></tr>\n</table>\n<p>Goods receipts posted after 11/25/2026 are recorded in the next period.</p>\n<p>The invoice PDFs are attached (none for Pending Approval).</p>\n<p>Your manager is copied on this reminder.</p>\n<p>Thank you,<br>Accounts Payable</p>",
    "manager_missing": false,
    "manager_reason": "Sample Supplies Ltd. Inv. 81606 has waited 38 days (copy from 20)",
-   "subject": "Action Required: Invoices Missing PO / Approval / GR / Vendor Setup (6 Invoices)",
+   "subject": "Action Required: Invoices Missing PO / Approval / GR (5 Invoices)",
    "to": "jordan.demo@example.invalid"
   },
   "email_address": "jordan.demo@example.invalid",
@@ -1077,42 +1144,23 @@ Object.assign(AP.mockRecorded, {
     "vendor": "Example Freight Co."
    },
    {
-    "amount": "-412.50",
+    "amount": "766.44",
     "attachments": [
-     "Imaginary Insurance Inv. CM-3301 10-14-2026 $(412.50).pdf"
+     "Sample Supplies Ltd. Inv. 80422 11-19-2026 $766.44.pdf"
     ],
     "currency": "USD",
-    "days_waiting": 32,
-    "invoice_amount": "-412.50",
-    "invoice_id": 5,
-    "invoice_number": "CM-3301",
-    "key": "5:1:vendor_setup",
-    "kind": "vendor_setup",
-    "kind_label": "Vendor Not Set Up",
+    "days_waiting": 1,
+    "invoice_amount": "766.44",
+    "invoice_id": 14,
+    "invoice_number": "80422",
+    "key": "14:1:missing_gr",
+    "kind": "missing_gr",
+    "kind_label": "Missing GR",
     "last_sent": "2026-11-17",
-    "po": "4510502467",
+    "po": "4510026824",
     "reminder_no": 2,
     "skipped": false,
-    "vendor": "Imaginary Insurance"
-   },
-   {
-    "amount": "842.58",
-    "attachments": [
-     "Made Up Cloud Inv. 89601 11-1-2026 $1,685.17.pdf"
-    ],
-    "currency": "USD",
-    "days_waiting": 19,
-    "invoice_amount": "1685.17",
-    "invoice_id": 13,
-    "invoice_number": "89601",
-    "key": "13:1:missing_po",
-    "kind": "missing_po",
-    "kind_label": "Missing PO",
-    "last_sent": "2026-11-17",
-    "po": "4500100013",
-    "reminder_no": 2,
-    "skipped": false,
-    "vendor": "Made Up Cloud"
+    "vendor": "Sample Supplies Ltd."
    },
    {
     "amount": "13096.21",
@@ -1164,19 +1212,18 @@ Object.assign(AP.mockRecorded, {
  "reminders_preview|[\"Jordan Demo\",\"send\",[]]": {
   "email": {
    "attachments": [
-    "Made Up Cloud Inv. 89601 11-1-2026 $1,685.17.pdf",
     "Fictional Fasteners Inv. 82115 10-13-2026 $3,296.02.pdf",
     "Sample Supplies Ltd. Inv. 81606 10-7-2026 CAD$3,616.14.pdf",
-    "Example Freight Co. Inv. 82521 11-6-2026 $13,096.21.pdf",
-    "Imaginary Insurance Inv. CM-3301 10-14-2026 $(412.50).pdf"
+    "Sample Supplies Ltd. Inv. 80422 11-19-2026 $766.44.pdf",
+    "Example Freight Co. Inv. 82521 11-6-2026 $13,096.21.pdf"
    ],
    "cc": [
     "quinn.fictional@example.invalid"
    ],
-   "html": "<p>Hello Jordan Demo,</p>\n<p>AP cannot record the invoices below in SAP yet. Please take the action named for each one.</p>\n<h3>Missing PO</h3>\n<p>Send AP the PO number, or raise a requisition if there is none.</p>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px\">\n<tr><th align=\"left\">Vendor</th><th align=\"left\">Invoice #</th><th align=\"left\">Invoice Date</th><th align=\"left\">PO / PR</th><th align=\"left\">Line Amount</th><th align=\"left\">Invoice Total</th><th align=\"left\">Days</th><th align=\"left\">Reminder</th></tr>\n<tr><td>Made Up Cloud</td><td>89601</td><td>11/01/2026</td><td>4500100013</td><td>$842.58</td><td>$1,685.17</td><td>19</td><td>2</td></tr>\n<tr><td>Fictional Fasteners</td><td>82115</td><td>10/13/2026</td><td>No</td><td>$3,296.02</td><td>$3,296.02</td><td>29</td><td>2</td></tr>\n</table>\n<h3>Pending Approval</h3>\n<p>Follow up the approval of the PR or PO.</p>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px\">\n<tr><th align=\"left\">Vendor</th><th align=\"left\">Invoice #</th><th align=\"left\">Invoice Date</th><th align=\"left\">PO / PR</th><th align=\"left\">Line Amount</th><th align=\"left\">Invoice Total</th><th align=\"left\">Days</th><th align=\"left\">Reminder</th></tr>\n<tr><td>Example Freight Co.</td><td>81469</td><td>10/16/2026</td><td>2000838171</td><td>$1,020.43</td><td>$1,020.43</td><td>25</td><td>2</td></tr>\n</table>\n<h3>Missing GR</h3>\n<p>Post the goods receipt in SAP.</p>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px\">\n<tr><th align=\"left\">Vendor</th><th align=\"left\">Invoice #</th><th align=\"left\">Invoice Date</th><th align=\"left\">PO / PR</th><th align=\"left\">Line Amount</th><th align=\"left\">Invoice Total</th><th align=\"left\">Days</th><th align=\"left\">Reminder</th></tr>\n<tr><td>Sample Supplies Ltd.</td><td>81606</td><td>10/07/2026</td><td>4500100002</td><td>CAD$1,808.07</td><td>CAD$3,616.14</td><td>38</td><td>2</td></tr>\n<tr><td>Example Freight Co.</td><td>82521</td><td>11/06/2026</td><td>4510619982</td><td>$13,096.21</td><td>$13,096.21</td><td>8</td><td>2</td></tr>\n</table>\n<h3>Vendor Not Set Up</h3>\n<p>Send AP what the vendor setup needs.</p>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px\">\n<tr><th align=\"left\">Vendor</th><th align=\"left\">Invoice #</th><th align=\"left\">Invoice Date</th><th align=\"left\">PO / PR</th><th align=\"left\">Line Amount</th><th align=\"left\">Invoice Total</th><th align=\"left\">Days</th><th align=\"left\">Reminder</th></tr>\n<tr><td>Imaginary Insurance</td><td>CM-3301</td><td>10/14/2026</td><td>4510502467</td><td>($412.50)</td><td>($412.50)</td><td>32</td><td>2</td></tr>\n</table>\n<p>Goods receipts posted after 11/25/2026 are recorded in the next period.</p>\n<p>The invoice PDFs are attached (none for Pending Approval).</p>\n<p>Your manager is copied on this reminder.</p>\n<p>Thank you,<br>Accounts Payable</p>",
+   "html": "<p>Hello Jordan Demo,</p>\n<p>AP cannot record the invoices below in SAP yet. Please take the action named for each one.</p>\n<h3>Missing PO</h3>\n<p>Send AP the PO number, or raise a requisition if there is none.</p>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px\">\n<tr><th align=\"left\">Vendor</th><th align=\"left\">Invoice #</th><th align=\"left\">Invoice Date</th><th align=\"left\">PO / PR</th><th align=\"left\">Line Amount</th><th align=\"left\">Invoice Total</th><th align=\"left\">Days</th><th align=\"left\">Reminder</th></tr>\n<tr><td>Fictional Fasteners</td><td>82115</td><td>10/13/2026</td><td>No</td><td>$3,296.02</td><td>$3,296.02</td><td>29</td><td>2</td></tr>\n</table>\n<h3>Pending Approval</h3>\n<p>Follow up the approval of the PR or PO.</p>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px\">\n<tr><th align=\"left\">Vendor</th><th align=\"left\">Invoice #</th><th align=\"left\">Invoice Date</th><th align=\"left\">PO / PR</th><th align=\"left\">Line Amount</th><th align=\"left\">Invoice Total</th><th align=\"left\">Days</th><th align=\"left\">Reminder</th></tr>\n<tr><td>Example Freight Co.</td><td>81469</td><td>10/16/2026</td><td>2000838171</td><td>$1,020.43</td><td>$1,020.43</td><td>25</td><td>2</td></tr>\n</table>\n<h3>Missing GR</h3>\n<p>Post the goods receipt in SAP.</p>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px\">\n<tr><th align=\"left\">Vendor</th><th align=\"left\">Invoice #</th><th align=\"left\">Invoice Date</th><th align=\"left\">PO / PR</th><th align=\"left\">Line Amount</th><th align=\"left\">Invoice Total</th><th align=\"left\">Days</th><th align=\"left\">Reminder</th></tr>\n<tr><td>Sample Supplies Ltd.</td><td>81606</td><td>10/07/2026</td><td>4500100002</td><td>CAD$1,808.07</td><td>CAD$3,616.14</td><td>38</td><td>2</td></tr>\n<tr><td>Sample Supplies Ltd.</td><td>80422</td><td>11/19/2026</td><td>4510026824</td><td>$766.44</td><td>$766.44</td><td>1</td><td>2</td></tr>\n<tr><td>Example Freight Co.</td><td>82521</td><td>11/06/2026</td><td>4510619982</td><td>$13,096.21</td><td>$13,096.21</td><td>8</td><td>2</td></tr>\n</table>\n<p>Goods receipts posted after 11/25/2026 are recorded in the next period.</p>\n<p>The invoice PDFs are attached (none for Pending Approval).</p>\n<p>Your manager is copied on this reminder.</p>\n<p>Thank you,<br>Accounts Payable</p>",
    "manager_missing": false,
    "manager_reason": "Sample Supplies Ltd. Inv. 81606 has waited 38 days (copy from 20)",
-   "subject": "Action Required: Invoices Missing PO / Approval / GR / Vendor Setup (6 Invoices)",
+   "subject": "Action Required: Invoices Missing PO / Approval / GR (5 Invoices)",
    "to": "jordan.demo@example.invalid"
   },
   "email_address": "jordan.demo@example.invalid",
@@ -1218,42 +1265,23 @@ Object.assign(AP.mockRecorded, {
     "vendor": "Example Freight Co."
    },
    {
-    "amount": "-412.50",
+    "amount": "766.44",
     "attachments": [
-     "Imaginary Insurance Inv. CM-3301 10-14-2026 $(412.50).pdf"
+     "Sample Supplies Ltd. Inv. 80422 11-19-2026 $766.44.pdf"
     ],
     "currency": "USD",
-    "days_waiting": 32,
-    "invoice_amount": "-412.50",
-    "invoice_id": 5,
-    "invoice_number": "CM-3301",
-    "key": "5:1:vendor_setup",
-    "kind": "vendor_setup",
-    "kind_label": "Vendor Not Set Up",
+    "days_waiting": 1,
+    "invoice_amount": "766.44",
+    "invoice_id": 14,
+    "invoice_number": "80422",
+    "key": "14:1:missing_gr",
+    "kind": "missing_gr",
+    "kind_label": "Missing GR",
     "last_sent": "2026-11-17",
-    "po": "4510502467",
+    "po": "4510026824",
     "reminder_no": 2,
     "skipped": false,
-    "vendor": "Imaginary Insurance"
-   },
-   {
-    "amount": "842.58",
-    "attachments": [
-     "Made Up Cloud Inv. 89601 11-1-2026 $1,685.17.pdf"
-    ],
-    "currency": "USD",
-    "days_waiting": 19,
-    "invoice_amount": "1685.17",
-    "invoice_id": 13,
-    "invoice_number": "89601",
-    "key": "13:1:missing_po",
-    "kind": "missing_po",
-    "kind_label": "Missing PO",
-    "last_sent": "2026-11-17",
-    "po": "4500100013",
-    "reminder_no": 2,
-    "skipped": false,
-    "vendor": "Made Up Cloud"
+    "vendor": "Sample Supplies Ltd."
    },
    {
     "amount": "13096.21",
@@ -1305,17 +1333,16 @@ Object.assign(AP.mockRecorded, {
  "reminders_preview|[\"Jordan Demo\",\"test\",[]]": {
   "email": {
    "attachments": [
-    "Made Up Cloud Inv. 89601 11-1-2026 $1,685.17.pdf",
     "Fictional Fasteners Inv. 82115 10-13-2026 $3,296.02.pdf",
     "Sample Supplies Ltd. Inv. 81606 10-7-2026 CAD$3,616.14.pdf",
-    "Example Freight Co. Inv. 82521 11-6-2026 $13,096.21.pdf",
-    "Imaginary Insurance Inv. CM-3301 10-14-2026 $(412.50).pdf"
+    "Sample Supplies Ltd. Inv. 80422 11-19-2026 $766.44.pdf",
+    "Example Freight Co. Inv. 82521 11-6-2026 $13,096.21.pdf"
    ],
    "cc": [],
-   "html": "<p>Hello Jordan Demo,</p>\n<p>AP cannot record the invoices below in SAP yet. Please take the action named for each one.</p>\n<h3>Missing PO</h3>\n<p>Send AP the PO number, or raise a requisition if there is none.</p>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px\">\n<tr><th align=\"left\">Vendor</th><th align=\"left\">Invoice #</th><th align=\"left\">Invoice Date</th><th align=\"left\">PO / PR</th><th align=\"left\">Line Amount</th><th align=\"left\">Invoice Total</th><th align=\"left\">Days</th><th align=\"left\">Reminder</th></tr>\n<tr><td>Made Up Cloud</td><td>89601</td><td>11/01/2026</td><td>4500100013</td><td>$842.58</td><td>$1,685.17</td><td>19</td><td>2</td></tr>\n<tr><td>Fictional Fasteners</td><td>82115</td><td>10/13/2026</td><td>No</td><td>$3,296.02</td><td>$3,296.02</td><td>29</td><td>2</td></tr>\n</table>\n<h3>Pending Approval</h3>\n<p>Follow up the approval of the PR or PO.</p>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px\">\n<tr><th align=\"left\">Vendor</th><th align=\"left\">Invoice #</th><th align=\"left\">Invoice Date</th><th align=\"left\">PO / PR</th><th align=\"left\">Line Amount</th><th align=\"left\">Invoice Total</th><th align=\"left\">Days</th><th align=\"left\">Reminder</th></tr>\n<tr><td>Example Freight Co.</td><td>81469</td><td>10/16/2026</td><td>2000838171</td><td>$1,020.43</td><td>$1,020.43</td><td>25</td><td>2</td></tr>\n</table>\n<h3>Missing GR</h3>\n<p>Post the goods receipt in SAP.</p>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px\">\n<tr><th align=\"left\">Vendor</th><th align=\"left\">Invoice #</th><th align=\"left\">Invoice Date</th><th align=\"left\">PO / PR</th><th align=\"left\">Line Amount</th><th align=\"left\">Invoice Total</th><th align=\"left\">Days</th><th align=\"left\">Reminder</th></tr>\n<tr><td>Sample Supplies Ltd.</td><td>81606</td><td>10/07/2026</td><td>4500100002</td><td>CAD$1,808.07</td><td>CAD$3,616.14</td><td>38</td><td>2</td></tr>\n<tr><td>Example Freight Co.</td><td>82521</td><td>11/06/2026</td><td>4510619982</td><td>$13,096.21</td><td>$13,096.21</td><td>8</td><td>2</td></tr>\n</table>\n<h3>Vendor Not Set Up</h3>\n<p>Send AP what the vendor setup needs.</p>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px\">\n<tr><th align=\"left\">Vendor</th><th align=\"left\">Invoice #</th><th align=\"left\">Invoice Date</th><th align=\"left\">PO / PR</th><th align=\"left\">Line Amount</th><th align=\"left\">Invoice Total</th><th align=\"left\">Days</th><th align=\"left\">Reminder</th></tr>\n<tr><td>Imaginary Insurance</td><td>CM-3301</td><td>10/14/2026</td><td>4510502467</td><td>($412.50)</td><td>($412.50)</td><td>32</td><td>2</td></tr>\n</table>\n<p>Goods receipts posted after 11/25/2026 are recorded in the next period.</p>\n<p>The invoice PDFs are attached (none for Pending Approval).</p>\n<p>Thank you,<br>Accounts Payable</p>",
+   "html": "<p>Hello Jordan Demo,</p>\n<p>AP cannot record the invoices below in SAP yet. Please take the action named for each one.</p>\n<h3>Missing PO</h3>\n<p>Send AP the PO number, or raise a requisition if there is none.</p>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px\">\n<tr><th align=\"left\">Vendor</th><th align=\"left\">Invoice #</th><th align=\"left\">Invoice Date</th><th align=\"left\">PO / PR</th><th align=\"left\">Line Amount</th><th align=\"left\">Invoice Total</th><th align=\"left\">Days</th><th align=\"left\">Reminder</th></tr>\n<tr><td>Fictional Fasteners</td><td>82115</td><td>10/13/2026</td><td>No</td><td>$3,296.02</td><td>$3,296.02</td><td>29</td><td>2</td></tr>\n</table>\n<h3>Pending Approval</h3>\n<p>Follow up the approval of the PR or PO.</p>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px\">\n<tr><th align=\"left\">Vendor</th><th align=\"left\">Invoice #</th><th align=\"left\">Invoice Date</th><th align=\"left\">PO / PR</th><th align=\"left\">Line Amount</th><th align=\"left\">Invoice Total</th><th align=\"left\">Days</th><th align=\"left\">Reminder</th></tr>\n<tr><td>Example Freight Co.</td><td>81469</td><td>10/16/2026</td><td>2000838171</td><td>$1,020.43</td><td>$1,020.43</td><td>25</td><td>2</td></tr>\n</table>\n<h3>Missing GR</h3>\n<p>Post the goods receipt in SAP.</p>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px\">\n<tr><th align=\"left\">Vendor</th><th align=\"left\">Invoice #</th><th align=\"left\">Invoice Date</th><th align=\"left\">PO / PR</th><th align=\"left\">Line Amount</th><th align=\"left\">Invoice Total</th><th align=\"left\">Days</th><th align=\"left\">Reminder</th></tr>\n<tr><td>Sample Supplies Ltd.</td><td>81606</td><td>10/07/2026</td><td>4500100002</td><td>CAD$1,808.07</td><td>CAD$3,616.14</td><td>38</td><td>2</td></tr>\n<tr><td>Sample Supplies Ltd.</td><td>80422</td><td>11/19/2026</td><td>4510026824</td><td>$766.44</td><td>$766.44</td><td>1</td><td>2</td></tr>\n<tr><td>Example Freight Co.</td><td>82521</td><td>11/06/2026</td><td>4510619982</td><td>$13,096.21</td><td>$13,096.21</td><td>8</td><td>2</td></tr>\n</table>\n<p>Goods receipts posted after 11/25/2026 are recorded in the next period.</p>\n<p>The invoice PDFs are attached (none for Pending Approval).</p>\n<p>Thank you,<br>Accounts Payable</p>",
    "manager_missing": false,
    "manager_reason": null,
-   "subject": "[TEST for Jordan Demo] Action Required: Invoices Missing PO / Approval / GR / Vendor Setup (6 Invoices)",
+   "subject": "[TEST for Jordan Demo] Action Required: Invoices Missing PO / Approval / GR (5 Invoices)",
    "to": "pat.example@example.invalid"
   },
   "email_address": "jordan.demo@example.invalid",
@@ -1357,42 +1384,23 @@ Object.assign(AP.mockRecorded, {
     "vendor": "Example Freight Co."
    },
    {
-    "amount": "-412.50",
+    "amount": "766.44",
     "attachments": [
-     "Imaginary Insurance Inv. CM-3301 10-14-2026 $(412.50).pdf"
+     "Sample Supplies Ltd. Inv. 80422 11-19-2026 $766.44.pdf"
     ],
     "currency": "USD",
-    "days_waiting": 32,
-    "invoice_amount": "-412.50",
-    "invoice_id": 5,
-    "invoice_number": "CM-3301",
-    "key": "5:1:vendor_setup",
-    "kind": "vendor_setup",
-    "kind_label": "Vendor Not Set Up",
+    "days_waiting": 1,
+    "invoice_amount": "766.44",
+    "invoice_id": 14,
+    "invoice_number": "80422",
+    "key": "14:1:missing_gr",
+    "kind": "missing_gr",
+    "kind_label": "Missing GR",
     "last_sent": "2026-11-17",
-    "po": "4510502467",
+    "po": "4510026824",
     "reminder_no": 2,
     "skipped": false,
-    "vendor": "Imaginary Insurance"
-   },
-   {
-    "amount": "842.58",
-    "attachments": [
-     "Made Up Cloud Inv. 89601 11-1-2026 $1,685.17.pdf"
-    ],
-    "currency": "USD",
-    "days_waiting": 19,
-    "invoice_amount": "1685.17",
-    "invoice_id": 13,
-    "invoice_number": "89601",
-    "key": "13:1:missing_po",
-    "kind": "missing_po",
-    "kind_label": "Missing PO",
-    "last_sent": "2026-11-17",
-    "po": "4500100013",
-    "reminder_no": 2,
-    "skipped": false,
-    "vendor": "Made Up Cloud"
+    "vendor": "Sample Supplies Ltd."
    },
    {
     "amount": "13096.21",
@@ -1764,15 +1772,16 @@ Object.assign(AP.mockRecorded, {
  "reminders_preview|[\"Robin Testcase\",\"draft\",[]]": {
   "email": {
    "attachments": [
-    "Specimen Software GmbH Inv. 88223 10-13-2026 €5,840.00.pdf"
+    "Specimen Software GmbH Inv. 88223 10-13-2026 €5,840.00.pdf",
+    "Brand New Consulting LLC Inv. BNC-0007 11-16-2026 $3,250.00.pdf"
    ],
    "cc": [
     "quinn.fictional@example.invalid"
    ],
-   "html": "<p>Hello Robin Testcase,</p>\n<p>AP cannot record the invoices below in SAP yet. Please take the action named for each one.</p>\n<h3>Missing PO</h3>\n<p>Send AP the PO number, or raise a requisition if there is none.</p>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px\">\n<tr><th align=\"left\">Vendor</th><th align=\"left\">Invoice #</th><th align=\"left\">Invoice Date</th><th align=\"left\">PO / PR</th><th align=\"left\">Line Amount</th><th align=\"left\">Invoice Total</th><th align=\"left\">Days</th><th align=\"left\">Reminder</th></tr>\n<tr><td>Specimen Software GmbH</td><td>88223</td><td>10/13/2026</td><td>4510732245</td><td>EUR 5,840.00</td><td>EUR 5,840.00</td><td>35</td><td>1</td></tr>\n</table>\n<h3>Pending Approval</h3>\n<p>Follow up the approval of the PR or PO.</p>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px\">\n<tr><th align=\"left\">Vendor</th><th align=\"left\">Invoice #</th><th align=\"left\">Invoice Date</th><th align=\"left\">PO / PR</th><th align=\"left\">Line Amount</th><th align=\"left\">Invoice Total</th><th align=\"left\">Days</th><th align=\"left\">Reminder</th></tr>\n<tr><td>Placeholder Labs</td><td>86917</td><td>11/01/2026</td><td>4510095089</td><td>$7,584.59</td><td>$7,584.59</td><td>20</td><td>1</td></tr>\n</table>\n<p>The invoice PDFs are attached (none for Pending Approval).</p>\n<p>Your manager is copied on this reminder.</p>\n<p>Thank you,<br>Accounts Payable</p>",
+   "html": "<p>Hello Robin Testcase,</p>\n<p>AP cannot record the invoices below in SAP yet. Please take the action named for each one.</p>\n<h3>Missing PO</h3>\n<p>Send AP the PO number, or raise a requisition if there is none.</p>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px\">\n<tr><th align=\"left\">Vendor</th><th align=\"left\">Invoice #</th><th align=\"left\">Invoice Date</th><th align=\"left\">PO / PR</th><th align=\"left\">Line Amount</th><th align=\"left\">Invoice Total</th><th align=\"left\">Days</th><th align=\"left\">Reminder</th></tr>\n<tr><td>Specimen Software GmbH</td><td>88223</td><td>10/13/2026</td><td>4510732245</td><td>EUR 5,840.00</td><td>EUR 5,840.00</td><td>35</td><td>1</td></tr>\n</table>\n<h3>Pending Approval</h3>\n<p>Follow up the approval of the PR or PO.</p>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px\">\n<tr><th align=\"left\">Vendor</th><th align=\"left\">Invoice #</th><th align=\"left\">Invoice Date</th><th align=\"left\">PO / PR</th><th align=\"left\">Line Amount</th><th align=\"left\">Invoice Total</th><th align=\"left\">Days</th><th align=\"left\">Reminder</th></tr>\n<tr><td>Placeholder Labs</td><td>86917</td><td>11/01/2026</td><td>4510095089</td><td>$7,584.59</td><td>$7,584.59</td><td>20</td><td>1</td></tr>\n</table>\n<h3>Vendor Not Set Up</h3>\n<p>Send AP what the vendor setup needs.</p>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px\">\n<tr><th align=\"left\">Vendor</th><th align=\"left\">Invoice #</th><th align=\"left\">Invoice Date</th><th align=\"left\">PO / PR</th><th align=\"left\">Line Amount</th><th align=\"left\">Invoice Total</th><th align=\"left\">Days</th><th align=\"left\">Reminder</th></tr>\n<tr><td>Brand New Consulting LLC</td><td>BNC-0007</td><td>11/16/2026</td><td>4592100001</td><td>$3,250.00</td><td>$3,250.00</td><td>3</td><td>1</td></tr>\n</table>\n<p>The invoice PDFs are attached (none for Pending Approval).</p>\n<p>Your manager is copied on this reminder.</p>\n<p>Thank you,<br>Accounts Payable</p>",
    "manager_missing": false,
    "manager_reason": "Placeholder Labs Inv. 86917 has waited 20 days (copy from 20)",
-   "subject": "Action Required: Invoices Missing PO / Approval (2 Invoices)",
+   "subject": "Action Required: Invoices Missing PO / Approval / Vendor Setup (3 Invoices)",
    "to": "robin.testcase@example.invalid"
   },
   "email_address": "robin.testcase@example.invalid",
@@ -1812,6 +1821,25 @@ Object.assign(AP.mockRecorded, {
     "reminder_no": 1,
     "skipped": false,
     "vendor": "Specimen Software GmbH"
+   },
+   {
+    "amount": "3250.00",
+    "attachments": [
+     "Brand New Consulting LLC Inv. BNC-0007 11-16-2026 $3,250.00.pdf"
+    ],
+    "currency": "USD",
+    "days_waiting": 3,
+    "invoice_amount": "3250.00",
+    "invoice_id": 60,
+    "invoice_number": "BNC-0007",
+    "key": "60:1:vendor_setup",
+    "kind": "vendor_setup",
+    "kind_label": "Vendor Not Set Up",
+    "last_sent": null,
+    "po": "4592100001",
+    "reminder_no": 1,
+    "skipped": false,
+    "vendor": "Brand New Consulting LLC"
    }
   ],
   "manager": "Quinn Fictional",
@@ -1825,15 +1853,16 @@ Object.assign(AP.mockRecorded, {
  "reminders_preview|[\"Robin Testcase\",\"send\",[]]": {
   "email": {
    "attachments": [
-    "Specimen Software GmbH Inv. 88223 10-13-2026 €5,840.00.pdf"
+    "Specimen Software GmbH Inv. 88223 10-13-2026 €5,840.00.pdf",
+    "Brand New Consulting LLC Inv. BNC-0007 11-16-2026 $3,250.00.pdf"
    ],
    "cc": [
     "quinn.fictional@example.invalid"
    ],
-   "html": "<p>Hello Robin Testcase,</p>\n<p>AP cannot record the invoices below in SAP yet. Please take the action named for each one.</p>\n<h3>Missing PO</h3>\n<p>Send AP the PO number, or raise a requisition if there is none.</p>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px\">\n<tr><th align=\"left\">Vendor</th><th align=\"left\">Invoice #</th><th align=\"left\">Invoice Date</th><th align=\"left\">PO / PR</th><th align=\"left\">Line Amount</th><th align=\"left\">Invoice Total</th><th align=\"left\">Days</th><th align=\"left\">Reminder</th></tr>\n<tr><td>Specimen Software GmbH</td><td>88223</td><td>10/13/2026</td><td>4510732245</td><td>EUR 5,840.00</td><td>EUR 5,840.00</td><td>35</td><td>1</td></tr>\n</table>\n<h3>Pending Approval</h3>\n<p>Follow up the approval of the PR or PO.</p>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px\">\n<tr><th align=\"left\">Vendor</th><th align=\"left\">Invoice #</th><th align=\"left\">Invoice Date</th><th align=\"left\">PO / PR</th><th align=\"left\">Line Amount</th><th align=\"left\">Invoice Total</th><th align=\"left\">Days</th><th align=\"left\">Reminder</th></tr>\n<tr><td>Placeholder Labs</td><td>86917</td><td>11/01/2026</td><td>4510095089</td><td>$7,584.59</td><td>$7,584.59</td><td>20</td><td>1</td></tr>\n</table>\n<p>The invoice PDFs are attached (none for Pending Approval).</p>\n<p>Your manager is copied on this reminder.</p>\n<p>Thank you,<br>Accounts Payable</p>",
+   "html": "<p>Hello Robin Testcase,</p>\n<p>AP cannot record the invoices below in SAP yet. Please take the action named for each one.</p>\n<h3>Missing PO</h3>\n<p>Send AP the PO number, or raise a requisition if there is none.</p>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px\">\n<tr><th align=\"left\">Vendor</th><th align=\"left\">Invoice #</th><th align=\"left\">Invoice Date</th><th align=\"left\">PO / PR</th><th align=\"left\">Line Amount</th><th align=\"left\">Invoice Total</th><th align=\"left\">Days</th><th align=\"left\">Reminder</th></tr>\n<tr><td>Specimen Software GmbH</td><td>88223</td><td>10/13/2026</td><td>4510732245</td><td>EUR 5,840.00</td><td>EUR 5,840.00</td><td>35</td><td>1</td></tr>\n</table>\n<h3>Pending Approval</h3>\n<p>Follow up the approval of the PR or PO.</p>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px\">\n<tr><th align=\"left\">Vendor</th><th align=\"left\">Invoice #</th><th align=\"left\">Invoice Date</th><th align=\"left\">PO / PR</th><th align=\"left\">Line Amount</th><th align=\"left\">Invoice Total</th><th align=\"left\">Days</th><th align=\"left\">Reminder</th></tr>\n<tr><td>Placeholder Labs</td><td>86917</td><td>11/01/2026</td><td>4510095089</td><td>$7,584.59</td><td>$7,584.59</td><td>20</td><td>1</td></tr>\n</table>\n<h3>Vendor Not Set Up</h3>\n<p>Send AP what the vendor setup needs.</p>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px\">\n<tr><th align=\"left\">Vendor</th><th align=\"left\">Invoice #</th><th align=\"left\">Invoice Date</th><th align=\"left\">PO / PR</th><th align=\"left\">Line Amount</th><th align=\"left\">Invoice Total</th><th align=\"left\">Days</th><th align=\"left\">Reminder</th></tr>\n<tr><td>Brand New Consulting LLC</td><td>BNC-0007</td><td>11/16/2026</td><td>4592100001</td><td>$3,250.00</td><td>$3,250.00</td><td>3</td><td>1</td></tr>\n</table>\n<p>The invoice PDFs are attached (none for Pending Approval).</p>\n<p>Your manager is copied on this reminder.</p>\n<p>Thank you,<br>Accounts Payable</p>",
    "manager_missing": false,
    "manager_reason": "Placeholder Labs Inv. 86917 has waited 20 days (copy from 20)",
-   "subject": "Action Required: Invoices Missing PO / Approval (2 Invoices)",
+   "subject": "Action Required: Invoices Missing PO / Approval / Vendor Setup (3 Invoices)",
    "to": "robin.testcase@example.invalid"
   },
   "email_address": "robin.testcase@example.invalid",
@@ -1873,6 +1902,25 @@ Object.assign(AP.mockRecorded, {
     "reminder_no": 1,
     "skipped": false,
     "vendor": "Specimen Software GmbH"
+   },
+   {
+    "amount": "3250.00",
+    "attachments": [
+     "Brand New Consulting LLC Inv. BNC-0007 11-16-2026 $3,250.00.pdf"
+    ],
+    "currency": "USD",
+    "days_waiting": 3,
+    "invoice_amount": "3250.00",
+    "invoice_id": 60,
+    "invoice_number": "BNC-0007",
+    "key": "60:1:vendor_setup",
+    "kind": "vendor_setup",
+    "kind_label": "Vendor Not Set Up",
+    "last_sent": null,
+    "po": "4592100001",
+    "reminder_no": 1,
+    "skipped": false,
+    "vendor": "Brand New Consulting LLC"
    }
   ],
   "manager": "Quinn Fictional",
@@ -1886,13 +1934,14 @@ Object.assign(AP.mockRecorded, {
  "reminders_preview|[\"Robin Testcase\",\"test\",[]]": {
   "email": {
    "attachments": [
-    "Specimen Software GmbH Inv. 88223 10-13-2026 €5,840.00.pdf"
+    "Specimen Software GmbH Inv. 88223 10-13-2026 €5,840.00.pdf",
+    "Brand New Consulting LLC Inv. BNC-0007 11-16-2026 $3,250.00.pdf"
    ],
    "cc": [],
-   "html": "<p>Hello Robin Testcase,</p>\n<p>AP cannot record the invoices below in SAP yet. Please take the action named for each one.</p>\n<h3>Missing PO</h3>\n<p>Send AP the PO number, or raise a requisition if there is none.</p>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px\">\n<tr><th align=\"left\">Vendor</th><th align=\"left\">Invoice #</th><th align=\"left\">Invoice Date</th><th align=\"left\">PO / PR</th><th align=\"left\">Line Amount</th><th align=\"left\">Invoice Total</th><th align=\"left\">Days</th><th align=\"left\">Reminder</th></tr>\n<tr><td>Specimen Software GmbH</td><td>88223</td><td>10/13/2026</td><td>4510732245</td><td>EUR 5,840.00</td><td>EUR 5,840.00</td><td>35</td><td>1</td></tr>\n</table>\n<h3>Pending Approval</h3>\n<p>Follow up the approval of the PR or PO.</p>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px\">\n<tr><th align=\"left\">Vendor</th><th align=\"left\">Invoice #</th><th align=\"left\">Invoice Date</th><th align=\"left\">PO / PR</th><th align=\"left\">Line Amount</th><th align=\"left\">Invoice Total</th><th align=\"left\">Days</th><th align=\"left\">Reminder</th></tr>\n<tr><td>Placeholder Labs</td><td>86917</td><td>11/01/2026</td><td>4510095089</td><td>$7,584.59</td><td>$7,584.59</td><td>20</td><td>1</td></tr>\n</table>\n<p>The invoice PDFs are attached (none for Pending Approval).</p>\n<p>Thank you,<br>Accounts Payable</p>",
+   "html": "<p>Hello Robin Testcase,</p>\n<p>AP cannot record the invoices below in SAP yet. Please take the action named for each one.</p>\n<h3>Missing PO</h3>\n<p>Send AP the PO number, or raise a requisition if there is none.</p>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px\">\n<tr><th align=\"left\">Vendor</th><th align=\"left\">Invoice #</th><th align=\"left\">Invoice Date</th><th align=\"left\">PO / PR</th><th align=\"left\">Line Amount</th><th align=\"left\">Invoice Total</th><th align=\"left\">Days</th><th align=\"left\">Reminder</th></tr>\n<tr><td>Specimen Software GmbH</td><td>88223</td><td>10/13/2026</td><td>4510732245</td><td>EUR 5,840.00</td><td>EUR 5,840.00</td><td>35</td><td>1</td></tr>\n</table>\n<h3>Pending Approval</h3>\n<p>Follow up the approval of the PR or PO.</p>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px\">\n<tr><th align=\"left\">Vendor</th><th align=\"left\">Invoice #</th><th align=\"left\">Invoice Date</th><th align=\"left\">PO / PR</th><th align=\"left\">Line Amount</th><th align=\"left\">Invoice Total</th><th align=\"left\">Days</th><th align=\"left\">Reminder</th></tr>\n<tr><td>Placeholder Labs</td><td>86917</td><td>11/01/2026</td><td>4510095089</td><td>$7,584.59</td><td>$7,584.59</td><td>20</td><td>1</td></tr>\n</table>\n<h3>Vendor Not Set Up</h3>\n<p>Send AP what the vendor setup needs.</p>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px\">\n<tr><th align=\"left\">Vendor</th><th align=\"left\">Invoice #</th><th align=\"left\">Invoice Date</th><th align=\"left\">PO / PR</th><th align=\"left\">Line Amount</th><th align=\"left\">Invoice Total</th><th align=\"left\">Days</th><th align=\"left\">Reminder</th></tr>\n<tr><td>Brand New Consulting LLC</td><td>BNC-0007</td><td>11/16/2026</td><td>4592100001</td><td>$3,250.00</td><td>$3,250.00</td><td>3</td><td>1</td></tr>\n</table>\n<p>The invoice PDFs are attached (none for Pending Approval).</p>\n<p>Thank you,<br>Accounts Payable</p>",
    "manager_missing": false,
    "manager_reason": null,
-   "subject": "[TEST for Robin Testcase] Action Required: Invoices Missing PO / Approval (2 Invoices)",
+   "subject": "[TEST for Robin Testcase] Action Required: Invoices Missing PO / Approval / Vendor Setup (3 Invoices)",
    "to": "pat.example@example.invalid"
   },
   "email_address": "robin.testcase@example.invalid",
@@ -1932,6 +1981,25 @@ Object.assign(AP.mockRecorded, {
     "reminder_no": 1,
     "skipped": false,
     "vendor": "Specimen Software GmbH"
+   },
+   {
+    "amount": "3250.00",
+    "attachments": [
+     "Brand New Consulting LLC Inv. BNC-0007 11-16-2026 $3,250.00.pdf"
+    ],
+    "currency": "USD",
+    "days_waiting": 3,
+    "invoice_amount": "3250.00",
+    "invoice_id": 60,
+    "invoice_number": "BNC-0007",
+    "key": "60:1:vendor_setup",
+    "kind": "vendor_setup",
+    "kind_label": "Vendor Not Set Up",
+    "last_sent": null,
+    "po": "4592100001",
+    "reminder_no": 1,
+    "skipped": false,
+    "vendor": "Brand New Consulting LLC"
    }
   ],
   "manager": "Quinn Fictional",
@@ -1945,7 +2013,6 @@ Object.assign(AP.mockRecorded, {
  "reminders_preview|[\"Sam Sample\",\"draft\",[]]": {
   "email": {
    "attachments": [
-    "Made Up Cloud Inv. 89601 11-1-2026 $1,685.17.pdf",
     "Fabricated Furniture Inv. 88060 11-11-2026 $4,466.98.pdf",
     "Placeholder Labs Inv. 83202 10-27-2026 $9,418.04.pdf",
     "Mockingbird Services Inv. 80445 10-5-2026 CAD$7,750.85.pdf"
@@ -1953,10 +2020,10 @@ Object.assign(AP.mockRecorded, {
    "cc": [
     "pat.example@example.invalid"
    ],
-   "html": "<p>Hello Sam Sample,</p>\n<p>AP cannot record the invoices below in SAP yet. Please take the action named for each one.</p>\n<h3>Missing PO</h3>\n<p>Send AP the PO number, or raise a requisition if there is none.</p>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px\">\n<tr><th align=\"left\">Vendor</th><th align=\"left\">Invoice #</th><th align=\"left\">Invoice Date</th><th align=\"left\">PO / PR</th><th align=\"left\">Line Amount</th><th align=\"left\">Invoice Total</th><th align=\"left\">Days</th><th align=\"left\">Reminder</th></tr>\n<tr><td>Made Up Cloud</td><td>89601</td><td>11/01/2026</td><td>4500200013</td><td>$842.59</td><td>$1,685.17</td><td>19</td><td>2</td></tr>\n</table>\n<h3>Missing GR</h3>\n<p>Post the goods receipt in SAP.</p>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px\">\n<tr><th align=\"left\">Vendor</th><th align=\"left\">Invoice #</th><th align=\"left\">Invoice Date</th><th align=\"left\">PO / PR</th><th align=\"left\">Line Amount</th><th align=\"left\">Invoice Total</th><th align=\"left\">Days</th><th align=\"left\">Reminder</th></tr>\n<tr><td>Fabricated Furniture</td><td>88060</td><td>11/11/2026</td><td>4510723262</td><td>$4,466.98</td><td>$4,466.98</td><td>10</td><td>2</td></tr>\n<tr><td>Placeholder Labs</td><td>83202</td><td>10/27/2026</td><td>4510678670</td><td>$9,418.04</td><td>$9,418.04</td><td>15</td><td>2</td></tr>\n<tr><td>Mockingbird Services</td><td>80445</td><td>10/05/2026</td><td>4510369046</td><td>CAD$7,750.85</td><td>CAD$7,750.85</td><td>42</td><td>2</td></tr>\n</table>\n<p>Goods receipts posted after 11/25/2026 are recorded in the next period.</p>\n<p>The invoice PDFs are attached (none for Pending Approval).</p>\n<p>Your manager is copied on this reminder.</p>\n<p>Thank you,<br>Accounts Payable</p>",
+   "html": "<p>Hello Sam Sample,</p>\n<p>AP cannot record the invoices below in SAP yet. Please take the action named for each one.</p>\n<h3>Missing GR</h3>\n<p>Post the goods receipt in SAP.</p>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px\">\n<tr><th align=\"left\">Vendor</th><th align=\"left\">Invoice #</th><th align=\"left\">Invoice Date</th><th align=\"left\">PO / PR</th><th align=\"left\">Line Amount</th><th align=\"left\">Invoice Total</th><th align=\"left\">Days</th><th align=\"left\">Reminder</th></tr>\n<tr><td>Fabricated Furniture</td><td>88060</td><td>11/11/2026</td><td>4510723262</td><td>$4,466.98</td><td>$4,466.98</td><td>10</td><td>2</td></tr>\n<tr><td>Placeholder Labs</td><td>83202</td><td>10/27/2026</td><td>4510678670</td><td>$9,418.04</td><td>$9,418.04</td><td>15</td><td>2</td></tr>\n<tr><td>Mockingbird Services</td><td>80445</td><td>10/05/2026</td><td>4510369046</td><td>CAD$7,750.85</td><td>CAD$7,750.85</td><td>42</td><td>2</td></tr>\n</table>\n<p>Goods receipts posted after 11/25/2026 are recorded in the next period.</p>\n<p>The invoice PDFs are attached (none for Pending Approval).</p>\n<p>Your manager is copied on this reminder.</p>\n<p>Thank you,<br>Accounts Payable</p>",
    "manager_missing": false,
    "manager_reason": "Mockingbird Services Inv. 80445 has waited 42 days (copy from 20)",
-   "subject": "Action Required: Invoices Missing PO / GR (4 Invoices)",
+   "subject": "Action Required: Invoices Missing GR (3 Invoices)",
    "to": "sam.sample@example.invalid"
   },
   "email_address": "sam.sample@example.invalid",
@@ -1979,25 +2046,6 @@ Object.assign(AP.mockRecorded, {
     "reminder_no": 2,
     "skipped": false,
     "vendor": "Fabricated Furniture"
-   },
-   {
-    "amount": "842.59",
-    "attachments": [
-     "Made Up Cloud Inv. 89601 11-1-2026 $1,685.17.pdf"
-    ],
-    "currency": "USD",
-    "days_waiting": 19,
-    "invoice_amount": "1685.17",
-    "invoice_id": 13,
-    "invoice_number": "89601",
-    "key": "13:2:missing_po",
-    "kind": "missing_po",
-    "kind_label": "Missing PO",
-    "last_sent": "2026-11-22",
-    "po": "4500200013",
-    "reminder_no": 2,
-    "skipped": false,
-    "vendor": "Made Up Cloud"
    },
    {
     "amount": "9418.04",
@@ -2049,7 +2097,6 @@ Object.assign(AP.mockRecorded, {
  "reminders_preview|[\"Sam Sample\",\"send\",[]]": {
   "email": {
    "attachments": [
-    "Made Up Cloud Inv. 89601 11-1-2026 $1,685.17.pdf",
     "Fabricated Furniture Inv. 88060 11-11-2026 $4,466.98.pdf",
     "Placeholder Labs Inv. 83202 10-27-2026 $9,418.04.pdf",
     "Mockingbird Services Inv. 80445 10-5-2026 CAD$7,750.85.pdf"
@@ -2057,10 +2104,10 @@ Object.assign(AP.mockRecorded, {
    "cc": [
     "pat.example@example.invalid"
    ],
-   "html": "<p>Hello Sam Sample,</p>\n<p>AP cannot record the invoices below in SAP yet. Please take the action named for each one.</p>\n<h3>Missing PO</h3>\n<p>Send AP the PO number, or raise a requisition if there is none.</p>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px\">\n<tr><th align=\"left\">Vendor</th><th align=\"left\">Invoice #</th><th align=\"left\">Invoice Date</th><th align=\"left\">PO / PR</th><th align=\"left\">Line Amount</th><th align=\"left\">Invoice Total</th><th align=\"left\">Days</th><th align=\"left\">Reminder</th></tr>\n<tr><td>Made Up Cloud</td><td>89601</td><td>11/01/2026</td><td>4500200013</td><td>$842.59</td><td>$1,685.17</td><td>19</td><td>2</td></tr>\n</table>\n<h3>Missing GR</h3>\n<p>Post the goods receipt in SAP.</p>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px\">\n<tr><th align=\"left\">Vendor</th><th align=\"left\">Invoice #</th><th align=\"left\">Invoice Date</th><th align=\"left\">PO / PR</th><th align=\"left\">Line Amount</th><th align=\"left\">Invoice Total</th><th align=\"left\">Days</th><th align=\"left\">Reminder</th></tr>\n<tr><td>Fabricated Furniture</td><td>88060</td><td>11/11/2026</td><td>4510723262</td><td>$4,466.98</td><td>$4,466.98</td><td>10</td><td>2</td></tr>\n<tr><td>Placeholder Labs</td><td>83202</td><td>10/27/2026</td><td>4510678670</td><td>$9,418.04</td><td>$9,418.04</td><td>15</td><td>2</td></tr>\n<tr><td>Mockingbird Services</td><td>80445</td><td>10/05/2026</td><td>4510369046</td><td>CAD$7,750.85</td><td>CAD$7,750.85</td><td>42</td><td>2</td></tr>\n</table>\n<p>Goods receipts posted after 11/25/2026 are recorded in the next period.</p>\n<p>The invoice PDFs are attached (none for Pending Approval).</p>\n<p>Your manager is copied on this reminder.</p>\n<p>Thank you,<br>Accounts Payable</p>",
+   "html": "<p>Hello Sam Sample,</p>\n<p>AP cannot record the invoices below in SAP yet. Please take the action named for each one.</p>\n<h3>Missing GR</h3>\n<p>Post the goods receipt in SAP.</p>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px\">\n<tr><th align=\"left\">Vendor</th><th align=\"left\">Invoice #</th><th align=\"left\">Invoice Date</th><th align=\"left\">PO / PR</th><th align=\"left\">Line Amount</th><th align=\"left\">Invoice Total</th><th align=\"left\">Days</th><th align=\"left\">Reminder</th></tr>\n<tr><td>Fabricated Furniture</td><td>88060</td><td>11/11/2026</td><td>4510723262</td><td>$4,466.98</td><td>$4,466.98</td><td>10</td><td>2</td></tr>\n<tr><td>Placeholder Labs</td><td>83202</td><td>10/27/2026</td><td>4510678670</td><td>$9,418.04</td><td>$9,418.04</td><td>15</td><td>2</td></tr>\n<tr><td>Mockingbird Services</td><td>80445</td><td>10/05/2026</td><td>4510369046</td><td>CAD$7,750.85</td><td>CAD$7,750.85</td><td>42</td><td>2</td></tr>\n</table>\n<p>Goods receipts posted after 11/25/2026 are recorded in the next period.</p>\n<p>The invoice PDFs are attached (none for Pending Approval).</p>\n<p>Your manager is copied on this reminder.</p>\n<p>Thank you,<br>Accounts Payable</p>",
    "manager_missing": false,
    "manager_reason": "Mockingbird Services Inv. 80445 has waited 42 days (copy from 20)",
-   "subject": "Action Required: Invoices Missing PO / GR (4 Invoices)",
+   "subject": "Action Required: Invoices Missing GR (3 Invoices)",
    "to": "sam.sample@example.invalid"
   },
   "email_address": "sam.sample@example.invalid",
@@ -2083,25 +2130,6 @@ Object.assign(AP.mockRecorded, {
     "reminder_no": 2,
     "skipped": false,
     "vendor": "Fabricated Furniture"
-   },
-   {
-    "amount": "842.59",
-    "attachments": [
-     "Made Up Cloud Inv. 89601 11-1-2026 $1,685.17.pdf"
-    ],
-    "currency": "USD",
-    "days_waiting": 19,
-    "invoice_amount": "1685.17",
-    "invoice_id": 13,
-    "invoice_number": "89601",
-    "key": "13:2:missing_po",
-    "kind": "missing_po",
-    "kind_label": "Missing PO",
-    "last_sent": "2026-11-22",
-    "po": "4500200013",
-    "reminder_no": 2,
-    "skipped": false,
-    "vendor": "Made Up Cloud"
    },
    {
     "amount": "9418.04",
@@ -2153,16 +2181,15 @@ Object.assign(AP.mockRecorded, {
  "reminders_preview|[\"Sam Sample\",\"test\",[]]": {
   "email": {
    "attachments": [
-    "Made Up Cloud Inv. 89601 11-1-2026 $1,685.17.pdf",
     "Fabricated Furniture Inv. 88060 11-11-2026 $4,466.98.pdf",
     "Placeholder Labs Inv. 83202 10-27-2026 $9,418.04.pdf",
     "Mockingbird Services Inv. 80445 10-5-2026 CAD$7,750.85.pdf"
    ],
    "cc": [],
-   "html": "<p>Hello Sam Sample,</p>\n<p>AP cannot record the invoices below in SAP yet. Please take the action named for each one.</p>\n<h3>Missing PO</h3>\n<p>Send AP the PO number, or raise a requisition if there is none.</p>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px\">\n<tr><th align=\"left\">Vendor</th><th align=\"left\">Invoice #</th><th align=\"left\">Invoice Date</th><th align=\"left\">PO / PR</th><th align=\"left\">Line Amount</th><th align=\"left\">Invoice Total</th><th align=\"left\">Days</th><th align=\"left\">Reminder</th></tr>\n<tr><td>Made Up Cloud</td><td>89601</td><td>11/01/2026</td><td>4500200013</td><td>$842.59</td><td>$1,685.17</td><td>19</td><td>2</td></tr>\n</table>\n<h3>Missing GR</h3>\n<p>Post the goods receipt in SAP.</p>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px\">\n<tr><th align=\"left\">Vendor</th><th align=\"left\">Invoice #</th><th align=\"left\">Invoice Date</th><th align=\"left\">PO / PR</th><th align=\"left\">Line Amount</th><th align=\"left\">Invoice Total</th><th align=\"left\">Days</th><th align=\"left\">Reminder</th></tr>\n<tr><td>Fabricated Furniture</td><td>88060</td><td>11/11/2026</td><td>4510723262</td><td>$4,466.98</td><td>$4,466.98</td><td>10</td><td>2</td></tr>\n<tr><td>Placeholder Labs</td><td>83202</td><td>10/27/2026</td><td>4510678670</td><td>$9,418.04</td><td>$9,418.04</td><td>15</td><td>2</td></tr>\n<tr><td>Mockingbird Services</td><td>80445</td><td>10/05/2026</td><td>4510369046</td><td>CAD$7,750.85</td><td>CAD$7,750.85</td><td>42</td><td>2</td></tr>\n</table>\n<p>Goods receipts posted after 11/25/2026 are recorded in the next period.</p>\n<p>The invoice PDFs are attached (none for Pending Approval).</p>\n<p>Thank you,<br>Accounts Payable</p>",
+   "html": "<p>Hello Sam Sample,</p>\n<p>AP cannot record the invoices below in SAP yet. Please take the action named for each one.</p>\n<h3>Missing GR</h3>\n<p>Post the goods receipt in SAP.</p>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px\">\n<tr><th align=\"left\">Vendor</th><th align=\"left\">Invoice #</th><th align=\"left\">Invoice Date</th><th align=\"left\">PO / PR</th><th align=\"left\">Line Amount</th><th align=\"left\">Invoice Total</th><th align=\"left\">Days</th><th align=\"left\">Reminder</th></tr>\n<tr><td>Fabricated Furniture</td><td>88060</td><td>11/11/2026</td><td>4510723262</td><td>$4,466.98</td><td>$4,466.98</td><td>10</td><td>2</td></tr>\n<tr><td>Placeholder Labs</td><td>83202</td><td>10/27/2026</td><td>4510678670</td><td>$9,418.04</td><td>$9,418.04</td><td>15</td><td>2</td></tr>\n<tr><td>Mockingbird Services</td><td>80445</td><td>10/05/2026</td><td>4510369046</td><td>CAD$7,750.85</td><td>CAD$7,750.85</td><td>42</td><td>2</td></tr>\n</table>\n<p>Goods receipts posted after 11/25/2026 are recorded in the next period.</p>\n<p>The invoice PDFs are attached (none for Pending Approval).</p>\n<p>Thank you,<br>Accounts Payable</p>",
    "manager_missing": false,
    "manager_reason": null,
-   "subject": "[TEST for Sam Sample] Action Required: Invoices Missing PO / GR (4 Invoices)",
+   "subject": "[TEST for Sam Sample] Action Required: Invoices Missing GR (3 Invoices)",
    "to": "pat.example@example.invalid"
   },
   "email_address": "sam.sample@example.invalid",
@@ -2185,25 +2212,6 @@ Object.assign(AP.mockRecorded, {
     "reminder_no": 2,
     "skipped": false,
     "vendor": "Fabricated Furniture"
-   },
-   {
-    "amount": "842.59",
-    "attachments": [
-     "Made Up Cloud Inv. 89601 11-1-2026 $1,685.17.pdf"
-    ],
-    "currency": "USD",
-    "days_waiting": 19,
-    "invoice_amount": "1685.17",
-    "invoice_id": 13,
-    "invoice_number": "89601",
-    "key": "13:2:missing_po",
-    "kind": "missing_po",
-    "kind_label": "Missing PO",
-    "last_sent": "2026-11-22",
-    "po": "4500200013",
-    "reminder_no": 2,
-    "skipped": false,
-    "vendor": "Made Up Cloud"
    },
    {
     "amount": "9418.04",

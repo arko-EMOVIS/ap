@@ -118,6 +118,11 @@ in `DATA_PROFILE.md`.
     sent, Outlook is not touched**; the email wording is a marked
     placeholder. Metrics tables with a dated Excel export. Independent
     review: 1 must-fix (the spam guard ignored drafts), fixed.
+  - **P4 SAP Data, flags, Match, Overview** (PR 83, Decisions 47):
+    `ap.flags` works out the §5 flags per PO/PR and Ready to Record from
+    the M2 GR calculation; *Load Today's Exports* recomputes Pending and
+    Ready invoices only; the Match page; Overview. Independent review: 3
+    must-fix (ways to a wrong Ready), fixed; second pass clean.
 
 - **P2 built (November 22, PRs 69 to 72), on made-up data only.** The
   cloud container has no sandbox; the run on the real Beta tracker is
@@ -1870,6 +1875,24 @@ Answers from Arko to questions raised during the build, with the date.
       are not in the ledger.
     - The email wording, the GR deadline day and the AP mailbox address
       are placeholders (questions for Arko).
+
+47. (Nov 24, 2026) **P4: Claude's readings, not confirmed.**
+    - A load is refused unless all four exports are present, readable and
+      dated today.
+    - A manual or import flag (including Not Reviewed on migrated rows)
+      blocks Ready until a person clears it.
+    - Vendor Not Set Up is raised only when the invoice has no SAP vendor
+      ID (no vendor master export yet).
+    - Several PO lines need every line's amount, adding up to the net
+      amount (for 1320, the amount less GST and QST).
+    - An invoice that cannot be worked out claims its whole amount on each
+      of its POs; Recorded or Paid invoices recorded on or after the
+      exports' date (or with no Date Recorded) claim their GR first.
+    - Ready invoices stay Ready while the exports are old ("Ready at the
+      time"); Overview says so.
+    - The program does not write GR or GR Variance into the record yet.
+    - Arko's Decisions 48 (a GR picked in Match marks Ready; statuses by
+      hand) comes on top of this engine in the demo.
 
 49. (Nov 24, 2026) **P3 Inbox: Claude's readings, not confirmed.**
     - A kept check warning becomes a flag with the note "Check at

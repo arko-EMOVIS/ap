@@ -141,17 +141,10 @@ Object.assign(AP.mockRecorded, {
     "description": "Tooling repair",
     "flags": [],
     "folder": {
-     "candidates": [
-      "Test Tooling Inc",
-      "Demo Telecom Inc",
-      "Example Freight Co",
-      "Fabricated Furniture",
-      "Made Up Cloud",
-      "Mockingbird Services"
-     ],
-     "detail": "No paid invoice of this vendor is filed yet; the name is close.",
+     "candidates": [],
+     "detail": "The folder has the vendor's name.",
      "folder": "Test Tooling Inc",
-     "state": "confirm"
+     "state": "ready"
     },
     "follow_up_attempts": null,
     "gl": "600100",
@@ -318,13 +311,10 @@ Object.assign(AP.mockRecorded, {
     "description": "Freight to depot",
     "flags": [],
     "folder": {
-     "candidates": [
-      "Example Freight Co",
-      "Fictional Fasteners"
-     ],
-     "detail": "No paid invoice of this vendor is filed yet; the name is close.",
+     "candidates": [],
+     "detail": "The folder has the vendor's name.",
      "folder": "Example Freight Co",
-     "state": "confirm"
+     "state": "ready"
     },
     "follow_up_attempts": null,
     "gl": "610300",
@@ -488,18 +478,10 @@ Object.assign(AP.mockRecorded, {
     "description": "Office supplies",
     "flags": [],
     "folder": {
-     "candidates": [
-      "Sample Supplies Ltd",
-      "Demo Telecom",
-      "Fabricated Furniture",
-      "Fictional Fasteners",
-      "Imaginary Insurance",
-      "Made Up Cloud",
-      "Placeholder Labs"
-     ],
-     "detail": "No paid invoice of this vendor is filed yet; the name is close.",
+     "candidates": [],
+     "detail": "The folder has the vendor's name.",
      "folder": "Sample Supplies Ltd",
-     "state": "confirm"
+     "state": "ready"
     },
     "follow_up_attempts": null,
     "gl": "600100",
@@ -1081,17 +1063,10 @@ Object.assign(AP.mockRecorded, {
     "description": "Tooling repair",
     "flags": [],
     "folder": {
-     "candidates": [
-      "Test Tooling Inc",
-      "Demo Telecom Inc",
-      "Example Freight Co",
-      "Fabricated Furniture",
-      "Made Up Cloud",
-      "Mockingbird Services"
-     ],
-     "detail": "No paid invoice of this vendor is filed yet; the name is close.",
+     "candidates": [],
+     "detail": "The folder has the vendor's name.",
      "folder": "Test Tooling Inc",
-     "state": "confirm"
+     "state": "ready"
     },
     "follow_up_attempts": null,
     "gl": "600100",
@@ -1258,13 +1233,10 @@ Object.assign(AP.mockRecorded, {
     "description": "Freight to depot",
     "flags": [],
     "folder": {
-     "candidates": [
-      "Example Freight Co",
-      "Fictional Fasteners"
-     ],
-     "detail": "No paid invoice of this vendor is filed yet; the name is close.",
+     "candidates": [],
+     "detail": "The folder has the vendor's name.",
      "folder": "Example Freight Co",
-     "state": "confirm"
+     "state": "ready"
     },
     "follow_up_attempts": null,
     "gl": "610300",
@@ -1428,18 +1400,10 @@ Object.assign(AP.mockRecorded, {
     "description": "Office supplies",
     "flags": [],
     "folder": {
-     "candidates": [
-      "Sample Supplies Ltd",
-      "Demo Telecom",
-      "Fabricated Furniture",
-      "Fictional Fasteners",
-      "Imaginary Insurance",
-      "Made Up Cloud",
-      "Placeholder Labs"
-     ],
-     "detail": "No paid invoice of this vendor is filed yet; the name is close.",
+     "candidates": [],
+     "detail": "The folder has the vendor's name.",
      "folder": "Sample Supplies Ltd",
-     "state": "confirm"
+     "state": "ready"
     },
     "follow_up_attempts": null,
     "gl": "600100",
