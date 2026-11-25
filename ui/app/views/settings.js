@@ -5,6 +5,7 @@
   var CATS = [
     { id: 'appearance', icon: 'light-mode', label: 'Appearance' },
     { id: 'folders', icon: 'folder', label: 'Folders' },
+    { id: 'demofolder', icon: 'folder', label: 'Demo Folder' },
     { id: 'people', icon: 'people', label: 'People' },
     { id: 'about', icon: 'info', label: 'About' }
   ];
@@ -49,6 +50,20 @@
           '<h2 class="s4-title-large">Folders</h2>' +
           '<p class="ap-set-intro" data-folders-note>Where AP looks for invoices. Folder locations are set in local.toml for now.</p>' +
           '<div data-folders-body><p class="ap-set-intro">Looking for the folders…</p></div>' +
+        '</div>' +
+
+        '<div class="ap-set-sec" data-cat="demofolder" hidden>' +
+          '<h2 class="s4-title-large">Demo Folder</h2>' +
+          '<p class="ap-set-intro">Try AP end to end on a folder you pick. AP makes four folders in it: Inbox, Pending Invoices, Recorded Invoices and Paid Invoices. ' +
+            'Put invoice PDFs in Inbox; adding, recording and paying an invoice moves its PDF to the next folder. Your own data is not touched, and a folder in live AP data is refused.</p>' +
+          '<div class="ap-set-row" data-words="demo folder now showing mode my data current"><div><b>Now Showing</b><p data-df-now>…</p></div>' +
+            '<div class="ap-set-ctl"><button class="s4-button" data-variant="text" type="button" data-df-mine hidden>Show My Data</button></div></div>' +
+          '<div class="ap-set-row" data-words="demo folder set up make create pick inbox pending recorded paid"><div><b>Set Up a Demo Folder</b><p>Pick an empty folder (for example in Documents). Only the missing folders are made; nothing that is there is touched. Its database is kept in AP’s own folder on this laptop, not in the folder.</p></div>' +
+            '<div class="ap-set-ctl"><button class="s4-button" data-variant="tonal" type="button" data-df-setup><span class="s4-icon" data-icon="add"></span>Set Up a Demo Folder…</button></div></div>' +
+          '<div class="ap-set-row" data-words="demo folder open again reopen"><div><b>Open a Demo Folder</b><p>Go back to a demo folder set up before, with its invoices as you left them.</p></div>' +
+            '<div class="ap-set-ctl"><button class="s4-button" data-variant="text" type="button" data-df-open>Open a Demo Folder…</button></div></div>' +
+          '<h3 class="s4-title-small ap-set-sub">Recent Demo Folders</h3>' +
+          '<div data-df-recent><p class="ap-set-intro">Looking for demo folders…</p></div>' +
         '</div>' +
 
         '<div class="ap-set-sec" data-cat="people" hidden>' +
@@ -247,6 +262,43 @@
     loadFolders(); loadPeople();
     AP.on('backend', function () { loadFolders(); loadPeople(); });
 
+    /* ---------- Demo Folder: set up, open, recent, back to my data ---------- */
+    var dfNow = section.querySelector('[data-df-now]'), dfRecent = section.querySelector('[data-df-recent]');
+    var dfMine = section.querySelector('[data-df-mine]'), dfPath = null;
+    function drawNow(info) {
+      var mode = info.mode || (info.demo ? 'demo' : 'real');
+      dfPath = info.folder ? info.folder.path : null;
+      if (info.mock) dfNow.textContent = 'Browser preview: made-up data. Demo folders work in the AP window.';
+      else if (mode === 'folder') dfNow.textContent = 'Demo Folder: ' + info.folder.name + ' (' + info.folder.path + ')';
+      else if (mode === 'demo') dfNow.textContent = 'Demo data: made up, in a folder of its own.';
+      else dfNow.textContent = 'My Data.';
+      dfMine.hidden = !(mode === 'folder' || mode === 'demo');
+    }
+    function drawRecent(res) {
+      if (AP.isError(res)) { dfRecent.innerHTML = '<p class="ap-set-intro">' + esc(AP.backend === 'pywebview' ? res.error.message : 'Recent demo folders show in the AP window.') + '</p>'; return; }
+      if (!res.folders.length) { dfRecent.innerHTML = '<p class="ap-set-intro">None yet. Set one up above.</p>'; return; }
+      dfRecent.innerHTML = res.folders.map(function (f) {
+        var here = f.path === dfPath;
+        var when = f.last_opened ? 'Last opened ' + AP.invoices.dateText(f.last_opened.slice(0, 10)) : '';
+        return '<div class="ap-set-row" data-words="' + esc('demo folder recent ' + f.name) + '"><div><b>' + esc(f.name) + '</b>' +
+          (f.present ? '' : ' <span class="s4-status" data-tone="error">Missing</span>') + (here ? ' <span class="s4-status" data-tone="success">Open Now</span>' : '') +
+          '<p>' + esc([f.path, when].filter(Boolean).join(' · ')) + '</p></div>' +
+          '<div class="ap-set-ctl"><button class="s4-button" data-variant="text" type="button" data-df-reopen data-path="' + esc(f.path) + '"' + (f.present && !here ? '' : ' disabled') + '>Open</button></div></div>';
+      }).join('');
+      filter();
+    }
+    function loadDemoFolder() {
+      AP.api.app_info().then(function (info) { if (!AP.isError(info)) drawNow(info); return AP.api.demo_folders_recent(); }).then(drawRecent);
+    }
+    dfRecent.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-df-reopen]'); if (b && !b.disabled) AP.demoFolder.open(b.dataset.path);
+    });
+    section.querySelector('[data-df-setup]').addEventListener('click', function () { AP.demoFolder.setup(); });
+    section.querySelector('[data-df-open]').addEventListener('click', function () { AP.demoFolder.open(); });
+    dfMine.addEventListener('click', function () { AP.demoFolder.mine(); });
+    loadDemoFolder();
+    AP.on('backend', loadDemoFolder);
+
     function about() {
       AP.api.app_info().then(function (info) {
         if (AP.isError(info)) info = {};
@@ -263,6 +315,36 @@
     about();
     AP.on('backend', about);
   }
+
+  /* the demo folder's actions, for Settings and the File menu: Python checks the folder and switches; the page then
+     reloads and reads app_info() again, as Show Demo Data does */
+  function intoFolder(call, made) {
+    return call.then(function (r) {
+      if (AP.isError(r)) { S4.snackbar({ text: r.error.message }); return; }
+      if (!r.ok) return;   /* the folder dialog was closed */
+      var n = (r.made || []).length;
+      try { sessionStorage.setItem('ap-demo-folder-said', made ? 'Demo folder ready: ' + r.folder.name + (n ? ' (' + n + (n === 1 ? ' folder' : ' folders') + ' made)' : '') : 'Opened ' + r.folder.name); } catch (e) { /* private mode */ }
+      location.reload();
+    });
+  }
+  AP.demoFolder = {
+    setup: function (path) { return intoFolder(AP.api.demo_folder_setup(path), true); },
+    open: function (path) { return intoFolder(AP.api.demo_folder_open(path), false); },
+    mine: function () {
+      AP.api.set_demo(false).then(function (r) { if (AP.isError(r)) S4.snackbar({ text: r.error.message }); else location.reload(); });
+    }
+  };
+  AP.ready.then(function () {
+    var said = null;
+    try { said = sessionStorage.getItem('ap-demo-folder-said'); sessionStorage.removeItem('ap-demo-folder-said'); } catch (e) { /* private mode */ }
+    if (said) setTimeout(function () { S4.snackbar({ text: said }); }, 0);
+  });
+  AP.commandsFor('settings', [
+    { id: 'file.demoSetup', label: 'Set Up a Demo Folder…', group: 'File', icon: 'folder', keywords: 'demo folder try test pick inbox pending recorded paid',
+      enabled: function () { return AP.backend === 'pywebview'; }, run: function () { AP.demoFolder.setup(); } },
+    { id: 'file.demoOpen', label: 'Open a Demo Folder…', group: 'File', keywords: 'demo folder reopen try test',
+      enabled: function () { return AP.backend === 'pywebview'; }, run: function () { AP.demoFolder.open(); } }
+  ]);
 
   AP.views.register('settings', { html: html, wire: wire });
 })();

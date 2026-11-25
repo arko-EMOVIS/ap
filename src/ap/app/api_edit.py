@@ -13,6 +13,7 @@ from pydantic import ValidationError
 
 from ap.app import edit_service as svc
 from ap.app import services
+from ap.app import status_service as status_svc
 from ap.app.bridge_base import ApiParts, _api, _invalid, _InvoiceIn, error
 from ap.io.store import NotFoundError, StoreError
 from ap.rules import load_companies
@@ -99,3 +100,44 @@ class EditApi(ApiParts):
     def undo_void(self, invoice_id: Any = None) -> dict[str, Any]:
         """Put back the status the invoice had before it was voided (a change in the history)."""
         return self._edit(invoice_id, lambda store, iid, by: svc.undo_void(store, iid, by=by))
+
+    # -- statuses set by hand (Decisions 48) -------------------------------------------------
+
+    def _by_hand(self, invoice_id: Any, action) -> dict[str, Any]:
+        """Run ``action(store, config, id, by)`` and answer with the invoice in full plus what
+        was done (``status``, ``moved_to``)."""
+        try:
+            data = _InvoiceIn(invoice_id=invoice_id)
+        except ValidationError as exc:
+            return _invalid(exc)
+        if self._store is None or self._config is None:
+            return error("no_database", "There is no database yet.")
+        try:
+            done = action(self._store, self._config, data.invoice_id, self._config.user_name)
+            detail = services.invoice_detail(self._store, data.invoice_id, self._today())
+        except status_svc.Refused as exc:
+            return error(exc.code, str(exc))
+        except NotFoundError:
+            return error("not_found", _NOT_FOUND)
+        except StoreError as exc:
+            return error("store_failed", str(exc))
+        return {**detail, "done": done}
+
+    @_api()
+    def set_status_by_hand(
+        self, invoice_id: Any = None, status: Any = None, note: Any = None, move_pdf: Any = True
+    ) -> dict[str, Any]:
+        """Put the invoice in ``status`` (Pending, Ready to Record, Recorded, Paid, Void) as a
+        person's choice: the history says "Set by hand" (and the note). With ``move_pdf`` the
+        PDF moves to that status's folder, safely and undoably. Answers the invoice in full
+        plus ``done: {status, moved_to}``."""
+        today = self._today()
+        return self._by_hand(invoice_id, lambda store, config, iid, by:
+                             status_svc.set_status_by_hand(store, config, iid, status, note,
+                                                           move_pdf, by, today))
+
+    @_api()
+    def undo_status_by_hand(self, invoice_id: Any = None) -> dict[str, Any]:
+        """Put back the status (and the PDF) the last status set by hand changed."""
+        return self._by_hand(invoice_id, lambda store, config, iid, by:
+                             status_svc.undo_status_by_hand(store, config, iid, by))

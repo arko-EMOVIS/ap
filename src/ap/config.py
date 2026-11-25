@@ -43,6 +43,10 @@ class Paths(BaseModel):
     sap_exports: Path = Path("SAP Exports")
     agent_state: Path = Path("_agent")
     review_workbook: Path = Path("AP Review.xlsx")
+    # How the invoice folders are laid out (ap.app.layout): "company" is the real per-company
+    # tree (AP Inbox, 1 To Record, 2 Awaiting Payment, Vendors' Files); "flat" is a demo folder
+    # (Inbox, Pending Invoices, Recorded Invoices, Paid Invoices directly under the root).
+    layout: Literal["company", "flat"] = "company"
 
 
 class Run(BaseModel):

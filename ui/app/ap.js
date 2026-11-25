@@ -51,7 +51,11 @@
       if (AP.isError(info)) return;
       $('sb-version').textContent = 'AP ' + info.version;
       $('sb-preview').hidden = !info.mock;
+      var folder = info.mode === 'folder' && info.folder;
       $('sb-demo').hidden = !info.demo;
+      if (folder) $('sb-demo').hidden = false;
+      $('sb-demo').lastChild.textContent = folder ? 'Demo Folder: ' + folder.name : 'Demo: Made-Up Data';
+      if (folder) $('sb-demo').title = folder.path;
       /* Windows' own title bar (the fallback): Orion's window buttons step out */
       document.querySelector('.s4-window-controls').hidden = info.frameless === false;
       /* in demo this is the demo world's own made-up database */

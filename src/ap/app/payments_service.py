@@ -24,6 +24,7 @@ from typing import Any
 
 from ap.app import filing_ops, services
 from ap.app.filing_ops import StepError
+from ap.app.layout import layout_of
 from ap.app.record_service import (
     MATCHED,
     PENDING,
@@ -121,7 +122,11 @@ class Folders:
 
     def __init__(self, store: Store, config: Config) -> None:
         self.companies = load_companies()
-        self.on_disk, files = _vendor_files(config, self.companies)
+        self.layout = layout_of(config, self.companies)
+        if self.layout.needs_vendor_folder:
+            self.on_disk, files = _vendor_files(config, self.companies)
+        else:  # a demo folder: every paid PDF goes to one folder, so nobody waits for one
+            self.on_disk, files = {}, []
         self.directory: FolderDirectory = build_directory(
             _rows(store.list_invoices()), files, self.on_disk, _approvals(store),
             naming=load_naming(), companies=self.companies)
@@ -143,6 +148,10 @@ class Folders:
         return first + close + rest
 
     def state(self, inv: Invoice) -> dict[str, Any]:
+        if not self.layout.needs_vendor_folder:
+            paid = self.layout.paid_dir(inv.company, None, date.today())
+            return {"state": "ready", "folder": paid.name,
+                    "detail": f"Paid PDFs go to the {paid.name} folder.", "candidates": []}
         m = self.match(inv)
         if m is not None and m.usable:
             return {"state": "ready", "folder": m.folder, "detail": m.detail, "candidates": []}
@@ -203,6 +212,9 @@ def pick_folder(store: Store, config: Config, invoice_id: int, folder: Any, user
         raise Refused("This invoice has no company or vendor to keep a folder for.",
                       "invalid_input")
     folders = Folders(store, config)
+    if not folders.layout.needs_vendor_folder:
+        raise Refused("A demo folder has no vendor folders: every paid PDF goes to its paid "
+                      "folder.", "no_folder")
     chosen = resolve_folder(str(folder or "").strip(), folders.on_disk.get(inv.company, ()))
     if chosen is None:
         raise Refused("That folder is not in this company's Vendors' Files. AP does not make "
@@ -215,14 +227,6 @@ def pick_folder(store: Store, config: Config, invoice_id: int, folder: Any, user
 
 
 # -- Confirm Paid ---------------------------------------------------------------------------
-
-def _period_folder(config: Config, companies: CompanyRules, company: str, vendor_dir: Path,
-                   paid_on: date) -> Path:
-    """The month folder's path (``YYYY/MM YYYY``, 1280: ``YYYY/MM``); nothing is made."""
-    style = companies.by_code(company).paid_month_folder
-    year = vendor_dir / f"{paid_on:%Y}"
-    return config.guard(year / (f"{paid_on:%m}" if style == "MM" else f"{paid_on:%m %Y}"))
-
 
 def _make_period_folders(month: Path) -> None:
     """Make only the year and month folders; never parents, so never the vendor folder."""
@@ -267,28 +271,36 @@ def confirm_paid(
     if state["state"] != "ready":
         raise Refused("This vendor has no confirmed folder yet, so the invoice waits. Pick the "
                       "folder first.", "folder_needed")
-    companies = folders.companies
-    vendor_files = (config.sandbox_root / companies.by_code(inv.company).folder
-                    / companies.folders.ap / companies.folders.vendor_files)
-    vendor_dir = config.guard(vendor_files / state["folder"])
-    if not vendor_dir.is_dir():
-        raise Refused(f"The vendor folder {state['folder']} is not there. AP does not make "
-                      "vendor folders.", "folder_needed")
+    lay = folders.layout
+    if lay.needs_vendor_folder:
+        # Vendors' Files/<Vendor>/YYYY/MM YYYY: the vendor folder must exist (AP never makes
+        # one); the year and month below it are made on confirm
+        month_dir = lay.paid_dir(inv.company, state["folder"], paid_on)
+        vendor_dir = month_dir.parent.parent
+        if not vendor_dir.is_dir():
+            raise Refused(f"The vendor folder {state['folder']} is not there. AP does not make "
+                          "vendor folders.", "folder_needed")
+        filed_in = f"{vendor_dir.name}/{month_dir.parent.name}/{month_dir.name}"
+    else:  # one paid folder, which must be there: nothing is made
+        month_dir = lay.paid_dir(inv.company, None, paid_on)
+        if not month_dir.is_dir():
+            raise Refused(f"The {month_dir.name} folder is not there, and AP does not make "
+                          "folders here. Use Create Missing Folders in Settings.", "no_folder")
+        filed_in = month_dir.name
     try:
         with run_lock(config.agent_state_dir):
-            return _do_pay(store, config, companies, inv, doc, number, payer, paid_on, user,
-                           vendor_dir, warning)
+            return _do_pay(store, config, inv, doc, number, payer, paid_on, user,
+                           month_dir, lay.needs_vendor_folder, filed_in, warning)
     except RunLockedError as exc:
         raise Refused(str(exc), "locked") from None
     except StepError as exc:
         raise Refused(str(exc), exc.code) from None
 
 
-def _do_pay(store, config, companies, inv, doc, number, payer, paid_on, user, vendor_dir,
-            warning) -> dict[str, Any]:
+def _do_pay(store, config, inv, doc, number, payer, paid_on, user, month_dir, make_period,
+            filed_in, warning) -> dict[str, Any]:
     filing_ops.recover_moves(config)
     name = doc.path.rsplit("/", 1)[-1]
-    month_dir = _period_folder(config, companies, inv.company, vendor_dir, paid_on)
     dst_rel = filing_ops.rel_path(config, month_dir / name)
     filing_ops.full_path(config, dst_rel)  # refuses a link anywhere on the way, before any change
     stampable = filing_ops.can_stamp(inv.sap_doc, number)
@@ -301,7 +313,8 @@ def _do_pay(store, config, companies, inv, doc, number, payer, paid_on, user, ve
     if src_full.exists():
         if month_dir.is_dir() and filing_ops.full_path(config, dst_rel).exists():
             filing_ops.require_free(config, dst_rel)  # name taken: before anything is changed
-        _make_period_folders(month_dir)  # only the year and month, before the PDF is touched
+        if make_period:
+            _make_period_folders(month_dir)  # only the year and month, before the PDF is touched
         data = filing_ops.read_doc(config, doc.path)
         before = filing_ops.sha256(data)
         filing_ops.refuse_other_number(data, inv.sap_doc, number)  # whatever it looks like
@@ -356,8 +369,7 @@ def _do_pay(store, config, companies, inv, doc, number, payer, paid_on, user, ve
         log.exception("paying invoice %s: the PDF is filed but the record was not saved", inv.id)
         raise StepError("The PDF was stamped and filed, but saving the record failed. Nothing "
                         "is lost: confirm again to finish.", "unfinished") from None
-    return {"sap_payment": number, "filed_in": f"{vendor_dir.name}/{month_dir.parent.name}/"
-            f"{month_dir.name}", "stamped": stamped, "warning": warning}
+    return {"sap_payment": number, "filed_in": filed_in, "stamped": stamped, "warning": warning}
 
 
 def pay_many(store: Store, config: Config, invoice_ids: list[int], payment_date: Any,

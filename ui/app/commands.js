@@ -119,7 +119,7 @@
         enabled: function () { return AP.backend === 'pywebview' && !AP.demo; },
         run: function () { setDemo(true); } },
       { id: 'help.myData', label: 'Show My Data', group: 'Help', icon: 'bills', keywords: 'real data demo off back',
-        enabled: function () { return AP.backend === 'pywebview' && AP.demo; },
+        enabled: function () { return AP.backend === 'pywebview' && (AP.demo || AP.mode === 'folder'); },
         run: function () { setDemo(false); } },
       later('help.updates', 'Check for Updates', 'Help', { icon: 'download' }),
       { id: 'help.about', label: 'About AP', group: 'Help', icon: 'info', run: function () { go('settings'); setTimeout(function () { if (AP.settings) AP.settings.show('about'); }, 0); } }
@@ -134,7 +134,7 @@
     Object.keys(byArea).forEach(function (area) { S4.commands.add(byArea[area]); });
 
     S4.commands.menu('ap', [
-      { label: 'File', items: ['invoice.new', 'file.openPdf', 'file.spreadsheet', 'file.register', 'exports.load', 'file.inboxFolder', 'file.handOver', '-', 'app.settings', '-', 'app.exit'] },
+      { label: 'File', items: ['invoice.new', 'file.openPdf', 'file.spreadsheet', 'file.register', 'exports.load', 'file.inboxFolder', 'file.handOver', '-', 'file.demoSetup', 'file.demoOpen', '-', 'app.settings', '-', 'app.exit'] },
       { label: 'Edit', items: ['edit.undo', 'edit.redo', '-', 'edit.cut', 'edit.copy', 'edit.paste', '-', 'edit.find'] },
       { label: 'View', items: ['view.sidebar', 'view.inspector', 'view.status', '-',
         { label: 'Zoom (PDF)', icon: 'ap-zoom-in', items: ['pdf.zoomIn', 'pdf.zoomOut', '-', 'pdf.fitWidth', 'pdf.fitPage', 'pdf.actual', '-', 'pdf.rotate'] },

@@ -185,6 +185,47 @@
       });
     });
   }
+  /* ---------- a status set by hand (Decisions 48): an inline question, the history says "Set by hand" ---------- */
+  var BY_HAND = { Pending: 'Pending', 'Ready to Record': 'Ready to Record', Recorded: 'Recorded', Paid: 'Paid' };
+  var pendingStatus = null;   /* {id, status}: asked from the register's row menu before the page had loaded */
+  function statusForm() {
+    return '<div class="s4-expand" id="inv-status" data-variant="inset" hidden><form class="s4-expand-body" data-status-form novalidate>' +
+      '<p data-status-text></p>' +
+      '<label class="s4-checkbox"><input type="checkbox" data-status-move checked><span class="s4-checkbox-box"></span>Move the PDF Too (to the folder for that status)</label>' +
+      '<div class="s4-text-field"><input id="inv-status-note" maxlength="500" data-status-note autocomplete="off"><label for="inv-status-note">Note (Optional)</label></div>' +
+      '<p class="ap-edit-error" role="alert" data-status-error hidden></p>' +
+      '<div class="s4-expand-actions"><button class="s4-button" data-variant="text" type="button" data-expand-close="cancel">Cancel</button>' +
+      '<button class="s4-button" data-variant="tonal" type="submit" data-status-go>Set Status</button></div></form></div>';
+  }
+  function wireStatus(box) {
+    var form = box.querySelector('[data-status-form]'); if (!form) return;
+    var err = form.querySelector('[data-status-error]');
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var inv = AP.invoicePage.current(); if (!inv) return;
+      var id = inv.id, st = form.dataset.status;
+      AP.api.set_status_by_hand(id, st, form.querySelector('[data-status-note]').value, form.querySelector('[data-status-move]').checked).then(function (res) {
+        if (AP.isError(res)) { err.textContent = res.error.message; err.hidden = false; return; }
+        accept(res, true);
+        var moved = res.done && res.done.moved_to;
+        S4.snackbar({ text: 'Marked ' + st + (moved ? ', PDF moved to ' + moved : ''), action: 'Undo', onAction: function () {
+          AP.api.undo_status_by_hand(id).then(function (r2) { if (AP.isError(r2)) toast(r2.error.message); else accept(r2, true); });
+        } });
+      });
+    });
+  }
+  function openStatus(status) {
+    var inv = AP.invoicePage.current(); if (!inv || !BY_HAND[status]) return;
+    if (inv.status === status) { toast('This invoice is already ' + status + '.'); return; }
+    var tab = document.getElementById('inv-tab-details'); if (tab && tab.getAttribute('aria-selected') !== 'true') tab.click();
+    var f = $('[data-status-form]'); if (!f) return;
+    f.dataset.status = status;
+    f.querySelector('[data-status-text]').textContent = 'Mark this invoice ' + status + ' by hand? It is ' + inv.status +
+      ' now. The history will say the status was set by hand, and Undo puts it back.';
+    f.querySelector('[data-status-go]').textContent = 'Mark ' + status;
+    f.querySelector('[data-status-error]').hidden = true;
+    S4.expand.open('inv-status');
+  }
   function openVoid() {
     var inv = AP.invoicePage.current(); if (!inv || inv.status === 'Void') return;
     var tab = document.getElementById('inv-tab-details'); if (tab && tab.getAttribute('aria-selected') !== 'true') tab.click();
@@ -223,7 +264,7 @@
       ? '<div class="s4-banner ap-void-banner" role="status" data-tone="error"><span class="s4-icon" data-icon="warning"></span><p class="s4-banner-text"><b>This invoice is void.</b> Reason: ' +
         esc(voidReason(current ? current.history : []) || 'none written') + '. It stays in the record.</p></div>'
       : '';
-    var out = banner + voidForm(inv) +
+    var out = banner + voidForm(inv) + statusForm() +
       dl([H('Status', AP.invoices.statusPill(inv.status), true), H('Flags', flags || 'None', true)]) +
       grid([E(inv, 'vendor_name', 'Vendor', { max: 200 }), E(inv, 'vendor_id', 'Vendor ID', { max: 20 }), companyField(inv),
         E(inv, 'invoice_number', 'Invoice No.'), dateField(inv, 'invoice_date', 'Invoice Date'), dateField(inv, 'date_received', 'Received'),
@@ -260,12 +301,13 @@
       saveField('company', now, previous, put);
       S4.snackbar({ text: 'Company changed', action: 'Undo', onAction: function () { put(previous); saveField('company', previous, now, put); } });
     });
-    wireLines(box, inv); wireVoid(box, inv);
+    wireLines(box, inv); wireVoid(box, inv); wireStatus(box);
   }
 
   function describe(h) {
     var name = h.field_label || h.field || '';
     if (h.action === 'created') return ['Invoice Added', ''];
+    if (h.action === 'status' && /^Set by hand/.test(h.note || '')) return [/undone/.test(h.note) ? 'Status Set by Hand, Undone' : 'Status Set by Hand', (h.old || '—') + ' → ' + (h.new || '—') + ' · ' + h.note];
     if (h.action === 'status') return [h.new === 'Void' ? 'Invoice Voided' : 'Status Changed', (h.old || '—') + ' → ' + (h.new || '—') + (h.note ? ' · ' + h.note : '')];
     if (h.action === 'edited') return [name + ' Changed', (h.old == null ? 'Blank' : h.old) + ' → ' + (h.new == null ? 'Blank' : h.new)];
     if (h.action === 'lines') return ['PO Lines Changed', h.new || h.note || ''];
@@ -315,6 +357,7 @@
       current = res;
       header(res.invoice); details(res.invoice); history(res.history); showViewer(res.invoice);
       AP.emit('invoice-position'); S4.commands.refresh();
+      if (pendingStatus && pendingStatus.id === res.invoice.id) { var st = pendingStatus.status; pendingStatus = null; openStatus(st); }
     });
   }
 
@@ -334,17 +377,26 @@
 
   AP.invoicePage = {
     current: function () { return current && current.invoice; },
-    isOpen: function () { return !page.hidden; }
+    isOpen: function () { return !page.hidden; },
+    /* the register's row menu: ask once the page has this invoice (it may still be loading) */
+    markStatus: function (id, status) {
+      if (current && current.invoice.id === id && !page.hidden) openStatus(status); else pendingStatus = { id: id, status: status };
+    }
   };
   $('[data-inv-acrobat]').addEventListener('click', function () { if (viewer) viewer.openExternal(); });
   /* the commands this page owns (Match and Record in SAP are stubs in commands.js until their screens register them) */
   AP.commandsFor('edit', [
     { id: 'invoice.void', label: 'Void', group: 'Invoice', keywords: 'cancel remove delete duplicate',
       enabled: function () { var i = AP.invoicePage.isOpen() && AP.invoicePage.current(); return !!i && i.status !== 'Void'; }, run: openVoid }
-  ]);
+  ].concat([['invoice.markPending', 'Pending'], ['invoice.markReady', 'Ready to Record'], ['invoice.markRecorded', 'Recorded'], ['invoice.markPaid', 'Paid']].map(function (c) {
+    return { id: c[0], label: 'Mark ' + c[1] + '…', group: 'Invoice', keywords: 'status by hand set change',
+      enabled: function () { var i = AP.invoicePage.isOpen() && AP.invoicePage.current(); return !!i && i.status !== c[1]; },
+      run: function () { openStatus(c[1]); } };
+  })));
   document.getElementById('inv-more').addEventListener('s4-select', function (e) {
     var inv = AP.invoicePage.current(); if (!inv) return;
     if (e.detail.value === 'copyno') AP.invoices.copyText(inv.invoice_number || '', 'Copied ' + (inv.invoice_number || 'invoice number'));
     if (e.detail.value === 'copytext') AP.invoices.copyText(AP.invoices.label(inv), 'Copied ' + AP.invoices.label(inv));
+    if (/^status:/.test(e.detail.value || '')) openStatus(e.detail.value.slice(7));
   });
 })();

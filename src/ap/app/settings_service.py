@@ -12,7 +12,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
-from ap.app.demo import layout
+from ap.app.layout import layout_of
 from ap.config import Config, OutsideSandboxError
 from ap.io.store import Store
 from ap.rules import CompanyRules
@@ -36,19 +36,9 @@ class SettingsProblem(Exception):
 # -- folders -------------------------------------------------------------------------------------
 
 def folder_plan(config: Config, companies: CompanyRules) -> list[dict[str, Any]]:
-    """Every folder the app expects, per company, with its absolute path (inside the sandbox):
-    ``[{"company", "label", "folders": [{"key", "name", "path": Path}]}]``."""
-    out = []
-    for c in companies.company:
-        ap_dir = config.guard(config.sandbox_root / c.folder / companies.folders.ap)
-        names = [("inbox", layout.AP_INBOX), ("to_record", layout.TO_RECORD),
-                 ("awaiting", layout.AWAITING_PAYMENT),
-                 ("vendor_files", companies.folders.vendor_files)]
-        out.append({
-            "company": c.code, "label": c.tracker_label, "folder": c.folder,
-            "folders": [{"key": k, "name": n, "path": config.guard(ap_dir / n)} for k, n in names],
-        })
-    return out
+    """Every folder the app expects, per company (one group in a demo folder), with its absolute
+    path (inside the sandbox): ``[{"company", "label", "folders": [{"key", "name", "path"}]}]``."""
+    return layout_of(config, companies).plan()
 
 
 def _is_link(path: Path) -> bool:

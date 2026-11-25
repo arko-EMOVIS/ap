@@ -24,6 +24,7 @@
   function pyReady() { return !!(window.pywebview && window.pywebview.api && typeof window.pywebview.api.app_info === 'function'); }
   var forcedMock = /(^|[?&])mock(=|&|$)/.test(location.search.slice(1));
   AP.demo = false;                                     /* true in demo mode: Python works on its made-up world */
+  AP.mode = 'real';                                    /* 'real', 'demo' or 'folder' (a demo folder the person picked) */
   AP.backend = null;                                   /* 'pywebview' | 'mock', once known */
   AP.ready = new Promise(function (resolve) {
     if (forcedMock) return resolve('mock');
@@ -41,7 +42,9 @@
   }).then(function (b) { AP.emit('backend', b); return b; });
   /* demo mode: Python says so in app_info; the calls still go to Python, which answers from its made-up world */
   function detectDemo() {
-    return Promise.resolve(window.pywebview.api.app_info()).then(function (i) { AP.demo = !!(i && i.demo); }, function () {}).then(function () { return 'pywebview'; });
+    return Promise.resolve(window.pywebview.api.app_info()).then(function (i) {
+      AP.demo = !!(i && i.demo); AP.mode = (i && i.mode) || (AP.demo ? 'demo' : 'real');   /* real, demo or folder (a demo folder) */
+    }, function () {}).then(function () { return 'pywebview'; });
   }
   /* a late pywebview (slow machine): switch to it, install the shell and tell the page so it reloads its data */
   window.addEventListener('pywebviewready', function () {

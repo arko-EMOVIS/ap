@@ -26,6 +26,7 @@ from pydantic import BaseModel, Field, ValidationError
 from ap.app import services
 
 if TYPE_CHECKING:
+    from ap.app.workspace import Workspace
     from ap.config import Config
     from ap.io.store import Store
 
@@ -88,6 +89,11 @@ class ApiParts:
 
     _lock: threading.RLock
     _today: Callable[[], date]
+    _window: Any  # pywebview's window once it exists (dialogs); None in tests and the browser
+    _real_config: Config | None  # the person's own config, whatever mode is on
+
+    def _enter_folder(self, ws: Workspace) -> None:  # pragma: no cover - Api defines it
+        raise NotImplementedError
 
     @property
     def _config(self) -> Config | None:  # pragma: no cover - Api defines it
