@@ -68,7 +68,9 @@ def test_list_is_the_ready_invoices_oldest_first(api, world):
     listed = api.record_list()
     assert (listed["user"], listed["today"]) == (USER, "2026-11-23")
     rows = listed["invoices"]
-    assert len(rows) == 12 and {r["status"] for r in rows} == {"Ready to Record"}
+    ready_ids = {i.id for i in world.store.list_invoices() if i.status.value == "Ready to Record"}
+    assert ready_ids and {r["id"] for r in rows} == ready_ids
+    assert {r["status"] for r in rows} == {"Ready to Record"}
     received = [r["date_received"] for r in rows]
     assert received == sorted(received)
 

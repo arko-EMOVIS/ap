@@ -283,35 +283,54 @@ def _write(ctx: DemoContext, day: _Day, on: date, folder: Path) -> list[Path]:
 
 
 def _vendor_items(ctx: DemoContext, invoices: list[Invoice], folder: Path, on: date) -> None:
-    """A 1391 Vendor Items file: one Ready invoice SAP already holds (someone posted it and has
-    not confirmed it in AP yet: a note for a person, never a status)."""
+    """Today's Vendor Items export, one file per company ("1391 Vendor Items 11-23-2026.xlsx"),
+    the one export SAP Data, Record in SAP and Payments all read:
+
+    - about half of the Recorded invoices with their SAP document numbers, so Payments shows
+      some *Matched* and the rest *Pending Match* (the odd ones are not in the export yet);
+    - one Ready invoice SAP already holds (posted, not confirmed in AP yet: a note for a person
+      on SAP Data, never a status);
+    - a payment line (KZ), which is not an invoice and is left out by the loader."""
     spec = load_export_rules().vendor_items
     if spec is None:
         return
     c = spec.columns
-    target = next((i for i in reversed(invoices) if i.company == "1391"
-                   and i.status == Status.READY and i.vendor_id and i.invoice_number
-                   and i.amount and i.amount > 0), None)
-    rows: list[dict[str, Any]] = [{
+
+    def row(inv: Invoice, number: str, posted: date | None) -> dict[str, Any]:
+        assert inv.amount is not None
+        day = datetime.combine(posted or on - timedelta(days=1), time())
+        return {
+            c["company"]: inv.company, c["supplier_id"]: inv.vendor_id,
+            c["document_number"]: number, c["document_type"]: "RE",
+            c["reference"]: inv.invoice_number,
+            c["text"]: f"{inv.vendor_name} Inv. {inv.invoice_number}",
+            c["document_date"]: datetime.combine(inv.invoice_date or on, time()),
+            c["posting_date"]: day, c["clearing_date"]: None,
+            c["amount"]: -_money(inv.amount), c["currency"]: inv.currency or "USD",
+        }
+
+    rows: dict[str, list[dict[str, Any]]] = {code: [] for code in PLANTS}
+    rows["1391"].append({
         c["company"]: "1391", c["supplier_id"]: "100106", c["document_number"]: "5100004417",
         c["document_type"]: "KZ", c["reference"]: None, c["text"]: "Payment run",
         c["document_date"]: datetime.combine(on - timedelta(days=9), time()),
         c["posting_date"]: datetime.combine(on - timedelta(days=9), time()),
         c["clearing_date"]: None, c["amount"]: 1200.0, c["currency"]: "USD",
-    }]
+    })
+    recorded = sorted((i for i in invoices if i.status == Status.RECORDED), key=lambda i: i.id)
+    for n, inv in enumerate(recorded):
+        if n % 2 or not inv.sap_doc or inv.amount is None or inv.company not in rows:
+            continue
+        rows[inv.company].append(row(inv, inv.sap_doc, inv.date_recorded))
+    target = next((i for i in reversed(invoices) if i.company == "1391"
+                   and i.status == Status.READY and i.vendor_id and i.invoice_number
+                   and i.amount and i.amount > 0), None)
     if target is not None:
-        assert target.amount is not None
-        rows.append({
-            c["company"]: "1391", c["supplier_id"]: target.vendor_id,
-            c["document_number"]: "5500019931", c["document_type"]: "RE",
-            c["reference"]: target.invoice_number,
-            c["text"]: f"{target.vendor_name} Inv. {target.invoice_number}",
-            c["document_date"]: datetime.combine(on - timedelta(days=1), time()),
-            c["posting_date"]: datetime.combine(on - timedelta(days=1), time()),
-            c["clearing_date"]: None, c["amount"]: -_money(target.amount),
-            c["currency"]: target.currency or "USD",
-        })
-    _sheet(folder / f"1391 Vendor Items {on:%m-%d-%Y}.xlsx", list(c.values()), rows, on)
+        rows["1391"].append(row(target, "5500019931", None))
+    for code, company_rows in rows.items():
+        if company_rows:
+            _sheet(folder / f"{code} Vendor Items {on:%m-%d-%Y}.xlsx", list(c.values()),
+                   company_rows, on)
 
 
 def _new_vendor_invoice(ctx: DemoContext) -> None:

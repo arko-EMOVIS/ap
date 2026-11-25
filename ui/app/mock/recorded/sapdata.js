@@ -159,11 +159,44 @@ Object.assign(AP.mockRecorded, {
      "date": "2026-11-23",
      "kind": "vendor_items",
      "modified": "2026-11-23T07:40",
-     "name": "1391 Vendor Items 11-23-2026.xlsx",
+     "name": "1279 Vendor Items 11-23-2026.xlsx",
      "rejected": 0,
      "rows_kept": 1,
-     "rows_read": 2,
-     "size": 5182,
+     "rows_read": 1,
+     "size": 5113,
+     "title": "Vendor Items"
+    },
+    {
+     "date": "2026-11-23",
+     "kind": "vendor_items",
+     "modified": "2026-11-23T07:40",
+     "name": "1280 Vendor Items 11-23-2026.xlsx",
+     "rejected": 0,
+     "rows_kept": 1,
+     "rows_read": 1,
+     "size": 5112,
+     "title": "Vendor Items"
+    },
+    {
+     "date": "2026-11-23",
+     "kind": "vendor_items",
+     "modified": "2026-11-23T07:40",
+     "name": "1320 Vendor Items 11-23-2026.xlsx",
+     "rejected": 0,
+     "rows_kept": 3,
+     "rows_read": 3,
+     "size": 5268,
+     "title": "Vendor Items"
+    },
+    {
+     "date": "2026-11-23",
+     "kind": "vendor_items",
+     "modified": "2026-11-23T07:40",
+     "name": "1391 Vendor Items 11-23-2026.xlsx",
+     "rejected": 0,
+     "rows_kept": 3,
+     "rows_read": 4,
+     "size": 5337,
      "title": "Vendor Items"
     }
    ],
@@ -171,7 +204,7 @@ Object.assign(AP.mockRecorded, {
     "conversions": 37,
     "gr_lines": 60,
     "po_lines": 32,
-    "vendor_items": 1
+    "vendor_items": 8
    },
    "posted": [
     {
@@ -235,8 +268,8 @@ Object.assign(AP.mockRecorded, {
      "vendor_name": "Imaginary Insurance"
     }
    ],
-   "receptors_changed": 1,
-   "record_id": 44,
+   "receptors_changed": 4,
+   "record_id": 72,
    "totals": {
     "back_to_pending": 2,
     "became_ready": 3,
@@ -405,11 +438,44 @@ Object.assign(AP.mockRecorded, {
      "date": "2026-11-23",
      "kind": "vendor_items",
      "modified": "2026-11-23T07:40",
-     "name": "1391 Vendor Items 11-23-2026.xlsx",
+     "name": "1279 Vendor Items 11-23-2026.xlsx",
      "rejected": 0,
      "rows_kept": 1,
-     "rows_read": 2,
-     "size": 5182,
+     "rows_read": 1,
+     "size": 5113,
+     "title": "Vendor Items"
+    },
+    {
+     "date": "2026-11-23",
+     "kind": "vendor_items",
+     "modified": "2026-11-23T07:40",
+     "name": "1280 Vendor Items 11-23-2026.xlsx",
+     "rejected": 0,
+     "rows_kept": 1,
+     "rows_read": 1,
+     "size": 5112,
+     "title": "Vendor Items"
+    },
+    {
+     "date": "2026-11-23",
+     "kind": "vendor_items",
+     "modified": "2026-11-23T07:40",
+     "name": "1320 Vendor Items 11-23-2026.xlsx",
+     "rejected": 0,
+     "rows_kept": 3,
+     "rows_read": 3,
+     "size": 5268,
+     "title": "Vendor Items"
+    },
+    {
+     "date": "2026-11-23",
+     "kind": "vendor_items",
+     "modified": "2026-11-23T07:40",
+     "name": "1391 Vendor Items 11-23-2026.xlsx",
+     "rejected": 0,
+     "rows_kept": 3,
+     "rows_read": 4,
+     "size": 5337,
      "title": "Vendor Items"
     }
    ],
@@ -417,7 +483,7 @@ Object.assign(AP.mockRecorded, {
     "conversions": 37,
     "gr_lines": 60,
     "po_lines": 32,
-    "vendor_items": 1
+    "vendor_items": 8
    },
    "posted": [
     {
@@ -481,8 +547,8 @@ Object.assign(AP.mockRecorded, {
      "vendor_name": "Imaginary Insurance"
     }
    ],
-   "receptors_changed": 1,
-   "record_id": 44,
+   "receptors_changed": 4,
+   "record_id": 72,
    "totals": {
     "back_to_pending": 2,
     "became_ready": 3,
@@ -1454,6 +1520,18 @@ Object.assign(AP.mockRecorded, {
     {
      "date": "2026-11-23",
      "title": "Vendor Items"
+    },
+    {
+     "date": "2026-11-23",
+     "title": "Vendor Items"
+    },
+    {
+     "date": "2026-11-23",
+     "title": "Vendor Items"
+    },
+    {
+     "date": "2026-11-23",
+     "title": "Vendor Items"
     }
    ],
    "stale": false
@@ -1743,6 +1821,18 @@ Object.assign(AP.mockRecorded, {
     {
      "date": "2026-11-23",
      "title": "Vendor Items"
+    },
+    {
+     "date": "2026-11-23",
+     "title": "Vendor Items"
+    },
+    {
+     "date": "2026-11-23",
+     "title": "Vendor Items"
+    },
+    {
+     "date": "2026-11-23",
+     "title": "Vendor Items"
     }
    ],
    "stale": false
@@ -2003,10 +2093,52 @@ Object.assign(AP.mockRecorded, {
      "kind": "vendor_items",
      "loaded": true,
      "modified": "2026-11-23T07:40",
+     "name": "1279 Vendor Items 11-23-2026.xlsx",
+     "required": false,
+     "rows": 1,
+     "size": 5113,
+     "state": "Loaded",
+     "title": "Vendor Items"
+    },
+    {
+     "age_days": 0,
+     "age_word": "Today",
+     "date": "2026-11-23",
+     "kind": "vendor_items",
+     "loaded": true,
+     "modified": "2026-11-23T07:40",
+     "name": "1280 Vendor Items 11-23-2026.xlsx",
+     "required": false,
+     "rows": 1,
+     "size": 5112,
+     "state": "Loaded",
+     "title": "Vendor Items"
+    },
+    {
+     "age_days": 0,
+     "age_word": "Today",
+     "date": "2026-11-23",
+     "kind": "vendor_items",
+     "loaded": true,
+     "modified": "2026-11-23T07:40",
+     "name": "1320 Vendor Items 11-23-2026.xlsx",
+     "required": false,
+     "rows": 3,
+     "size": 5268,
+     "state": "Loaded",
+     "title": "Vendor Items"
+    },
+    {
+     "age_days": 0,
+     "age_word": "Today",
+     "date": "2026-11-23",
+     "kind": "vendor_items",
+     "loaded": true,
+     "modified": "2026-11-23T07:40",
      "name": "1391 Vendor Items 11-23-2026.xlsx",
      "required": false,
-     "rows": 2,
-     "size": 5182,
+     "rows": 4,
+     "size": 5337,
      "state": "Loaded",
      "title": "Vendor Items"
     },
@@ -2185,11 +2317,44 @@ Object.assign(AP.mockRecorded, {
      "date": "2026-11-23",
      "kind": "vendor_items",
      "modified": "2026-11-23T07:40",
-     "name": "1391 Vendor Items 11-23-2026.xlsx",
+     "name": "1279 Vendor Items 11-23-2026.xlsx",
      "rejected": 0,
      "rows_kept": 1,
-     "rows_read": 2,
-     "size": 5182,
+     "rows_read": 1,
+     "size": 5113,
+     "title": "Vendor Items"
+    },
+    {
+     "date": "2026-11-23",
+     "kind": "vendor_items",
+     "modified": "2026-11-23T07:40",
+     "name": "1280 Vendor Items 11-23-2026.xlsx",
+     "rejected": 0,
+     "rows_kept": 1,
+     "rows_read": 1,
+     "size": 5112,
+     "title": "Vendor Items"
+    },
+    {
+     "date": "2026-11-23",
+     "kind": "vendor_items",
+     "modified": "2026-11-23T07:40",
+     "name": "1320 Vendor Items 11-23-2026.xlsx",
+     "rejected": 0,
+     "rows_kept": 3,
+     "rows_read": 3,
+     "size": 5268,
+     "title": "Vendor Items"
+    },
+    {
+     "date": "2026-11-23",
+     "kind": "vendor_items",
+     "modified": "2026-11-23T07:40",
+     "name": "1391 Vendor Items 11-23-2026.xlsx",
+     "rejected": 0,
+     "rows_kept": 3,
+     "rows_read": 4,
+     "size": 5337,
      "title": "Vendor Items"
     }
    ],
@@ -2197,7 +2362,7 @@ Object.assign(AP.mockRecorded, {
     "conversions": 37,
     "gr_lines": 60,
     "po_lines": 32,
-    "vendor_items": 1
+    "vendor_items": 8
    },
    "posted": [
     {
@@ -2261,8 +2426,8 @@ Object.assign(AP.mockRecorded, {
      "vendor_name": "Imaginary Insurance"
     }
    ],
-   "receptors_changed": 1,
-   "record_id": 44,
+   "receptors_changed": 4,
+   "record_id": 72,
    "totals": {
     "back_to_pending": 2,
     "became_ready": 3,
@@ -2361,10 +2526,52 @@ Object.assign(AP.mockRecorded, {
      "kind": "vendor_items",
      "loaded": true,
      "modified": "2026-11-23T07:40",
+     "name": "1279 Vendor Items 11-23-2026.xlsx",
+     "required": false,
+     "rows": 1,
+     "size": 5113,
+     "state": "Loaded",
+     "title": "Vendor Items"
+    },
+    {
+     "age_days": 0,
+     "age_word": "Today",
+     "date": "2026-11-23",
+     "kind": "vendor_items",
+     "loaded": true,
+     "modified": "2026-11-23T07:40",
+     "name": "1280 Vendor Items 11-23-2026.xlsx",
+     "required": false,
+     "rows": 1,
+     "size": 5112,
+     "state": "Loaded",
+     "title": "Vendor Items"
+    },
+    {
+     "age_days": 0,
+     "age_word": "Today",
+     "date": "2026-11-23",
+     "kind": "vendor_items",
+     "loaded": true,
+     "modified": "2026-11-23T07:40",
+     "name": "1320 Vendor Items 11-23-2026.xlsx",
+     "required": false,
+     "rows": 3,
+     "size": 5268,
+     "state": "Loaded",
+     "title": "Vendor Items"
+    },
+    {
+     "age_days": 0,
+     "age_word": "Today",
+     "date": "2026-11-23",
+     "kind": "vendor_items",
+     "loaded": true,
+     "modified": "2026-11-23T07:40",
      "name": "1391 Vendor Items 11-23-2026.xlsx",
      "required": false,
-     "rows": 2,
-     "size": 5182,
+     "rows": 4,
+     "size": 5337,
      "state": "Loaded",
      "title": "Vendor Items"
     },
@@ -2543,11 +2750,44 @@ Object.assign(AP.mockRecorded, {
      "date": "2026-11-23",
      "kind": "vendor_items",
      "modified": "2026-11-23T07:40",
-     "name": "1391 Vendor Items 11-23-2026.xlsx",
+     "name": "1279 Vendor Items 11-23-2026.xlsx",
      "rejected": 0,
      "rows_kept": 1,
-     "rows_read": 2,
-     "size": 5182,
+     "rows_read": 1,
+     "size": 5113,
+     "title": "Vendor Items"
+    },
+    {
+     "date": "2026-11-23",
+     "kind": "vendor_items",
+     "modified": "2026-11-23T07:40",
+     "name": "1280 Vendor Items 11-23-2026.xlsx",
+     "rejected": 0,
+     "rows_kept": 1,
+     "rows_read": 1,
+     "size": 5112,
+     "title": "Vendor Items"
+    },
+    {
+     "date": "2026-11-23",
+     "kind": "vendor_items",
+     "modified": "2026-11-23T07:40",
+     "name": "1320 Vendor Items 11-23-2026.xlsx",
+     "rejected": 0,
+     "rows_kept": 3,
+     "rows_read": 3,
+     "size": 5268,
+     "title": "Vendor Items"
+    },
+    {
+     "date": "2026-11-23",
+     "kind": "vendor_items",
+     "modified": "2026-11-23T07:40",
+     "name": "1391 Vendor Items 11-23-2026.xlsx",
+     "rejected": 0,
+     "rows_kept": 3,
+     "rows_read": 4,
+     "size": 5337,
      "title": "Vendor Items"
     }
    ],
@@ -2555,7 +2795,7 @@ Object.assign(AP.mockRecorded, {
     "conversions": 37,
     "gr_lines": 60,
     "po_lines": 32,
-    "vendor_items": 1
+    "vendor_items": 8
    },
    "posted": [
     {
@@ -2619,8 +2859,8 @@ Object.assign(AP.mockRecorded, {
      "vendor_name": "Imaginary Insurance"
     }
    ],
-   "receptors_changed": 1,
-   "record_id": 44,
+   "receptors_changed": 4,
+   "record_id": 72,
    "totals": {
     "back_to_pending": 2,
     "became_ready": 3,

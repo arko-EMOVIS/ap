@@ -80,7 +80,9 @@ def test_state_before_loading_today(shared):
     for kind in ("po_list", "material_documents", "requisitions", "minor_purchasing"):
         assert files[kind]["age_word"] == "Today" and files[kind]["state"] == "Not Loaded"
         assert files[kind]["name"].endswith("11-23-2026.xlsx")
-    assert files["vendor_items"]["name"] == "1391 Vendor Items 11-23-2026.xlsx"
+    items = [f["name"] for f in before["folder"]["files"] if f["kind"] == "vendor_items"]
+    assert "1391 Vendor Items 11-23-2026.xlsx" in items
+    assert all(n.endswith("Vendor Items 11-23-2026.xlsx") for n in items)
     assert files["vendor_list"]["state"] == "Not Used"
     assert before["folder"]["can_load"] is True
     assert before["last_load"]["as_of"] == "2026-11-22"  # the demo's first load: yesterday's

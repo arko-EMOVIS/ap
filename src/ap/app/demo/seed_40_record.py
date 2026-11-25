@@ -3,15 +3,14 @@
 * The vendor folders the Recorded invoices will be filed in when they are paid exist, except for
   two vendors that have none (their invoices show *Folder Needed* and wait), and one vendor whose
   folder is spelled a little differently (a "close name" for a person to confirm).
-* A Vendor Items export (made up) that shows the SAP numbers of about half of the Recorded
-  invoices, so some read *Matched* and the rest *Pending Match*.
+* The Vendor Items export that shows the SAP numbers of about half of the Recorded invoices (so
+  some read *Matched* and the rest *Pending Match*) is written by ``seed_30_sapdata``, in SAP
+  Data's naming, so the three screens read one export.
 
 Only the demo sandbox is written. Vendors, numbers and people are invented.
 """
 
 from __future__ import annotations
-
-from openpyxl import Workbook
 
 from ap.app.demo import DemoContext
 from ap.naming import safe_name
@@ -20,10 +19,6 @@ from ap.rules import load_naming
 
 NO_FOLDER = {"Specimen Software GmbH", "Pretend Power & Light"}
 CLOSE_NAME = {"Demo Telecom": "Demo Telecom Inc"}
-EXPORT_NAME = "Demo Record Vendor Items.xlsx"
-HEADERS = ["Company Code", "Supplier", "Document Number", "Document Type", "Reference", "Text",
-           "Document Date", "Posting Date", "Clearing Date", "Amount in Doc. Curr.",
-           "Document Currency"]
 
 
 def _folder_name(vendor: str) -> str:
@@ -42,18 +37,3 @@ def seed(ctx: DemoContext) -> None:
         else:
             exact.mkdir(parents=True, exist_ok=True)
 
-    book = Workbook()
-    sheet = book.active
-    assert sheet is not None
-    sheet.append(HEADERS)
-    for n, inv in enumerate(sorted(recorded, key=lambda i: i.id)):
-        if n % 2 or not inv.sap_doc or inv.amount is None:
-            continue  # the odd ones are not in the export yet: Pending Match
-        sheet.append([inv.company, inv.vendor_id, inv.sap_doc, "RE", inv.invoice_number,
-                      f"{inv.vendor_name} Inv. {inv.invoice_number}", inv.invoice_date,
-                      inv.date_recorded, None, -inv.amount, inv.currency])
-    folder = ctx.config.sap_exports_dir
-    folder.mkdir(parents=True, exist_ok=True)
-    target = ctx.config.guard(folder / EXPORT_NAME)
-    if not target.exists():
-        book.save(target)
