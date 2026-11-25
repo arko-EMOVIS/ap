@@ -2,6 +2,119 @@
 window.AP = window.AP || {};
 AP.mockRecorded = AP.mockRecorded || {};
 Object.assign(AP.mockRecorded, {
+ "inbox_attachment_suggest|*": {
+  "amount": {
+   "source": "Printed on the PDF",
+   "value": "1180.00"
+  },
+  "company": "1391",
+  "credit": false,
+  "invoice_date": {
+   "source": "Printed on the PDF",
+   "value": "2026-11-18"
+  },
+  "invoice_number": {
+   "source": "Printed on the PDF",
+   "value": "88124"
+  },
+  "note": null,
+  "po_numbers": [
+   {
+    "source": "Printed on the PDF",
+    "value": "4510023311"
+   }
+  ],
+  "vendor": {
+   "id": "100101",
+   "name": "Made Up Cloud",
+   "source": "vendor list and PDF text"
+  }
+ },
+ "inbox_attachment_suggest|[\"1391.TWFkZSBVcCBDbG91ZCBOb3ZlbWJlciBpbnZvaWNlLm1zZw\",0]": {
+  "amount": {
+   "source": "Printed on the PDF",
+   "value": "1180.00"
+  },
+  "company": "1391",
+  "credit": false,
+  "invoice_date": {
+   "source": "Printed on the PDF",
+   "value": "2026-11-18"
+  },
+  "invoice_number": {
+   "source": "Printed on the PDF",
+   "value": "88124"
+  },
+  "note": null,
+  "po_numbers": [
+   {
+    "source": "Printed on the PDF",
+    "value": "4510023311"
+   }
+  ],
+  "vendor": {
+   "id": "100101",
+   "name": "Made Up Cloud",
+   "source": "vendor list and PDF text"
+  }
+ },
+ "inbox_attachment|*": {
+  "data_base64": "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Mzc5IDAwMDAwIG4gCjAwMDAwMDA2MzkgMDAwMDAgbiAKMDAwMDAwMDczMyAwMDAwMCBuIAowMDAwMDAwODg5IDAwMDAwIG4gCjAwMDAwMDA5NzggMDAwMDAgbiAKMDAwMDAwMTE2MyAwMDAwMCBuIAowMDAwMDAxMzU3IDAwMDAwIG4gCjAwMDAwMDE1MDUgMDAwMDAgbiAKMDAwMDAwMTY0NiAwMDAwMCBuIAowMDAwMDAxNzkwIDAwMDAwIG4gCjAwMDAwMDE5NTQgMDAwMDAgbiAKMDAwMDAwMjA5NCAwMDAwMCBuIAowMDAwMDAyMjQ0IDAwMDAwIG4gCjAwMDAwMDIzOTAgMDAwMDAgbiAKMDAwMDAwMjUzNiAwMDAwMCBuIAowMDAwMDAyNjgzIDAwMDAwIG4gCjAwMDAwMDI4NTggMDAwMDAgbiAKMDAwMDAwMzAyMSAwMDAwMCBuIAowMDAwMDAzMTc0IDAwMDAwIG4gCjAwMDAwMDMzMjMgMDAwMDAgbiAKMDAwMDAwMzQzMyAwMDAwMCBuIAowMDAwMDAzNTk0IDAwMDAwIG4gCjAwMDAwMDM3NDUgMDAwMDAgbiAKMDAwMDAwMzg1OCAwMDAwMCBuIAowMDAwMDA0MDI2IDAwMDAwIG4gCjAwMDAwMDQxODAgMDAwMDAgbiAKCnRyYWlsZXIKPDwvU2l6ZSAzMS9JbmZvIDMgMCBSL1Jvb3QgMSAwIFI+PgpzdGFydHhyZWYKNDM4MwolJUVPRgo=",
+  "index": 0,
+  "kind": "pdf",
+  "name": "Invoice_88124.pdf",
+  "size": 5078
+ },
+ "inbox_attachment|[\"1391.TWFkZSBVcCBDbG91ZCBOb3ZlbWJlciBpbnZvaWNlLm1zZw\",0]": {
+  "data_base64": "JVBERi0xLjcKJcK1wrYKJSBXcml0dGVuIGJ5IE11UERGIDEuMjguNgoKMSAwIG9iago8PC9UeXBlL0NhdGFsb2cvUGFnZXMgMiAwIFIvSW5mbzw8L1Byb2R1Y2VyKE11UERGIDEuMjguNik+Pj4+CmVuZG9iagoKMiAwIG9iago8PC9UeXBlL1BhZ2VzL0NvdW50IDEvS2lkc1s1IDAgUl0+PgplbmRvYmoKCjMgMCBvYmoKPDwvVGl0bGUoTWFkZSBVcCBDbG91ZCA4ODEyNCBcKG1hZGUgdXBcKSkvQXV0aG9yKEFQIGRlbW8pL1N1YmplY3QoTWFkZS11cCBpbnZvaWNlIGZvciB0ZXN0aW5nIC0gbm90IHJlYWwpL0NyZWF0aW9uRGF0ZSBudWxsL01vZERhdGUgbnVsbD4+CmVuZG9iagoKNCAwIG9iago8PC9Gb250PDwvaGVibyA2IDAgUi9oZWx2IDggMCBSPj4+PgplbmRvYmoKCjUgMCBvYmoKPDwvVHlwZS9QYWdlL01lZGlhQm94WzAgMCA2MTIgNzkyXS9Sb3RhdGUgMC9SZXNvdXJjZXMgNCAwIFIvUGFyZW50IDIgMCBSL0NvbnRlbnRzWzcgMCBSIDkgMCBSIDEwIDAgUiAxMSAwIFIgMTIgMCBSIDEzIDAgUiAxNCAwIFIgMTUgMCBSIDE2IDAgUiAxNyAwIFIgMTggMCBSIDE5IDAgUiAyMCAwIFIgMjEgMCBSIDIyIDAgUiAyMyAwIFIgMjQgMCBSIDI1IDAgUiAyNiAwIFIgMjcgMCBSIDI4IDAgUiAyOSAwIFIgMzAgMCBSXT4+CmVuZG9iagoKNiAwIG9iago8PC9UeXBlL0ZvbnQvU3VidHlwZS9UeXBlMS9CYXNlRm9udC9IZWx2ZXRpY2EtQm9sZC9FbmNvZGluZy9XaW5BbnNpRW5jb2Rpbmc+PgplbmRvYmoKCjcgMCBvYmoKPDwvTGVuZ3RoIDg4L0ZpbHRlci9GbGF0ZURlY29kZT4+CnN0cmVhbQp42uMq5HIK4TJUMABCQwVTEwVzIwOFkFwu/YzUpHwFEDsNLGegEOQOZRSlK0TbmKSYGZqZmJkaGZiamhsYGZgYmyWbpZmbmpnYxYZ4cbmGcAVyAQCH8BQDCmVuZHN0cmVhbQplbmRvYmoKCjggMCBvYmoKPDwvVHlwZS9Gb250L1N1YnR5cGUvVHlwZTEvQmFzZUZvbnQvSGVsdmV0aWNhL0VuY29kaW5nL1dpbkFuc2lFbmNvZGluZz4+CmVuZG9iagoKOSAwIG9iago8PC9MZW5ndGggMTE2L0ZpbHRlci9GbGF0ZURlY29kZT4+CnN0cmVhbQp42j2JsQ6CUAxF935F/8C277VlMAwmxMRN8jbjQBBkkAEHvt9CDDnLuefCApcCjBQwakYnwjLDaRo+K3L4uH+E7fUv3zc+zomFsnplbC8n602FNHl2MTX1LH38g43uVsWOuhXttBNKB/Wz3KApcIcf2FAd2gplbmRzdHJlYW0KZW5kb2JqCgoxMCAwIG9iago8PC9MZW5ndGggMTI0L0ZpbHRlci9GbGF0ZURlY29kZT4+CnN0cmVhbQp42kXMMQoCQQwF0D6nyAl2M9mZHwXZQpAFO2U6sdGZ1UZE71/4Owkkn7wQ+ci+SlJjJS1ZsTGtLxmf/fbW5FpXHaJQB9fz8s/fh152uSEho3iLEuaGLXoAK+fErYE53C14ExM7HeHmjdZpmeYo/HKfr/Uohyon+QFVMyDgCmVuZHN0cmVhbQplbmRvYmoKCjExIDAgb2JqCjw8L0xlbmd0aCA3OS9GaWx0ZXIvRmxhdGVEZWNvZGU+PgpzdHJlYW0KeNrjKuRyCuEyVDAAQkMFYzMDBXMjA4WQXC79jNScMgVDIDtNQc/YFI6D3FG4RekK0TYmlmap5mZmaWaWZsZmpnaxIV5criFcgVwAlCgUIAplbmRzdHJlYW0KZW5kb2JqCgoxMiAwIG9iago8PC9MZW5ndGggNzIvRmlsdGVyL0ZsYXRlRGVjb2RlPj4Kc3RyZWFtCnja4yrkcgrhMlQwAEJDBRMTAwVzIwOFkFwu/YzUpHwFQyA7DSxpoBDkDmUUpStE2xhbAKGhsZGxiV1siBeXawhXIBcAbgwQXAplbmRzdHJlYW0KZW5kb2JqCgoxMyAwIG9iago8PC9MZW5ndGggNzUvRmlsdGVyL0ZsYXRlRGVjb2RlPj4Kc3RyZWFtCnja4yrkcgrhMlQwAEJDBWMzAwVzAxOFkFwu/YzUnDIFQwOFkDQFPWNTOA5yR+EWpStE25iYmBmam5iZ2sWGeHG5hnAFcgEAGl0ScwplbmRzdHJlYW0KZW5kb2JqCgoxNCAwIG9iago8PC9MZW5ndGggOTUvRmlsdGVyL0ZsYXRlRGVjb2RlPj4Kc3RyZWFtCnja4yrkcgrhMlQwAEJDBRMTAwVzAxOFkFwu/YzUpHwFQwOFkDSwpIFCkDuUUZSuEG1jkmqWZm5mZmqWYmZkZmpuZGRgbGhsYZQMpI2MQdjMLjbEi8s1hCuQCwBKMhX5CmVuZHN0cmVhbQplbmRvYmoKCjE1IDAgb2JqCjw8L0xlbmd0aCA3MS9GaWx0ZXIvRmxhdGVEZWNvZGU+PgpzdHJlYW0KeNrjKuRyCuEyVDAAQkMFYzMDBTMLC4WQXC79jNScMgVDA4WQNAU9Y1M4DnJH4RalK0TbmBqYpNnFhnhxuYZwBXIBANctEdgKZW5kc3RyZWFtCmVuZG9iagoKMTYgMCBvYmoKPDwvTGVuZ3RoIDgxL0ZpbHRlci9GbGF0ZURlY29kZT4+CnN0cmVhbQp42uMq5HIK4TJUMABCQwUTEwMFMwsLhZBcLv2M1KR8BUMDhZA0sKSBQpA7lFGUrhBtY2xibGpsaGwAhEbGIGBobGgXG+LF5RrCFcgFABvrElUKZW5kc3RyZWFtCmVuZG9iagoKMTcgMCBvYmoKPDwvTGVuZ3RoIDc3L0ZpbHRlci9GbGF0ZURlY29kZT4+CnN0cmVhbQp42uMq5HIK4TJUMABCQwVjMwMFM3MjhZBcLv2M1JwyBUMDhZA0BT1jUzgOckfhFqUrRNuYmpiZmhuZpZgb28WGeHG5hnAFcgEAQzwTEwplbmRzdHJlYW0KZW5kb2JqCgoxOCAwIG9iago8PC9MZW5ndGggNzcvRmlsdGVyL0ZsYXRlRGVjb2RlPj4Kc3RyZWFtCnja4yrkcgrhMlQwAEJDBRMTAwUzcyOFkFwu/YzUpHwFQwOFkDSwpIFCkDuUUZSuEG1jkmpmam5iZGBsbGxgFxvixeUawhXIBQCUJRD2CmVuZHN0cmVhbQplbmRvYmoKCjE5IDAgb2JqCjw8L0xlbmd0aCA3OC9GaWx0ZXIvRmxhdGVEZWNvZGU+PgpzdHJlYW0KeNrjKuRyCuEyVDAAQkMFUxMFMyMjhZBcLv2M1KR8BUMDhZA0sJyBQpA7lFGUrhBtY2JkZmmWbJZsZGBqYpZmFxvixeUawhXIBQCraxGWCmVuZHN0cmVhbQplbmRvYmoKCjIwIDAgb2JqCjw8L0xlbmd0aCAxMDUvRmlsdGVyL0ZsYXRlRGVjb2RlPj4Kc3RyZWFtCnja4yrkcgrhMlQwAEJDBVMTBTMDM4WQXC79jNScMgVDA4WQNLCcgUKQO5RRlK4QbWNqbGZolmJuYJZsZmpkYGJslgbmGZqlmlsaGRhZmKUA2SYgOXNTcwMjS7vYEC8u1xCuQC4AircZKQplbmRzdHJlYW0KZW5kb2JqCgoyMSAwIG9iago8PC9MZW5ndGggOTQvRmlsdGVyL0ZsYXRlRGVjb2RlPj4Kc3RyZWFtCnja4yrkcgrhMlQwAEJDBVMTBVNLI4WQXC79jNScMgVDA4WQNLCcgUKQO5RRlK4QbWNiaGYMhGnmpmap5ibmxkYGpgZmhuaWZoZmRmbJZqZ2sSFeXK4hXIFcAAoQFV8KZW5kc3RyZWFtCmVuZG9iagoKMjIgMCBvYmoKPDwvTGVuZ3RoIDg0L0ZpbHRlci9GbGF0ZURlY29kZT4+CnN0cmVhbQp42uMq5HIK4TJUMABCQwVTEyAyUgjJ5dLPSE3KVzA0UAhJA8sZKAS5QxlF6QrRNiYmZqbmxmbG5kZmluYG5iZmlmZpZql2sSFeXK4hXIFcADbOEx8KZW5kc3RyZWFtCmVuZG9iagoKMjMgMCBvYmoKPDwvTGVuZ3RoIDgwL0ZpbHRlci9GbGF0ZURlY29kZT4+CnN0cmVhbQp42uMq5HIK4TJUMABCQwVTIwM9I2MFUxMjhZBcLv2M1KR8BUMDhZA0sLyBQpA7lFGUrhBtY2JolmKWZm5qlmpuYhcb4sXlGsIVyAUAxtER9wplbmRzdHJlYW0KZW5kb2JqCgoyNCAwIG9iago8PC9MZW5ndGggNDEvRmlsdGVyL0ZsYXRlRGVjb2RlPj4Kc3RyZWFtCnja4yrkMjVRMDU2UcjlMjW1ALNyuPTMFMpBBAQFuSsEcwVyAQC1Dwg4CmVuZHN0cmVhbQplbmRvYmoKCjI1IDAgb2JqCjw8L0xlbmd0aCA5Mi9GaWx0ZXIvRmxhdGVEZWNvZGU+PgpzdHJlYW0KeNrjKuRyCuEyVDAAQkMFUxMFU0MzhZBcLv2M1JwyBUMDhZA0sJyBQpA7lFGUrhBtY2psZmpuZG5mZmkGYhkbGZgZQkgzc3MjM1MgNLGLDfHicg3hCuQCAE9XFaMKZW5kc3RyZWFtCmVuZG9iagoKMjYgMCBvYmoKPDwvTGVuZ3RoIDgyL0ZpbHRlci9GbGF0ZURlY29kZT4+CnN0cmVhbQp42uMq5HIK4TJUMABCQwVTQ0s9AwsgZaYQksuln5GaU6ZgaKAQkgaWN1AIcocyitIVom2MDY2SjQ2NLYwNjFKNDYwN7GJDvLhcQ7gCuQAPyRKPCmVuZHN0cmVhbQplbmRvYmoKCjI3IDAgb2JqCjw8L0xlbmd0aCA0NC9GaWx0ZXIvRmxhdGVEZWNvZGU+PgpzdHJlYW0KeNrjKuQyNVEwNTBXyOUyNbUAs3K49EwUyrn0LEwVYDjIXSGYK5ALAM+rCNsKZW5kc3RyZWFtCmVuZG9iagoKMjggMCBvYmoKPDwvTGVuZ3RoIDk5L0ZpbHRlci9GbGF0ZURlY29kZT4+CnN0cmVhbQp42uMq5HIK4TJUMABCQwVjcws9MzMLBRNzM4WQXC79jNSkfAVDI4WQNLACA4UgdyijKF0h2sbUxCzN3MTM0CzZyMDExNzUzNTIwMjC1NTU2MTEyNIuNsSLyzWEK5ALAD9oFb4KZW5kc3RyZWFtCmVuZG9iagoKMjkgMCBvYmoKPDwvTGVuZ3RoIDg1L0ZpbHRlci9GbGF0ZURlY29kZT4+CnN0cmVhbQp42uMq5HIK4TJUMABCQwVTQ0M9I0szBRNzM4WQXC79jNSkfAVDI4WQNLACA4UgdyijKF0h2sbY0CjZ2NDYwtjAKNXYwNjALjbEi8s1hCuQCwAeIxK2CmVuZHN0cmVhbQplbmRvYmoKCjMwIDAgb2JqCjw8L0xlbmd0aCAxMzMvRmlsdGVyL0ZsYXRlRGVjb2RlPj4Kc3RyZWFtCnjaRYyxCsJBCId3n8InKM87tSD+QxBBW3FbNHV3NdRQQ8/frwhC0Q8/lR60rpRYEImtsCnXO82v/fbiBdfBs/LLw/bPzwsfV6V58uKmLSxExZfew32gZ0zFwaEqgZ3IqPAeKtrgOlyBUzd8OWtXMQHF5zInbAz3L/XpVHe0qbSnNwY4JrEKZW5kc3RyZWFtCmVuZG9iagoKeHJlZgowIDMxCjAwMDAwMDAwMDAgNjU1MzUgZiAKMDAwMDAwMDA0MiAwMDAwMCBuIAowMDAwMDAwMTIwIDAwMDAwIG4gCjAwMDAwMDAxNzIgMDAwMDAgbiAKMDAwMDAwMDMyNyAwMDAwMCBuIAowMDAwMDAwMzc5IDAwMDAwIG4gCjAwMDAwMDA2MzkgMDAwMDAgbiAKMDAwMDAwMDczMyAwMDAwMCBuIAowMDAwMDAwODg5IDAwMDAwIG4gCjAwMDAwMDA5NzggMDAwMDAgbiAKMDAwMDAwMTE2MyAwMDAwMCBuIAowMDAwMDAxMzU3IDAwMDAwIG4gCjAwMDAwMDE1MDUgMDAwMDAgbiAKMDAwMDAwMTY0NiAwMDAwMCBuIAowMDAwMDAxNzkwIDAwMDAwIG4gCjAwMDAwMDE5NTQgMDAwMDAgbiAKMDAwMDAwMjA5NCAwMDAwMCBuIAowMDAwMDAyMjQ0IDAwMDAwIG4gCjAwMDAwMDIzOTAgMDAwMDAgbiAKMDAwMDAwMjUzNiAwMDAwMCBuIAowMDAwMDAyNjgzIDAwMDAwIG4gCjAwMDAwMDI4NTggMDAwMDAgbiAKMDAwMDAwMzAyMSAwMDAwMCBuIAowMDAwMDAzMTc0IDAwMDAwIG4gCjAwMDAwMDMzMjMgMDAwMDAgbiAKMDAwMDAwMzQzMyAwMDAwMCBuIAowMDAwMDAzNTk0IDAwMDAwIG4gCjAwMDAwMDM3NDUgMDAwMDAgbiAKMDAwMDAwMzg1OCAwMDAwMCBuIAowMDAwMDA0MDI2IDAwMDAwIG4gCjAwMDAwMDQxODAgMDAwMDAgbiAKCnRyYWlsZXIKPDwvU2l6ZSAzMS9JbmZvIDMgMCBSL1Jvb3QgMSAwIFI+PgpzdGFydHhyZWYKNDM4MwolJUVPRgo=",
+  "index": 0,
+  "kind": "pdf",
+  "name": "Invoice_88124.pdf",
+  "size": 5078
+ },
+ "inbox_attachment|[\"1391.TWFkZSBVcCBDbG91ZCBOb3ZlbWJlciBpbnZvaWNlLm1zZw\",1]": {
+  "index": 1,
+  "kind": "sheet",
+  "name": "Statement November.xlsx",
+  "rows": [
+   [
+    "Made Up Cloud",
+    "Statement of open items",
+    "",
+    ""
+   ],
+   [
+    "Invoice",
+    "Date",
+    "Amount",
+    "Status"
+   ],
+   [
+    "88121",
+    "2026-10-14",
+    "2140",
+    "Paid"
+   ],
+   [
+    "88124",
+    "2026-11-17",
+    "1180",
+    "Open"
+   ],
+   [
+    "88126",
+    "2026-11-19",
+    "310.5",
+    "Open"
+   ]
+  ],
+  "sheet": "Open Items",
+  "sheets": [
+   "Open Items"
+  ],
+  "size": 5007,
+  "truncated": false
+ },
  "inbox_check|*": {
   "allocation": null,
   "problems": {},
@@ -39,6 +152,141 @@ Object.assign(AP.mockRecorded, {
    }
   ]
  },
+ "inbox_email|*": {
+  "attachments": [
+   {
+    "added": null,
+    "flag": null,
+    "index": 0,
+    "kind": "pdf",
+    "name": "Invoice_88124.pdf",
+    "size": 5078
+   },
+   {
+    "added": null,
+    "flag": null,
+    "index": 1,
+    "kind": "sheet",
+    "name": "Statement November.xlsx",
+    "size": 5007
+   }
+  ],
+  "body": {
+   "doc": "<!doctype html><html><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data:; style-src 'unsafe-inline'\"><meta name=\"color-scheme\" content=\"light\"><style>body{font:caption;margin:1em;overflow-wrap:anywhere}img{max-width:100%;height:auto}table{max-width:100%}pre{white-space:pre-wrap}a[title]{text-decoration:underline}</style></head><body><p>Hello AP team,</p><p>Please find <b>invoice 88124</b> for November hosting attached, together with our monthly <i>statement</i> of open items.</p><table border=\"1\" cellpadding=\"4\"><tr><th>Item</th><th>Amount</th></tr><tr><td>Hosting, November</td><td>$1,180.00</td></tr></table><p>Questions? Reply to <a title=\"https://made-up-cloud.example/billing\">our billing page</a>.</p><span>[logo not shown]</span></body></html>",
+   "kind": "html",
+   "removed_images": 1,
+   "removed_links": 1
+  },
+  "cc": [],
+  "complete": false,
+  "from": "Riley Billing <billing@made-up-cloud.example>",
+  "handled": 0,
+  "id": "1391.TWFkZSBVcCBDbG91ZCBOb3ZlbWJlciBpbnZvaWNlLm1zZw",
+  "name": "Made Up Cloud November invoice.msg",
+  "sent": "2026-11-22T14:05:00+00:00",
+  "subject": "Invoice 88124 and statement for November",
+  "to": [
+   "ap@example-company.test"
+  ],
+  "total": 2
+ },
+ "inbox_email|[\"1391.TWFkZSBVcCBDbG91ZCBOb3ZlbWJlciBpbnZvaWNlLm1zZw\"]": {
+  "attachments": [
+   {
+    "added": null,
+    "flag": null,
+    "index": 0,
+    "kind": "pdf",
+    "name": "Invoice_88124.pdf",
+    "size": 5078
+   },
+   {
+    "added": null,
+    "flag": null,
+    "index": 1,
+    "kind": "sheet",
+    "name": "Statement November.xlsx",
+    "size": 5007
+   }
+  ],
+  "body": {
+   "doc": "<!doctype html><html><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data:; style-src 'unsafe-inline'\"><meta name=\"color-scheme\" content=\"light\"><style>body{font:caption;margin:1em;overflow-wrap:anywhere}img{max-width:100%;height:auto}table{max-width:100%}pre{white-space:pre-wrap}a[title]{text-decoration:underline}</style></head><body><p>Hello AP team,</p><p>Please find <b>invoice 88124</b> for November hosting attached, together with our monthly <i>statement</i> of open items.</p><table border=\"1\" cellpadding=\"4\"><tr><th>Item</th><th>Amount</th></tr><tr><td>Hosting, November</td><td>$1,180.00</td></tr></table><p>Questions? Reply to <a title=\"https://made-up-cloud.example/billing\">our billing page</a>.</p><span>[logo not shown]</span></body></html>",
+   "kind": "html",
+   "removed_images": 1,
+   "removed_links": 1
+  },
+  "cc": [],
+  "complete": false,
+  "from": "Riley Billing <billing@made-up-cloud.example>",
+  "handled": 0,
+  "id": "1391.TWFkZSBVcCBDbG91ZCBOb3ZlbWJlciBpbnZvaWNlLm1zZw",
+  "name": "Made Up Cloud November invoice.msg",
+  "sent": "2026-11-22T14:05:00+00:00",
+  "subject": "Invoice 88124 and statement for November",
+  "to": [
+   "ap@example-company.test"
+  ],
+  "total": 2
+ },
+ "inbox_email|[\"1391.UXVlc3Rpb24gYWJvdXQgbGFzdCBtb250aC5tc2c\"]": {
+  "attachments": [],
+  "body": {
+   "doc": "<!doctype html><html><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data:; style-src 'unsafe-inline'\"><meta name=\"color-scheme\" content=\"light\"><style>body{font:caption;margin:1em;overflow-wrap:anywhere}img{max-width:100%;height:auto}table{max-width:100%}pre{white-space:pre-wrap}a[title]{text-decoration:underline}</style></head><body>Hello,<br><br>Could you tell me when invoice PPL-77790 will be paid?<br><br>Sam (made up)</body></html>",
+   "kind": "html",
+   "removed_images": 0,
+   "removed_links": 0
+  },
+  "cc": [],
+  "complete": true,
+  "from": "Sam Seller <sam@pretend-power.example>",
+  "handled": 0,
+  "id": "1391.UXVlc3Rpb24gYWJvdXQgbGFzdCBtb250aC5tc2c",
+  "name": "Question about last month.msg",
+  "sent": "2026-11-20T14:05:00+00:00",
+  "subject": "Question about last month's payment",
+  "to": [
+   "ap@example-company.test"
+  ],
+  "total": 0
+ },
+ "inbox_email|[\"1391.VHdvIGludm9pY2VzIERlbW8gVGVsZWNvbS5tc2c\"]": {
+  "attachments": [
+   {
+    "added": null,
+    "flag": null,
+    "index": 0,
+    "kind": "pdf",
+    "name": "DT-2201.pdf",
+    "size": 4727
+   },
+   {
+    "added": null,
+    "flag": null,
+    "index": 1,
+    "kind": "pdf",
+    "name": "DT-2202.pdf",
+    "size": 4721
+   }
+  ],
+  "body": {
+   "doc": "<!doctype html><html><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data:; style-src 'unsafe-inline'\"><meta name=\"color-scheme\" content=\"light\"><style>body{font:caption;margin:1em;overflow-wrap:anywhere}img{max-width:100%;height:auto}table{max-width:100%}pre{white-space:pre-wrap}a[title]{text-decoration:underline}</style></head><body>Hi,<br><br>Two invoices this month, both attached.<br><br>Alex (made up)</body></html>",
+   "kind": "html",
+   "removed_images": 0,
+   "removed_links": 0
+  },
+  "cc": [],
+  "complete": false,
+  "from": "Alex Accounts <accounts@demo-telecom.example>",
+  "handled": 0,
+  "id": "1391.VHdvIGludm9pY2VzIERlbW8gVGVsZWNvbS5tc2c",
+  "name": "Two invoices Demo Telecom.msg",
+  "sent": "2026-11-21T14:05:00+00:00",
+  "subject": "Demo Telecom invoices DT-2201 and DT-2202",
+  "to": [
+   "ap@example-company.test"
+  ],
+  "total": 2
+ },
  "inbox_files|*": {
   "companies": [
    "1279",
@@ -52,6 +300,7 @@ Object.assign(AP.mockRecorded, {
     "busy": false,
     "company": "1320",
     "id": "1320.SW52b2ljZSAwMDQ1IEZhYnJpY2F0ZWQgRnVybml0dXJlLnBkZg",
+    "kind": "pdf",
     "name": "Invoice 0045 Fabricated Furniture.pdf",
     "size": 4747
    },
@@ -60,6 +309,7 @@ Object.assign(AP.mockRecorded, {
     "busy": false,
     "company": "1391",
     "id": "1391.UHJldGVuZCBQb3dlciAxMC0yMDI2LnBkZg",
+    "kind": "pdf",
     "name": "Pretend Power 10-2026.pdf",
     "size": 4769
    },
@@ -68,6 +318,7 @@ Object.assign(AP.mockRecorded, {
     "busy": false,
     "company": "1391",
     "id": "1391.c3RhdGVtZW50IG5vdmVtYmVyLnBkZg",
+    "kind": "pdf",
     "name": "statement november.pdf",
     "size": 4727
    },
@@ -76,14 +327,31 @@ Object.assign(AP.mockRecorded, {
     "busy": false,
     "company": "1391",
     "id": "1391.Q3JlZGl0IG5vdGUgMzMxMi5wZGY",
+    "kind": "pdf",
     "name": "Credit note 3312.pdf",
     "size": 5108
+   },
+   {
+    "added": "2026-11-20",
+    "attachments": 0,
+    "busy": false,
+    "company": "1391",
+    "id": "1391.UXVlc3Rpb24gYWJvdXQgbGFzdCBtb250aC5tc2c",
+    "kind": "email",
+    "name": "Question about last month.msg",
+    "problem": null,
+    "sender": "Sam Seller",
+    "sent": "2026-11-20T14:05:00+00:00",
+    "size": 5120,
+    "subject": "Question about last month's payment",
+    "todo": 0
    },
    {
     "added": "2026-11-20",
     "busy": false,
     "company": "1391",
     "id": "1391.U2NhbiAyMDI2LTExLTIwIDA5MTIucGRm",
+    "kind": "pdf",
     "name": "Scan 2026-11-20 0912.pdf",
     "size": 4752
    },
@@ -92,6 +360,7 @@ Object.assign(AP.mockRecorded, {
     "busy": false,
     "company": "1391",
     "id": "1391.QnJhbmQgTmV3IFZlbmRvciBpbnZvaWNlIDcucGRm",
+    "kind": "pdf",
     "name": "Brand New Vendor invoice 7.pdf",
     "size": 4754
    },
@@ -100,14 +369,31 @@ Object.assign(AP.mockRecorded, {
     "busy": false,
     "company": "1391",
     "id": "1391.SU5WLTU1MTIwIFBsYWNlaG9sZGVyIExhYnMucGRm",
+    "kind": "pdf",
     "name": "INV-55120 Placeholder Labs.pdf",
     "size": 5089
+   },
+   {
+    "added": "2026-11-21",
+    "attachments": 2,
+    "busy": false,
+    "company": "1391",
+    "id": "1391.VHdvIGludm9pY2VzIERlbW8gVGVsZWNvbS5tc2c",
+    "kind": "email",
+    "name": "Two invoices Demo Telecom.msg",
+    "problem": null,
+    "sender": "Alex Accounts",
+    "sent": "2026-11-21T14:05:00+00:00",
+    "size": 17408,
+    "subject": "Demo Telecom invoices DT-2201 and DT-2202",
+    "todo": 2
    },
    {
     "added": "2026-11-22",
     "busy": false,
     "company": "1320",
     "id": "1320.RmFjdHVyZSAzMzkxLnBkZg",
+    "kind": "pdf",
     "name": "Facture 3391.pdf",
     "size": 5084
    },
@@ -116,14 +402,31 @@ Object.assign(AP.mockRecorded, {
     "busy": false,
     "company": "1391",
     "id": "1391.SW52b2ljZV84ODEyMy5wZGY",
+    "kind": "pdf",
     "name": "Invoice_88123.pdf",
     "size": 5078
+   },
+   {
+    "added": "2026-11-22",
+    "attachments": 2,
+    "busy": false,
+    "company": "1391",
+    "id": "1391.TWFkZSBVcCBDbG91ZCBOb3ZlbWJlciBpbnZvaWNlLm1zZw",
+    "kind": "email",
+    "name": "Made Up Cloud November invoice.msg",
+    "problem": null,
+    "sender": "Riley Billing",
+    "sent": "2026-11-22T14:05:00+00:00",
+    "size": 18432,
+    "subject": "Invoice 88124 and statement for November",
+    "todo": 2
    },
    {
     "added": "2026-11-23",
     "busy": false,
     "company": "1320",
     "id": "1320.RnV0dXJlIGRhdGVkIDk5MTcucGRm",
+    "kind": "pdf",
     "name": "Future dated 9917.pdf",
     "size": 4735
    },
@@ -132,6 +435,7 @@ Object.assign(AP.mockRecorded, {
     "busy": false,
     "company": "1391",
     "id": "1391.RndkIEludm9pY2UgYXR0YWNoZWQucGRm",
+    "kind": "pdf",
     "name": "Fwd Invoice attached.pdf",
     "size": 5094
    },
@@ -140,6 +444,7 @@ Object.assign(AP.mockRecorded, {
     "busy": false,
     "company": "1391",
     "id": "1391.UmVzZW5kIDJuZCBjb3B5LnBkZg",
+    "kind": "pdf",
     "name": "Resend 2nd copy.pdf",
     "size": 4729
    }
@@ -166,6 +471,7 @@ Object.assign(AP.mockRecorded, {
     "busy": false,
     "company": "1320",
     "id": "1320.SW52b2ljZSAwMDQ1IEZhYnJpY2F0ZWQgRnVybml0dXJlLnBkZg",
+    "kind": "pdf",
     "name": "Invoice 0045 Fabricated Furniture.pdf",
     "size": 4747
    },
@@ -174,6 +480,7 @@ Object.assign(AP.mockRecorded, {
     "busy": false,
     "company": "1391",
     "id": "1391.UHJldGVuZCBQb3dlciAxMC0yMDI2LnBkZg",
+    "kind": "pdf",
     "name": "Pretend Power 10-2026.pdf",
     "size": 4769
    },
@@ -182,6 +489,7 @@ Object.assign(AP.mockRecorded, {
     "busy": false,
     "company": "1391",
     "id": "1391.c3RhdGVtZW50IG5vdmVtYmVyLnBkZg",
+    "kind": "pdf",
     "name": "statement november.pdf",
     "size": 4727
    },
@@ -190,14 +498,31 @@ Object.assign(AP.mockRecorded, {
     "busy": false,
     "company": "1391",
     "id": "1391.Q3JlZGl0IG5vdGUgMzMxMi5wZGY",
+    "kind": "pdf",
     "name": "Credit note 3312.pdf",
     "size": 5108
+   },
+   {
+    "added": "2026-11-20",
+    "attachments": 0,
+    "busy": false,
+    "company": "1391",
+    "id": "1391.UXVlc3Rpb24gYWJvdXQgbGFzdCBtb250aC5tc2c",
+    "kind": "email",
+    "name": "Question about last month.msg",
+    "problem": null,
+    "sender": "Sam Seller",
+    "sent": "2026-11-20T14:05:00+00:00",
+    "size": 5120,
+    "subject": "Question about last month's payment",
+    "todo": 0
    },
    {
     "added": "2026-11-20",
     "busy": false,
     "company": "1391",
     "id": "1391.U2NhbiAyMDI2LTExLTIwIDA5MTIucGRm",
+    "kind": "pdf",
     "name": "Scan 2026-11-20 0912.pdf",
     "size": 4752
    },
@@ -206,6 +531,7 @@ Object.assign(AP.mockRecorded, {
     "busy": false,
     "company": "1391",
     "id": "1391.QnJhbmQgTmV3IFZlbmRvciBpbnZvaWNlIDcucGRm",
+    "kind": "pdf",
     "name": "Brand New Vendor invoice 7.pdf",
     "size": 4754
    },
@@ -214,14 +540,31 @@ Object.assign(AP.mockRecorded, {
     "busy": false,
     "company": "1391",
     "id": "1391.SU5WLTU1MTIwIFBsYWNlaG9sZGVyIExhYnMucGRm",
+    "kind": "pdf",
     "name": "INV-55120 Placeholder Labs.pdf",
     "size": 5089
+   },
+   {
+    "added": "2026-11-21",
+    "attachments": 2,
+    "busy": false,
+    "company": "1391",
+    "id": "1391.VHdvIGludm9pY2VzIERlbW8gVGVsZWNvbS5tc2c",
+    "kind": "email",
+    "name": "Two invoices Demo Telecom.msg",
+    "problem": null,
+    "sender": "Alex Accounts",
+    "sent": "2026-11-21T14:05:00+00:00",
+    "size": 17408,
+    "subject": "Demo Telecom invoices DT-2201 and DT-2202",
+    "todo": 2
    },
    {
     "added": "2026-11-22",
     "busy": false,
     "company": "1320",
     "id": "1320.RmFjdHVyZSAzMzkxLnBkZg",
+    "kind": "pdf",
     "name": "Facture 3391.pdf",
     "size": 5084
    },
@@ -230,14 +573,31 @@ Object.assign(AP.mockRecorded, {
     "busy": false,
     "company": "1391",
     "id": "1391.SW52b2ljZV84ODEyMy5wZGY",
+    "kind": "pdf",
     "name": "Invoice_88123.pdf",
     "size": 5078
+   },
+   {
+    "added": "2026-11-22",
+    "attachments": 2,
+    "busy": false,
+    "company": "1391",
+    "id": "1391.TWFkZSBVcCBDbG91ZCBOb3ZlbWJlciBpbnZvaWNlLm1zZw",
+    "kind": "email",
+    "name": "Made Up Cloud November invoice.msg",
+    "problem": null,
+    "sender": "Riley Billing",
+    "sent": "2026-11-22T14:05:00+00:00",
+    "size": 18432,
+    "subject": "Invoice 88124 and statement for November",
+    "todo": 2
    },
    {
     "added": "2026-11-23",
     "busy": false,
     "company": "1320",
     "id": "1320.RnV0dXJlIGRhdGVkIDk5MTcucGRm",
+    "kind": "pdf",
     "name": "Future dated 9917.pdf",
     "size": 4735
    },
@@ -246,6 +606,7 @@ Object.assign(AP.mockRecorded, {
     "busy": false,
     "company": "1391",
     "id": "1391.RndkIEludm9pY2UgYXR0YWNoZWQucGRm",
+    "kind": "pdf",
     "name": "Fwd Invoice attached.pdf",
     "size": 5094
    },
@@ -254,6 +615,7 @@ Object.assign(AP.mockRecorded, {
     "busy": false,
     "company": "1391",
     "id": "1391.UmVzZW5kIDJuZCBjb3B5LnBkZg",
+    "kind": "pdf",
     "name": "Resend 2nd copy.pdf",
     "size": 4729
    }
@@ -273,16 +635,28 @@ Object.assign(AP.mockRecorded, {
     "name": "Alex Placeholder"
    },
    {
+    "name": "Casey Imaginary"
+   },
+   {
     "name": "Jordan Demo"
    },
    {
+    "name": "Morgan Placeholder"
+   },
+   {
     "name": "Pat Example"
+   },
+   {
+    "name": "Quinn Fictional"
    },
    {
     "name": "Robin Testcase"
    },
    {
     "name": "Sam Sample"
+   },
+   {
+    "name": "Taylor Mockup"
    }
   ]
  },
@@ -292,16 +666,28 @@ Object.assign(AP.mockRecorded, {
     "name": "Alex Placeholder"
    },
    {
+    "name": "Casey Imaginary"
+   },
+   {
     "name": "Jordan Demo"
    },
    {
+    "name": "Morgan Placeholder"
+   },
+   {
     "name": "Pat Example"
+   },
+   {
+    "name": "Quinn Fictional"
    },
    {
     "name": "Robin Testcase"
    },
    {
     "name": "Sam Sample"
+   },
+   {
+    "name": "Taylor Mockup"
    }
   ]
  },
@@ -378,6 +764,12 @@ Object.assign(AP.mockRecorded, {
     "invoices": 4,
     "name": "Test Tooling Inc.",
     "source": "record"
+   },
+   {
+    "id": null,
+    "invoices": 1,
+    "name": "Brand New Consulting LLC",
+    "source": "record"
    }
   ]
  },
@@ -453,6 +845,12 @@ Object.assign(AP.mockRecorded, {
     "id": "100107",
     "invoices": 4,
     "name": "Test Tooling Inc.",
+    "source": "record"
+   },
+   {
+    "id": null,
+    "invoices": 1,
+    "name": "Brand New Consulting LLC",
     "source": "record"
    }
   ]
