@@ -82,11 +82,17 @@ FLAG_WORDS = {"invoice": "Invoice", "statement": "Statement", "other": "Other"}
 SHEET_SUFFIXES = (".xlsx", ".xlsm", ".csv", ".xls")
 IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
                ".gif": "image/gif", ".webp": "image/webp", ".bmp": "image/bmp"}
-# a file AP will not hand to Windows to run, even from a temporary copy
-UNSAFE_SUFFIXES = {
-    ".exe", ".bat", ".cmd", ".com", ".scr", ".pif", ".msi", ".msp", ".js", ".jse", ".vbs",
-    ".vbe", ".wsf", ".wsh", ".ps1", ".psm1", ".lnk", ".hta", ".jar", ".reg", ".dll", ".cpl",
-    ".inf", ".application", ".gadget", ".msc", ".chm", ".iso", ".img", ".vhd", ".appx"}
+# The only kinds of file AP hands to Windows, from a temporary copy (an allow-list: the sender
+# chooses the name). No macro-enabled formats, no scripts, no web pages, archives or emails.
+OPEN_SUFFIXES = {".pdf", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".txt", ".csv",
+                 ".xlsx", ".xls", ".docx", ".doc"}
+NAME_MAX_CHARS = 100
+_BIDI = "\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069\u200e\u200f\u061c"
+_NAME_STRIP = re.compile(r'[\x00-\x1f\x7f:<>"|?*\\/' + _BIDI + "]")
+_REFUSED_TYPE = ("AP does not open that type of file; save it from Outlook if you need it.")
+ZIP_TOTAL_MAX = 200 * 1024 * 1024
+ZIP_ENTRY_MAX = 100 * 1024 * 1024
+ZIP_RATIO_MAX = 200
 _BUSY = ("{name} is locked or still syncing from OneDrive. Nothing was changed; try again in "
          "a moment.")
 
@@ -150,8 +156,22 @@ def _decode(raw: Any) -> str | None:
 
 def _safe_attachment_name(name: str, index: int) -> str:
     base = re.split(r"[\\/]", _clean(name))[-1]
-    base = re.sub(r"[\x00-\x1f]", "", base)
+    base = re.sub(r"[\x00-\x1f" + _BIDI + "]", "", base)  # no hidden direction marks on screen
     return base or f"attachment {index + 1}"
+
+
+def temp_name(name: str) -> str | None:
+    """The file name a temporary copy gets, or None when AP will not open that type. Anything
+    that could change what Windows does with the name is removed first (``:`` for alternate data
+    streams, characters Windows ignores, direction marks, trailing dots and spaces), and the
+    type is judged on the cleaned name."""
+    cleaned = _NAME_STRIP.sub("", name).strip(" .")
+    cleaned = re.sub(r"\s+", " ", cleaned)
+    stem, dot, ext = cleaned.rpartition(".")
+    if not dot or not stem.strip(" .") or f".{ext.casefold()}" not in OPEN_SUFFIXES:
+        return None
+    stem = stem.strip(" .")[: NAME_MAX_CHARS - len(ext) - 1].rstrip(" .")
+    return f"{stem}.{ext.casefold()}" if stem else None
 
 
 def _parse_msg(data: bytes, name: str) -> ParsedEmail:
@@ -474,6 +494,23 @@ def _trim(rows: list[list[str]]) -> list[list[str]]:
     return [r[:width] + [""] * (width - len(r[:width])) for r in rows]
 
 
+def _zip_problem(data: bytes) -> str | None:
+    """A sentence when the workbook (a zip) would unpack to something huge, else None."""
+    import zipfile
+
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            infos = z.infolist()
+    except Exception:
+        return "AP could not read this spreadsheet. Open it in the default app."
+    total = sum(i.file_size for i in infos)
+    if (total > ZIP_TOTAL_MAX or any(i.file_size > ZIP_ENTRY_MAX for i in infos)
+            or (total > 10 * 1024 * 1024 and total > ZIP_RATIO_MAX * max(len(data), 1))):
+        return ("This spreadsheet unpacks to something very large, so AP will not preview it. "
+                "Open it in the default app only if you trust it.")
+    return None
+
+
 def sheet_preview(att: Attachment) -> dict[str, Any]:
     """Values only (formulas are not run), the first sheet, the first 200 rows."""
     out: dict[str, Any] = {"kind": "sheet", "name": att.name, "size": len(att.data),
@@ -484,6 +521,10 @@ def sheet_preview(att: Attachment) -> dict[str, Any]:
     if len(att.data) > PREVIEW_MAX_BYTES:
         return {**out, "kind": "other",
                 "note": "This file is too large to preview here. Open it in the default app."}
+    if att.suffix != ".csv":
+        problem = _zip_problem(att.data)
+        if problem:
+            return {**out, "kind": "other", "note": problem}
     rows: list[list[str]] = []
     try:
         if att.suffix == ".csv":
@@ -533,28 +574,43 @@ def attachment_view(att: Attachment) -> dict[str, Any]:
 
 def open_attachment(config: Config, att: Attachment, startfile) -> str:
     """A read-only copy in a new temporary folder outside the AP folders, opened in the default
-    app. Programs and scripts are refused. Returns the name."""
+    app. Only allow-listed types are opened, under a cleaned name; on Windows the copy is marked
+    as from the internet so Office opens it in Protected View. Returns the name."""
     from ap.app import services
 
-    if att.suffix in UNSAFE_SUFFIXES or not att.suffix:
-        raise InboxError("AP will not open this kind of file for you. If you trust it, save it "
-                         "from Outlook.", "refused")
-    folder = Path(tempfile.mkdtemp(prefix="ap-attachment-"))
+    name = temp_name(att.name)
+    if name is None:
+        raise InboxError(_REFUSED_TYPE, "refused")
+    try:
+        folder = Path(tempfile.mkdtemp(prefix="ap-attachment-"))
+    except OSError:
+        raise InboxError("AP could not make a temporary folder for the file.", "failed") from None
     try:
         config.guard(folder)
     except OutsideSandboxError:
         pass
     else:  # pragma: no cover - a temp folder is never inside the AP folders
         raise InboxError("The temporary folder is inside the AP folders, so AP will not use it.")
-    target = folder / att.name
-    with target.open("xb") as fh:
-        fh.write(att.data)
-    os.chmod(target, 0o400)
+    target = folder / name
+    try:
+        with target.open("xb") as fh:
+            fh.write(att.data)
+        if os.name == "nt":  # Mark of the Web, best effort
+            try:
+                with open(f"{target}:Zone.Identifier", "w", encoding="ascii") as zone:
+                    zone.write("[ZoneTransfer]\r\nZoneId=3\r\n")
+            except OSError:
+                pass
+        os.chmod(target, 0o400)
+    except OSError:
+        raise InboxError("AP could not write a temporary copy of that file (its name may be "
+                         "too long or not valid). Save it from Outlook instead.",
+                         "failed") from None
     try:
         services.open_in_default_app(target, startfile)
     except services.DocumentProblem as exc:
         raise InboxError(str(exc), exc.code) from None
-    return att.name
+    return name
 
 
 # -- flags ----------------------------------------------------------------------------------
@@ -874,12 +930,17 @@ def add_invoice_from_attachment(config: Config, store: Store, today: date, value
     except Exception as exc:
         # the record failed: the new PDF is moved out of the filing folder (never deleted)
         try:
-            _to_undone(config, dst, sha, "rollback-" + token, "rollback of a failed add")
+            away = _undone_path(config, dst.name, sha)
+            svc._move(config, dst, away, sha, svc._action("undone", "rollback-" + token),
+                      "rollback of a failed add")
         except InboxError as back:
             raise InboxError(
                 "The invoice could not be saved, and the new PDF could not be moved out of the "
                 f'way: it is at "{svc._rel(config, dst)}". {back}', "failed") from exc
-        raise
+        raise InboxError(
+            "Nothing was saved: the invoice could not be recorded. The PDF AP had written is in "
+            f'"{svc._rel(config, away)}" (AP App/Undone); nothing was deleted.',
+            "failed") from exc
     label = f"{r.vendor_name} Inv. {r.invoice_number}"
     done = finish_if_complete(config, store, value, path, parsed)
     return {"token": token, "invoice_id": inv.id, "label": label, "file_name": name,
@@ -1053,14 +1114,21 @@ def undo_done(config: Config, store: Store, token: str) -> dict[str, Any]:
     if not src.is_file():
         raise InboxError("The email is no longer in Done (it may have been moved or renamed). "
                          "Nothing was changed.", "gone")
-    ledger_ok = svc._move(config, src, dst, data["sha256"],
-                          svc._action("undo", token + "-" + svc._new_token()[:6]),
-                          "undo email done")
+    by = svc._stamp(config)
+    store.add_record(AREA, "move", token, {**data, "state": "email_undone"}, by=by)
     try:
-        store.add_record(AREA, "move", token, {**data, "state": "email_undone"},
-                         by=svc._stamp(config))
-    except Exception:
-        log.exception("could not record an undone Done move")
+        ledger_ok = svc._move(config, src, dst, data["sha256"],
+                              svc._action("undo", token + "-" + svc._new_token()[:6]),
+                              "undo email done")
+    except InboxError as exc:
+        try:
+            store.add_record(AREA, "move", token, data, by=by)
+        except Exception:
+            log.exception("could not restore the record of a Done move")
+            raise InboxError(f'{exc} The email is probably still at "{svc._rel(config, src)}" '
+                             "but AP's record says it is back. Tell Arko.", "failed") from None
+        raise InboxError(f'{exc} The email stays in Done, at "{svc._rel(config, src)}".',
+                         exc.code) from None
     return {"id": svc.file_id(svc._code_of(config, dst, None), dst.name),
             "message": "Undone. The email is back in the inbox.",
             "notice": None if ledger_ok else svc._LEDGER_NOTE}
