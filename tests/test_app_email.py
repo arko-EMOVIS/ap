@@ -313,7 +313,8 @@ def test_programs_and_scripts_are_not_opened(world, api):
                                  ("a.docx", b"PK")])
     api._startfile = lambda p: pytest.fail("must not open " + p)
     for i in (0, 1, 2):
-        assert "will not open" in err(api.inbox_attachment_open(eid("evil.msg"), i), "refused")
+        text = err(api.inbox_attachment_open(eid("evil.msg"), i), "refused")
+        assert "does not open that type" in text
 
 
 def test_attachment_suggest_reads_the_pdf_text(world, api):
@@ -693,3 +694,133 @@ def test_needs_a_look_reports_a_pdf_written_without_a_record(world, api, monkeyp
     monkeypatch.undo()
     # the rollback moved the PDF to Undone, so there is nothing sitting in the filing folder
     assert api.inbox_files()["needs_look"] == []
+
+
+# -- review fixes: opening attachments, zip bombs, undo of Done, rollback sentence ----
+
+@pytest.mark.parametrize("name", [
+    "invoice.exe ", "invoice.exe.", "a.exe::$DATA", "a.exe:Zone.Identifier", "evil.exe:x.exe",
+    "run.py", "run.pyw", "x.url", "page.html", "page.htm", "pic.svg", "x.xll", "m.xlam",
+    "m.xlsm", "m.docm", "a.scf", "a.library-ms", "a.settingcontent-ms", "a.appinstaller",
+    "a.msg", "a.eml", "a.zip", "a.js", "a.lnk", "noext", ".pdf", "", "   ", "a.pdf.exe",
+    "invoice‮fdp.exe", "a.EXE", "a.exe\x00.pdf", "a.bat‏", "..", "a.ps1 ",
+])
+def test_names_that_are_not_on_the_allow_list_are_refused_and_no_file_is_written(
+        world, api, name, tmp_path):
+    assert mail.temp_name(name) is None or not mail.temp_name(name).endswith(
+        (".exe", ".py", ".js", ".bat", ".ps1", ".lnk", ".html", ".svg", ".xlsm"))
+    att = mail.Attachment(0, name, b"MZ")
+    made = []
+    import tempfile
+
+    real = tempfile.mkdtemp
+    tempfile.mkdtemp = lambda *a, **k: made.append(1) or real(*a, **k)
+    try:
+        if mail.temp_name(name) is None:
+            with pytest.raises(svc.InboxError) as exc:
+                mail.open_attachment(world.config, att, lambda p: pytest.fail("opened " + p))
+            assert "does not open that type" in str(exc.value) and exc.value.code == "refused"
+            assert made == []  # no temp folder, so no file
+    finally:
+        tempfile.mkdtemp = real
+
+
+@pytest.mark.parametrize("name, expected", [
+    ("Invoice 1.pdf", "Invoice 1.pdf"), ("a.XLSX", "a.xlsx"), ("pic.jpeg", "pic.jpeg"),
+    ("evil.exe:x.pdf", "evil.exex.pdf"), ("a‮b.pdf", "ab.pdf"), ("x/y\\z.docx", "xyz.docx"),
+    ("notes.txt.", "notes.txt"), ("r<>?*.csv", "r.csv"),
+])
+def test_allowed_names_are_cleaned(name, expected):
+    assert mail.temp_name(name) == expected
+
+
+def test_cleaned_name_is_capped_and_keeps_its_type():
+    got = mail.temp_name("a" * 400 + ".pdf")
+    assert got.endswith(".pdf") and len(got) <= mail.NAME_MAX_CHARS
+
+
+def test_open_uses_the_cleaned_name_and_a_read_only_copy(world, api):
+    opened = []
+    api._startfile = opened.append
+    drop_msg(world, "odd.msg", [("Bill‮ 1:2.pdf ", pdf())])
+    r = api.inbox_attachment_open(eid("odd.msg"), 0)
+    assert r["name"] == "Bill 12.pdf"
+    from pathlib import Path
+
+    assert Path(opened[0]).name == "Bill 12.pdf" and Path(opened[0]).read_bytes() == pdf()
+
+
+def test_a_name_the_disk_refuses_is_a_sentence(world, api, monkeypatch):
+    api._startfile = lambda p: None
+    real_open = type(world.config.sandbox_root).open
+
+    def boom(self, *a, **k):
+        if "ap-attachment-" in str(self):
+            raise OSError(36, "File name too long")
+        return real_open(self, *a, **k)
+
+    monkeypatch.setattr(type(world.config.sandbox_root), "open", boom)
+    assert "too long" in err(api.inbox_attachment_open(eid(CLOUD), 0), "failed")
+
+
+def test_attachment_names_have_no_direction_marks_on_screen(world, api):
+    drop_msg(world, "bidi.msg", [("invoice‮fdp.exe", b"x")])
+    names = [a["name"] for a in api.inbox_email(eid("bidi.msg"))["attachments"]]
+    assert names == ["invoicefdp.exe"]
+
+
+def _zipped(entries):
+    import zipfile
+
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for n, d in entries:
+            z.writestr(n, d)
+    return out.getvalue()
+
+
+def test_a_zip_bomb_workbook_is_refused_with_a_sentence(world, api, monkeypatch):
+    monkeypatch.setattr(mail, "ZIP_ENTRY_MAX", 1000)
+    bomb = _zipped([("xl/workbook.xml", b"0" * 5000)])
+    drop_msg(world, "bomb.msg", [("bomb.xlsx", bomb)])
+    r = api.inbox_attachment(eid("bomb.msg"), 0)
+    assert r["kind"] == "other" and "very large" in r["note"]
+    # the total and the ratio checks
+    monkeypatch.setattr(mail, "ZIP_ENTRY_MAX", 10**9)
+    monkeypatch.setattr(mail, "ZIP_TOTAL_MAX", 1000)
+    assert "very large" in api.inbox_attachment(eid("bomb.msg"), 0)["note"]
+    monkeypatch.setattr(mail, "ZIP_TOTAL_MAX", 10**12)
+    big = _zipped([("a", b"0" * (12 * 1024 * 1024))])
+    assert mail._zip_problem(big) and "very large" in mail._zip_problem(big)
+
+
+def test_a_normal_workbook_still_previews(world, api):
+    assert api.inbox_attachment(eid(CLOUD), 1)["kind"] == "sheet"
+
+
+def test_undo_done_writes_the_record_first_and_restores_it_when_the_move_fails(world, api,
+                                                                              monkeypatch):
+    api.inbox_email_flag(eid(TWO), 0, "statement")
+    done = api.inbox_email_flag(eid(TWO), 1, "statement")["done"]
+
+    def fail(*a, **k):
+        raise svc.InboxError("The move did not check out.", "blocked")
+
+    monkeypatch.setattr(svc, "_move", fail)
+    text = err(api.inbox_email_undo_done(done["token"]), "blocked")
+    assert "stays in Done" in text
+    monkeypatch.undo()
+    assert world.store.records("inbox", "move", key=done["token"])[-1].data["state"] == "email_done"
+    assert (inbox(world) / "Done" / TWO).exists()
+    assert "error" not in api.inbox_email_undo_done(done["token"])  # and it still works
+
+
+def test_failed_save_says_nothing_was_saved_and_where_the_pdf_is(world, api, monkeypatch):
+    api.inbox_email_flag(eid(CLOUD), 0, "invoice")
+
+    def boom(*a, **k):
+        raise RuntimeError("database down")
+
+    monkeypatch.setattr(world.store, "add_invoice", boom)
+    text = err(api.inbox_email_add(eid(CLOUD), 0, form()), "failed")
+    assert "Nothing was saved" in text and "Undone" in text and "nothing was deleted" in text
