@@ -60,6 +60,13 @@ class _FlagIn(_AttachmentIn):
     flag: str = Field(min_length=1, max_length=20)
 
 
+class _ImportIn(BaseModel):
+    name: str = Field(min_length=1, max_length=400)
+    # base64 of at most 25 MB is a little over 33.4 million characters
+    data_base64: str = Field(max_length=svc.IMPORT_MAX_BYTES * 4 // 3 + 16)
+    company: str | None = Field(default=None, max_length=8, pattern=r"^[A-Za-z0-9_-]+$")
+
+
 class _ReasonIn(_FileIn):
     reason: str = Field(min_length=1, max_length=200)
 
@@ -250,6 +257,28 @@ class InboxApi(ApiParts):
             return e
         try:
             return svc.undo_not_invoice(self._config, self._store, data.token)
+        except svc.InboxError as exc:
+            return error(exc.code, str(exc))
+
+    @_api()
+    def inbox_import(self, name: Any = None, data_base64: Any = None,
+                     company: Any = None) -> dict[str, Any]:
+        """Put a file the person gave AP (dropped on the Inbox, or Add Files…) in the Inbox
+        folder as a NEW file: only ``.pdf``, ``.msg`` or ``.eml``, at most 25 MB, a safe name,
+        `` (2)`` on a clash, never overwriting. ``company`` names the Inbox when there are
+        several. ``{name, id, size, renamed, message}``."""
+        try:
+            data = _ImportIn(name=name, data_base64=data_base64, company=company)
+        except ValidationError as exc:
+            return _invalid(exc)
+        if (e := self._inbox_ready()):
+            return e
+        try:
+            raw = base64.b64decode(data.data_base64, validate=True)
+        except ValueError:
+            return error("invalid_input", "That file could not be read.")
+        try:
+            return svc.import_file(self._config, data.name, raw, data.company)
         except svc.InboxError as exc:
             return error(exc.code, str(exc))
 

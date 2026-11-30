@@ -747,3 +747,184 @@ def test_a_path_too_long_for_windows_is_refused_with_its_own_sentence(world, api
     with pytest.raises(svc.InboxError) as e:
         svc._move(world.config, src, dst, "0" * 64, "inbox-test-long", "test")
     assert e.value.code == "name_too_long" and src.exists()
+
+
+# -- putting files in by hand: inbox_import --------------------------------------------------------
+
+def b64(data: bytes) -> str:
+    return base64.b64encode(data).decode("ascii")
+
+
+def put(api, name, data=b"%PDF-1.4 made up", **kw):
+    return api.inbox_import(name, b64(data), kw.pop("company", "1391"), **kw)
+
+
+def inbox_names(world):
+    return sorted(p.name for p in folder(world, "1391", layout.AP_INBOX).iterdir())
+
+
+def test_import_copies_a_new_file_into_the_inbox_and_it_is_listed(world, api):
+    r = put(api, "Made Up Late Invoice.pdf", b"%PDF-1.4 abc")
+    assert r["name"] == "Made Up Late Invoice.pdf" and r["size"] == 12 and not r["renamed"]
+    dst = folder(world, "1391", layout.AP_INBOX) / "Made Up Late Invoice.pdf"
+    assert dst.read_bytes() == b"%PDF-1.4 abc"
+    assert pick(api, "Made Up Late Invoice.pdf")["id"] == r["id"]
+    assert not list(dst.parent.glob("*.partial"))
+
+
+@pytest.mark.parametrize("name", ["Invoice from vendor.msg", "Forwarded.eml", "UPPER.PDF"])
+def test_import_takes_msg_eml_and_pdf_in_any_case(world, api, name):
+    r = put(api, name, b"x" * 20)
+    assert "error" not in r, r
+    assert r["name"].rsplit(".", 1)[1] == name.rsplit(".", 1)[1].lower()
+
+
+@pytest.mark.parametrize("name", ["run.exe", "notes.txt", "sheet.xlsx", "noextension", "x.pdf.exe",
+                                  ".pdf.", "archive.zip"])
+def test_import_refuses_other_types(world, api, name):
+    before = inbox_names(world)
+    assert err(put(api, name), "bad_type")
+    assert inbox_names(world) == before
+
+
+def test_import_never_overwrites_a_name_clash_gets_a_number(world, api):
+    first = put(api, "Same.pdf", b"one")
+    second = put(api, "Same.pdf", b"two")
+    third = put(api, "same.PDF", b"three")
+    assert (first["name"], second["name"], third["name"]) == (
+        "Same.pdf", "Same (2).pdf", "same (3).pdf")
+    assert second["renamed"] and not first["renamed"]
+    box = folder(world, "1391", layout.AP_INBOX)
+    assert [(box / n).read_bytes() for n in ("Same.pdf", "Same (2).pdf", "same (3).pdf")] == [
+        b"one", b"two", b"three"]
+
+
+def test_import_clash_with_a_file_already_in_the_inbox_keeps_it_intact(world, api):
+    existing = folder(world, "1391", layout.AP_INBOX) / "Invoice_88123.pdf"
+    before = existing.read_bytes()
+    r = put(api, "Invoice_88123.pdf", b"different")
+    assert r["name"] == "Invoice_88123 (2).pdf"
+    assert existing.read_bytes() == before
+
+
+def test_import_skips_a_name_whose_partial_is_there(world, api):
+    box = folder(world, "1391", layout.AP_INBOX)
+    (box / "Busy.pdf.partial").write_bytes(b"someone else's half file")
+    r = put(api, "Busy.pdf")
+    assert r["name"] == "Busy (2).pdf"
+    assert (box / "Busy.pdf.partial").read_bytes() == b"someone else's half file"
+
+
+@pytest.mark.parametrize("given,expected", [
+    ("..\\..\\evil.pdf", "evil.pdf"),
+    ("../../evil.pdf", "evil.pdf"),
+    ("C:\\Users\\me\\Desktop\\a.pdf", "a.pdf"),
+    ("/etc/passwd.pdf", "passwd.pdf"),
+    ('we<ird>:na|me?*"x.pdf', "we ird na me x.pdf"),
+    ("CON.pdf", "CON_.pdf"),
+    ("nul.msg", "nul_.msg"),
+    ("com1.eml", "com1_.eml"),
+    ("trailing dots... .pdf", "trailing dots.pdf"),
+    ("tab\tand\nnewline.pdf", "tab and newline.pdf"),
+    ("\u202egnp.pdf", "gnp.pdf"),
+    (" .pdf", "Imported file.pdf"),
+])
+def test_import_name_is_made_safe(given, expected):
+    assert svc.import_name(given) == expected
+
+
+def test_import_name_is_cut_to_a_length_cap():
+    out = svc.import_name("a" * 400 + ".pdf")
+    assert out == "a" * svc.IMPORT_NAME_MAX + ".pdf"
+
+
+def test_import_a_hostile_name_stays_in_the_inbox(world, api):
+    r = put(api, "../../../Pending Invoices/escape.pdf")
+    assert r["name"] == "escape.pdf"
+    assert (folder(world, "1391", layout.AP_INBOX) / "escape.pdf").is_file()
+    assert not (folder(world, "1391", "Pending Invoices") / "escape.pdf").exists()
+
+
+def test_import_size_cap_and_empty_and_bad_base64(world, api):
+    before = inbox_names(world)
+    assert err(put(api, "Big.pdf", b"0" * (svc.IMPORT_MAX_BYTES + 1)), "too_big")
+    ok = put(api, "Edge.pdf", b"0" * svc.IMPORT_MAX_BYTES)
+    assert "error" not in ok, ok
+    assert err(api.inbox_import("Empty.pdf", "", "1391"), "empty")
+    assert err(put(api, "Zero.pdf", b""), "empty")
+    assert err(api.inbox_import("Bad.pdf", "not base64!!", "1391"), "invalid_input")
+    assert err(api.inbox_import("Huge.pdf", "A" * (svc.IMPORT_MAX_BYTES * 2), "1391"),
+               "invalid_input")
+    assert inbox_names(world) == sorted(before + ["Edge.pdf"])
+
+
+def test_import_input_is_checked(world, api):
+    assert err(api.inbox_import(None, "AAAA", "1391"), "invalid_input")
+    assert err(api.inbox_import("a.pdf", None, "1391"), "invalid_input")
+    assert err(api.inbox_import("a.pdf", "AAAA", "../x"), "invalid_input")
+    assert err(api.inbox_import("a.pdf", "AAAA", "9999"), "not_found")
+
+
+def test_import_needs_to_know_which_inbox_when_there_are_several(world, api):
+    before = inbox_names(world)
+    assert err(api.inbox_import("a.pdf", b64(b"x")), "invalid_input")
+    assert inbox_names(world) == before
+
+
+def test_import_is_written_through_the_ledger_before_and_after(world, api):
+    r = put(api, "Logged.pdf", b"%PDF log me")
+    lines = [json.loads(x) for x in ledger_text(world).splitlines()
+             if f"inbox-import-{r['token']}" in x]
+    assert [x["phase"] for x in lines] == ["intent", "done"]
+    assert lines[0]["kind"] == "inbox_import"
+    assert lines[0]["params"]["to"].endswith("Logged.pdf")
+    assert lines[0]["params"]["sha256"] == hashlib.sha256(b"%PDF log me").hexdigest()
+
+
+def test_import_refuses_an_inbox_that_is_a_link_out_of_the_root(world, api, tmp_path):
+    box = folder(world, "1391", layout.AP_INBOX)
+    outside = tmp_path / "elsewhere"
+    outside.mkdir()
+    for p in box.iterdir():
+        p.rename(outside / p.name)
+    box.rmdir()
+    try:
+        os.symlink(outside, box, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("links cannot be made here")
+    before = sorted(p.name for p in outside.iterdir())
+    assert err(put(api, "Escape.pdf"), "refused")
+    assert sorted(p.name for p in outside.iterdir()) == before
+
+
+def test_import_does_not_make_a_missing_inbox_folder(world, api):
+    box = folder(world, "1391", layout.AP_INBOX)
+    for p in box.iterdir():
+        p.rename(box.parent / ("moved-" + p.name))
+    box.rmdir()
+    assert err(put(api, "Late.pdf"), "not_found")
+    assert not box.exists()
+
+
+def test_import_a_failed_write_leaves_no_new_name_and_overwrites_nothing(world, api, monkeypatch):
+    box = folder(world, "1391", layout.AP_INBOX)
+
+    def boom(src, dst):
+        raise PermissionError("locked")
+
+    monkeypatch.setattr(svc, "move_no_overwrite", boom)
+    before = {p.name for p in box.iterdir()}
+    assert err(put(api, "Locked.pdf"), "busy")
+    assert not (box / "Locked.pdf").exists()
+    assert {p.name for p in box.iterdir()} - before <= {"Locked.pdf.partial"}
+
+
+def test_an_imported_email_is_listed_as_an_email(world, api):
+    from ap.app.demo.msgfile import make_msg
+
+    data = make_msg(subject="Made up subject", sender_name="Sam Seller",
+                    sender_address="sam@seller.example", to=["ap@example.test"], body="hi",
+                    html=None, sent=datetime(2026, 11, 20, tzinfo=UTC), attachments=[])
+    r = put(api, "Dropped.msg", data)
+    f = pick(api, "Dropped.msg")
+    assert f["kind"] == "email" and f["subject"] == "Made up subject" and f["id"] == r["id"]
