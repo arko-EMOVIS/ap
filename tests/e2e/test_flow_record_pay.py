@@ -162,3 +162,35 @@ def test_the_invoices_list_says_paid_after_paying(page, recorded, request):
     go(page, "invoices")
     expect(page.locator("#inv-table tbody tr", has_text="MU-1001")).to_contain_text(
         "Paid", timeout=3000)
+
+
+@pytest.mark.xfail(strict=True, reason="GLITCH-18: Record in SAP keeps the list from when the app "
+                   "opened: an invoice made Ready since is not there until the app is reloaded")
+def test_record_in_sap_lists_an_invoice_made_ready_since(page, api, folder, request):
+    inv = added_by_api(api, folder)  # Pending
+    reload(page)
+    go(page, "record")  # looked at once: nothing Ready yet
+    expect(page.locator(".s4-view[data-view=record] [data-page-open]")).to_have_count(0)
+    go(page, "invoices")
+    page.locator("#inv-table tbody tr", has_text="MU-1001").click(button="right")
+    page.locator("#inv-row-menu .s4-menu-item", has_text="Mark Ready to Record…").click()
+    page.locator("[data-status-go]").click()
+    expect(page.locator(".s4-snackbar").last).to_contain_text("Marked Ready to Record")
+    assert api.invoice(inv)["invoice"]["status"] == "Ready to Record"
+    go(page, "record")
+    page_errors(page, request)
+    expect(page.locator(".s4-view[data-view=record] [data-page-open]", has_text="MU-1001")
+           ).to_be_visible(timeout=3000)
+
+
+@pytest.mark.xfail(strict=True, reason="GLITCH-8: a copied box turns solid red and its label "
+                   "(e.g. 'Company Code') is red on red, unreadable")
+def test_a_copied_box_stays_readable(page, ready):
+    from .test_flow_inbox import CONTRAST
+
+    open_record_page(page)
+    page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+    page.locator(".s4-subpage[data-page=record-invoice] .ap-copy").first.click()
+    page.wait_for_timeout(300)
+    ratio = page.evaluate(CONTRAST, ".ap-copy[data-copied] .ap-copy-label")
+    assert ratio >= 3, ratio
