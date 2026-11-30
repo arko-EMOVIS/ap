@@ -14,6 +14,7 @@ from typing import Any
 from ap.app import settings_service as svc
 from ap.app import workspace
 from ap.app.bridge_base import ApiParts, _api, error
+from ap.app.demo import folder_sample
 from ap.rules import load_companies
 
 log = logging.getLogger(__name__)
@@ -127,7 +128,7 @@ class SettingsApi(ApiParts):
             return None, None
         return str(chosen[0] if isinstance(chosen, list | tuple) else chosen), None
 
-    def _into_folder(self, path: Any, make: bool) -> dict[str, Any]:
+    def _into_folder(self, path: Any, make: bool, sample: bool = False) -> dict[str, Any]:
         picked = path
         if picked is None:
             picked, problem = self._pick_folder()
@@ -145,16 +146,48 @@ class SettingsApi(ApiParts):
             except workspace.WorkspaceProblem as exc:
                 return error(exc.code, str(exc))
             self._enter_folder(ws)
-            return {"ok": True, "mode": "folder", "folder": workspace.describe(ws),
-                    "made": made}
+            out: dict[str, Any] = {"ok": True, "mode": "folder",
+                                   "folder": workspace.describe(ws), "made": made}
+            if sample:
+                out["sample"] = self._fill_sample()
+            return out
+
+    def _fill_sample(self) -> dict[str, Any]:
+        """Fill the open demo folder (the caller holds the lock and has checked the mode): the
+        report, or ``{error}`` as a sentence; the folder stays as it is either way."""
+        ws = self._workspace
+        assert ws is not None
+        try:
+            return folder_sample.fill(ws.root, ws.config, self._today(), ws.store,
+                                      self._person()).as_dict()
+        except Exception:
+            log.exception("filling the demo folder with sample data failed")
+            return error("failed", "The sample data could not be added. Nothing in the folder "
+                                   "was changed or removed.")
 
     @_api(locked=False)
-    def demo_folder_setup(self, path: Any = None) -> dict[str, Any]:
+    def demo_folder_setup(self, path: Any = None, sample: Any = None) -> dict[str, Any]:
         """Set Up a Demo Folder…: ``path`` (or the folder dialog when it is not given) is
         checked, its four folders are made where missing, its database is made outside it, and
         AP switches to it. ``{ok, mode, folder: {name, path, folders}, made}``, or
-        ``{ok: false, cancelled: true}`` when the dialog was closed."""
-        return self._into_folder(path, make=True)
+        ``{ok: false, cancelled: true}`` when the dialog was closed. With ``sample`` true the
+        folder is then filled with sample data (``demo_folder_fill_sample``) and the answer
+        also has ``sample`` (the report, or an error)."""
+        if sample is not None and not isinstance(sample, bool):
+            return error("invalid_input", "That sample is not valid.")
+        return self._into_folder(path, make=True, sample=sample is True)
+
+    @_api()
+    def demo_folder_fill_sample(self) -> dict[str, Any]:
+        """Fill With Sample Data, for the open demo folder: five made-up emails in Inbox and
+        today's made-up SAP exports (loaded, so Match works). Only new files, written inside
+        the demo folder; a name that is there is skipped. Refused unless a demo folder is open.
+        ``{ok, written, skipped, emails, exports, loaded, load_note, message}``."""
+        if self._mode != "folder" or self._workspace is None:
+            return error("not_folder", "Fill With Sample Data works on a demo folder. Set Up "
+                                       "a Demo Folder or Open a Demo Folder first.")
+        report = self._fill_sample()
+        return report if "error" in report else {"ok": True, **report}
 
     @_api(locked=False)
     def demo_folder_open(self, path: Any = None) -> dict[str, Any]:
