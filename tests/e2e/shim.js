@@ -37,7 +37,7 @@
   });
   function install() {
     window.pywebview = { api: api, platform: 'edgechromium', token: 'test' };
-    window.dispatchEvent(new Event('pywebviewready'));
+    if (!window.__apTestSkipReady) window.dispatchEvent(new Event('pywebviewready'));   /* a test can lose the event */
     setInterval(function () {
       fetch(CHANNEL + 'events').then(function (r) { return r.json(); }).then(function (scripts) {
         scripts.forEach(function (s) { try { (0, eval)(s); } catch (e) { console.error('AP test: event script failed', e); } });

@@ -71,3 +71,17 @@ def test_awkward_text_survives_the_bridge_as_in_pywebview(page, harness, demo_di
     f = next(x for x in files["files"] if x["name"] == "tricky.msg")
     shown = page.evaluate("id => AP.api.inbox_email(id)", f["id"])
     assert shown["subject"] == tricky, shown
+
+
+def test_the_page_connects_even_if_the_ready_event_is_missed(browser, harness):
+    """Seen in Edge after a reload: window.pywebview was there but 'pywebviewready' never
+    reached the page, which then waited for ever with no data."""
+    from pathlib import Path
+
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800})
+    ctx.add_init_script("window.__apTestSkipReady = true;")
+    ctx.add_init_script(path=str(Path(__file__).with_name("shim.js")))
+    pg = ctx.new_page()
+    pg.goto(harness.url)
+    pg.wait_for_function("window.AP && AP.backend === 'pywebview'", timeout=10000)
+    ctx.close()
