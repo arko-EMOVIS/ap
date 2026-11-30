@@ -7,6 +7,26 @@ questions) is in `archive/STATUS_agent_era.md`.
 
 ## Now
 
+- **November 30, 2026: make the demo run perfectly** (Arko: no view of
+  the `.msg` email contents, "very glitchy", PDF viewer laggy). Plan, one
+  PR each:
+  1. **E2E harness** (PR 92, `tests/e2e/`, dev only, never shipped): the
+     page in Chromium/Edge on the **real** `Api` over a 127.0.0.1-only test
+     channel that answers exactly as pywebview 6 does (same `json.dumps`
+     and escaping). CI runs it in Edge. Finding: on the real Python the
+     email body renders in Chromium, and nothing in pywebview's WebView2
+     code blocks the frame; the leading suspect is *how* the emails were
+     put in (a `.msg` dropped on the window only opens PDFs: "Only PDF
+     files can be opened"). Asked Arko.
+  2. **Flow tests + glitch list** (branch `e2e-flow`): every demo step
+     end to end, broken ones `xfail(strict)` "GLITCH-n".
+  3. **Fill With Sample Data** (branch `demo-sample`): made-up emails and
+     today's made-up SAP exports in a new demo folder, loaded, so Match
+     works at once.
+  4. **Viewer performance** (branch `viewer-perf`): pages rendered near
+     the view only; before/after frame times.
+  5. Then: glitch fixes (Inbox: drop or add `.msg` files into the Inbox),
+     a UI pass at 1080p/1440p light and dark, `docs/DEMO.md`.
 - **November 24, 2026: demo first** (Decisions 48). The next build is a
   bare-minimum end-to-end demo, in four pieces (`HANDOFF.md`, D1 to D4):
   1. **D1:** the demo folder area and the email Inbox (reads Outlook
