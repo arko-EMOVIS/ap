@@ -66,6 +66,17 @@ class FakeWindow:
         self.actions.append("close")
 
 
+class _Server(ThreadingHTTPServer):
+    """Quiet about the page going away mid-answer (a test closing its browser context)."""
+
+    def handle_error(self, request: Any, client_address: Any) -> None:
+        import sys
+
+        if isinstance(sys.exc_info()[1], ConnectionError):
+            return
+        super().handle_error(request, client_address)
+
+
 class Harness:
     """``with Harness(api, ui_root) as h:`` then open ``h.url``."""
 
@@ -76,7 +87,7 @@ class Harness:
         api._attach(self.window)
         self.calls: list[tuple[str, list[Any]]] = []
         self.failures: list[str] = []  # calls pywebview could not have answered
-        self._server = ThreadingHTTPServer((LOOPBACK, 0), self._handler())
+        self._server = _Server((LOOPBACK, 0), self._handler())
         self._server.daemon_threads = True
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
 
