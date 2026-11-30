@@ -5,9 +5,10 @@
 (function () {
   var AP = window.AP = window.AP || {};
   var esc = function (t) { return t == null ? '' : AP.esc(t); };
-  var SEND_LATER = 'Sending through Outlook comes after Arko’s OK (P7).';
+  var SEND_LATER = 'Sending from AP is not switched on yet. For now, save the drafts and send them from Outlook.';
   var KIND_SHORT = { missing_po: 'PO', pending_approval: 'Approval', missing_gr: 'GR', vendor_setup: 'Vendor Setup' };
   var TONE = { Ready: 'primary', Held: 'tertiary', Check: 'error', Sent: '', Drafted: '' };
+  var reload = null;   /* the coalescing load (AP.fresh), set in wire */
   var state = { mode: 'test', overview: null, person: null, skipped: [], preview: null, root: null };
 
   function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
@@ -52,7 +53,7 @@
       S4.init(box); drawPane(root); return;
     }
     var ready = o.people.filter(function (p) { return p.status === 'Ready'; });
-    box.innerHTML = '<p class="ap-rem-summary">' + esc(plural(o.summary.ready, 'person', 'people')) + ' ready · ' + esc(String(o.summary.lines)) + ' lines' +
+    box.innerHTML = '<p class="ap-rem-summary">' + esc(plural(o.summary.ready, 'person', 'people')) + ' ready · ' + esc(plural(o.summary.lines, 'line', 'lines')) +
       (o.summary.held ? ' · ' + esc(String(o.summary.held)) + ' held' : '') + (o.summary.check ? ' · ' + esc(String(o.summary.check)) + ' to check' : '') + '</p>' +
       '<ul class="s4-list" role="listbox" aria-label="People due a reminder" data-dividers data-rem-people>' + o.people.map(function (p) {
         var tone = TONE[p.status];
@@ -133,7 +134,7 @@
       '<div class="ap-rem-title"><h2 class="s4-title-large">' + esc(p.person) + '</h2>' + status(p) + '</div>' +
       (p.note ? '<p class="ap-rem-note">' + esc(p.note) + '</p>' : '') +
       (p.warnings || []).map(function (w) { return '<p class="ap-rem-note"><span class="s4-status" data-tone="tertiary">Check</span> ' + esc(w) + '</p>'; }).join('') +
-      (p.placeholder_wording ? '<div class="s4-banner" role="note" data-tone="secondary"><span class="s4-icon" data-icon="info"></span><p class="s4-banner-text">The wording is a placeholder until Arko approves the reminder tool’s wording for this app.</p></div>' : '') +
+      (p.placeholder_wording ? '<div class="s4-banner" role="note" data-tone="secondary"><span class="s4-icon" data-icon="info"></span><p class="s4-banner-text">This is draft wording and may change before reminders go out for real.</p></div>' : '') +
       head +
       '<section class="s4-pane" aria-labelledby="rem-lines"><h3 class="s4-pane-title" id="rem-lines">Invoices in This Email</h3>' +
         '<p class="s4-pane-supporting">Each line shows the amount for this person and the whole invoice in the email. Switch a line off to leave it out.</p>' +
@@ -159,7 +160,7 @@
   function applyMode(root) {
     var note = root.querySelector('[data-rem-mode-note]'), ban = root.querySelector('[data-rem-banner]');
     note.textContent = state.mode === 'test' ? 'Every email is addressed to you only.' :
-      state.mode === 'draft' ? 'Drafts are saved as files; nobody is emailed.' : 'Real sending is not built yet.';
+      state.mode === 'draft' ? 'Drafts are saved as files; nobody is emailed.' : 'Sending from AP is not switched on yet.';
     ban.hidden = state.mode !== 'send';
     root.querySelector('[data-rem-banner-text]').textContent = SEND_LATER;
     root.querySelector('[data-rem-go]').disabled = state.mode === 'send';
@@ -183,26 +184,28 @@
       var n = r.saved.length, skipped = r.left_out.length;
       S4.snackbar({ text: n ? 'Saved ' + plural(n, 'draft', 'drafts') + (mode === 'test' ? ' to you' : '') + (skipped ? '; ' + skipped + ' left out' : '') + '.' : 'Nothing to save: ' + (skipped ? skipped + ' left out.' : 'nobody is due.') });
       if (n) AP.emit('reminders-saved', r);
-      load(root);
+      reload();
     });
   }
   function wire(section) {
     var root = state.root = section;
+    section.dataset.width = 'full';   /* the same width rule as Invoices, Record in SAP and Payments */
     var group = root.querySelector('[data-rem-mode]');
     group.addEventListener('s4-change', function (e) {
       var v = (e.detail && e.detail.value) || '';
       if (v !== 'test' && v !== 'draft' && v !== 'send') return;
-      state.mode = v; state.preview = null; load(root);
+      state.mode = v; state.preview = null; reload();
     });
     root.querySelector('[data-rem-go]').addEventListener('click', function () { save(root); });
     AP.commandsFor('reminders', [
       { id: 'reminders.saveDrafts', label: 'Save Reminder Drafts', group: 'Reminders', keywords: 'reminders drafts email', enabled: function () { return state.mode !== 'send'; }, run: function () { save(root); } },
       { id: 'reminders.confirmSent', label: 'Confirm Sent', group: 'Reminders', enabled: function () { return false; }, run: function () {} }
     ]);
-    load(root);
-    AP.on('backend', function () { load(root); });
+    reload = AP.fresh(root, function () { return load(root); });
+    reload();
+    AP.on('backend', reload);
   }
 
-  AP.reminders = { state: state, reload: function () { if (state.root) return load(state.root); } };
+  AP.reminders = { state: state, reload: function () { if (reload) return reload(); } };
   AP.views.register('reminders', { html: html, wire: wire });
 })();

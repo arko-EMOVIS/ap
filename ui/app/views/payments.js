@@ -25,7 +25,7 @@
         '<p class="ap-rec-count" data-pay-count aria-live="polite"></p>' +
         '<div class="ap-rec-actions">' +
           '<span class="ap-pay-file"><button class="s4-button" data-variant="text" type="button" disabled aria-describedby="pay-file-why"><span class="s4-icon" data-icon="export"></span>Load Payment File…</button>' +
-          '<span class="ap-rec-why" id="pay-file-why">Waiting for a sample payment file from Arko.</span></span>' +
+          '<span class="ap-rec-why" id="pay-file-why">The batch payment file comes later; for now mark each invoice paid by hand.</span></span>' +
           '<button class="s4-button" data-variant="filled" type="button" data-pay-open disabled><span class="s4-icon" data-icon="wallet"></span>Pay Selected…</button>' +
         '</div>' +
       '</div>' +
@@ -38,7 +38,7 @@
           '<div class="s4-text-field"><label for="pay-by">Paid By</label><input id="pay-by" autocomplete="off" maxlength="80"></div>' +
           '<div class="s4-text-field" data-pay-num-field><label for="pay-num">SAP Payment #</label><input id="pay-num" autocomplete="off" inputmode="numeric" maxlength="10" placeholder="1500000000"><div class="s4-text-field-supporting" data-pay-help>10 digits, usually starting 1500. You type it; AP never makes one.</div></div>' +
         '</div>' +
-        '<p class="ap-rec-help">Paid By can be you or AUTOPAY. The number goes on the PDF’s stamp, which AP checks before and after, and the PDF is filed in the vendor’s folder by year and month.</p>' +
+        '<p class="ap-rec-help">Paid By can be you or AUTOPAY. The number goes on the PDF’s stamp, which AP checks before and after, and the PDF is ' + (AP.mode === 'folder' ? 'moved to Paid Invoices' : 'filed in the vendor’s folder by year and month') + '.</p>' +
         '<div class="ap-pay-results" data-pay-results aria-live="polite"></div>' +
         '<div class="s4-expand-actions"><button class="s4-button" data-variant="text" type="button" data-pay-close>Close</button>' +
         '<button class="s4-button" data-variant="filled" type="button" data-pay-confirm disabled>Confirm Paid</button></div>' +
@@ -123,10 +123,12 @@
       state.rows = rows; state.byId = {}; rows.forEach(function (r) { state.byId[r.id] = r; });
       state.selected = [];
       tableEl.querySelectorAll('[data-check]').forEach(function (c) { c.hidden = paid; });
-      table.setRows(rows);
+      AP.setRows(table, rows);
       count.textContent = paid ? rows.length + ' paid in the last 45 days.' :
-        rows.length ? rows.length + (rows.length === 1 ? ' invoice' : ' invoices') + ' awaiting payment: ' + d.counts.matched + ' Matched, ' + d.counts.pending + ' Pending Match.' : '';
-      var hint = $('[data-pay-hint]'); hint.hidden = !d.hint || paid; hint.textContent = d.hint || '';
+        rows.length ? rows.length + (rows.length === 1 ? ' invoice' : ' invoices') + ' awaiting payment' + (AP.mode === 'folder' ? '.' : ': ' + d.counts.matched + ' Matched, ' + d.counts.pending + ' Pending Match.') : '';
+      var hint = $('[data-pay-hint]'), hintText = d.hint && AP.mode === 'folder'
+        ? 'This demo folder has no SAP file to check against, so every invoice reads Pending Match. You can still pay them: tick one and press Pay Selected.' : d.hint;
+      hint.hidden = !hintText || paid; hint.textContent = hintText || '';
       $('[data-pay-caption]').textContent = paid ? 'Invoices paid recently' : 'Recorded invoices awaiting payment, oldest first';
       var e = states.querySelector('[data-empty-title]');
       if (!rows.length) { e.textContent = paid ? 'Nothing Paid Recently' : 'No Payments Waiting'; states.querySelector('[data-empty-text]').textContent = paid ? 'No invoice was paid in the last 45 days.' : 'No recorded invoice is waiting for payment.'; }
@@ -135,20 +137,21 @@
     }
     function sync() { payBtn.disabled = state.mode !== 'awaiting' || !state.selected.length; payBtn.textContent = ''; payBtn.innerHTML = '<span class="s4-icon" data-icon="wallet"></span>' + (state.selected.length > 1 ? 'Pay ' + state.selected.length + ' Selected…' : 'Pay Selected…'); S4.init(payBtn); S4.commands.refresh(); }
 
-    function load() {
-      S4.states.set(states, 'loading');
+    var loaded = false;   /* the grey skeleton only while there is nothing to show */
+    var load = AP.fresh(section, function () {
+      if (!loaded) S4.states.set(states, 'loading');
       return AP.api.payments_list().then(function (res) {
         if (AP.isError(res)) {
           states.querySelector('[data-error-text]').textContent = res.error.message;
-          count.textContent = '';
+          count.textContent = ''; loaded = false;
           if (res.error.code === 'no_database') { states.querySelector('[data-empty-title]').textContent = 'No Database Yet'; states.querySelector('[data-empty-text]').textContent = res.error.message; S4.states.set(states, 'empty'); }
           else S4.states.set(states, 'error');
           return;
         }
         res.paid.forEach(function (r) { r.undoable = !!state.undoable && state.undoable[r.id]; });
-        state.data = res; show();
+        state.data = res; loaded = true; show();
       });
-    }
+    });
     state.undoable = {};
     AP.payments = { reload: load, selected: function () { return state.selected.slice(); }, openPay: function () { openPay(); } };
     states.addEventListener('s4-retry', load);
@@ -193,15 +196,15 @@
         if (AP.isError(res)) { field.dataset.error = res.error.message; S4.snackbar({ text: res.error.message }); checkPay(); return; }
         var lines = res.results.map(function (r) {
           var v = state.byId[r.invoice_id], name = v ? label(v) : 'Invoice ' + r.invoice_id;
-          return '<li><b>' + esc(name) + '</b>: ' + (r.ok ? 'paid, ' + (r.stamped ? 'stamped and ' : 'not stamped, ') + 'filed in ' + esc(r.filed_in) : esc(r.message)) + '</li>';
+          return '<li><b>' + esc(name) + '</b>: ' + (r.ok ? 'paid, ' + (r.stamped ? 'stamped and ' : 'not stamped, ') + (AP.mode === 'folder' ? 'moved to ' : 'filed in ') + esc(r.filed_in) : esc(r.message)) + '</li>';
         }).join('');
         $('[data-pay-results]').innerHTML = '<p class="ap-rec-help"><b>' + res.paid + ' paid' + (res.failed ? ', ' + res.failed + ' not' : '') + '.</b></p><ul class="ap-rec-results">' + lines + '</ul>';
         res.results.forEach(function (r) { if (r.ok) state.undoable[r.invoice_id] = true; });
         if (res.paid) {
           var done = res.results.filter(function (r) { return r.ok; }).map(function (r) { return r.invoice_id; });
-          S4.snackbar({ text: res.paid + (res.paid === 1 ? ' invoice' : ' invoices') + ' paid and filed' + (res.not_stamped ? ', ' + res.not_stamped + ' not stamped (see their history)' : ', stamped'), action: 'Undo', onAction: function () { undoMany(done); } });
+          S4.snackbar({ text: res.paid + (res.paid === 1 ? ' invoice' : ' invoices') + ' paid and ' + (AP.mode === 'folder' ? 'moved to Paid Invoices' : 'filed') + (res.not_stamped ? ', ' + res.not_stamped + ' not stamped (see their history)' : ', stamped'), action: 'Undo', onAction: function () { undoMany(done); } });
         }
-        load();
+        AP.emit('record-changed', { source: 'payments' });
         if (!res.failed) S4.expand.close(panel);
       });
     }
@@ -210,7 +213,7 @@
     function undoMany(ids) {
       var left = ids.slice(), bad = [];
       (function next() {
-        if (!left.length) { S4.snackbar({ text: bad.length ? bad[0] : 'Payment undone. The payment number stays on the PDF; the original is kept.' }); load(); return; }
+        if (!left.length) { S4.snackbar({ text: bad.length ? bad[0] : 'Payment undone. The payment number stays on the PDF; the original is kept.' }); AP.emit('record-changed', { source: 'payments' }); return; }
         var id = left.shift();
         AP.api.payments_undo(id).then(function (r) { if (AP.isError(r)) bad.push(r.error.message); else delete state.undoable[id]; next(); });
       })();
@@ -240,7 +243,6 @@
     }
     load();
     AP.on('backend', load);
-    AP.on('record-loaded', function () { if (state.data) load(); });
   }
 
   AP.views.register('payments', { html: html, wire: wire });

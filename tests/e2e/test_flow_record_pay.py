@@ -78,9 +78,6 @@ def test_confirm_recorded_stamps_and_moves_the_pdf(page, api, ready, folder, req
     page_errors(page, request)
 
 
-@pytest.mark.xfail(strict=True, reason="GLITCH-11: after Confirm Recorded (and Confirm Paid) the "
-                   "list stays on a grey loading skeleton for good, still saying '1 invoice is "
-                   "Ready to Record' (page error in Orion's table when a list gets shorter)")
 def test_the_record_list_empties_after_the_last_one(page, ready, request, scratch):
     open_record_page(page)
     confirm_recorded(page)
@@ -93,8 +90,6 @@ def test_the_record_list_empties_after_the_last_one(page, ready, request, scratc
     assert errors == []
 
 
-@pytest.mark.xfail(strict=True, reason="GLITCH-14: recording the LAST Ready invoice shows a "
-                   "second snackbar at once, so its Undo button is gone")
 def test_recording_the_last_one_still_offers_undo(page, ready, request):
     open_record_page(page)
     confirm_recorded(page)
@@ -103,8 +98,6 @@ def test_recording_the_last_one_still_offers_undo(page, ready, request):
     expect(page.locator(".s4-snackbar").last.get_by_role("button", name="Undo")).to_be_visible()
 
 
-@pytest.mark.xfail(strict=True, reason="GLITCH-15: Payments does not show the invoice just "
-                   "recorded until the app is reloaded")
 def test_payments_shows_the_invoice_just_recorded(page, ready, request, scratch):
     go(page, "payments")  # looked at once before, while nothing was recorded
     expect(page.locator(".s4-view[data-view=payments]")).to_contain_text("No Payments Waiting")
@@ -141,8 +134,6 @@ def test_mark_paid_moves_the_pdf_to_paid_invoices(page, api, recorded, folder, r
     page_errors(page, request)
 
 
-@pytest.mark.xfail(strict=True, reason="GLITCH-11: after Confirm Paid the Payments list stays on "
-                   "the loading skeleton, still counting '1 invoice awaiting payment'")
 def test_the_payments_list_updates_after_paying(page, recorded, request, scratch):
     pay(page)
     page.wait_for_timeout(800)
@@ -152,8 +143,6 @@ def test_the_payments_list_updates_after_paying(page, recorded, request, scratch
     assert errors == []
 
 
-@pytest.mark.xfail(strict=True, reason="GLITCH-6: the Invoices list still says Recorded after the "
-                   "invoice is paid (it does not reload after Payments)")
 def test_the_invoices_list_says_paid_after_paying(page, recorded, request):
     go(page, "invoices")
     expect(page.locator("#inv-table tbody tr", has_text="MU-1001")).to_contain_text("Recorded")
@@ -164,8 +153,6 @@ def test_the_invoices_list_says_paid_after_paying(page, recorded, request):
         "Paid", timeout=3000)
 
 
-@pytest.mark.xfail(strict=True, reason="GLITCH-18: Record in SAP keeps the list from when the app "
-                   "opened: an invoice made Ready since is not there until the app is reloaded")
 def test_record_in_sap_lists_an_invoice_made_ready_since(page, api, folder, request):
     inv = added_by_api(api, folder)  # Pending
     reload(page)
@@ -183,8 +170,6 @@ def test_record_in_sap_lists_an_invoice_made_ready_since(page, api, folder, requ
            ).to_be_visible(timeout=3000)
 
 
-@pytest.mark.xfail(strict=True, reason="GLITCH-8: a copied box turns solid red and its label "
-                   "(e.g. 'Company Code') is red on red, unreadable")
 def test_a_copied_box_stays_readable(page, ready):
     from .test_flow_inbox import CONTRAST
 
@@ -194,3 +179,34 @@ def test_a_copied_box_stays_readable(page, ready):
     page.wait_for_timeout(300)
     ratio = page.evaluate(CONTRAST, ".ap-copy[data-copied] .ap-copy-label")
     assert ratio >= 3, ratio
+
+
+EMIT = "AP.emit('record-changed', { source: 'test' })"
+
+
+def test_a_change_made_behind_the_screens_shows_without_a_reload(page, api, ready):
+    go(page, "payments")
+    expect(page.locator(".s4-view[data-view=payments]")).to_contain_text("No Payments Waiting")
+    go(page, "invoices")
+    row = page.locator("#inv-table tbody tr", has_text="MU-1001")
+    expect(row).to_contain_text("Ready to Record")
+    # watch the Invoices list for the grey skeleton while it reloads in front of the person
+    page.evaluate("""() => {
+        window.__skeleton = false;
+        const s = document.getElementById('inv-states');
+        new MutationObserver(() => { if (s.dataset.state === 'loading') window.__skeleton = true; })
+            .observe(s, { attributes: true, attributeFilter: ['data-state'] });
+    }""")
+    assert "error" not in api.record_confirm(ready, SAP_DOC, "Pat Example", "2026-11-30")
+    page.evaluate(EMIT)
+    page.evaluate(EMIT)  # several events in one tick are one reload
+    expect(row).to_contain_text("Recorded", timeout=3000)  # visible: reloaded in place
+    assert page.evaluate("window.__skeleton") is False
+    go(page, "payments")  # hidden when it changed: reloaded when shown
+    expect(page.locator("#pay-table tbody tr", has_text="MU-1001")).to_be_visible(timeout=3000)
+
+
+def test_the_status_bar_count_follows_the_record(page, api, folder):
+    added_by_api(api, folder)
+    page.evaluate(EMIT)
+    expect(page.locator("#sb-db-text")).to_contain_text("1 Invoice", timeout=3000)

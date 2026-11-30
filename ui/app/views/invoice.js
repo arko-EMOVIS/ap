@@ -237,7 +237,7 @@
     current = res;
     header(res.invoice); history(res.history);
     if (redraw) details(res.invoice);
-    if (AP.invoices && AP.invoices.reload) AP.invoices.reload();
+    AP.emit('record-changed', { source: 'invoices' });   /* the Invoices list, Record, Payments, Reminders, the status bar */
     AP.emit('invoice-position'); S4.commands.refresh();
   }
   function ageText(inv) { return inv.age_days != null && AP.invoices.OPEN.indexOf(inv.status) >= 0 ? inv.age_days + ' Days' : '—'; }

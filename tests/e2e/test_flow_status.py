@@ -70,8 +70,6 @@ def test_reminders_show_a_draft_for_the_requestor(page, flagged, scratch):
     shot(page, scratch, "reminders-draft")
 
 
-@pytest.mark.xfail(strict=True, reason="GLITCH-16: Reminders keeps showing an invoice that was "
-                   "paid since the screen was first opened (it only loads at start)")
 def test_reminders_drop_an_invoice_paid_since(page, flagged, request, scratch):
     go(page, "reminders")
     expect(page.locator("[data-rem-people]")).to_contain_text(PERSON)
@@ -79,10 +77,11 @@ def test_reminders_drop_an_invoice_paid_since(page, flagged, request, scratch):
     go(page, "reminders")
     shot(page, scratch, "reminders-after-paid")
     page_errors(page, request)
-    expect(page.locator("[data-rem-people]")).not_to_contain_text(PERSON, timeout=3000)
+    view = page.locator(".s4-view[data-view=reminders]")
+    expect(view).to_contain_text("Nobody Is Due a Reminder", timeout=3000)
+    expect(view).not_to_contain_text(PERSON)
 
 
-@pytest.mark.xfail(strict=True, reason="GLITCH-17: Reminders counts read '1 lines' (no singular)")
 def test_reminders_counts_are_plain_english(page, flagged):
     go(page, "reminders")
     expect(page.locator(".s4-view[data-view=reminders]")).to_contain_text("1 to check")
