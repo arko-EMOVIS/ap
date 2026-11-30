@@ -28,6 +28,7 @@
     if (c && c.covers === false) return '<span class="s4-status" data-tone="warning">Does Not Cover</span>';
     return '<span class="s4-status">Not Checked</span>';
   }
+  function stripEnd(t) { return String(t).replace(/[.\s]+$/, ''); }
   function say(text, extra) { S4.snackbar(Object.assign({ text: text, multiline: text.length > 80 }, extra || {})); }
 
   function mount(el, opts) {
@@ -82,11 +83,17 @@
       var note = inv.read_only ? '<p class="ap-sd-note"><span class="s4-icon" data-icon="lock"></span>' + esc(inv.read_only) + '</p>' :
         inv.draft ? '<p class="ap-sd-note"><span class="s4-icon" data-icon="info"></span>Add the invoice first; then its PO and GR can be picked here.</p>' :
         editable ? '<p class="ap-sd-note"><span class="s4-icon" data-icon="info"></span>Tick the PO line or lines this invoice is for. AP works out on each PO’s open GR (Delivered − Invoiced, older invoices first) whether it covers the invoice; if it does, Use This Match marks it Ready to Record. Ticking a goods receipt records which GR the invoice is for; it does not change the answer.</p>' : '';
+      var offer = inv.vendor_offer && editable && m.exports ? inv.vendor_offer : null;
+      var vendorBox = offer ? '<div class="s4-banner ap-mp-vendor" role="status" data-tone="warning" data-mp-vendor><span class="s4-icon" data-icon="warning"></span>' +
+        '<p class="s4-banner-text"><b>Vendor ID missing.</b> This invoice has no SAP vendor ID. PO ' + esc(offer.po) + ' is for ' +
+        (offer.vendor_name ? esc(offer.vendor_name) + ' (SAP vendor ID <span class="s4-num">' + esc(offer.vendor_id) + '</span>)' : 'SAP vendor ID <span class="s4-num">' + esc(offer.vendor_id) + '</span>') +
+        '. Use it only if that is who sent this invoice; AP never sets it by itself.</p>' +
+        '<div class="s4-banner-actions"><button class="s4-button" data-variant="tonal" type="button" data-mp-vendor-use><span class="s4-icon" data-icon="check"></span>Use This Vendor</button></div></div>' : '';
       var body;
       if (!m.exports) {
         body = AP.views.empty({ icon: 'refresh', title: 'No SAP Exports Loaded', text: m.message || 'Load today’s exports on SAP Data.' });
       } else {
-        body = (m.pos.length ? m.pos.map(function (b) { return poBlock(b, inv.currency, editable, several); }).join('') :
+        body = vendorBox + (m.pos.length ? m.pos.map(function (b) { return poBlock(b, inv.currency, editable, several); }).join('') :
           '<p class="ap-sd-note">' + (inv.vendor_id ? 'The vendor has no PO in the PO list.' : 'The invoice has no SAP vendor ID, so only the POs named on it can be shown.') + '</p>') +
           (m.missing_pos && m.missing_pos.length ? '<p class="ap-sd-note"><span class="s4-icon" data-icon="warning"></span>Named on the invoice but not in the PO list: ' + esc(m.missing_pos.join(', ')) + '.</p>' : '') +
           (m.more_pos ? '<p class="ap-sd-note">' + m.more_pos + ' more POs of this vendor are not shown.</p>' : '');
@@ -126,6 +133,7 @@
         var i = box.querySelector('[data-mp-amount]'); box.hidden = !(several && pos[i.getAttribute('data-mp-amount')]);
       });
       var b = el.querySelector('[data-mp-use]'); if (b) b.disabled = busy || !p.lines.length;
+      var v = el.querySelector('[data-mp-vendor-use]'); if (v) v.disabled = busy;
     }
     function showCheck(c) {
       if (data) data.check = c;
@@ -166,6 +174,7 @@
     function changed(what) {
       if (opts.onPicked) opts.onPicked(what);
       AP.emit('lines-changed', target.id);
+      AP.emit('record-changed', { source: 'sapdata', from: 'match', id: target.id });
       if (AP.invoices && AP.invoices.reload) AP.invoices.reload();
     }
 
@@ -178,7 +187,7 @@
         if (AP.isError(r)) { say(r.error.message); syncUse(); return; }
         draw(r);
         var res = r.result || {};
-        say((res.ready ? 'Ready to Record: the picked GR covers it.' : 'Lines set; it stays Pending. ' + ((res.words || [])[0] || '')).trim(),
+        say(res.ready ? 'Ready to Record: the picked GR covers it.' : 'Lines set; it stays Pending: ' + stripEnd(res.why || (res.words || [])[0] || 'see Match for the reason') + '.',
           { action: 'Undo', duration: 10000, onAction: undo });
         changed(r);
       });
@@ -188,6 +197,25 @@
       AP.api.sapdata_match_undo(target.id).then(function (r) {
         if (AP.isError(r)) { say(r.error.message); return; }
         draw(r); say('Match pick undone.'); changed(r);
+      });
+    }
+    function useVendor() {
+      if (!data || busy || !target.id) return;
+      busy = true; syncUse();
+      var id = target.id;
+      AP.api.sapdata_use_vendor(id).then(function (r) {
+        busy = false;
+        if (AP.isError(r)) { say(r.error.message); syncUse(); return; }
+        draw(r);
+        say('Vendor ID set to ' + ((r.vendor || {}).vendor_id || '') + ' from the PO.', { action: 'Undo', duration: 10000, onAction: undoVendor });
+        changed(r); check();
+      });
+    }
+    function undoVendor() {
+      if (!target || !target.id) return;
+      AP.api.sapdata_undo_vendor(target.id).then(function (r) {
+        if (AP.isError(r)) { say(r.error.message); return; }
+        draw(r); say('Vendor ID put back.'); changed(r);
       });
     }
     function byHand() {
@@ -219,7 +247,8 @@
     });
     el.addEventListener('input', function (e) { if (e.target.matches('[data-mp-amount]')) check(); });
     el.addEventListener('click', function (e) {
-      if (e.target.closest('[data-mp-use]')) use();
+      if (e.target.closest('[data-mp-vendor-use]')) useVendor();
+      else if (e.target.closest('[data-mp-use]')) use();
       else if (e.target.closest('[data-mp-hand]')) byHand();
       else if (e.target.closest('[data-mp-undo]')) undo();
       var o = e.target.closest('[data-open-invoice]');

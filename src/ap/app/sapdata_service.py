@@ -1163,28 +1163,43 @@ def _part_words(m: PoMatch) -> str:
 
 def _empty_check(words: str, **extra: Any) -> dict[str, Any]:
     return {"covers": None, "ready": False, "words": [words], "parts": [], "blockers": [],
-            **extra}
+            "why": "", **extra}
 
 
-def _check(run: FlagRun, outcome: InvoiceFlags | None, as_of: str | None) -> dict[str, Any]:
+def _vendor_missing_words(m: PoMatch) -> str:
+    return (f"PO {m.po}: Vendor ID missing. The invoice has no vendor ID yet; use the PO's "
+            f"vendor, then the GR can be checked.")
+
+
+def _check(run: FlagRun, outcome: InvoiceFlags | None, as_of: str | None,
+           vendor_blank: bool = False) -> dict[str, Any]:
     """The live answer under the panel, in words. ``covers`` is True only when the engine says
-    Ready (every PO's GR in place by the calculation and nothing else in the way)."""
+    Ready (every PO's GR in place by the calculation and nothing else in the way). ``why`` says
+    in one sentence what keeps it Pending (empty when Ready). With ``vendor_blank`` (the invoice
+    has no vendor ID) a PO of any supplier is not "another supplier": the answer is "Vendor ID
+    missing" and no GR call is made until a person accepts the PO's vendor."""
     if outcome is None:
-        return _empty_check("AP could not work this out.")
+        return _empty_check("AP could not work this out.", why="AP could not work this out.")
     if not run.fresh:
         when = f" of {as_of}" if as_of else ""
-        return _empty_check(run.po_problem or (
+        said = run.po_problem or (
             f"The SAP exports{when} are not today's, so AP does not check the GR. Load today's "
-            f"exports on SAP Data, or mark it Ready to Record by hand."))
+            f"exports on SAP Data, or mark it Ready to Record by hand.")
+        return _empty_check(said, why=said)
     r = outcome.result
-    parts = [{"po": m.po, "call": m.gr.gr if m.gr else None, "words": _part_words(m),
-              "amount": _text(m.amount)} for m in (r.pos if r is not None else ())]
+    missing = {m.po for m in (r.pos if r is not None else ())
+               if vendor_blank and "other_supplier" in m.problems}
+    parts = [{"po": m.po, "call": None if m.po in missing else (m.gr.gr if m.gr else None),
+              "words": _vendor_missing_words(m) if m.po in missing else _part_words(m),
+              "amount": _text(m.amount), "vendor_missing": m.po in missing}
+             for m in (r.pos if r is not None else ())]
     # the flags that are not just "the GR of a PO above is short" (that is said in the parts)
     po_codes = {FlagCode.NO_GR, FlagCode.PARTIAL_GR}
     blockers = [{"label": FLAG_LABELS[f.code], "note": f.note} for f in outcome.all_flags
                 if f.manual or not (f.code in po_codes and parts)]
     words = [p["words"] for p in parts]
     covers: bool | None
+    why = ""
     if outcome.ready:
         covers = True
         words.append("Use This Match marks it Ready to Record.")
@@ -1195,8 +1210,13 @@ def _check(run: FlagRun, outcome: InvoiceFlags | None, as_of: str | None) -> dic
         if parts and not blockers and covers is None:
             words += [f.note for f in outcome.all_flags if f.note][:2]
         words.append("It stays Pending. You can mark it Ready to Record by hand.")
+        # what keeps it Pending: the first part that does not cover, else the flags in the way
+        short = [p["words"] for p in parts if p["call"] != "Yes"]
+        why = " ".join(short[:2]) if short else "; ".join(
+            dict.fromkeys(b["note"] or b["label"] for b in blockers))
     return {"covers": covers, "ready": outcome.ready, "words": words, "parts": parts,
-            "blockers": blockers, "net": _text(r.net_amount) if r is not None else None}
+            "blockers": blockers, "net": _text(r.net_amount) if r is not None else None,
+            "why": why}
 
 
 def _latest_pick(store: Store, invoice_id: int) -> dict[str, Any] | None:
@@ -1239,6 +1259,7 @@ def match_candidates(folder: Path, store: Store, today: date, *, invoice_id: int
                    "no_po_needed": ln.no_po_needed, "amount": _text(ln.amount)}
                   for ln in inv.lines],
         "editable": editable,
+        "vendor_offer": None,
         "read_only": None if editable or is_draft else
         f"This invoice is {inv.status.value}, so Match only shows it.",
     }
@@ -1311,6 +1332,8 @@ def match_candidates(folder: Path, store: Store, today: date, *, invoice_id: int
                   tuple(p for p in picks.receipts if p[0] in shown),
                   {po: a for po, a in (picks.amounts or {}).items()
                    if any(po == ln[0] for ln in picks.lines if ln[0] in shown)})
+    head["vendor_offer"] = _vendor_offer(inv, [summaries[po] for po in named if po in summaries]) \
+        if editable else None
     return {
         "invoice": head,
         "exports": {"as_of": last.get("as_of"), "fresh": exports.is_fresh(today),
@@ -1329,6 +1352,109 @@ def match_candidates(folder: Path, store: Store, today: date, *, invoice_id: int
     }
 
 
+VENDOR_KIND = "vendor"
+VENDOR_NOTE = "Vendor ID taken from the PO in Match"
+VENDOR_UNDO_NOTE = "Vendor ID from Match undone"
+VENDOR_FLAG_NOTE = "Vendor ID changed"
+
+
+def _vendor_offer(inv: Invoice, named: Sequence[PoSummary]) -> dict[str, Any] | None:
+    """The PO's vendor, offered when the invoice has no vendor ID: only when every PO named on
+    the invoice (in the invoice's company) is for the same supplier. Never applied by itself."""
+    if (inv.vendor_id or "").strip():
+        return None
+    mine = [s for s in named if s.company == inv.company and (s.supplier_id or "").strip()]
+    ids = {s.supplier_id.strip() for s in mine}
+    if len(ids) != 1 or len(mine) != len([s for s in named if s.company == inv.company]):
+        return None
+    first = mine[0]
+    name = next((ln.supplier_name.strip() for s in mine for ln in s.lines
+                 if ln.supplier_name and ln.supplier_name.strip()), "")
+    return {"vendor_id": first.supplier_id.strip(), "vendor_name": name,
+            "po": ", ".join(s.po for s in mine)}
+
+
+def vendor_changed(store: Store, invoice_id: int, by: str) -> bool:
+    """After an invoice's Vendor ID changed (any screen): raise or clear Vendor Not Set Up, the
+    one flag that follows from the vendor ID alone (the engine's rule: blank means not set up),
+    so it need not wait for the next load. Recorded, Paid and Void are not touched. Call it
+    inside the edit's transaction or right after it. True when the flags changed."""
+    inv = store.get_invoice(invoice_id)
+    if inv.status not in OPEN:
+        return False
+    blank = not (inv.vendor_id or "").strip()
+    keep = [FlagFields(code=f.code, note=f.note, manual=f.manual) for f in inv.flags
+            if f.code != FlagCode.VENDOR_NOT_SET_UP]
+    mine = [FlagFields(code=f.code, note=f.note, manual=f.manual) for f in inv.flags
+            if f.code == FlagCode.VENDOR_NOT_SET_UP]
+    want = [FlagFields(code=FlagCode.VENDOR_NOT_SET_UP,
+                       note="There is no SAP vendor ID on the invoice.")] if blank else []
+    if (blank and mine) or (not blank and not mine):
+        return False
+    store.set_flags(inv.id, want + keep if blank else keep, by=PROGRAM,
+                    note=VENDOR_FLAG_NOTE)
+    return True
+
+
+def use_vendor(folder: Path, store: Store, today: date, user: str, invoice_id: int,
+               rules: Rules | None = None) -> dict[str, Any]:
+    """*Use This Vendor*: a person accepts the PO's vendor, and the invoice's Vendor ID is set
+    to the PO's (the ordinary edit, so History names the person and the field). Only offered
+    and only done when the invoice has no vendor ID. The status is not changed here; the pick
+    does that. Answers the panel again plus ``vendor: {vendor_id, vendor_name}``."""
+    from ap.app.edit_service import update_fields
+
+    rules = rules or load_rules()
+    inv = store.get_invoice(invoice_id)
+    if inv.status not in OPEN:
+        raise SapDataProblem(f"This invoice is {inv.status.value}, so Match only shows it.",
+                             "read_only")
+    if (inv.vendor_id or "").strip():
+        raise SapDataProblem(f"The invoice already has vendor ID {inv.vendor_id}; it is not "
+                             f"changed here.", "refused")
+    exports, why = exports_of_last_load(folder, store, rules)
+    if exports is None:
+        raise SapDataProblem(why or "No SAP exports are loaded.", "no_exports")
+    summaries = _summaries(exports.po_lines)
+    named, _prs = _invoice_pos(inv, rules.matching)
+    offer = _vendor_offer(inv, [summaries[po] for po in named if po in summaries])
+    if offer is None:
+        raise SapDataProblem("The POs on this invoice do not point to one vendor, so AP cannot "
+                             "take it from them.", "refused")
+    with store.transaction():
+        update_fields(store, inv.id, {"vendor_id": offer["vendor_id"]}, by=user,
+                      company_codes=[c.code for c in rules.companies.company])
+        vendor_changed(store, inv.id, user)
+        store.add_record(AREA, VENDOR_KIND, str(inv.id), {
+            "state": "set", "vendor_id": offer["vendor_id"], "po": offer["po"]},
+            by=user, invoice_id=inv.id, note=VENDOR_NOTE)
+    view = match_candidates(folder, store, today, invoice_id=inv.id, rules=rules)
+    view["vendor"] = offer
+    view["vendor_undo"] = True
+    return view
+
+
+def undo_vendor(folder: Path, store: Store, today: date, user: str, invoice_id: int,
+                rules: Rules | None = None) -> dict[str, Any]:
+    """Put the Vendor ID back to blank after *Use This Vendor*, while it is still the one set."""
+    from ap.app.edit_service import update_fields
+
+    rules = rules or load_rules()
+    inv = store.get_invoice(invoice_id)
+    found = store.records(AREA, VENDOR_KIND, key=str(inv.id))
+    data = found[-1].data if found else None
+    if not data or data.get("state") != "set" or (inv.vendor_id or "").strip() != data["vendor_id"]:
+        raise SapDataProblem("There is no vendor from Match to undo for this invoice.",
+                             "nothing_to_undo")
+    with store.transaction():
+        update_fields(store, inv.id, {"vendor_id": ""}, by=user,
+                      company_codes=[c.code for c in rules.companies.company])
+        vendor_changed(store, inv.id, user)
+        store.add_record(AREA, VENDOR_KIND, str(inv.id), {**data, "state": "undone"},
+                         by=user, invoice_id=inv.id, note=VENDOR_UNDO_NOTE)
+    return match_candidates(folder, store, today, invoice_id=inv.id, rules=rules)
+
+
 def _live(store: Store, today: date, inv: Invoice, picks: Picks, exports: ExportSet,
           rules: Rules, as_of: str | None) -> dict[str, Any]:
     if inv.status not in OPEN:
@@ -1342,7 +1468,7 @@ def _live(store: Store, today: date, inv: Invoice, picks: Picks, exports: Export
     except SapDataProblem as exc:
         return _empty_check(str(exc), problem=True)
     run, outcome = _trial(store, _with_lines(inv, lines), exports, rules, today)
-    return _check(run, outcome, as_of)
+    return _check(run, outcome, as_of, vendor_blank=not (inv.vendor_id or "").strip())
 
 
 def match_check(folder: Path, store: Store, today: date, *, invoice_id: int | None = None,
@@ -1398,6 +1524,7 @@ def match_pick(folder: Path, store: Store, today: date, user: str, invoice_id: i
     before = {**_state_of(inv), "by_hand": _by_hand(store, inv)}
     as_of = (last_load(store) or {}).get("as_of")
     words: list[str]
+    why = ""
     others: dict[str, Any] | None = None
     recomputed = False
     with store.transaction():
@@ -1415,8 +1542,10 @@ def match_pick(folder: Path, store: Store, today: date, user: str, invoice_id: i
             if _plain_flags(now.flags) != _plain_flags(outcome.all_flags):
                 store.set_flags(inv.id, outcome.all_flags, by=PROGRAM,
                                 note=f"Worked out in Match{when}")
-            words = [w for w in _check(run, outcome, as_of)["words"]
-                     if not w.startswith("Use This Match")]
+            checked = _check(run, outcome, as_of,
+                             vendor_blank=not (inv.vendor_id or "").strip())
+            words = [w for w in checked["words"] if not w.startswith("Use This Match")]
+            why = checked["why"]
             if outcome.ready:
                 if now.status != Status.READY:
                     store.set_status(inv.id, Status.READY, by=user, note=READY_NOTE)
@@ -1431,6 +1560,7 @@ def match_pick(folder: Path, store: Store, today: date, user: str, invoice_id: i
             words = [f"The lines are set. The SAP exports{when} are not today's, so AP did not "
                      f"check the GR and it stays Pending. Load today's exports, or mark it Ready "
                      f"to Record by hand."]
+            why = f"the SAP exports{when} are not today's"
         after = store.get_invoice(inv.id)
         store.add_record(AREA, MATCH_KIND, str(inv.id), {
             "state": "picked", "before": before,
@@ -1444,7 +1574,7 @@ def match_pick(folder: Path, store: Store, today: date, user: str, invoice_id: i
         }, by=user, invoice_id=inv.id, note=PICK_NOTE)
     view = match_candidates(folder, store, today, invoice_id=inv.id, rules=rules)
     view["result"] = {"status": after.status.value, "ready": after.status == Status.READY,
-                      "words": words, "others": others, "recomputed": recomputed}
+                      "words": words, "why": why, "others": others, "recomputed": recomputed}
     return view
 
 

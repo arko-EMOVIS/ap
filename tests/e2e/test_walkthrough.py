@@ -173,6 +173,9 @@ def _walk(w: Walk, harness, api, folder: Path) -> None:
                                           ).to_be_hidden(timeout=1500),
                 "Match from the invoice page opens UNDER the invoice page, both on screen "
                 "(GLITCH-12)")
+    if box.locator("[data-mp-vendor-use]").count():  # no vendor ID: a person accepts the PO's
+        box.locator("[data-mp-vendor-use]").click()
+        expect(page.locator(".s4-snackbar").last).to_contain_text("Vendor ID set to")
     box.locator(f'[data-mp-rec^="{PO}|"]').first.check(force=True)
     expect(box.locator("[data-mp-check]")).to_contain_text("Covers")
     box.locator("[data-mp-use]").click()

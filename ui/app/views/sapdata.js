@@ -5,7 +5,15 @@
   var AP = window.AP = window.AP || {};
   var esc = function (t) { return t == null ? '' : AP.esc(t); };
   var app = function () { return document.querySelector('.s4-app'); };
-  var busy = false, section = null;
+  var busy = false, section = null, below = null;
+
+  /* run open() now when a page is open or the Invoices register is showing; otherwise choose Invoices first */
+  function go(a, open) {
+    var inv = a.querySelector('.s4-view[data-view="invoices"]');
+    if (S4.pages.depth(a) || (inv && !inv.hidden)) { open(); return; }
+    S4.app.go(a, 'invoices');
+    setTimeout(open, 0);
+  }
 
   function dateText(iso) { return AP.invoices ? AP.invoices.dateText(iso) : (iso || ''); }
   function when(iso) {
@@ -34,15 +42,20 @@
         flt.view = flt.views[0].id; flt.after();
       })();
     },
+    /* Pages the way Orion intends: S4.pages.open pushes onto the stack from whatever is showing (a page or a view), so
+       the one below is hidden and Back returns to it. Switching views while a page is open would empty the stack and
+       leave the old page showing. A view is chosen first only when no page is open and the Invoices register is not
+       the view on screen, so Back lands on the register. */
     openInvoice: function (id, label) {
-      S4.app.go(app(), 'invoices');
-      setTimeout(function () { S4.pages.open(app(), 'invoice', { id: String(id), title: label || 'Invoice' }); }, 0);
+      var a = app(), key = String(id), cur = S4.pages.current(a);
+      /* "Open Invoice" on the Match page that was opened from this very invoice page: go back to it */
+      if (cur && cur.name === 'match' && below && below.match === cur.id && below.invoice === key) { S4.pages.back(a); return; }
+      go(a, function () { S4.pages.open(a, 'invoice', { id: key, title: label || 'Invoice' }); });
     },
     openMatch: function (id, label) {
-      var page = document.querySelector('[data-page="match"]');
-      var title = 'Match · ' + (label || 'Invoice');
-      if (page && page.hidden && document.querySelector('.s4-view[data-view="invoices"]').hidden) S4.app.go(app(), 'invoices');
-      setTimeout(function () { S4.pages.open(app(), 'match', { id: String(id), title: title }); }, 0);
+      var a = app(), key = String(id), cur = S4.pages.current(a);
+      below = cur && cur.name === 'invoice' ? { invoice: cur.id, match: key } : null;
+      go(a, function () { S4.pages.open(a, 'match', { id: key, title: 'Match · ' + (label || 'Invoice') }); });
     },
     /* a list of invoices, each a link to its page */
     invoiceList: function (items, note) {
@@ -188,6 +201,7 @@
       S4.snackbar({ text: 'Loaded. ' + plural(t.became_ready || 0, 'invoice') + ' now Ready to Record, ' + (t.back_to_pending || 0) + ' back to Pending.' });
       refresh();
       AP.emit('exports-loaded', r.load);
+      AP.emit('record-changed', { source: 'sapdata' });
       if (AP.invoices && AP.invoices.reload) AP.invoices.reload();
     });
   }
