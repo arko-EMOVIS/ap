@@ -123,3 +123,28 @@ def page(browser, harness, request) -> Page:
     if not getattr(request.node, "allow_page_errors", False):
         assert not errors, "\n".join(errors)
         assert not harness.failures, "\n".join(harness.failures)
+
+
+@pytest.fixture
+def scratch(tmp_path) -> Path:
+    """Where a test's screenshots go: ``AP_E2E_SHOTS`` when set (to look at them), else
+    tmp_path."""
+    where = os.environ.get("AP_E2E_SHOTS")
+    p = Path(where) if where else tmp_path / "shots"
+    p.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+@pytest.fixture
+def folder(page, harness, demo_dir, request) -> Path:
+    """A fresh demo folder, set up through File → Set Up a Demo Folder…, the page reloaded on
+    it. Page errors of the glitches already listed (``flow.KNOWN_PAGE_ERRORS``, each with its own
+    xfail test) do not fail every other test of the flow; any other page error still does."""
+    from .flow import KNOWN_PAGE_ERRORS, set_up_demo_folder
+
+    set_up_demo_folder(page, harness, demo_dir)
+    yield demo_dir
+    request.node.allow_page_errors = True
+    unknown = [e for e in page.errors if not any(k in e for k in KNOWN_PAGE_ERRORS.values())]
+    assert not unknown, "\n".join(unknown)
+    assert not harness.failures, "\n".join(harness.failures)
