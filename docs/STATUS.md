@@ -23,8 +23,12 @@ questions) is in `archive/STATUS_agent_era.md`.
   3. **Fill With Sample Data** (branch `demo-sample`): made-up emails and
      today's made-up SAP exports in a new demo folder, loaded, so Match
      works at once.
-  4. **Viewer performance** (branch `viewer-perf`): pages rendered near
-     the view only; before/after frame times.
+  4. **Viewer performance** (branch `viewer-perf`): it drew every page at
+     once and redrew all of them on each zoom (about 14 s per zoom step on a
+     20-page PDF in the test browser, now about 0.3 s; 2 canvases at load
+     instead of 20). Pages are drawn near the screen only, a few kept;
+     search reads all text without drawing. Measure with
+     `scripts/measure_viewer.py`; tests in `tests/e2e/test_viewer.py`.
   5. Then: glitch fixes (Inbox: drop or add `.msg` files into the Inbox),
      a UI pass at 1080p/1440p light and dark, `docs/DEMO.md`.
 - **November 24, 2026: demo first** (Decisions 48). The next build is a
