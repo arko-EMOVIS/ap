@@ -29,7 +29,7 @@
 
 /* warnings: one banner above the form */
 .ap-in-warnings { margin: var(--s4-space-1) 0 var(--s4-space-2); padding-inline-start: var(--s4-space-5); }
-.ap-in-warn-note { color: var(--md-sys-color-on-surface-variant); font-size: var(--md-sys-typescale-body-small-size); }
+.ap-in-warn-note { color: inherit; font-size: var(--md-sys-typescale-body-small-size); }   /* the banner's own on-colour: a grey on its tinted fill is too faint */
 
 /* the suggestion mark (AP_Design.md §6.5): a sparkle and the word, and a tint, until the person accepts or changes it */
 .ap-suggested-slot { margin-inline-start: var(--s4-space-2); }
@@ -81,3 +81,15 @@
 .ap-em-rowno { color: var(--md-sys-color-on-surface-variant); font-weight: normal; text-align: end; }
 .ap-em-image { display: block; max-inline-size: 100%; margin-inline: auto; }
 .ap-em-other { display: flex; flex-direction: column; align-items: center; gap: var(--s4-space-3); padding: var(--s4-space-8); text-align: center; }
+
+/* an added attachment's flag is shown pressed but cannot change: Orion fades a disabled option to 38% on its ink, which
+   is unreadable on the accent ink, so the pressed one keeps the ink's own on-colour */
+.ap-em-att-flag .s4-button-group > .s4-button[aria-pressed="true"]:disabled { --_fg: var(--_on-ink); }
+
+/* files put in by hand: a drop on this screen, and the buttons that add them */
+.s4-view[data-view="inbox"] { position: relative; }
+.ap-in-empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s4-space-2) var(--s4-space-3); }
+.ap-in-drop { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s4-space-2); text-align: center;
+  border: var(--s4-size-divider) dashed var(--md-sys-color-primary); border-radius: var(--s4-shape-pane); background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); pointer-events: none; }
+.ap-in-drop[hidden] { display: none; }
+.ap-in-drop .ap-em-note { color: inherit; }
