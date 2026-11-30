@@ -220,7 +220,7 @@ FORM = dict(company="1391", vendor_id=VENDOR_ID, vendor_name=VENDOR, invoice_num
             coding="po", po_numbers=[PO], requestor="Pat Example", description="Widgets")
 
 
-def added_by_api(api, folder: Path, *, ready: bool = False) -> int:
+def added_by_api(api, folder: Path, *, ready: bool = False, **form) -> int:
     """A precondition, set up through the bridge (the steps before are tested on their own):
     one email in the Inbox, its PDF added with ``FORM``; with ``ready`` the exports are loaded
     and the PO and its GR picked (Ready to Record). Returns the invoice id."""
@@ -228,7 +228,7 @@ def added_by_api(api, folder: Path, *, ready: bool = False) -> int:
         EMAILS["Invoice MU-1001.msg"], [("MU-1001.pdf", pdf("MU-1001", "1250.00"))], html=HTML))
     f = next(x for x in api.inbox_files()["files"] if x["name"] == "Invoice MU-1001.msg")
     assert "error" not in api.inbox_email_flag(f["id"], 0, "invoice")
-    r = api.inbox_email_add(f["id"], 0, FORM)
+    r = api.inbox_email_add(f["id"], 0, dict(FORM, **form))
     assert "error" not in r, r
     inv = r["invoice_id"]
     if ready:
