@@ -53,7 +53,7 @@ def pick(tmp_path):
 
 
 def snapshot(root: Path) -> dict[str, str]:
-    return {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest()
+    return {p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
             for p in sorted(root.rglob("*")) if p.is_file()}
 
 
@@ -61,6 +61,8 @@ def api_for(real, pick, sample=True):
     api = Api(config=real, today=lambda: TODAY)
     r = api.demo_folder_setup(str(pick), sample)
     assert r["ok"] is True, r
+    if sample:
+        assert "error" not in r["sample"] and r["sample"]["emails"] == 5, r["sample"]
     return api, r
 
 
@@ -194,6 +196,7 @@ def test_a_second_fill_skips_everything_and_changes_nothing(real, pick):
     rep = api.demo_folder_fill_sample()
     assert rep["ok"] is True and rep["written"] == [] and rep["emails"] == 0
     assert rep["exports"] == 0 and len(rep["skipped"]) == 9
+    assert len(before_keys(before)) == 9  # keys use "/" on every system, Windows included
     assert sorted(rep["skipped"]) == sorted(before_keys(before))
     assert rep["loaded"] is False and rep["load_note"] == fs.LOAD_LATER  # not a fresh folder
     assert rep["message"].startswith("The sample data is already in this folder")
@@ -470,3 +473,20 @@ def test_email_e_has_no_attachment_and_can_be_marked_done(real, pick):
     assert "error" not in out and out["token"], out
     assert (pick.resolve() / "Inbox" / "Done" / EMAILS[4]).is_file()
     assert not (pick.resolve() / "Inbox" / EMAILS[4]).exists()
+
+
+def test_a_folder_reached_through_a_link_in_its_path_still_fills_and_skips(tmp_path, real):
+    """Like Windows' short temp names (RUNNER~1): the picked path differs from its real one."""
+    target = tmp_path / "RealParent"
+    target.mkdir()
+    link = tmp_path / "SHORT~1"
+    try:
+        link.symlink_to(target, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("symlinks cannot be made here")
+    (target / "AP Demo").mkdir()
+    api = Api(config=real, today=lambda: TODAY)
+    r = api.demo_folder_setup(str(link / "AP Demo"), True)
+    assert r["ok"] is True and r["sample"]["emails"] == 5 and "error" not in r["sample"]
+    again = api.demo_folder_fill_sample()
+    assert again["written"] == [] and len(again["skipped"]) == 9
