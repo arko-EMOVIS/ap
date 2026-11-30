@@ -62,7 +62,7 @@
             '<div class="ap-set-ctl"><label class="s4-switch"><input type="checkbox" role="switch" data-df-sample checked>' +
               '<span class="s4-switch-track"><span class="s4-switch-handle"></span></span>Fill With Sample Data</label>' +
               '<button class="s4-button" data-variant="tonal" type="button" data-df-setup><span class="s4-icon" data-icon="add"></span>Set Up a Demo Folder…</button></div></div>' +
-          '<div class="ap-set-row" data-words="demo folder fill sample data emails sap exports match try"><div><b>Fill With Sample Data</b><p>Add five made-up emails to Inbox and today’s made-up SAP exports to the open demo folder, so every step works: Inbox, Match, Record, Pay. Only new files are added; nothing that is there is changed.</p></div>' +
+          '<div class="ap-set-row" data-words="demo folder fill sample data emails sap exports match try"><div><b>Fill With Sample Data</b><p>Add five made-up emails to Inbox and today’s made-up SAP exports to the open demo folder. In a new folder (no invoices yet, no load yet) the exports are loaded too, so Match works at once; otherwise load them on SAP Data. Only new files are added; nothing that is there is changed.</p></div>' +
             '<div class="ap-set-ctl"><button class="s4-button" data-variant="text" type="button" data-df-fill disabled>Fill With Sample Data</button></div></div>' +
           '<div class="ap-set-row" data-words="demo folder open again reopen"><div><b>Open a Demo Folder</b><p>Go back to a demo folder set up before, with its invoices as you left them.</p></div>' +
             '<div class="ap-set-ctl"><button class="s4-button" data-variant="text" type="button" data-df-open>Open a Demo Folder…</button></div></div>' +
@@ -300,7 +300,7 @@
     });
     dfSample.checked = AP.demoFolder.sampleOn();
     dfSample.addEventListener('change', function () { AP.demoFolder.sampleOn(dfSample.checked); });
-    dfFill.addEventListener('click', function () { AP.demoFolder.fill(); });
+    dfFill.addEventListener('click', function () { dfFill.disabled = true; AP.demoFolder.fill().then(function () { dfFill.disabled = false; }); });
     section.querySelector('[data-df-setup]').addEventListener('click', function () { AP.demoFolder.setup(); });
     section.querySelector('[data-df-open]').addEventListener('click', function () { AP.demoFolder.open(); });
     dfMine.addEventListener('click', function () { AP.demoFolder.mine(); });
@@ -339,7 +339,7 @@
       if (AP.isError(r)) { S4.snackbar({ text: r.error.message }); return; }
       if (!r.ok) return;   /* the folder dialog was closed */
       var n = (r.made || []).length;
-      say(made ? 'Demo folder ready: ' + r.folder.name + (n ? ' (' + n + (n === 1 ? ' folder' : ' folders') + ' made)' : '') + '. ' + sampleText(r.sample) : 'Opened ' + r.folder.name);
+      say(made ? 'Demo folder ready: ' + r.folder.name + (n ? ' (' + n + (n === 1 ? ' folder' : ' folders') + ' made)' : '') + '.' + (r.sample ? ' ' + sampleText(r.sample) : '') : 'Opened ' + r.folder.name);
       location.reload();
     });
   }

@@ -195,7 +195,7 @@ def test_a_second_fill_skips_everything_and_changes_nothing(real, pick):
     assert rep["ok"] is True and rep["written"] == [] and rep["emails"] == 0
     assert rep["exports"] == 0 and len(rep["skipped"]) == 9
     assert sorted(rep["skipped"]) == sorted(before_keys(before))
-    assert rep["loaded"] is True and rep["load_note"] == "Today's exports were already loaded."
+    assert rep["loaded"] is False and rep["load_note"] == fs.LOAD_LATER  # not a fresh folder
     assert rep["message"].startswith("The sample data is already in this folder")
     assert snapshot(root) == before
     assert len(api._store.records("sapdata", "vendor")) == 5  # not added twice
@@ -216,24 +216,33 @@ def test_a_name_that_is_there_is_skipped_and_the_rest_written(real, pick):
     assert "1 file was already there and left alone" in rep["message"]
 
 
+def tree(root: Path) -> dict[str, str]:
+    """Every file with its hash and every folder (new empty folders count)."""
+    out = {}
+    for p in sorted(root.rglob("*")):
+        key = str(p.relative_to(root)).replace("\\", "/")
+        out[key] = "dir" if p.is_dir() else hashlib.sha256(p.read_bytes()).hexdigest()
+    return out
+
+
 def test_nothing_is_deleted_moved_or_written_outside_the_folder(tmp_path, real, pick, local):
-    live_before = snapshot(tmp_path / "Live")
     api, _ = api_for(real, pick, sample=False)
     root = pick.resolve()
     (root / "Inbox" / "my scan.pdf").write_bytes(b"%PDF-1.4 mine")
     (root / "Pending Invoices" / "kept.pdf").write_bytes(b"%PDF-1.4 kept")
-    tree_before = snapshot(tmp_path)
+    before = tree(tmp_path)
     assert api.demo_folder_fill_sample()["ok"] is True
-    tree_after = snapshot(tmp_path)
-    added = {k for k in tree_after if k not in tree_before}
-    changed = {k for k in tree_before if tree_after.get(k) != tree_before[k]}
-    # every new file is under the demo folder (or the database, which is binary and may change)
-    for k in added:
-        assert (k.startswith(f"Documents{'/' if '/' in k else chr(92)}AP Demo")
-                or k.startswith("local")), k
-    for k in changed:
-        assert k.startswith("local"), k  # only the demo database
-    assert snapshot(tmp_path / "Live") == live_before
+    after = tree(tmp_path)
+    own = "Documents/AP Demo/"
+    for k in before:  # nothing deleted, and nothing changed but the demo database
+        assert k in after, k
+        if after[k] != before[k]:
+            assert k.startswith("local/AP/Demo Folders/"), k
+    for k in after:
+        if k not in before:
+            assert (k.startswith(own) or k.startswith("local/AP/Demo Folders/")
+                    or k == "local/AP/demo-folders.jsonl"), k
+    assert not [k for k in after if k.endswith(".partial")]
     assert (root / "Inbox" / "my scan.pdf").read_bytes() == b"%PDF-1.4 mine"
     assert (root / "Pending Invoices" / "kept.pdf").read_bytes() == b"%PDF-1.4 kept"
     assert sorted(p.name for p in root.iterdir()) == sorted(
@@ -247,7 +256,155 @@ def test_refused_outside_a_demo_folder(real, tmp_path):
     assert not (real.paths.sandbox_root / "Inbox").exists()
     demo = Api(demo=True, today=lambda: TODAY, demo_factory=lambda: (_ for _ in ()).throw(
         AssertionError("no demo world")))
-    assert demo.demo_folder_fill_sample()["error"]["code"] in ("not_folder", "failed")
+    assert demo.demo_folder_fill_sample()["error"]["code"] == "not_folder"
+
+
+def test_refused_in_the_real_sandbox(real):
+    inside = real.paths.sandbox_root / "demo"
+    inside.mkdir()
+    api = Api(config=real, today=lambda: TODAY)
+    r = api.demo_folder_setup(str(inside), True)
+    assert r["ok"] is True and r["sample"]["error"]["code"] == "refused"
+    assert "sandbox" in r["sample"]["error"]["message"]
+    out = api.demo_folder_fill_sample()
+    assert out["error"]["code"] == "refused"
+    assert not (inside.resolve() / "Inbox" / EMAILS[0]).exists()
+    assert not (inside.resolve() / "AP App" / "SAP Exports").exists()
+
+
+# -- partial writes, links, and loading only when safe ---------------------------------------------
+
+def _cfg(pick):
+    cfg = workspace.folder_config(pick.resolve(), USER)
+    (pick.resolve() / "Inbox").mkdir(exist_ok=True)
+    return cfg
+
+
+def test_a_failed_write_leaves_no_partial_and_no_final(pick, local, monkeypatch):
+    cfg = _cfg(pick)
+    report = fs.Report()
+
+    def boom(partial, final):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(fs, "_publish", boom)
+    path = pick.resolve() / "Inbox" / "a.msg"
+    assert fs._new_file(cfg, path, b"data", __import__("datetime").datetime.now(), report) is False
+    assert report.failed and "could not write Inbox/a.msg" in report.failed[0]
+    assert list((pick.resolve() / "Inbox").iterdir()) == []
+
+
+def test_a_write_that_fails_halfway_removes_only_its_own_partial(pick, local, monkeypatch):
+    cfg = _cfg(pick)
+    report = fs.Report()
+    real_open = Path.open
+
+    def bad_open(self, mode="r", *a, **k):
+        fh = real_open(self, mode, *a, **k)
+        if self.name.endswith(".partial"):
+            fh.write = lambda data: (_ for _ in ()).throw(OSError(28, "No space left"))
+        return fh
+
+    monkeypatch.setattr(Path, "open", bad_open)
+    path = pick.resolve() / "Inbox" / "a.msg"
+    assert fs._new_file(cfg, path, b"data", __import__("datetime").datetime.now(), report) is False
+    monkeypatch.undo()
+    assert list((pick.resolve() / "Inbox").iterdir()) == []
+    assert "could not write" in report.failed[0]
+
+
+def test_a_name_that_appears_meanwhile_is_never_overwritten(pick, local, monkeypatch):
+    cfg = _cfg(pick)
+    report = fs.Report()
+    path = pick.resolve() / "Inbox" / "a.msg"
+    real_publish = fs._publish
+
+    def late(partial, final):
+        final.write_bytes(b"theirs")  # someone saved it between our check and the move
+        real_publish(partial, final)
+
+    monkeypatch.setattr(fs, "_publish", late)
+    assert fs._new_file(cfg, path, b"ours", __import__("datetime").datetime.now(), report) is False
+    assert path.read_bytes() == b"theirs" and report.skipped == ["Inbox/a.msg"]
+    assert [p.name for p in (pick.resolve() / "Inbox").iterdir()] == ["a.msg"]
+
+
+def test_someone_elses_partial_file_is_left_alone(pick, local):
+    cfg = _cfg(pick)
+    report = fs.Report()
+    theirs = pick.resolve() / "Inbox" / "a.msg.partial"
+    theirs.write_bytes(b"theirs")
+    path = pick.resolve() / "Inbox" / "a.msg"
+    assert fs._new_file(cfg, path, b"ours", __import__("datetime").datetime.now(), report) is False
+    assert theirs.read_bytes() == b"theirs" and not path.exists() and report.failed
+
+
+def test_a_failed_date_is_said_but_the_file_is_kept(pick, local, monkeypatch):
+    cfg = _cfg(pick)
+    report = fs.Report()
+
+    def no(*a, **k):
+        raise OSError(1, "Operation not permitted")
+
+    monkeypatch.setattr(fs.os, "utime", no)
+    path = pick.resolve() / "Inbox" / "a.msg"
+    assert fs._new_file(cfg, path, b"ours", __import__("datetime").datetime.now(), report) is True
+    assert path.read_bytes() == b"ours" and report.written == ["Inbox/a.msg"]
+    assert "could not set the date" in report.failed[0]
+
+
+def test_a_report_with_failures_is_partial_and_said(real, pick, monkeypatch):
+    api, _ = api_for(real, pick, sample=False)
+    real_new = fs._new_file
+
+    def flaky(config, path, data, when, report):
+        if "Harbor" in path.name:
+            report.failed.append(f"could not write Inbox/{path.name}: disk full")
+            return False
+        return real_new(config, path, data, when, report)
+
+    monkeypatch.setattr(fs, "_new_file", flaky)
+    rep = api.demo_folder_fill_sample()
+    assert rep["emails"] == 4 and len(rep["failed"]) == 1
+    assert "Could not write Inbox/Sample 4 Harbor" in rep["message"]
+
+
+def test_a_link_that_leads_outside_the_folder_is_refused(tmp_path, real, pick):
+    api, _ = api_for(real, pick, sample=False)
+    outside = tmp_path / "Elsewhere"
+    outside.mkdir()
+    try:
+        (pick.resolve() / "AP App").symlink_to(outside, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("symlinks cannot be made here")
+    rep = api.demo_folder_fill_sample()
+    assert "error" not in rep
+    assert rep["emails"] == 5 and rep["exports"] == 0 and len(rep["failed"]) == 4
+    assert all("leads outside the demo folder" in f for f in rep["failed"])
+    assert list(outside.iterdir()) == []
+
+
+def test_a_folder_that_already_has_invoices_is_not_loaded(real, pick):
+    api, _ = api_for(real, pick, sample=False)
+    from decimal import Decimal
+
+    from ap.app.sample import invoice_pdf
+
+    pdf = invoice_pdf(vendor="Made Up Cloud", invoice_no="DF-1001", invoice_date=TODAY,
+                      amount=Decimal("1250.00"), bill_to="Sample Company (made up)")
+    (pick.resolve() / "Inbox" / "scan.pdf").write_bytes(pdf)
+    fid = next(f["id"] for f in api.inbox_files()["files"] if f["kind"] == "pdf")
+    added = api.inbox_add(fid, dict(company="1391", vendor_id="100101",
+                                    vendor_name="Made Up Cloud", invoice_number="DF-1001",
+                                    invoice_date=TODAY.isoformat(), currency="USD", tax="0.00",
+                                    amount="1,250.00", coding="po", po_numbers=["4510023311"],
+                                    requestor="Pat Example", description="Hosting"))
+    assert "error" not in added, added
+    rep = api.demo_folder_fill_sample()
+    assert rep["emails"] == 5 and rep["exports"] == 4  # the files are still added
+    assert rep["loaded"] is False and rep["load_note"] == fs.LOAD_LATER
+    assert api.sapdata_state()["last_load"] is None  # nothing was loaded
+    assert rep["message"].endswith(fs.LOAD_LATER)
 
 
 def test_fill_refuses_a_root_that_is_not_the_configs(pick, tmp_path, local):

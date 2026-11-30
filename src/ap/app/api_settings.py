@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import getpass
 import logging
+from pathlib import Path
 from typing import Any
 
 from ap.app import settings_service as svc
@@ -25,6 +26,12 @@ NOT_IN_WINDOW = "Picking a folder works in the AP window."
 # method also answers that method when the page passes other arguments. The folders are
 # recorded without the machine's paths (``paths=False``).
 RECORD: list[tuple[str, tuple]] = [("settings_folders", (False,)), ("people_list", ())]
+
+
+def _overlaps(a: Path, b: Path) -> bool:
+    """One folder is, holds or is inside the other (real paths)."""
+    x, y = a.resolve(), b.resolve()
+    return x == y or x.is_relative_to(y) or y.is_relative_to(x)
 
 
 class SettingsApi(ApiParts):
@@ -157,13 +164,18 @@ class SettingsApi(ApiParts):
         report, or ``{error}`` as a sentence; the folder stays as it is either way."""
         ws = self._workspace
         assert ws is not None
+        real = self._real_config
+        if real is not None and _overlaps(ws.root, Path(real.paths.sandbox_root)):
+            return error("refused", "Sample data is not added to a folder that is, holds or is "
+                                    "inside AP's own sandbox folder. Pick a folder of its own.")
         try:
             return folder_sample.fill(ws.root, ws.config, self._today(), ws.store,
                                       self._person()).as_dict()
         except Exception:
             log.exception("filling the demo folder with sample data failed")
-            return error("failed", "The sample data could not be added. Nothing in the folder "
-                                   "was changed or removed.")
+            return error("failed", "The sample data could not be added. Some sample files may "
+                                   "have been added; nothing that was there was changed or "
+                                   "removed.")
 
     @_api(locked=False)
     def demo_folder_setup(self, path: Any = None, sample: Any = None) -> dict[str, Any]:

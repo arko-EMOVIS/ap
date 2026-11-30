@@ -109,6 +109,7 @@ class Report:
     exports: int = 0  # export files written now
     loaded: bool = False  # the exports were loaded into the database
     load_note: str | None = None  # why not, or what was already so
+    failed: list[str] = field(default_factory=list)  # files that could not be written
     problem: str | None = None
 
     @property
@@ -127,14 +128,17 @@ class Report:
         if self.skipped and parts:
             n = len(self.skipped)
             text += f" {n} {'file was' if n == 1 else 'files were'} already there and left alone."
+        if self.failed:
+            said = "; ".join(self.failed)
+            text += " " + said[0].upper() + said[1:] + "."
         if self.load_note:
             text += " " + self.load_note
         return text
 
     def as_dict(self) -> dict[str, Any]:
-        return {"written": self.written, "skipped": self.skipped, "emails": self.emails,
-                "exports": self.exports, "loaded": self.loaded, "load_note": self.load_note,
-                "message": self.message}
+        return {"written": self.written, "skipped": self.skipped, "failed": self.failed,
+                "emails": self.emails, "exports": self.exports, "loaded": self.loaded,
+                "load_note": self.load_note, "message": self.message}
 
 
 # -- the PDFs -----------------------------------------------------------------------------------
@@ -288,29 +292,82 @@ def sap_day() -> _Day:
 
 # -- writing ------------------------------------------------------------------------------------
 
+LOAD_LATER = "Load Today's Exports on SAP Data when you are ready."
+LINK = "the folder is a link that leads outside the demo folder"
+
+
 def _rel(root: Path, path: Path) -> str:
     return path.relative_to(root).as_posix()
 
 
+def _inside_root(path: Path, root: Path) -> bool:
+    """The real path of ``path`` (links followed as far as it exists) is inside ``root``'s."""
+    real_root = root.resolve()
+    probe = path
+    while not probe.exists() and probe != probe.parent:
+        probe = probe.parent
+    return probe.resolve().is_relative_to(real_root)
+
+
+def _publish(partial: Path, final: Path) -> None:
+    """Give ``partial`` its final name without ever overwriting: ``FileExistsError`` when the
+    final name is there. Windows' rename refuses an existing name; elsewhere a hard link does."""
+    if os.name == "nt":
+        os.rename(partial, final)
+        return
+    os.link(partial, final)
+    os.unlink(partial)
+
+
 def _new_file(config: Config, path: Path, data: bytes, when: datetime, report: Report) -> bool:
-    """Write ``data`` as a NEW file (exclusive create, inside the folder). An existing name is
-    skipped, never touched. The file's time is set to ``when`` (the day it stands for)."""
-    full = config.guard(path)
+    """Write ``data`` as a NEW file inside the folder: first to ``<name>.partial`` (exclusive
+    create), then given its final name without overwriting, so the final name never holds half a
+    file. An existing name is skipped, never touched; our own ``.partial`` is removed when the
+    write fails (it is the one file this may remove). Any failure is said in the report."""
     root = config.sandbox_root
-    full.parent.mkdir(parents=True, exist_ok=True)
+    full = config.guard(path)
+    name = _rel(root, full)
+    partial = full.with_name(full.name + ".partial")
+    made_partial = False
     try:
-        with full.open("xb") as fh:
+        if not _inside_root(full.parent, root):
+            report.failed.append(f"could not write {name}: {LINK}")
+            return False
+        full.parent.mkdir(parents=True, exist_ok=True)
+        if not _inside_root(full.parent, root):
+            report.failed.append(f"could not write {name}: {LINK}")
+            return False
+        if os.path.lexists(full):
+            report.skipped.append(name)
+            return False
+        with partial.open("xb") as fh:
+            made_partial = True
             fh.write(data)
-    except FileExistsError:
-        report.skipped.append(_rel(root, full))
+        try:
+            _publish(partial, full)
+        except FileExistsError:
+            report.skipped.append(name)
+            return False
+        made_partial = False
+    except OSError as exc:
+        report.failed.append(f"could not write {name}: {exc.strerror or exc}")
         return False
-    stamp = when.timestamp()
-    os.utime(full, (stamp, stamp))
-    report.written.append(_rel(root, full))
+    finally:
+        if made_partial:
+            try:
+                partial.unlink()
+            except OSError:
+                log.exception("could not remove our own partial file %s", partial)
+    report.written.append(name)
+    try:
+        stamp = when.timestamp()
+        os.utime(full, (stamp, stamp))
+    except (OSError, OverflowError, ValueError) as exc:
+        report.failed.append(f"could not set the date of {name}: {getattr(exc, 'strerror', exc)}")
     return True
 
 
-def _vendor_records(store: Store, user: str) -> None:
+def _vendor_records(store: Store) -> None:
     """The five vendors as set up in SAP (ID and name), so the Inbox suggests them. Only the
     ones the record does not hold yet."""
     have = {str(r.data.get("id")) for r in store.records(VENDOR_AREA, VENDOR_KIND)}
@@ -320,38 +377,52 @@ def _vendor_records(store: Store, user: str) -> None:
                              by=PROGRAM, note="Made-up sample vendor, set up in SAP")
 
 
+def _fresh(store: Store) -> bool:
+    """A folder with no invoice and no earlier load: the only one a fill may load into."""
+    return not store.list_invoices() and sapdata_service.last_load(store) is None
+
+
 def fill(root: Path, config: Config, today: date, store: Store | None = None,
          user: str = SAMPLE_PERSON) -> Report:
     """Write the sample emails and today's sample SAP exports into the demo folder ``root`` (the
-    config's sandbox root), then load the exports into ``store`` when one is given. Never
-    raises for a file that is there (skipped); a load that cannot be done is said in the
-    report, the files stay."""
+    config's sandbox root), then, in a fresh folder only, load the exports into ``store``. A
+    name that is there is skipped; a file that cannot be written is said in the report and the
+    rest carry on (a partial report). A load that cannot be done is said too."""
     report = Report()
     if Path(os.path.abspath(root)) != Path(os.path.abspath(config.sandbox_root)):
         raise ValueError("the folder is not the config's demo folder")
     inbox = layout_of(config).inbox_dirs()[0].path
     for mail in emails(today):
-        sent = datetime.combine(today - timedelta(days=mail.days_before), time(14, 5),
-                                tzinfo=UTC)
-        data = make_msg(subject=mail.subject, sender_name=mail.sender,
-                        sender_address=mail.vendor.address, to=[TO], body=mail.body,
-                        sent=sent, html=mail.html, attachments=mail.attachments)
-        when = datetime.combine(today - timedelta(days=mail.days_before), time(9, 30))
-        if _new_file(config, inbox / mail.name, data, when, report):
+        day = today - timedelta(days=mail.days_before)
+        try:
+            data = make_msg(subject=mail.subject, sender_name=mail.sender,
+                            sender_address=mail.vendor.address, to=[TO], body=mail.body,
+                            sent=datetime.combine(day, time(14, 5), tzinfo=UTC), html=mail.html,
+                            attachments=mail.attachments)
+        except Exception:
+            log.exception("could not make the sample email %s", mail.name)
+            report.failed.append(f"could not write Inbox/{mail.name}")
+            continue
+        if _new_file(config, inbox / mail.name, data, datetime.combine(day, time(9, 30)),
+                     report):
             report.emails += 1
     folder = config.sap_exports_dir
     when = datetime.combine(today, time(7, 40))
-    for name, data in export_files(sap_day(), today):
+    try:
+        files = export_files(sap_day(), today)
+    except Exception:
+        log.exception("could not make the sample exports")
+        files = []
+        report.failed.append("could not write the sample SAP exports")
+    for name, data in files:
         if _new_file(config, folder / name, data, when, report):
             report.exports += 1
     if store is None:
         report.load_note = "The exports were not loaded: there is no database."
         return report
-    _vendor_records(store, user)
-    last = _last_as_of(store)
-    if report.exports == 0 and last == today.isoformat():
-        report.loaded = True
-        report.load_note = "Today's exports were already loaded."
+    _vendor_records(store)
+    if not _fresh(store):
+        report.load_note = LOAD_LATER
         return report
     try:
         sapdata_service.load(folder, store, today, user)
@@ -364,9 +435,3 @@ def fill(root: Path, config: Config, today: date, store: Store | None = None,
     else:
         report.loaded = True
     return report
-
-
-def _last_as_of(store: Store) -> str | None:
-    """The date (``as_of``) of the last load, if any."""
-    last = sapdata_service.last_load(store)
-    return (last or {}).get("as_of")
