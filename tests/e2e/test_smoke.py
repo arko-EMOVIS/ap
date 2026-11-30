@@ -38,7 +38,16 @@ def set_up_demo_folder(page, harness, folder):
     r = page.evaluate("AP.api.demo_folder_setup()")
     assert r.get("ok"), r
     page.reload()
-    page.wait_for_function("window.AP && AP.backend === 'pywebview' && AP.mode === 'folder'")
+    try:
+        page.wait_for_function("window.AP && AP.backend === 'pywebview' && AP.mode === 'folder'",
+                               timeout=15000)
+    except Exception:  # say what the page and Python saw, so a CI failure can be read
+        state = page.evaluate("({backend: window.AP && AP.backend, mode: window.AP && AP.mode,"
+                              " pywebview: !!window.pywebview, ready: document.readyState})")
+        info = harness.api.app_info()
+        said = (f"page {state}; python mode {info.get('mode')}; "
+                f"last calls {harness.calls[-8:]}; failures {harness.failures}")
+        raise AssertionError(said) from None
 
 
 def test_an_email_shows_its_body_and_attachments(page, harness, demo_dir):
