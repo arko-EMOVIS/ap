@@ -40,10 +40,18 @@ MIME = {
 class _Server(ThreadingHTTPServer):
     """The test server. Its listen queue is long: a page load (or reload) in Edge opens many
     connections at once, and on Windows the default queue of 5 refused some of them
-    (ERR_CONNECTION_REFUSED), leaving the page half loaded."""
+    (ERR_CONNECTION_REFUSED), leaving the page half loaded. Quiet about the page going away
+    mid-answer (a test closing its browser context)."""
 
     request_queue_size = 128
     daemon_threads = True
+
+    def handle_error(self, request: Any, client_address: Any) -> None:
+        import sys
+
+        if isinstance(sys.exc_info()[1], ConnectionError):
+            return
+        super().handle_error(request, client_address)
 
 
 class FakeWindow:
@@ -73,17 +81,6 @@ class FakeWindow:
 
     def destroy(self) -> None:
         self.actions.append("close")
-
-
-class _Server(ThreadingHTTPServer):
-    """Quiet about the page going away mid-answer (a test closing its browser context)."""
-
-    def handle_error(self, request: Any, client_address: Any) -> None:
-        import sys
-
-        if isinstance(sys.exc_info()[1], ConnectionError):
-            return
-        super().handle_error(request, client_address)
 
 
 class Harness:
