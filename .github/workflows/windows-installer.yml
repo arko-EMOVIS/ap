@@ -24,7 +24,8 @@ concurrency:
 jobs:
   build:
     runs-on: windows-latest
-    timeout-minutes: 30
+    # tests (~16 min) and the end-to-end tests in Edge (~11 min) leave little of 30 for the two builds
+    timeout-minutes: 45
     # Write access only for the last step (the rolling pre-release), which runs on push to main only.
     # It is in this job so the 100 MB exe needs no artifact hand-over. Every PR here is from this repo.
     permissions:

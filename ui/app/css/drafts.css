@@ -1,0 +1,95 @@
+/* The Invoice List Drafts (views/invoices_drafts.js): three layouts of the register with a panel beside it.
+   Tokens only; nothing here restyles an Orion component. The views are .ap-fill (ap.css): the window does not scroll,
+   each pane does. */
+
+/* the sidebar: the drafts sit under Invoices, a step in */
+.ap-nav-draft .s4-nav-label { padding-inline-start: var(--s4-space-2); }
+
+/* ---------- Drafts A and B: the table on the left, the panel on the right ---------- */
+.ap-dr-split { --s4-split-support: 40%; }
+.ap-dr-split:has(.ap-dr-side-b) { --s4-split-support: 45%; }
+.ap-dr-main, .ap-dr-side { min-inline-size: 0; min-block-size: 0; }
+.ap-dr-main { display: flex; flex-direction: column; gap: var(--s4-space-3); overflow: hidden; }
+.ap-dr-main > .s4-filter { flex: 0 0 auto; }
+.ap-dr-main > .s4-states { flex: 1 1 0; min-block-size: 0; display: flex; flex-direction: column; }
+.ap-dr-main > .s4-states > .s4-table-wrap { flex: 1 1 0; min-block-size: 0; --s4-table-max-height: none; }
+.ap-dr-main > .s4-states > .ap-empty-wrap { flex: 1 1 0; }
+.ap-dr-side { display: flex; flex-direction: column; overflow: hidden; }
+.ap-dr-side > [data-dr-empty] { flex: 1 1 0; display: grid; align-content: center; }
+.ap-dr-side > [data-dr-empty][hidden] { display: none; }
+.ap-dr-side > .ap-dr-panel { flex: 1 1 0; }
+
+/* ---------- the panel (all three drafts) ---------- */
+.ap-dr-panel { display: flex; flex-direction: column; gap: var(--s4-space-3); min-block-size: 0; min-inline-size: 0; }
+.ap-dr-panel[hidden] { display: none; }
+.ap-dr-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s4-space-2) var(--s4-space-4); flex: 0 0 auto; }
+.ap-dr-headline { display: flex; flex-direction: column; gap: var(--s4-space-1); min-inline-size: 0; flex: 1 1 calc(var(--s4-space-16) * 3); }
+.ap-dr-vendor { margin: 0; overflow-wrap: anywhere; }
+.ap-dr-sub { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4-space-2) var(--s4-space-3); margin: 0; color: var(--md-sys-color-on-surface-variant); }
+.ap-dr-actions { display: flex; align-items: center; gap: var(--s4-space-1); flex: 0 0 auto; }
+
+/* Next Step: one line on what the invoice needs */
+.ap-dr-next { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4-space-1) var(--s4-space-3); padding: var(--s4-space-3) var(--s4-space-4); margin-block-end: var(--s4-space-3); border-radius: var(--md-sys-shape-corner-medium); background: var(--md-sys-color-surface-container); }
+.ap-dr-next-label { flex: 0 0 auto; color: var(--md-sys-color-on-surface-variant); }
+.ap-dr-next-text { flex: 1 1 calc(var(--s4-space-16) * 2); min-inline-size: 0; overflow-wrap: anywhere; }
+.ap-dr-next > .s4-button { flex: 0 0 auto; }
+.ap-dr-summary .ap-dr-next { margin-block-end: 0; }
+
+/* money in a description list sits at the start like the other values */
+.ap-dr-panel .s4-dl .ap-money { display: inline; text-align: start; }
+.ap-dr-section { margin: var(--s4-space-5) 0 var(--s4-space-2); color: var(--md-sys-color-on-surface-variant); }
+
+/* the scrolling parts: the pane never grows past the window */
+.ap-dr-scroll { flex: 1 1 0; min-block-size: 0; overflow-y: auto; overscroll-behavior: contain; padding-block-start: var(--s4-space-2); }
+.ap-dr-side > .ap-dr-panel > .s4-tabs { flex: 0 0 auto; }
+.ap-dr-tabfill:not([hidden]) { display: flex; flex-direction: column; flex: 1 1 0; min-block-size: 0; }
+.ap-dr-pdf, .ap-dr-tabfill > div { display: flex; flex-direction: column; flex: 1 1 0; min-block-size: 0; min-inline-size: 0; }
+.ap-dr-pdf[hidden] { display: none; }
+.ap-dr-empty { padding: var(--s4-space-6) var(--s4-space-4); }
+
+/* Draft B: the short summary over the PDF */
+.ap-dr-side-b > .ap-dr-panel { overflow-y: auto; overscroll-behavior: contain; }
+.ap-dr-summary { display: flex; flex-direction: column; gap: var(--s4-space-2); flex: 0 0 auto; }
+.ap-dr-summary > p { margin: 0; }
+.ap-dr-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4-space-1) var(--s4-space-3); }
+.ap-dr-muted { color: var(--md-sys-color-on-surface-variant); }
+.ap-dr-more-btn { align-self: flex-start; flex: 0 0 auto; }
+.ap-dr-side-b .s4-expand-body { padding-block-end: var(--s4-space-2); }
+.ap-dr-side-b .ap-dr-pdf { flex: 1 0 calc(var(--s4-space-16) * 6); }
+
+/* ---------- Draft C: a narrow list, the details, the PDF ---------- */
+.ap-dr-three { display: grid; grid-template-columns: calc(var(--s4-space-16) * 6) minmax(0, 1fr) minmax(0, 1.25fr); gap: var(--s4-space-3); flex: 1 1 0; min-block-size: 0; }
+.ap-fill > .ap-dr-three { grid-template-rows: minmax(0, 1fr); }
+.ap-dr-col { display: flex; flex-direction: column; min-inline-size: 0; min-block-size: 0; overflow: hidden; border-radius: var(--md-sys-shape-corner-large); background: var(--md-sys-color-surface-container-low); padding: var(--s4-space-4); gap: var(--s4-space-3); }
+.ap-dr-col > [data-dr-empty], .ap-dr-col > [data-dr-empty2] { flex: 1 1 0; display: grid; align-content: center; }
+.ap-dr-col > [hidden] { display: none; }
+.ap-dr-col > .ap-dr-panel { flex: 1 1 0; }
+.ap-dr-pdf-col { padding: var(--s4-space-2); }
+.ap-dr-list-col { padding-inline: var(--s4-space-2); }
+.ap-dr-list-tools { display: flex; flex-direction: column; gap: var(--s4-space-2); flex: 0 0 auto; padding-inline: var(--s4-space-2); }
+.ap-dr-chips { flex-wrap: wrap; }
+.ap-dr-count { margin: 0; color: var(--md-sys-color-on-surface-variant); }
+.ap-dr-list-scroll { flex: 1 1 0; min-block-size: 0; overflow-y: auto; overscroll-behavior: contain; }
+.ap-dr-list .s4-list-trailing { font-variant-numeric: tabular-nums; }
+.ap-dr-list .ap-money { display: inline; }
+.ap-dr-list .s4-list-headline { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* copy boxes (the Record in SAP element): two columns, compact, above the details */
+.ap-dr-copy { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s4-space-2); margin-block-end: var(--s4-space-3); }
+.ap-dr-copy .ap-copy-main { min-block-size: calc(var(--s4-space-4) * 2.75); }
+.ap-dr-copy .ap-copy-value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-inline-size: 100%; }
+
+/* the viewer's toolbar in a pane: the zoom group steps back sooner, the search can shrink, so nothing is cut off */
+@container ap-viewer (width < 800px) { .ap-dr-panel .ap-viewer-bar > .s4-button-group, .ap-dr-pdf-col .ap-viewer-bar > .s4-button-group { display: none; } }
+.ap-dr-panel .ap-viewer-bar > .s4-search, .ap-dr-pdf-col .ap-viewer-bar > .s4-search { min-inline-size: 0; }
+.ap-dr-table td { overflow-wrap: anywhere; }
+
+/* a small window: the PDF pane steps back first (Draft A or B suit a small window better); on a phone the panes stack */
+@container s4-app (width < 1100px) {
+  .ap-dr-three { grid-template-columns: calc(var(--s4-space-16) * 5) minmax(0, 1fr); }
+  .ap-dr-pdf-col { display: none; }
+}
+@container s4-app (width < 700px) {
+  .ap-dr-three, .ap-fill > .ap-dr-three { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-auto-rows: minmax(calc(var(--s4-space-16) * 8), auto); overflow-y: auto; }
+  .ap-dr-col { overflow: visible; }
+}

@@ -21,6 +21,7 @@
 <link rel="stylesheet" href="app/css/reminders.css">
 <link rel="stylesheet" href="app/css/metrics.css">
 <link rel="stylesheet" href="app/css/settings.css">
+<link rel="stylesheet" href="app/css/drafts.css">
 </head>
 <body>
 <div class="s4-app" data-window>
@@ -45,6 +46,9 @@
       <a class="s4-nav-item" href="#overview" data-view="overview" aria-current="page"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="dashboard"></span></span><span class="s4-nav-label">Overview</span></a>
       <a class="s4-nav-item" href="#inbox" data-view="inbox"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="inbox"></span></span><span class="s4-nav-label">Inbox</span></a>
       <a class="s4-nav-item" href="#invoices" data-view="invoices"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="bills"></span></span><span class="s4-nav-label">Invoices</span></a>
+      <a class="s4-nav-item ap-nav-draft" href="#inv-draft-a" data-view="inv-draft-a" data-draft hidden><span class="s4-nav-indicator"><span class="s4-icon" data-icon="bills"></span></span><span class="s4-nav-label">Draft A: Details Beside</span></a>
+      <a class="s4-nav-item ap-nav-draft" href="#inv-draft-b" data-view="inv-draft-b" data-draft hidden><span class="s4-nav-indicator"><span class="s4-icon" data-icon="document"></span></span><span class="s4-nav-label">Draft B: PDF Beside</span></a>
+      <a class="s4-nav-item ap-nav-draft" href="#inv-draft-c" data-view="inv-draft-c" data-draft hidden><span class="s4-nav-indicator"><span class="s4-icon" data-icon="columns"></span></span><span class="s4-nav-label">Draft C: Three Panes</span></a>
       <a class="s4-nav-item" href="#record" data-view="record"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="check"></span></span><span class="s4-nav-label">Record in SAP</span></a>
       <a class="s4-nav-item" href="#payments" data-view="payments"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="wallet"></span></span><span class="s4-nav-label">Payments</span></a>
       <a class="s4-nav-item" href="#reminders" data-view="reminders"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="mail"></span></span><span class="s4-nav-label">Reminders</span></a>
@@ -71,6 +75,9 @@
       <section class="s4-view" data-view="overview" data-title="Overview"></section>
       <section class="s4-view" data-view="inbox" data-title="Inbox" hidden></section>
       <section class="s4-view" data-view="invoices" data-title="Invoices" data-width="full" hidden></section>
+      <section class="s4-view ap-fill" data-view="inv-draft-a" data-title="Draft A: Details Beside" data-width="full" hidden></section>
+      <section class="s4-view ap-fill" data-view="inv-draft-b" data-title="Draft B: PDF Beside" data-width="full" hidden></section>
+      <section class="s4-view ap-fill" data-view="inv-draft-c" data-title="Draft C: Three Panes" data-width="full" hidden></section>
       <section class="s4-view" data-view="record" data-title="Record in SAP" hidden></section>
       <section class="s4-view" data-view="payments" data-title="Payments" hidden></section>
       <section class="s4-view" data-view="reminders" data-title="Reminders" hidden></section>
@@ -206,6 +213,7 @@
 <script src="app/views/inbox.js"></script>
 <script src="app/views/invoices.js"></script>
 <script src="app/views/invoice.js"></script>
+<script src="app/views/invoices_drafts.js"></script>
 <script src="app/views/match.js"></script>
 <script src="app/views/record_invoice.js"></script>
 <script src="app/views/record.js"></script>
