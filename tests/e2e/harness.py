@@ -37,6 +37,15 @@ MIME = {
 }
 
 
+class _Server(ThreadingHTTPServer):
+    """The test server. Its listen queue is long: a page load (or reload) in Edge opens many
+    connections at once, and on Windows the default queue of 5 refused some of them
+    (ERR_CONNECTION_REFUSED), leaving the page half loaded."""
+
+    request_queue_size = 128
+    daemon_threads = True
+
+
 class FakeWindow:
     """pywebview's window, as far as ``Api`` uses it."""
 
