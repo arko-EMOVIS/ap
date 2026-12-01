@@ -20,6 +20,15 @@ questions) is in `archive/STATUS_agent_era.md`.
     1–6 and 13 in one round); copy boxes on the invoice page too; the
     sidebar's Inbox Files only on the Inbox; whether the email view works
     on the new beta.
+  - **Found in the walkthrough (later, low priority):** after Record and
+    Pay, `AP App/_agent/stamp_tmp/*.work.pdf` is left behind, one per
+    stamp. Proposed: once the stamp is checked after and the stamped file
+    is in place, the stamp step removes its own work file (only a file it
+    made in `stamp_tmp`; kept if the check fails, so recovery still
+    works). That is a delete under hard rule 2, so **ask Arko first**; if
+    yes: tests first (a stop at each point), an Opus review, its own PR.
+  - **CI:** the Windows job's limit went from 30 to 45 minutes (PR 100):
+    tests ~16 min and e2e ~11 min left no room for the builds.
   - **Next session:** build the picked draft into the real Invoices screen
     (replacing the row-click), remove the other drafts, then the review
     fixes Arko agrees, one PR each. Notes for the builder: the copy icon
