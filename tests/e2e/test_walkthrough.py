@@ -104,6 +104,7 @@ def _walk(w: Walk, harness, api, folder: Path) -> None:
     page = w.page
 
     # 1. File → Set Up a Demo Folder…
+    page.evaluate("localStorage.setItem('ap-demo-sample', '0')")  # its own made-up files
     harness.window.dialog_answer = [str(folder)]
     with page.expect_navigation():
         menu(page, "File", "Set Up a Demo Folder")
