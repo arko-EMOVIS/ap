@@ -134,7 +134,7 @@
     Object.keys(byArea).forEach(function (area) { S4.commands.add(byArea[area]); });
 
     S4.commands.menu('ap', [
-      { label: 'File', items: ['invoice.new', 'file.openPdf', 'file.spreadsheet', 'file.register', 'exports.load', 'file.inboxFolder', 'file.handOver', '-', 'file.demoSetup', 'file.demoOpen', '-', 'app.settings', '-', 'app.exit'] },
+      { label: 'File', items: ['invoice.new', 'file.openPdf', 'file.spreadsheet', 'file.register', 'exports.load', 'file.inboxFolder', 'file.handOver', '-', 'file.demoSetup', 'file.demoOpen', 'file.demoFill', '-', 'app.settings', '-', 'app.exit'] },
       { label: 'Edit', items: ['edit.undo', 'edit.redo', '-', 'edit.cut', 'edit.copy', 'edit.paste', '-', 'edit.find'] },
       { label: 'View', items: ['view.sidebar', 'view.inspector', 'view.status', '-',
         { label: 'Zoom (PDF)', icon: 'ap-zoom-in', items: ['pdf.zoomIn', 'pdf.zoomOut', '-', 'pdf.fitWidth', 'pdf.fitPage', 'pdf.actual', '-', 'pdf.rotate'] },

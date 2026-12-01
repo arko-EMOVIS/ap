@@ -17,6 +17,7 @@ invented. Files are new (never overwritten) and their dates are set to the day t
 
 from __future__ import annotations
 
+import io
 import os
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
@@ -219,15 +220,22 @@ def _build(ctx: DemoContext, open_invoices: list[Invoice], stories: dict[int, st
     return day
 
 
-def _sheet(path: Path, headers: list[str], rows: list[dict[str, Any]], day: date) -> None:
+def _sheet_bytes(headers: list[str], rows: list[dict[str, Any]]) -> bytes:
     wb = Workbook()
     ws = wb.active
     ws.title = SHEET
     ws.append(headers)
     for r in rows:
         ws.append([r.get(h) for h in headers])
+    out = io.BytesIO()
+    wb.save(out)
+    return out.getvalue()
+
+
+def _sheet(path: Path, headers: list[str], rows: list[dict[str, Any]], day: date) -> None:
+    data = _sheet_bytes(headers, rows)
     with path.open("xb") as fh:  # never overwrites
-        wb.save(fh)
+        fh.write(data)
     stamp = datetime.combine(day, time(7, 40)).timestamp()
     os.utime(path, (stamp, stamp))
 
@@ -238,7 +246,9 @@ def _money(v: Decimal) -> float:
     return float(_q(v))
 
 
-def _write(ctx: DemoContext, day: _Day, on: date, folder: Path) -> list[Path]:
+def export_files(day: _Day, on: date) -> list[tuple[str, bytes]]:
+    """The four exports of one day as (file name, bytes): the PO list, Material Documents, the
+    requisitions and an empty Minor Purchasing. Also used by the demo folder's sample data."""
     rules = load_export_rules()
     cols = {k: rules.kinds[k].columns for k in rules.kinds}
     stamp = f"{on:%m-%d-%Y}"
@@ -271,15 +281,25 @@ def _write(ctx: DemoContext, day: _Day, on: date, folder: Path) -> list[Path]:
         pr_rows.append({r["pr_item"]: f"{pr}/10", r["po_item"]: f"{po}/10" if po else None,
                         r["status"]: status, r["plant"]: PLANTS[company],
                         r["company"]: company})
-    made = []
+    made: list[tuple[str, bytes]] = []
     for kind, words, rows in (
         ("po_list", "Purchase Order list", po_rows),
         ("material_documents", "Material Documents", gr_rows),
         ("requisitions", "Requisition to Procurement", pr_rows),
         ("minor_purchasing", "Minor Purchasing", []),
     ):
-        path = folder / f"{words} {stamp}.xlsx"
-        _sheet(path, list(cols[kind].values()), rows, on)
+        made.append((f"{words} {stamp}.xlsx", _sheet_bytes(list(cols[kind].values()), rows)))
+    return made
+
+
+def _write(ctx: DemoContext, day: _Day, on: date, folder: Path) -> list[Path]:
+    made = []
+    for name, data in export_files(day, on):
+        path = folder / name
+        with path.open("xb") as fh:  # never overwrites
+            fh.write(data)
+        stamp = datetime.combine(on, time(7, 40)).timestamp()
+        os.utime(path, (stamp, stamp))
         made.append(path)
     return made
 
