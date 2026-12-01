@@ -676,6 +676,25 @@ Answers from Arko to questions raised during the build, with the date. Decisions
       picked is suggested); the Vendor ID is suggested from the vendor's
       name.
 
+54. (Dec 1, 2026) **Arko's answers on the demo (Arko).**
+    1. Emails must work three ways: dragged into the window, imported
+       (Add Files…), or already in the Inbox folder (built in PR 98). On
+       first use he saw the attachments but not the invoice itself: most
+       likely the server-queue fault fixed in PR 92; he is asked to check
+       on the new beta.
+    2. A made-up `.msg` from his own Outlook: maybe later.
+    3. Orion bugs may be fixed in the s4-orion repo (a separate session
+       does that; AP does not touch Orion).
+    4. The Invoices list: a click on a row should not open the invoice at
+       once. He wants a side view: the table stays, a panel shows the
+       selected invoice's details, with a way to see its PDF there. Drafts
+       first. And a UX review of every page for the goal of a helper app.
+    5. Copy boxes on a selected invoice (relayed the same day): "if I
+       click onto an invoice I should be able to quickly copy details such
+       as invoice date, invoice amount, invoice number, etc quickly." Built
+       into every Invoices-list draft (`.ap-copy`, the formats Record in SAP
+       copies); whether they belong on other screens is in the UX review.
+
 ## Open questions for Arko
 
 **AP app (current):** the open details are in `docs/AP_Plan.md` §13, each
