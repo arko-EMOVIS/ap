@@ -37,16 +37,23 @@ def set_up_demo_folder(page, harness, folder):
     harness.window.dialog_answer = [str(folder)]
     r = page.evaluate("AP.api.demo_folder_setup()")
     assert r.get("ok"), r
+    page.log.append("-- reload --")
+    calls_before = len(harness.calls)
     page.reload()
     try:
         page.wait_for_function("window.AP && AP.backend === 'pywebview' && AP.mode === 'folder'",
                                timeout=15000)
     except Exception:  # say what the page and Python saw, so a CI failure can be read
-        state = page.evaluate("({backend: window.AP && AP.backend, mode: window.AP && AP.mode,"
-                              " pywebview: !!window.pywebview, ready: document.readyState})")
+        state = page.evaluate(
+            "({backend: window.AP && AP.backend, mode: window.AP && AP.mode,"
+            " pywebview: !!window.pywebview, shim: !!window.__apTestReturn,"
+            " api: window.pywebview && typeof window.pywebview.api.app_info,"
+            " ready: document.readyState, scripts: document.scripts.length,"
+            " nav: (performance.getEntriesByType('navigation')[0] || {}).type})")
         info = harness.api.app_info()
         said = (f"page {state}; python mode {info.get('mode')}; "
-                f"last calls {harness.calls[-8:]}; failures {harness.failures}")
+                f"calls after reload {harness.calls[calls_before:][:12]}; "
+                f"failures {harness.failures}; page log {page.log[-25:]}")
         raise AssertionError(said) from None
 
 
