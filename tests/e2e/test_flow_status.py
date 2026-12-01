@@ -70,8 +70,6 @@ def test_reminders_show_a_draft_for_the_requestor(page, flagged, scratch):
     shot(page, scratch, "reminders-draft")
 
 
-@pytest.mark.xfail(strict=True, reason="GLITCH-16: Reminders keeps showing an invoice that was "
-                   "paid since the screen was first opened (it only loads at start)")
 def test_reminders_drop_an_invoice_paid_since(page, flagged, request, scratch):
     go(page, "reminders")
     expect(page.locator("[data-rem-people]")).to_contain_text(PERSON)
@@ -79,11 +77,36 @@ def test_reminders_drop_an_invoice_paid_since(page, flagged, request, scratch):
     go(page, "reminders")
     shot(page, scratch, "reminders-after-paid")
     page_errors(page, request)
-    expect(page.locator("[data-rem-people]")).not_to_contain_text(PERSON, timeout=3000)
+    view = page.locator(".s4-view[data-view=reminders]")
+    expect(view).to_contain_text("Nobody Is Due a Reminder", timeout=3000)
+    expect(view).not_to_contain_text(PERSON)
 
 
-@pytest.mark.xfail(strict=True, reason="GLITCH-17: Reminders counts read '1 lines' (no singular)")
 def test_reminders_counts_are_plain_english(page, flagged):
     go(page, "reminders")
     expect(page.locator(".s4-view[data-view=reminders]")).to_contain_text("1 to check")
     expect(page.locator(".s4-view[data-view=reminders]")).not_to_contain_text("1 lines")
+
+
+def open_invoice_page(page):
+    go(page, "invoices")
+    page.locator("#inv-table tbody tr", has_text="MU-1001").locator("[data-page-open]").click()
+    meta = page.locator(".s4-subpage[data-page=invoice] [data-inv-meta]")
+    expect(meta).to_contain_text("Pending")
+    return meta
+
+
+def test_the_invoice_page_follows_a_change_made_elsewhere(page, api, flagged):
+    meta = open_invoice_page(page)
+    assert "error" not in api.set_status_by_hand(flagged, "Ready to Record", "elsewhere", True)
+    page.evaluate("AP.emit('record-changed', { source: 'test' })")
+    expect(meta).to_contain_text("Ready to Record", timeout=3000)
+
+
+def test_the_invoice_page_is_current_when_shown_again(page, api, flagged):
+    meta = open_invoice_page(page)
+    page.evaluate("document.querySelector('[data-page=invoice]').hidden = true")
+    assert "error" not in api.set_status_by_hand(flagged, "Ready to Record", "elsewhere", True)
+    page.evaluate("AP.emit('record-changed', { source: 'test' })")
+    page.evaluate("document.querySelector('[data-page=invoice]').hidden = false")
+    expect(meta).to_contain_text("Ready to Record", timeout=3000)

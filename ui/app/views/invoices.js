@@ -190,11 +190,18 @@
         AP.views.empty({ when: 'no-results', icon: 'search', title: 'No Invoices Match', text: 'Nothing in the register fits these filters. Take one away, or clear them all.',
           action: '<button class="s4-button" type="button" data-clear-filters>Clear Filters</button>' }) +
         AP.views.empty({ when: 'empty', icon: 'bills', title: 'No Invoices Yet', titleAttrs: 'data-empty-title',
-          text: 'There is no database yet. Run the tracker import (see docs/STATUS.md).', textAttrs: 'data-empty-text' }) +
+          text: 'There are no invoices yet.', textAttrs: 'data-empty-text' }) +
         AP.views.empty({ when: 'error', icon: 'warning', title: 'Couldn’t Open the Register', text: 'AP could not read the invoices. Nothing was changed.', textAttrs: 'data-error-text',
           action: '<button class="s4-button" type="button" data-retry>Try Again</button>' }) +
       '</div>' +
     '</div>';
+  }
+
+  /* how to get the first invoice in: a demo folder takes them from the Inbox; the real record from the tracker */
+  function EMPTY_HOW() {
+    return AP.mode === 'folder'
+      ? 'This folder has no invoices yet. Open the Inbox, pick an email or a PDF and press Add Invoice. It will show up here.'
+      : 'AP has no invoices yet. Add one from the Inbox, or import the tracker to fill the record.';
   }
 
   function wire(section) {
@@ -213,6 +220,7 @@
         company_label: function (v, r) { return '<span title="' + esc(v || '') + '">' + esc(r.company || v || '') + '</span>'; },
         date_received: function (v, r) { return cellDate(v) + (r.age != null ? '<span class="ap-age">' + r.age + ' days</span>' : ''); },
         amount: function (v, r) { return money(r); },
+        sap_doc: function (v) { return v ? '<span class="ap-nowrap">' + esc(v) + '</span>' : ''; },
         status: function (v, r) {
           return AP.invoices.statusPill(v) + (r.flags.length ? '<span class="ap-flags" title="' + esc(r.flag_all) + '">' + esc(r.flag_all) + '</span>' : '');
         }
@@ -221,12 +229,13 @@
     });
     var cols = S4.tableColumns(tableEl);
 
-    var load = function () {
-      S4.states.set(states, 'loading');
+    var loaded = false;   /* the grey skeleton only while there is nothing to show; a reload redraws in place */
+    var load = AP.fresh(section, function () {
+      if (!loaded) S4.states.set(states, 'loading');
       return AP.api.invoices().then(function (res) {
         if (AP.isError(res)) {
           states.querySelector('[data-error-text]').textContent = res.error.message;
-          filterEl.hidden = true; S4.states.set(states, 'error'); return;
+          filterEl.hidden = true; loaded = false; S4.states.set(states, 'error'); return;
         }
         var db = res.database || {};
         var today = state.today = todayFrom(res.invoices);
@@ -235,19 +244,20 @@
         if (state.current != null && !state.byId[state.current]) state.current = null;
         if (!db.present) {
           states.querySelector('[data-empty-title]').textContent = 'No Invoices Yet';
-          states.querySelector('[data-empty-text]').textContent = db.message || 'There is no database yet. Run the tracker import (see docs/STATUS.md).';
-          filterEl.hidden = true; table.setRows([]); S4.states.set(states, 'empty'); inspect(); return;
+          states.querySelector('[data-empty-text]').textContent = db.message || EMPTY_HOW();
+          filterEl.hidden = true; AP.setRows(table, []); loaded = true; S4.states.set(states, 'empty'); inspect(); return;
         }
         if (!state.rows.length) {
           states.querySelector('[data-empty-title]').textContent = 'The Register Is Empty';
-          states.querySelector('[data-empty-text]').textContent = 'The database has no invoices. Run the tracker import (see docs/STATUS.md).';
+          states.querySelector('[data-empty-text]').textContent = EMPTY_HOW();
         }
         filterEl.hidden = false;
-        table.setRows(state.rows);
+        AP.setRows(table, state.rows);
+        loaded = true;
         if (!state.filter) makeFilter();
         inspect();
       });
-    };
+    });
 
     function makeFilter() {
       var open = OPEN.slice();
@@ -320,7 +330,7 @@
 
     /* first widths for the columns whose cells are wider than their numbers; a width the person set is kept */
     var saved = (cols.saved && cols.saved.widths) || {};
-    { var DEFAULTS = { invoice_number: 108, vendor_name: 144, company_label: 76, invoice_date: 124, date_received: 124, amount: 140, pr_po: 132, status: 164, requestor: 112, sap_doc: 96 };
+    { var DEFAULTS = { invoice_number: 108, vendor_name: 144, company_label: 76, invoice_date: 124, date_received: 124, amount: 140, pr_po: 132, status: 164, requestor: 112, sap_doc: 128 };
       /* on the 1440p monitor there is room: names and PR numbers on one line (AP_Design §13) */
       if (window.innerWidth >= 2200) { DEFAULTS.requestor = 176; DEFAULTS.pr_po = 168; DEFAULTS.status = 184; }
       Object.keys(DEFAULTS).forEach(function (f) { if (!saved[f]) cols.width(f, DEFAULTS[f]); }); }

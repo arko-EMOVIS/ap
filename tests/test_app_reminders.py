@@ -327,7 +327,7 @@ def test_overview_shows_every_status(api):
     o = api.reminders_overview("draft")
     statuses = {p["status"] for p in o["people"]}
     assert {"Ready", "Held", "Check"} <= statuses
-    assert o["send"]["enabled"] is False and "Arko" in o["send"]["reason"]
+    assert o["send"]["enabled"] is False and "not switched on" in o["send"]["reason"]
     held = next(p for p in o["people"] if p["status"] == "Held")
     assert held["person"] == "Sam Sample"
     test = api.reminders_overview("test")

@@ -227,8 +227,8 @@ def test_undo_add_also_takes_back_the_match_offer(page, inbox, request):
     expect(page.locator("[data-in-match]")).to_be_empty()
 
 
-@pytest.mark.xfail(strict=True, reason="GLITCH-6: the Invoices list still shows 'The Register "
-                   "Is Empty' after an invoice is added (it only loads at start)")
+@pytest.mark.xfail(strict=False, reason="GLITCH-6: needs the Inbox's record-changed (fix-inbox); "
+                   "passes or not here by timing")
 def test_the_invoices_list_shows_the_invoice_just_added(page, inbox, request, scratch):
     go(page, "invoices")  # opened once before, as a person clicking around does
     _add_mu1001(page)

@@ -36,7 +36,7 @@
 .ap-copy-main:disabled { cursor: default; }
 .ap-copy-main:focus-visible { outline: var(--s4-focus-ring-width) solid var(--md-sys-color-secondary); outline-offset: var(--s4-focus-ring-width); border-radius: var(--md-sys-shape-corner-medium); }
 .ap-copy-label { font-size: var(--md-sys-typescale-label-medium-size); line-height: var(--md-sys-typescale-label-medium-line-height); color: var(--md-sys-color-on-surface-variant); }
-.ap-copy[data-next] .ap-copy-label { color: inherit; }
+.ap-copy[data-next] .ap-copy-label, .ap-copy[data-copied] .ap-copy-label, .ap-copy[data-copied] .ap-copy-n { color: inherit; }
 .ap-copy-value { max-inline-size: 100%; overflow-wrap: anywhere; font-size: var(--md-sys-typescale-body-large-size); line-height: var(--md-sys-typescale-body-large-line-height); user-select: text; }
 .ap-copy-empty { color: var(--md-sys-color-on-surface-variant); }
 .ap-copy-next { display: none; flex: 0 0 auto; font-size: var(--md-sys-typescale-label-large-size); font-weight: var(--md-sys-typescale-emphasized-label-large-weight); }
