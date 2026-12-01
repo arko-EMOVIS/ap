@@ -225,8 +225,6 @@ def test_undo_add_also_takes_back_the_match_offer(page, inbox, request):
     expect(page.locator("[data-in-match]")).to_be_empty()
 
 
-@pytest.mark.xfail(strict=False, reason="GLITCH-6: needs the Inbox's record-changed (fix-inbox); "
-                   "passes or not here by timing")
 def test_the_invoices_list_shows_the_invoice_just_added(page, inbox, request, scratch):
     go(page, "invoices")  # opened once before, as a person clicking around does
     _add_mu1001(page)
@@ -236,8 +234,6 @@ def test_the_invoices_list_shows_the_invoice_just_added(page, inbox, request, sc
     expect(page.locator("#inv-table tbody tr", has_text="MU-1001")).to_be_visible(timeout=3000)
 
 
-@pytest.mark.xfail(strict=True, reason="GLITCH-7: the status bar keeps '0 Invoices' after an "
-                   "invoice is added")
 def test_the_status_bar_counts_the_invoice_just_added(page, inbox, request):
     _add_mu1001(page)
     page_errors(page, request)
