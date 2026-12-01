@@ -1187,6 +1187,22 @@ def needs_a_look(config: Config, store: Store | None) -> list[dict[str, Any]]:
                           "there, or move it back by hand."}[kind]
             found.append({"name": origin.name, "where": to.relative_to(root).as_posix(),
                           "action": kind, "what": what})
+        for action in ledger.actions(_IMPORT_KIND):
+            to = config.guard(root / str(action.params.get("to", "")))
+            partial = to.with_name(to.name + ".partial")
+            half = partial.is_file()
+            if action.phase == "done" or (action.phase == "failed" and not half):
+                continue  # finished, or it failed before anything was written
+            if not half and to.is_file():
+                continue  # the file is in place (only the log's last line is missing)
+            where = (partial if half else to).relative_to(root).as_posix()
+            found.append({
+                "name": to.name, "where": where, "action": "import",
+                "what": ("AP was adding this file to the Inbox when it stopped, and a "
+                         "half-written copy ending in .partial is left. AP ignores it. Look at "
+                         "it, then remove it yourself and add the file again." if half else
+                         "AP started adding this file to the Inbox but it is not there. Add "
+                         "the file again.")})
         return found
     except Exception:
         log.exception("could not look for moves the record has no trace of")
@@ -1201,7 +1217,8 @@ IMPORT_NAME_MAX = 100  # characters of the name before its extension
 _IMPORT_KIND = "inbox_import"
 _BIDI = "‪‫‬‭‮⁦⁧⁨⁩‎‏؜"
 _NAME_BAD = re.compile(r'[\x00-\x1f\x7f:<>"|?*' + _BIDI + "]")
-_RESERVED = re.compile(r"^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])$", re.IGNORECASE)
+_RESERVED = re.compile(r"^(?:con|prn|aux|nul|conin\$|conout\$|com[0-9¹²³]|lpt[0-9¹²³])$",
+                       re.IGNORECASE)
 
 
 def import_name(name: str) -> str:
@@ -1239,6 +1256,19 @@ def _import_free(folder: Path, name: str) -> str:
             return cand
     raise InboxError("There are already many files with that name in the Inbox. Rename the "
                      "file and try again.", "name_taken")
+
+
+def _import_same(folder: Path, data: bytes, sha: str) -> str | None:
+    """The name of a file already in the Inbox folder with exactly these bytes, if any."""
+    try:
+        for e in os.scandir(folder):
+            if (Path(e.name).suffix.casefold() in IMPORT_SUFFIXES and e.is_file()
+                    and not e.is_symlink() and e.stat().st_size == len(data)
+                    and _sha(Path(e.path)) == sha):
+                return e.name
+    except OSError:
+        return None
+    return None
 
 
 def import_file(config: Config, name: str, data: bytes, key: str | None = None,
@@ -1279,7 +1309,12 @@ def import_file(config: Config, name: str, data: bytes, key: str | None = None,
         raise InboxError("The file's path would be too long for Windows. Nothing was added; "
                          "shorten the name.", "name_too_long")
     sha = hashlib.sha256(data).hexdigest()
+    same = _import_same(folder, data, sha)
+    if same:
+        raise InboxError(f'That file is already in the Inbox as "{same}", so it was not added '
+                         "again.", "duplicate")
     token = _new_token()
+    ledger_ok = True
     try:
         ledger = Ledger(LocalFileStore(config.agent_state_dir))
     except (LedgerUnavailableError, LedgerCorruptError, FileBusyError, OSError) as exc:
@@ -1310,7 +1345,7 @@ def import_file(config: Config, name: str, data: bytes, key: str | None = None,
     except Exception as exc:
         state = check()
         if state == PRESENT:
-            pass  # in place and intact; only the ledger's last line is missing
+            ledger_ok = False  # in place and intact; only the ledger's last line is missing
         elif state == ABSENT:
             if isinstance(exc, FileExistsError):
                 raise InboxError(f'A file named "{final}" appeared just now. Nothing was '
@@ -1318,13 +1353,14 @@ def import_file(config: Config, name: str, data: bytes, key: str | None = None,
             if isinstance(exc, PermissionError):
                 raise InboxError("The Inbox folder is locked or still syncing from OneDrive. "
                                  "Nothing was added; try again in a moment.", "busy") from None
+            left = (" A half-written file ending in .partial is in the Inbox folder; AP "
+                    "ignores it and never deletes it." if partial.exists() else "")
             raise InboxError(f"The file could not be written ({type(exc).__name__}). Nothing "
-                             "was added. A half-written file ending in .partial may be in the "
-                             "Inbox folder; AP ignores it and never deletes it.",
-                             "failed") from None
+                             f"was added.{left}", "failed") from None
         else:
             raise InboxError(f'A file is at "{_rel(config, dst)}" but it is not what AP wrote. '
                              "AP did not touch it. Look at it yourself.", "unclear") from None
     return {"name": final, "id": file_id(box.key, final), "size": len(data), "token": token,
             "renamed": final != Path(name.replace("\\", "/")).name,
-            "message": f"{final} added to the Inbox"}
+            "message": f"{final} added to the Inbox",
+            "notice": None if ledger_ok else _LEDGER_NOTE}

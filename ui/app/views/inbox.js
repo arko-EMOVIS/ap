@@ -16,7 +16,7 @@
   var PREFIX = { USD: '$', CAD: 'CAD$', EUR: '€', GBP: '£' };
   var REASONS = ['Statement', 'Remittance', 'Reminder', 'Not AP', 'Duplicate'];
 
-  var S = { offered: null, email: null, att: -1, attData: {}, files: [], labels: {}, today: '', companies: [], current: null, busy: false, loaded: false, error: null,
+  var S = { offered: null, folderPath: '', imported: {}, pending: null, importing: false, email: null, att: -1, attData: {}, files: [], labels: {}, today: '', companies: [], current: null, busy: false, loaded: false, error: null,
             needsLook: [], quiet: false, suggested: {}, touched: {}, dirty: false, vendors: {}, selText: '', token: 0, sig: '', loadedPdf: null };
   var root = null, section = null, viewer = null, pollTimer = null, checkTimer = null, checkToken = 0, idTimer = null, idToken = 0;
   var COMPANY_KEY = 'ap-inbox-company';   /* a demo folder has no company: the one picked last time is suggested */
@@ -50,8 +50,9 @@
   function prefixFor(cur) { return PREFIX[cur] != null ? PREFIX[cur] : (cur || '$'); }
   function defaultCurrency(company) { return company === '1320' ? 'CAD' : 'USD'; }
   function inboxWhere() { return AP.mode === 'folder' ? 'the demo folder’s Inbox' : 'a company’s AP Inbox folder'; }
-  function rememberedCompany() { try { return localStorage.getItem(COMPANY_KEY) || ''; } catch (e) { return ''; } }
-  function rememberCompany(c) { try { if (c) localStorage.setItem(COMPANY_KEY, c); } catch (e) {} }
+  function companyKey() { return S.folderPath ? COMPANY_KEY + ':' + S.folderPath : ''; }   /* one memory per demo folder */
+  function rememberedCompany() { try { var k = companyKey(); return k ? localStorage.getItem(k) || '' : ''; } catch (e) { return ''; } }
+  function rememberCompany(c) { try { var k = companyKey(); if (c && k) localStorage.setItem(k, c); } catch (e) {} }
   /* the company a new form starts on: the file's own; the one company that has files; in a demo folder the last one
      picked (a suggestion); otherwise none, and the person picks */
   function companyStart(file) {
@@ -152,7 +153,7 @@
 
   function blank(file) {
     var start = companyStart(file), company = start.value;
-    return { _companySuggested: !!start.suggested, date_received: S.today, company: company, vendor_id: '', vendor_name: '', invoice_number: '', invoice_date: '', currency: defaultCurrency(company),
+    return { _companySuggested: !!start.suggested || !!(file && S.imported[file.id] && company), date_received: S.today, company: company, vendor_id: '', vendor_name: '', invoice_number: '', invoice_date: '', currency: defaultCurrency(company),
       tax: '', gst: '', qst: '', amount: '', description: '', requestor: '', coding: 'po', po_numbers: [], gl_lines: [], service_period: '',
       passthrough: '', project: '', passthrough_month: '', notes: '' };
   }
@@ -271,7 +272,7 @@
   }
   function saveDraft() {
     var f = currentFile(); if (!f || !S.dirty) return;
-    var v = collect(); v._suggested = Object.keys(S.suggested);
+    var v = collect(); v._suggested = Object.assign({}, S.suggested);   /* key: where the suggestion came from */
     writeDraft(dkey(f), v); renderTree();
   }
 
@@ -384,10 +385,23 @@
     loadPdf(file);
     openForm(file, mine);
   }
+  /* a restored draft: what was still a suggestion is marked again; everything else that holds something counts as
+     typed (a lookup never replaces it) */
+  function restoreMarks(draft) {
+    var sug = draft._suggested || {};
+    if (Array.isArray(sug)) { var o = {}; sug.forEach(function (k) { o[k] = 'Suggested earlier'; }); sug = o; }
+    Object.keys(draft).forEach(function (k) {
+      if (k.charAt(0) === '_' || sug[k] || k === 'gl_lines' || k === 'suggested') return;
+      var v = draft[k];
+      if ((typeof v === 'string' && v.trim() !== '') || (Array.isArray(v) && v.length)) S.touched[k] = true;
+    });
+    Object.keys(sug).forEach(function (k) { mark(k, sug[k] || 'Suggested earlier'); });
+  }
   function openForm(file, mine) {
     var key = dkey(file), draft = readDraft(key), values = blank(file);
     if (draft) { for (var k in draft) if (k.charAt(0) !== '_') values[k] = draft[k]; values._companySuggested = false; }
     renderForm(values);
+    if (draft) restoreMarks(draft);
     S.dirty = !!draft;
     chrome(); renderTree();
     runCheck(false);
@@ -768,9 +782,35 @@
   }
   function importFiles(files) {
     files = Array.prototype.slice.call(files || []).filter(function (f) { return f && (f.name || f.size); });
-    if (!files.length || S.importing) return Promise.resolve();
+    if (!files.length) return Promise.resolve();
+    if (S.importing || S.pending) { say('Still adding the last files'); return Promise.resolve(); }
+    if (AP.mode !== 'folder') { askCompany(files); return Promise.resolve(); }   /* several Inboxes: the person says which, never the open file's */
+    return runImport(files, null);
+  }
+  function askCompany(files) {
+    var host = $('[data-in-importpick]'); if (!host) return;
+    S.pending = files;
+    var opts = '<option value="">Pick a Company</option>' + S.companies.map(function (c) {
+      return '<option value="' + esc(c) + '">' + esc(S.labels[c] ? c + ' · ' + String(S.labels[c]).replace(/^\d+\s*[-·]?\s*/, '') : c) + '</option>'; }).join('');
+    host.innerHTML = '<section class="s4-pane ap-in-pick" aria-label="Which Inbox">' +
+      '<span class="ap-in-pick-text"><b>' + files.length + (files.length === 1 ? ' file' : ' files') + '</b> to add. Which company’s Inbox are they for?</span>' +
+      '<div class="s4-text-field" data-in-field="import_company"><select id="in-import_company" data-in-importco>' + opts + '</select><label for="in-import_company">Company</label></div>' +
+      '<button class="s4-button" data-variant="tonal" type="button" data-in-importgo disabled>Add to This Inbox</button>' +
+      '<button class="s4-button" data-variant="text" type="button" data-in-importcancel>Cancel</button></section>';
+    S4.init(host);
+    var sel = host.querySelector('select'), go = host.querySelector('[data-in-importgo]');
+    sel.addEventListener('change', function () { go.disabled = !sel.value; });
+    host.querySelector('[data-in-importcancel]').addEventListener('click', function () { S.pending = null; host.innerHTML = ''; });
+    go.addEventListener('click', function () {
+      if (!sel.value || !S.pending) return;
+      var list = S.pending, company = sel.value; S.pending = null; host.innerHTML = '';
+      runImport(list, company);
+    });
+    sel.focus();
+  }
+  function runImport(files, company) {
     S.importing = true;
-    var cf = currentFile(), company = (cf && cf.company) || null, added = [], skipped = [];
+    var added = [], skipped = [];
     var chain = files.reduce(function (p, f) {
       return p.then(function () {
         if (IMPORT_TYPES.indexOf(extOf(f.name)) < 0) { skipped.push(f.name + ': only PDF, MSG and EML files'); return; }
@@ -784,8 +824,10 @@
     return chain.then(function () {
       S.importing = false;
       var text = added.length ? (added.length === 1 ? added[0].message : added.length + ' files added to the Inbox') : '';
+      var notes = added.map(function (a) { return a.notice; }).filter(Boolean); if (notes.length) text += '. ' + notes[0];
+      added.forEach(function (a) { S.imported[a.id] = true; });
       if (skipped.length) text += (text ? '. ' : '') + 'Not added: ' + skipped.join('; ');
-      if (text) S4.snackbar({ text: text, multiline: true, duration: skipped.length ? 12000 : undefined });
+      if (text) S4.snackbar({ text: text, multiline: true, duration: skipped.length || notes.length ? 12000 : undefined });
       if (!added.length) return;
       if (!active()) S4.app.go(document.querySelector('.s4-app'), 'inbox');
       return refresh({ open: added[0].id });   /* the list is read again and the first new file opens */
@@ -829,6 +871,7 @@
         return '<button class="s4-menu-item" type="button" value="' + esc(r) + '">' + esc(r) + '</button>'; }).join('') + '</div>' +
     '</div>' +
     '<div data-in-look class="ap-in-look"></div>' +
+    '<div data-in-importpick></div>' +
     '<div data-in-match></div>' +   /* "Match Now" for the invoice just added (elements/match_panel.js) */
     '<div class="s4-split ap-in-split" data-layout="supporting" data-resizable data-resize-key="intake" data-in-split hidden>' +
       '<section class="s4-split-pane ap-in-main" aria-label="Invoice PDF or email"><div class="ap-em-tabs" data-in-tabs hidden></div>' +
@@ -880,6 +923,7 @@
     /* the right-click menu of the viewer's selection: made from the same commands as the Invoice menu and the palette */
     setTimeout(function () { S4.commands.menu('viewer-selection', ['use.invoiceNo', 'use.invoiceDate', 'use.amount', 'use.po']); }, 0);
 
+    AP.ready.then(function () { return AP.api.app_info(); }).then(function (i) { S.folderPath = (i && i.folder && i.folder.path) || ''; });
     registerCommands();
     new MutationObserver(function () { if (active()) opened(); else stopPolling(); }).observe(sec, { attributes: true, attributeFilter: ['hidden'] });
     AP.on('backend', function () { if (active()) opened(); else refresh(); });   /* the sidebar's Inbox Files list does not wait for this screen to be opened */

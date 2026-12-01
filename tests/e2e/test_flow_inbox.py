@@ -462,3 +462,54 @@ def test_add_files_button_takes_files_from_the_picker(page, folder):
     expect(page.locator("[data-in-pane=email] .ap-em-subject")).to_have_text(
         "Picked with the button")
     assert (folder / "Inbox" / "Picked.msg").read_bytes() == data
+
+
+# -- review fixes: the company picker, restored drafts, duplicates ------------------------
+
+def test_with_several_inboxes_the_person_picks_the_company_first(page, folder):
+    go(page, "inbox")
+    page.evaluate("AP.mode = 'demo'")  # as in the real app: one Inbox per company
+    data = msg("Which inbox", [])
+    _drop(page, '.s4-view[data-view="inbox"]', [("Which.msg", "application/octet-stream", data)])
+    pick = page.locator("[data-in-importpick]")
+    expect(pick).to_contain_text("Which company")
+    expect(pick.locator("[data-in-importgo]")).to_be_disabled()
+    assert not (folder / "Inbox" / "Which.msg").exists()  # nothing yet, whatever file is open
+    _drop(page, '.s4-view[data-view="inbox"]', [("Other.msg", "application/octet-stream", data)])
+    expect(page.locator(".s4-snackbar").last).to_contain_text("Still adding the last files")
+    pick.locator("select").select_option("1391")
+    expect(pick.locator("[data-in-importgo]")).to_be_enabled()
+    page.evaluate("AP.mode = 'folder'")
+    pick.locator("[data-in-importcancel]").click()
+    expect(pick).to_be_empty()
+    assert not (folder / "Inbox" / "Which.msg").exists()
+
+
+def test_a_dropped_file_already_in_the_inbox_is_skipped(page, inbox):
+    go(page, "inbox")
+    same = (inbox / "Invoice MU-1001.msg").read_bytes()
+    _drop(page, '.s4-view[data-view="inbox"]',
+          [("Copy of it.msg", "application/octet-stream", same)])
+    expect(page.locator(".s4-snackbar").last).to_contain_text("already in the Inbox")
+    assert not (inbox / "Copy of it.msg").exists()
+
+
+def test_a_restored_draft_keeps_its_suggestions_and_typed_values(page, api, inbox):
+    api._store.add_record("sapdata", "vendor", VENDOR_ID, {"id": VENDOR_ID, "name": VENDOR},
+                          by="Pat Example")
+    page.reload()
+    page.wait_for_function("window.AP && AP.mode === 'folder'")
+    _open_flagged(page, MU1001, "MU-1001.pdf")
+    page.fill("#in-vendor_id", "555")
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(600)
+    open_email(page, TWO)  # away: the draft is saved
+    open_email(page, MU1001)
+    open_tab(page, "MU-1001.pdf")
+    expect(page.locator("#in-vendor_id")).to_have_value("555")
+    expect(page.locator("[data-in-field=invoice_number]")).to_have_class(
+        "s4-text-field ap-suggested")
+    page.fill("#in-vendor_name", VENDOR)  # a known vendor: its number must not replace 555
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(900)
+    expect(page.locator("#in-vendor_id")).to_have_value("555")

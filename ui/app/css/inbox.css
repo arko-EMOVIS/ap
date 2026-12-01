@@ -93,3 +93,8 @@
   border: var(--s4-size-divider) dashed var(--md-sys-color-primary); border-radius: var(--s4-shape-pane); background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); pointer-events: none; }
 .ap-in-drop[hidden] { display: none; }
 .ap-in-drop .ap-em-note { color: inherit; }
+
+/* which company Inbox the files being added are for (several Inboxes): a short row above the split */
+.ap-in-pick { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4-space-2) var(--s4-space-4); padding: var(--s4-space-3) var(--s4-space-4); margin-block-end: var(--s4-space-3); }
+.ap-in-pick .s4-text-field { min-inline-size: var(--s4-size-search-max); }
+.ap-in-pick-text { flex: 1 1 auto; }

@@ -928,3 +928,93 @@ def test_an_imported_email_is_listed_as_an_email(world, api):
     r = put(api, "Dropped.msg", data)
     f = pick(api, "Dropped.msg")
     assert f["kind"] == "email" and f["subject"] == "Made up subject" and f["id"] == r["id"]
+
+
+# -- review fixes for inbox_import -------------------------------------------------------------
+
+def test_import_names_with_superscript_digits_and_console_devices_are_not_reserved_names():
+    for given, expected in (("COM¹.pdf", "COM¹_.pdf"), ("lpt².eml", "lpt²_.eml"),
+                            ("CONIN$.msg", "CONIN$_.msg"), ("conout$.pdf", "conout$_.pdf")):
+        assert svc.import_name(given) == expected
+
+
+def test_import_skips_a_file_that_is_already_in_the_inbox(world, api):
+    first = put(api, "Once.pdf", b"%PDF same bytes")
+    before = inbox_names(world)
+    again = put(api, "Renamed copy.pdf", b"%PDF same bytes")
+    assert "Once.pdf" in err(again, "duplicate")
+    assert first["name"] == "Once.pdf" and inbox_names(world) == before
+
+
+def test_import_says_so_when_only_the_ledgers_last_line_failed(world, api, monkeypatch):
+    monkeypatch.setattr(svc, "Ledger", LateFailLedger)
+    r = put(api, "Late log.pdf", b"%PDF late")
+    assert "error" not in r and "last line" in r["notice"]
+    assert (folder(world, "1391", layout.AP_INBOX) / "Late log.pdf").read_bytes() == b"%PDF late"
+
+
+def test_a_normal_import_has_no_notice(world, api):
+    assert put(api, "Fine.pdf", b"%PDF fine")["notice"] is None
+
+
+def test_failed_write_message_mentions_partial_only_when_one_is_left(world, api, monkeypatch):
+    box = folder(world, "1391", layout.AP_INBOX)
+    real_open = type(box).open
+
+    def no_open(self, *a, **k):
+        if self.name.endswith(".partial"):
+            raise OSError("disk full")
+        return real_open(self, *a, **k)
+
+    monkeypatch.setattr(type(box), "open", no_open)
+    msg = err(put(api, "Nowrite.pdf", b"%PDF x"), "failed")
+    assert ".partial" not in msg and not list(box.glob("*.partial"))
+
+
+def test_a_stopped_import_is_reported_in_needs_a_look(world, api, monkeypatch):
+    box = folder(world, "1391", layout.AP_INBOX)
+
+    def stop(src, dst):
+        raise KeyboardInterrupt  # the program was stopped between the write and the rename
+
+    monkeypatch.setattr(svc, "move_no_overwrite", stop)
+    with pytest.raises(KeyboardInterrupt):
+        svc.import_file(world.config, "Stopped.pdf", b"%PDF half", "1391")
+    monkeypatch.undo()
+    assert (box / "Stopped.pdf.partial").is_file() and not (box / "Stopped.pdf").exists()
+    items = [x for x in api.inbox_files()["needs_look"] if x["action"] == "import"]
+    assert len(items) == 1 and items[0]["name"] == "Stopped.pdf"
+    assert items[0]["where"].endswith("Stopped.pdf.partial") and ".partial" in items[0]["what"]
+
+
+def test_a_stopped_import_with_nothing_written_is_reported_too(world, api, monkeypatch):
+    box = folder(world, "1391", layout.AP_INBOX)
+    real_open = type(box).open
+
+    def stop(self, *a, **k):
+        if self.name.endswith(".partial"):
+            raise KeyboardInterrupt
+        return real_open(self, *a, **k)
+
+    monkeypatch.setattr(type(box), "open", stop)
+    with pytest.raises(KeyboardInterrupt):
+        svc.import_file(world.config, "Never.pdf", b"%PDF none", "1391")
+    monkeypatch.undo()
+    items = [x for x in api.inbox_files()["needs_look"] if x["action"] == "import"]
+    assert [x["name"] for x in items] == ["Never.pdf"] and "not there" in items[0]["what"]
+
+
+def test_a_finished_or_cleanly_failed_import_is_not_in_needs_a_look(world, api, monkeypatch):
+    put(api, "Fine.pdf", b"%PDF fine")
+    monkeypatch.setattr(svc, "move_no_overwrite",
+                        lambda s, d: (_ for _ in ()).throw(PermissionError("locked")))
+    put(api, "Locked.pdf", b"%PDF locked")  # fails; leaves its .partial
+    monkeypatch.undo()
+    names = [x["name"] for x in api.inbox_files()["needs_look"] if x["action"] == "import"]
+    assert names == ["Locked.pdf"]  # Fine.pdf is done
+
+
+def test_a_real_mode_import_lands_in_the_chosen_companys_inbox(world, api):
+    r = put(api, "For 1391.pdf", b"%PDF 1391", company="1391")
+    f = pick(api, "For 1391.pdf")
+    assert f["id"] == r["id"] and f["company"] == "1391"
