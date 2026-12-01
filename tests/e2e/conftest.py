@@ -116,6 +116,12 @@ def page(browser, harness, request) -> Page:
     pg.on("response",
           lambda r: errors.append(f"HTTP {r.status}: {r.url}") if r.status >= 400 else None)
     pg.errors = errors  # type: ignore[attr-defined]
+    log: list[str] = []  # everything the page said, to explain a failure on CI
+    pg.on("console", lambda m: log.append(f"{m.type}: {m.text}"))
+    pg.on("requestfailed", lambda r: log.append(f"request failed: {r.url} {r.failure}"))
+    pg.on("framenavigated",
+          lambda f: log.append(f"navigated: {f.url}") if f == pg.main_frame else None)
+    pg.log = log  # type: ignore[attr-defined]
     pg.goto(harness.url)
     pg.wait_for_function("window.AP && AP.backend === 'pywebview'")
     yield pg

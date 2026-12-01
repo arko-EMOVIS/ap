@@ -31,8 +31,16 @@
     if (pyReady()) return resolve('pywebview');
     window.addEventListener('pywebviewready', function () { resolve('pywebview'); }, { once: true });
     /* pywebview adds window.pywebview just after the page loads. A page that has none a moment after loading is in
-       a browser: it uses the mock. If pywebview turns up later after all, the next calls go to it (see below). */
-    function fallback() { setTimeout(function () { if (!window.pywebview) resolve('mock'); }, 250); }
+       a browser: it uses the mock. If pywebview turns up later after all, the next calls go to it (see below).
+       The 'pywebviewready' event alone is not trusted: if it is missed (it was, after a reload, in Edge) the page
+       would wait for ever with no data, so while window.pywebview is there its api is looked for every 100 ms. */
+    function fallback() {
+      setTimeout(function () { if (!window.pywebview) resolve('mock'); }, 250);
+      var tries = 0, poll = setInterval(function () {
+        if (pyReady()) { clearInterval(poll); resolve('pywebview'); if (AP.backend === 'mock') lateSwitch(); }
+        else if (++tries > 300) clearInterval(poll);   /* 30 s: then only the event or the late switch below */
+      }, 100);
+    }
     if (document.readyState === 'complete') fallback(); else window.addEventListener('load', fallback, { once: true });
   }).then(function (b) {
     AP.backend = b;
@@ -47,9 +55,10 @@
     }, function () {}).then(function () { return 'pywebview'; });
   }
   /* a late pywebview (slow machine): switch to it, install the shell and tell the page so it reloads its data */
-  window.addEventListener('pywebviewready', function () {
+  function lateSwitch() {
     if (AP.backend === 'mock' && !forcedMock) { AP.backend = 'pywebview'; installShell(); detectDemo().then(function () { AP.emit('backend', 'pywebview'); }); }
-  });
+  }
+  window.addEventListener('pywebviewready', lateSwitch);
 
   function bridgeError(message) { return { error: { code: 'bridge_failed', message: message } }; }
   function call(name, args) {
