@@ -26,6 +26,18 @@ RECORD: list[tuple[str, tuple]] = [("edit_info", ())]
 
 _NOT_FOUND = "There is no invoice with that id."
 
+# The fields the GR answer (Ready to Record) rests on: a change on the invoice page sends a Ready
+# invoice back to Pending (``sapdata_service.after_edit``), as a change on Record in SAP does.
+GR_DEPENDS_ON = ("amount", "tax", "gst", "qst", "currency", "company", "vendor_id")
+_GR_LABELS = {"amount": "Amount", "tax": "Tax", "gst": "GST", "qst": "QST",
+              "currency": "Currency", "company": "Company", "vendor_id": "Vendor ID"}
+
+
+def gr_note(fields: list[str]) -> str:
+    """History's note when such a change sends an invoice back to Pending."""
+    names = ", ".join(_GR_LABELS[f] for f in fields)
+    return f"{names} changed; load today's exports or Match again to work out GR."
+
 
 def _company_codes() -> list[str]:
     return [c.code for c in load_companies().company]
@@ -71,8 +83,26 @@ class EditApi(ApiParts):
         """Change spreadsheet fields: ``changes`` maps field -> typed text (blank clears).
         All checked first; one history entry per field that really changes."""
         codes = _company_codes()
-        return self._edit(invoice_id, lambda store, iid, by: svc.update_fields(
-            store, iid, changes, by=by, company_codes=codes))
+
+        def act(store, iid, by):
+            from ap.app import sapdata_service
+
+            # One transaction: the fields, the Vendor Not Set Up flag and the status move
+            # together, or not at all.
+            with store.transaction():
+                before = store.get_invoice(iid)
+                inv = svc.update_fields(store, iid, changes, by=by, company_codes=codes)
+                if (inv.vendor_id or "") != (before.vendor_id or ""):
+                    sapdata_service.vendor_changed(store, iid)  # Vendor Not Set Up at once
+                changed = [f for f in GR_DEPENDS_ON
+                           if getattr(inv, f) != getattr(before, f)]
+                if changed:
+                    # What the GR answer rests on changed: a Ready to Record invoice goes back
+                    # to Pending until the next load or Match works it out again.
+                    sapdata_service.after_edit(store, iid, by, note=gr_note(changed))
+            return inv
+
+        return self._edit(invoice_id, act)
 
     @_api()
     def edit_lines(self, invoice_id: Any = None, lines: Any = None) -> dict[str, Any]:

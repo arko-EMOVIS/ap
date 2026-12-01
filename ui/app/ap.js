@@ -15,6 +15,37 @@
     'ap-maximize': '<g fill="currentColor"><path d="M2 12C2 7.28595 2 4.92893 3.46447 3.46447C4.92893 2 7.28595 2 12 2C16.714 2 19.0711 2 20.5355 3.46447C22 4.92893 22 7.28595 22 12C22 16.714 22 19.0711 20.5355 20.5355C19.0711 22 16.714 22 12 22C7.28595 22 4.92893 22 3.46447 20.5355C2 19.0711 2 16.714 2 12Z" opacity=".5"/><path fill-rule="evenodd" d="M14 7.75C13.5858 7.75 13.25 7.41421 13.25 7C13.25 6.58579 13.5858 6.25 14 6.25H17C17.4142 6.25 17.75 6.58579 17.75 7V10C17.75 10.4142 17.4142 10.75 17 10.75C16.5858 10.75 16.25 10.4142 16.25 10V8.81066L14.0303 11.0303C13.7374 11.3232 13.2626 11.3232 12.9697 11.0303C12.6768 10.7374 12.6768 10.2626 12.9697 9.96967L15.1893 7.75H14ZM11.0303 12.9697C11.3232 13.2626 11.3232 13.7374 11.0303 14.0303L8.81066 16.25H10C10.4142 16.25 10.75 16.5858 10.75 17C10.75 17.4142 10.4142 17.75 10 17.75H7C6.58579 17.75 6.25 17.4142 6.25 17V14C6.25 13.5858 6.58579 13.25 7 13.25C7.41421 13.25 7.75 13.5858 7.75 14V15.1893L9.96967 12.9697C10.2626 12.6768 10.7374 12.6768 11.0303 12.9697Z" clip-rule="evenodd"/></g>'
   });
 
+  /* ---------- the record changed: every list reloads (shared contract) ----------
+     A view that changes the record calls AP.emit('record-changed', { source: '<area>' }). AP.changes counts them.
+     AP.fresh(section, load) wraps a screen's own load: several requests in one tick run once, a request while one is
+     running runs again right after, and the screen reloads on the event when it is showing or, when it is shown next,
+     if its data is older than the last change. A screen draws the grey skeleton only while it has no data. */
+  AP.changes = 0;
+  AP.on('record-changed', function () { AP.changes++; });
+  AP.fresh = function (section, load) {
+    var s = { seen: AP.changes, busy: false, again: false, timer: 0 };
+    function done() { s.busy = false; if (s.again) { s.again = false; return run(); } }
+    function run() {
+      if (s.busy) { s.again = true; return Promise.resolve(); }
+      s.busy = true; s.seen = AP.changes;
+      var p; try { p = load(); } catch (e) { console.warn('AP: a screen could not load', e); }
+      return Promise.resolve(p).then(done, function (e) { console.warn('AP: a screen could not load', e); return done(); });
+    }
+    function soon() { if (!s.timer) s.timer = setTimeout(function () { s.timer = 0; run(); }, 0); }
+    AP.on('record-changed', function () { if (!section.hidden) soon(); });
+    new MutationObserver(function () { if (!section.hidden && s.seen < AP.changes) soon(); })
+      .observe(section, { attributes: true, attributeFilter: ['hidden'] });
+    return run;
+  };
+  /* table.setRows for a list that may get shorter. Orion's table keeps the index of the row the keyboard was on and,
+     on setRows, reads the NEW rows at that index before drawing: past the end that is undefined and it throws
+     (orion.js keyOf, "reading 'id'"), which left the list on its skeleton. Forget the keyboard row first. */
+  AP.setRows = function (table, rows) {
+    var at = table.items && table.items[table.current];
+    if (at && at.i != null && at.i >= rows.length) table.current = -1;
+    return table.setRows(rows);
+  };
+
   /* the views draw themselves, then the commands and menus */
   document.querySelectorAll('.s4-view[data-view]').forEach(function (s) { AP.views.render(s); });
   AP.setupCommands(app);
@@ -85,6 +116,9 @@
   status();
   AP.on('backend', status);
   AP.on('invoices-loaded', status);
+  /* the invoice count follows the record: several changes in one tick read it once */
+  var statusSoon = 0;
+  AP.on('record-changed', function () { if (!statusSoon) statusSoon = setTimeout(function () { statusSoon = 0; status(); }, 0); });
   $('sb-version').addEventListener('click', function () { S4.commands.run('help.about'); });
 
   /* the window buttons: inside AP the shell bridge sends them to Python; in a browser preview they say why not */

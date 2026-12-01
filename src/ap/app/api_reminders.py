@@ -34,7 +34,8 @@ RECORD: list[tuple[str, tuple]] = [
 
 log = logging.getLogger(__name__)
 NAME_MAX = 120
-SEND_LATER = "Sending through Outlook comes after Arko's OK (P7)."
+SEND_LATER = (
+    "Sending from AP is not switched on yet. The drafts are saved for you to look at.")
 KEY = r"^[0-9]+:[0-9]+:[a-z_]+$"
 
 

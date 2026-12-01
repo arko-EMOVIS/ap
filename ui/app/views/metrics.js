@@ -87,6 +87,7 @@
       if (fig && S4.chart) S4.chart(fig, { labels: spec.labels, series: [{ name: spec.name, values: spec.values }] });
     });
   }
+  var reload = null;   /* the coalescing load (AP.fresh), set in wire */
   function load(root) {
     return AP.api.metrics_overview(state.range, state.start, state.end).then(function (r) {
       var grid = root.querySelector('[data-met-grid]');
@@ -110,12 +111,12 @@
       var v = (e.detail && e.detail.value) || '';
       if (['week', 'month', 'quarter', 'custom'].indexOf(v) < 0) return;
       state.range = v; custom.hidden = v !== 'custom';
-      if (v !== 'custom') { state.start = state.end = null; load(root); }
+      if (v !== 'custom') { state.start = state.end = null; reload(); }
     });
     root.querySelector('[data-met-apply]').addEventListener('click', function () {
       var a = root.querySelector('[data-met-from]').value, b = root.querySelector('[data-met-to]').value;
       if (!a || !b || a > b) { S4.snackbar({ text: 'Pick a first and a last day, the first not after the last.' }); return; }
-      state.start = a; state.end = b; load(root);
+      state.start = a; state.end = b; reload();
     });
     root.addEventListener('click', function (e) {
       var b = e.target.closest('[data-met-export]'); if (b) exportTable(b.getAttribute('data-met-export'));
@@ -124,10 +125,11 @@
     AP.commandsFor('metrics', [
       { id: 'metrics.exportAll', label: 'Export Metrics to Excel', group: 'File', keywords: 'metrics workbook xlsx', run: function () { exportTable(null); } }
     ]);
-    load(root);
-    AP.on('backend', function () { load(root); });
+    reload = AP.fresh(root, function () { return load(root); });
+    reload();
+    AP.on('backend', reload);
   }
 
-  AP.metrics = { state: state, reload: function () { if (state.root) return load(state.root); } };
+  AP.metrics = { state: state, reload: function () { if (reload) return reload(); } };
   AP.views.register('metrics', { html: html, wire: wire });
 })();

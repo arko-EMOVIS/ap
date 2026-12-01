@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 
 from ap.app import sapdata_service as service
 from ap.app.bridge_base import ApiParts, _api, _invalid, _InvoiceIn, error
+from ap.app.edit_service import EditProblem
 from ap.io.store import NotFoundError, StoreError
 
 # Calls recorded for the browser preview by ``scripts/make_mock_data.py``: (method, args), each
@@ -246,7 +247,7 @@ class SapDataApi(ApiParts):
             return error("no_folder", "AP has no SAP Exports folder set. Check Settings.")
         try:
             return fn(folder)
-        except service.SapDataProblem as exc:
+        except (service.SapDataProblem, EditProblem) as exc:
             return error(exc.code, str(exc))
         except NotFoundError:
             return error("not_found", "There is no invoice with that id.")
@@ -304,5 +305,29 @@ class SapDataApi(ApiParts):
         except ValidationError as exc:
             return _invalid(exc)
         return self._match_call(lambda folder: service.match_undo(
+            folder, self._store, self._today(), self._config.user_name, data.invoice_id),
+            write=True)
+
+    @_api()
+    def sapdata_use_vendor(self, invoice_id: Any = None) -> dict[str, Any]:
+        """*Use This Vendor*: the invoice has no vendor ID; a person accepts the PO's vendor and
+        the Vendor ID is set to it (History names the person). Answers the panel again plus
+        ``vendor``."""
+        try:
+            data = _InvoiceIn(invoice_id=invoice_id)
+        except ValidationError as exc:
+            return _invalid(exc)
+        return self._match_call(lambda folder: service.use_vendor(
+            folder, self._store, self._today(), self._config.user_name, data.invoice_id),
+            write=True)
+
+    @_api()
+    def sapdata_undo_vendor(self, invoice_id: Any = None) -> dict[str, Any]:
+        """Undo *Use This Vendor*: the Vendor ID goes back to blank."""
+        try:
+            data = _InvoiceIn(invoice_id=invoice_id)
+        except ValidationError as exc:
+            return _invalid(exc)
+        return self._match_call(lambda folder: service.undo_vendor(
             folder, self._store, self._today(), self._config.user_name, data.invoice_id),
             write=True)

@@ -13,7 +13,7 @@
       '<div class="s4-states" data-ov-states data-state="loading">' +
         '<div data-when="loading" class="ap-sd-skeleton"><div class="s4-skeleton" data-shape="card"></div><div class="s4-skeleton" data-shape="card"></div></div>' +
         '<div data-when="ready" data-ov-body></div>' +
-        AP.views.empty({ when: 'empty', icon: 'dashboard', title: 'Nothing to Show Yet', text: 'There is no database yet. Run the tracker import (see docs/STATUS.md).', textAttrs: 'data-ov-empty' }) +
+        AP.views.empty({ when: 'empty', icon: 'dashboard', title: 'Nothing to Show Yet', text: 'AP has no invoices yet. Add one from the Inbox, or import the tracker to fill the record.', textAttrs: 'data-ov-empty' }) +
         AP.views.empty({ when: 'error', icon: 'warning', title: 'Couldn’t Count the Invoices', text: 'AP could not read the record. Nothing was changed.', textAttrs: 'data-ov-error',
           action: '<button class="s4-button" type="button" data-retry>Try Again</button>' }) +
       '</div></div>';
@@ -98,7 +98,7 @@
   function refresh() {
     if (!section) return;
     var states = section.querySelector('[data-ov-states]');
-    AP.api.sapdata_overview().then(function (d) {
+    return AP.api.sapdata_overview().then(function (d) {
       if (AP.isError(d)) {
         if (d.error.code === 'no_database') { S4.states.set(states, 'empty'); return; }
         section.querySelector('[data-ov-error]').textContent = d.error.message;
@@ -117,12 +117,13 @@
       if (e.target.closest('[data-go-sapdata]')) S4.app.go(document.querySelector('.s4-app'), 'sapdata');
     });
     AP.sapdata.wireLinks(s);
-    s.querySelector('[data-ov-states]').addEventListener('s4-retry', refresh);
-    refresh();
-    AP.on('backend', refresh);
-    AP.on('exports-loaded', refresh);
-    AP.on('lines-changed', refresh);
-    new MutationObserver(function () { if (!s.hidden) refresh(); }).observe(s, { attributes: true, attributeFilter: ['hidden'] });
+    /* reloads on every change to the record and when it is shown (the grey skeleton shows only on the first load) */
+    var reload = AP.fresh(s, refresh);
+    s.querySelector('[data-ov-states]').addEventListener('s4-retry', reload);
+    reload();
+    AP.on('backend', reload);
+    AP.on('exports-loaded', reload);
+    AP.on('lines-changed', reload);
   }
 
   AP.views.register('overview', { html: html, wire: wire });
