@@ -7,6 +7,28 @@ questions) is in `archive/STATUS_agent_era.md`.
 
 ## Now
 
+- **December 1, 2026: UX review and the Invoices list drafts** (Decisions
+  54).
+  - **Merged:** PR 99, `docs/UX_REVIEW.md` (every page at 1080p/1440p,
+    light and dark, 18 fixes ranked) and Decisions 54.
+  - **In PR 100:** three drafts of the Invoices list behind View → Show
+    Invoice List Drafts (A: Details Beside, B: PDF Beside, C: Three Panes),
+    each with copy boxes; click selects, Enter or double-click opens.
+    Claude's pick: **A** (the table keeps its columns; PDF one click away;
+    works on a small window), with B's summary-over-PDF as its PDF tab.
+  - **Asked Arko (Dec 1):** which draft; which review fixes first (Claude:
+    1–6 and 13 in one round); copy boxes on the invoice page too; the
+    sidebar's Inbox Files only on the Inbox; whether the email view works
+    on the new beta.
+  - **Next session:** build the picked draft into the real Invoices screen
+    (replacing the row-click), remove the other drafts, then the review
+    fixes Arko agrees, one PR each. Notes for the builder: the copy icon
+    draws as a solid square (Record in SAP too; check the icon name);
+    the status bar's position and the Invoice menu's Copy commands follow
+    only the real Invoices screen; `tests/test_reminder_book.py` and
+    `tests/test_stamp_review.py` fail on Linux only (Windows paths), also
+    on main.
+
 - **November 30 to December 1, 2026: make the demo run perfectly**
   (Arko: no view of the `.msg` email contents, "very glitchy", PDF viewer
   laggy; and "show me screenshot by screenshot one invoice").
