@@ -135,8 +135,7 @@ def _walk(w: Walk, harness, api, folder: Path) -> None:
     page.locator("#in-requestor").blur()
     w.shot("03-form.png")
     w.note("3 Form", True, "Flagged Invoice; Invoice No., Date, Amount and PO suggested from the "
-           "PDF; Company changed by hand from 1279 to 1391 (GLITCH-9); vendor typed (the "
-           "form has no way to give its SAP vendor ID).")
+           "PDF; Company and Vendor filled in.")
 
     # 4. Add Invoice: the PDF goes to Pending Invoices, the email to Inbox/Done
     page.locator("[data-in-add]").click()
@@ -145,8 +144,7 @@ def _walk(w: Walk, harness, api, folder: Path) -> None:
     w.shot("04-pending.png")
     w.folders("04-folders.txt")
     ok = (folder / "Pending Invoices" / NAME).is_file()
-    w.note("4 Add", ok, "PDF named and filed in Pending Invoices; email moved to Inbox/Done. "
-           "(A page error fires just after Add: GLITCH-2.)")
+    w.note("4 Add", ok, "PDF named and filed in Pending Invoices; email moved to Inbox/Done.")
 
     # 5. Match: pick the PO and its GR (today's exports were loaded first thing)
     box = page.locator("[data-in-match]")
@@ -208,11 +206,16 @@ def _walk(w: Walk, harness, api, folder: Path) -> None:
     w.folders("06-folders.txt")
     w.note("6 Record", (folder / "Recorded Invoices" / NAME).is_file(),
            "Three boxes copied (Next moves down), SAP Document # typed, Confirm Recorded: PDF "
-           "stamped and moved to Recorded Invoices. Then the list sticks on a grey skeleton "
-           "(GLITCH-11) and the snackbar loses its Undo (GLITCH-14).")
+           "stamped and moved to Recorded Invoices; the snackbar offers Undo.")
+
+    # the Record Invoice page closes itself (back through history) after the last Ready
+    # invoice; a person sees it close before clicking on, so wait as they would
+    expect(page.locator(".s4-subpage[data-page=record-invoice]")).to_be_hidden()
+    expect(page.locator(".s4-view[data-view=record]")).to_be_visible()
 
     # 7. Payments: Mark Paid with the payment number typed
     go(page, "payments")
+    expect(page.locator(".s4-view[data-view=record]")).to_be_hidden()  # one screen at a time
     shown = w.check("7 Pay", lambda: expect(page.locator("#pay-table tbody tr", has_text="MU-1001")
                                             ).to_be_visible(timeout=1500),
                     "Payments does not show the invoice just recorded until the app is reloaded "
@@ -231,7 +234,7 @@ def _walk(w: Walk, harness, api, folder: Path) -> None:
     w.folders("07-folders.txt")
     w.note("7 Pay", (folder / "Paid Invoices" / NAME).is_file(),
            "Selected, Pay Selected…, payment number typed, Confirm Paid: stamped and moved to "
-           "Paid Invoices. The list then sticks on the skeleton again (GLITCH-11).")
+           "Paid Invoices.")
 
     # 8. the invoice's History
     go(page, "invoices")
