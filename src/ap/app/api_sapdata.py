@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 
 from ap.app import sapdata_service as service
 from ap.app.bridge_base import ApiParts, _api, _invalid, _InvoiceIn, error
+from ap.app.edit_service import EditProblem
 from ap.io.store import NotFoundError, StoreError
 
 # Calls recorded for the browser preview by ``scripts/make_mock_data.py``: (method, args), each
@@ -246,7 +247,7 @@ class SapDataApi(ApiParts):
             return error("no_folder", "AP has no SAP Exports folder set. Check Settings.")
         try:
             return fn(folder)
-        except service.SapDataProblem as exc:
+        except (service.SapDataProblem, EditProblem) as exc:
             return error(exc.code, str(exc))
         except NotFoundError:
             return error("not_found", "There is no invoice with that id.")

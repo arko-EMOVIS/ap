@@ -71,8 +71,17 @@ class EditApi(ApiParts):
         """Change spreadsheet fields: ``changes`` maps field -> typed text (blank clears).
         All checked first; one history entry per field that really changes."""
         codes = _company_codes()
-        return self._edit(invoice_id, lambda store, iid, by: svc.update_fields(
-            store, iid, changes, by=by, company_codes=codes))
+
+        def act(store, iid, by):
+            before = store.get_invoice(iid).vendor_id
+            inv = svc.update_fields(store, iid, changes, by=by, company_codes=codes)
+            if (inv.vendor_id or "") != (before or ""):
+                from ap.app import sapdata_service
+
+                sapdata_service.vendor_changed(store, iid)  # Vendor Not Set Up follows at once
+            return inv
+
+        return self._edit(invoice_id, act)
 
     @_api()
     def edit_lines(self, invoice_id: Any = None, lines: Any = None) -> dict[str, Any]:

@@ -176,7 +176,8 @@ def parse_changes(raw: Mapping[str, Any], company_codes: Sequence[str]) -> dict[
 
 
 def update_fields(
-    store: Store, invoice_id: int, raw: Mapping[str, Any], *, by: str, company_codes: Sequence[str]
+    store: Store, invoice_id: int, raw: Mapping[str, Any], *, by: str, company_codes: Sequence[str],
+    note: str | None = None,
 ) -> Invoice:
     """Check everything, then write it in one store call (one history entry per field that
     really changes). Bad input raises ``EditProblem`` before the store is touched."""
@@ -196,7 +197,7 @@ def update_fields(
     headers = {TRACKER_COLUMNS[f] for f in changes if f in TRACKER_COLUMNS}
     if inv.unread_cells and headers & set(inv.unread_cells):
         changes["unread_cells"] = {k: v for k, v in inv.unread_cells.items() if k not in headers}
-    return store.update_invoice(invoice_id, changes, by=by)
+    return store.update_invoice(invoice_id, changes, by=by, note=note)
 
 
 # -- lines -------------------------------------------------------------------------------------

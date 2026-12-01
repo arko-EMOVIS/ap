@@ -5,7 +5,7 @@
   var AP = window.AP = window.AP || {};
   var esc = function (t) { return t == null ? '' : AP.esc(t); };
   var app = function () { return document.querySelector('.s4-app'); };
-  var busy = false, section = null, below = null;
+  var busy = false, section = null, trail = [];
 
   /* run open() now when a page is open or the Invoices register is showing; otherwise choose Invoices first */
   function go(a, open) {
@@ -13,6 +13,26 @@
     if (S4.pages.depth(a) || (inv && !inv.hidden)) { open(); return; }
     S4.app.go(a, 'invoices');
     setTimeout(open, 0);
+  }
+
+  /* the pages open now, bottom to top, kept from the pages' own s4-open and s4-close (Orion's stack is private) */
+  document.addEventListener('s4-open', function (e) {
+    var name = e.target && e.target.dataset && e.target.dataset.page; if (!name) return;
+    var id = String((e.detail && e.detail.id) || '');
+    if (trail.length && trail[trail.length - 1].name === name) trail[trail.length - 1].id = id; else trail.push({ name: name, id: id });
+  });
+  document.addEventListener('s4-close', function (e) {
+    var name = e.target && e.target.dataset && e.target.dataset.page; if (!name) return;
+    trail = trail.filter(function (t) { return t.name !== name; });
+  });
+  function openPage(name, id, title) {
+    var a = app(), key = String(id), at = -1;
+    trail.forEach(function (t, i) { if (t.name === name) at = i; });
+    if (at >= 0 && at < trail.length - 1) {
+      if (trail[at].id === key) { history.go(-(trail.length - 1 - at)); return; }
+      S4.pages.reset(a);   /* closes every page at once: the view shows again and the page opens fresh */
+    }
+    go(a, function () { S4.pages.open(a, name, { id: key, title: title }); });
   }
 
   function dateText(iso) { return AP.invoices ? AP.invoices.dateText(iso) : (iso || ''); }
@@ -45,18 +65,11 @@
     /* Pages the way Orion intends: S4.pages.open pushes onto the stack from whatever is showing (a page or a view), so
        the one below is hidden and Back returns to it. Switching views while a page is open would empty the stack and
        leave the old page showing. A view is chosen first only when no page is open and the Invoices register is not
-       the view on screen, so Back lands on the register. */
-    openInvoice: function (id, label) {
-      var a = app(), key = String(id), cur = S4.pages.current(a);
-      /* "Open Invoice" on the Match page that was opened from this very invoice page: go back to it */
-      if (cur && cur.name === 'match' && below && below.match === cur.id && below.invoice === key) { S4.pages.back(a); return; }
-      go(a, function () { S4.pages.open(a, 'invoice', { id: key, title: label || 'Invoice' }); });
-    },
-    openMatch: function (id, label) {
-      var a = app(), key = String(id), cur = S4.pages.current(a);
-      below = cur && cur.name === 'invoice' ? { invoice: cur.id, match: key } : null;
-      go(a, function () { S4.pages.open(a, 'match', { id: key, title: 'Match · ' + (label || 'Invoice') }); });
-    },
+       the view on screen, so Back lands on the register. A page that is already further down the stack is never pushed
+       a second time (one element cannot sit twice): the same record goes back to it, another record closes the stack
+       and opens fresh from the view. */
+    openInvoice: function (id, label) { openPage('invoice', id, label || 'Invoice'); },
+    openMatch: function (id, label) { openPage('match', id, 'Match · ' + (label || 'Invoice')); },
     /* a list of invoices, each a link to its page */
     invoiceList: function (items, note) {
       if (!items || !items.length) return '';

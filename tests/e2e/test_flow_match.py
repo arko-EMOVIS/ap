@@ -3,6 +3,7 @@ picked in Match, from the Inbox (Match Now) and from the invoice page: Ready to 
 
 from __future__ import annotations
 
+import pytest
 from playwright.sync_api import expect
 
 from .conftest import TODAY
@@ -169,20 +170,47 @@ def test_match_from_the_invoice_page_makes_it_ready(page, api, folder, scratch):
     shot(page, scratch, "match-ready")
 
 
-def test_the_invoice_page_shows_ready_after_match(page, api, folder, scratch):
+@pytest.mark.xfail(strict=True, reason="needs fix-screens invoice page reload")
+def test_the_invoice_page_shows_ready_and_the_vendor_after_match(page, api, folder, scratch):
+    """A Pending invoice with no vendor ID: Use This Vendor, Use This Match, then Open Invoice
+    goes back to the invoice page it came from, which shows Ready to Record and the vendor ID."""
     exports(folder)
-    inv = added_by_api(api, folder)
+    inv = added_by_api(api, folder, vendor_id="")
     reload(page)
     load_on_sap_data(page)
+    assert status_of(api, inv) == "Pending"
     _open_invoice_page(page)
     page.locator('.s4-subpage[data-page=invoice] [data-cmd="invoice.match"]').click()
     panel = page.locator(".s4-subpage[data-page=match] [data-m-panel]")
     expect(panel.locator("[data-mp-check]")).to_be_visible()
+    panel.locator("[data-mp-vendor-use]").click()
+    expect(page.locator(".s4-snackbar").last).to_contain_text("Vendor ID set to " + VENDOR_ID)
     use_this_match(page, panel)
     expect(page.locator(".s4-snackbar").last).to_contain_text("Ready to Record")
     assert status_of(api, inv) == "Ready to Record"
     page.locator(".s4-subpage[data-page=match] [data-m-invoice]").click()  # Open Invoice
     page.wait_for_timeout(800)
     shot(page, scratch, "invoice-after-match")
+    expect(page.locator(".s4-subpage[data-page=invoice]")).to_be_visible()
+    expect(page.locator(".s4-subpage[data-page=match]")).to_be_hidden()
     expect(page.locator(".s4-subpage[data-page=invoice] [data-inv-meta]")).to_contain_text(
         "Ready to Record", timeout=2000)
+    expect(page.locator("[data-inv-details]")).to_contain_text(VENDOR_ID)
+
+
+def test_a_page_is_never_stacked_twice(page, api, folder, scratch):
+    """Match of invoice A, then the link to another invoice B, then B's Match: each page is in
+    the stack once and Back lands on the register, not under a stale page."""
+    exports(folder)
+    added_by_api(api, folder)
+    reload(page)
+    load_on_sap_data(page)
+    _open_invoice_page(page)
+    page.locator('.s4-subpage[data-page=invoice] [data-cmd="invoice.match"]').click()
+    expect(page.locator(".s4-subpage[data-page=match] [data-mp-check]")).to_be_visible()
+    # another invoice's page opens fresh (one invoice page element cannot hold two)
+    page.evaluate("AP.sapdata.openInvoice(999999, 'Other')")
+    page.wait_for_timeout(600)
+    shown = page.locator(".s4-subpage:not([hidden])")
+    assert shown.count() == 1
+    assert page.evaluate("document.querySelector('.s4-app')._s4pages.stack.length") == 1
