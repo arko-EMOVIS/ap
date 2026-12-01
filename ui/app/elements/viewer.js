@@ -138,7 +138,10 @@
           var list = []; for (var i = 1; i <= doc.numPages; i++) list.push(doc.getPage(i));
           return Promise.all(list).then(function (pages) { if (token !== v.token) return; v.pages = pages; v.setEnabled(true); v.width = v.area.clientWidth; v.build();
             if (v.search.value.trim()) v.highlight(false);
-            return v.whenIdle(); });
+            return v.whenIdle(); }, function () {
+            /* another PDF was shown meanwhile and this one was closed ("Transport destroyed"): nothing to say */
+            if (token === v.token) v.broken('This PDF Can’t Be Shown', 'It may be damaged or not a PDF. Try opening it in Acrobat.');
+          });
         }, function (e) {
           if (token !== v.token) return;
           var pw = e && e.name === 'PasswordException';
@@ -434,9 +437,13 @@
     var v = this;
     if (v.textsFor !== v.doc) {
       v.textsFor = v.doc;
+      var doc = v.doc;
       v.textsP = Promise.all(v.pages.map(function (p) {
         return p.getTextContent().then(function (c) { return c.items.map(function (it) { return it.str || ''; }); });
-      }));
+      })).catch(function () {   /* the PDF was closed for another meanwhile: no text, read again next time */
+        if (v.textsFor === doc) v.textsFor = null;
+        return [];
+      });
     }
     return v.textsP;
   };
