@@ -27,6 +27,45 @@ questions) is in `archive/STATUS_agent_era.md`.
      the view only; before/after frame times.
   5. Then: glitch fixes (Inbox: drop or add `.msg` files into the Inbox),
      a UI pass at 1080p/1440p light and dark, `docs/DEMO.md`.
+
+  **State at the end of November 30 (for a fresh session):**
+  - **GitHub Actions is blocked by billing** ("recent account payments
+    have failed or your spending limit needs to be increased"): no
+    Windows check runs, so nothing can merge and AP Beta gets no new
+    build until Arko fixes it. Said on PRs 92 and 93.
+  - PR 92 (`e2e-harness`) also fixes a real bug found by the first
+    Windows run: after a reload in Edge the page could miss
+    `pywebviewready` and wait for ever with no data (`ui/app/api.js` now
+    polls for the bridge).
+  - PR 93 (`demo-sample`, from `main`): reviewed (no must-fix; six
+    should-fix done); the only Windows failure was the test's own
+    backslash keys, fixed in b3a251e.
+  - Pushed, PRs not yet opened (stacked on PR 92): `viewer-perf`,
+    `e2e-flow` (50 e2e tests, 18 strict xfail "GLITCH-n", the 8-step
+    walkthrough `tests/e2e/test_walkthrough.py` with
+    `AP_WALKTHROUGH_DIR`), then on `e2e-flow`: `fix-screens` (lists
+    reload on `record-changed`, `AP.fresh`/`AP.setRows` in `ap.js`, Orion
+    table bug worked round), `fix-match` (blank vendor ID: "Use This
+    Vendor", a person's accept; Match pushed on the page stack),
+    `fix-inbox` (Vendor ID field, company in a demo folder, drop/Add
+    Files → `inbox_import`). Merged together they pass (only two XPASS
+    marks to drop).
+  - Reviews of those three: must-fix in fix-match (Undo of Use This
+    Vendor could leave Ready; worked on closed invoices) and fix-screens
+    (stale invoice page after Back from Match); fix-inbox: no file-safety
+    fault, but real-mode imports took the open file's company. Fixes in
+    progress on the same branches; fix-match needs a second review pass
+    on the fix (a wrong Ready).
+  - Then: one PR per branch in order 92 → viewer-perf → e2e-flow →
+    fix-screens → fix-match → fix-inbox (93 any time); the walkthrough
+    again (after set to Arko); UI pass; `docs/DEMO.md`.
+  - Orion bug for the s4-orion repo (needs Arko's OK): `S4.table.setRows`
+    with fewer rows after a row was current throws in `draw()` (`keep =
+    keyOf(items[current])` reads the new rows at an old index; same in
+    `redraw()`).
+  - Questions to Arko (November 30): how the `.msg` files were put in;
+    sample data on by default; a made-up `.msg` from his Outlook; other
+    glitches he remembers.
 - **November 24, 2026: demo first** (Decisions 48). The next build is a
   bare-minimum end-to-end demo, in four pieces (`HANDOFF.md`, D1 to D4):
   1. **D1:** the demo folder area and the email Inbox (reads Outlook
