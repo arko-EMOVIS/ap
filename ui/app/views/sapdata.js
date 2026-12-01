@@ -5,7 +5,43 @@
   var AP = window.AP = window.AP || {};
   var esc = function (t) { return t == null ? '' : AP.esc(t); };
   var app = function () { return document.querySelector('.s4-app'); };
-  var busy = false, section = null;
+  var busy = false, section = null, trail = [];
+
+  /* run open() now when a page is open or the Invoices register is showing; otherwise choose Invoices first */
+  function go(a, open) {
+    var inv = a.querySelector('.s4-view[data-view="invoices"]');
+    if (S4.pages.depth(a) || (inv && !inv.hidden)) { open(); return; }
+    S4.app.go(a, 'invoices');
+    setTimeout(open, 0);
+  }
+
+  /* the pages open now, bottom to top, kept from the pages' own s4-open and s4-close (Orion's stack is private) */
+  document.addEventListener('s4-open', function (e) {
+    var name = e.target && e.target.dataset && e.target.dataset.page; if (!name) return;
+    var id = String((e.detail && e.detail.id) || '');
+    if (trail.length && trail[trail.length - 1].name === name) trail[trail.length - 1].id = id; else trail.push({ name: name, id: id });
+  });
+  document.addEventListener('s4-close', function (e) {
+    var name = e.target && e.target.dataset && e.target.dataset.page; if (!name) return;
+    trail = trail.filter(function (t) { return t.name !== name; });
+  });
+  function openPage(name, id, title) {
+    var a = app(), key = String(id), at = -1;
+    trail.forEach(function (t, i) { if (t.name === name) at = i; });
+    if (at >= 0 && at < trail.length - 1) {
+      if (trail[at].id === key) { history.go(-(trail.length - 1 - at)); return; }
+      /* back to the view through the browser's history (reset would leave stale entries that Back then replays as
+         Forward); open the page once the stack has emptied */
+      S4.pages.home(a);
+      var tries = 0;
+      (function wait() {
+        if ((S4.pages.depth(a) || !a.querySelector('.s4-view:not([hidden])')) && ++tries < 60) { setTimeout(wait, 30); return; }
+        setTimeout(function () { go(a, function () { S4.pages.open(a, name, { id: key, title: title }); }); }, 0);
+      })();
+      return;
+    }
+    go(a, function () { S4.pages.open(a, name, { id: key, title: title }); });
+  }
 
   function dateText(iso) { return AP.invoices ? AP.invoices.dateText(iso) : (iso || ''); }
   function when(iso) {
@@ -34,16 +70,14 @@
         flt.view = flt.views[0].id; flt.after();
       })();
     },
-    openInvoice: function (id, label) {
-      S4.app.go(app(), 'invoices');
-      setTimeout(function () { S4.pages.open(app(), 'invoice', { id: String(id), title: label || 'Invoice' }); }, 0);
-    },
-    openMatch: function (id, label) {
-      var page = document.querySelector('[data-page="match"]');
-      var title = 'Match · ' + (label || 'Invoice');
-      if (page && page.hidden && document.querySelector('.s4-view[data-view="invoices"]').hidden) S4.app.go(app(), 'invoices');
-      setTimeout(function () { S4.pages.open(app(), 'match', { id: String(id), title: title }); }, 0);
-    },
+    /* Pages the way Orion intends: S4.pages.open pushes onto the stack from whatever is showing (a page or a view), so
+       the one below is hidden and Back returns to it. Switching views while a page is open would empty the stack and
+       leave the old page showing. A view is chosen first only when no page is open and the Invoices register is not
+       the view on screen, so Back lands on the register. A page that is already further down the stack is never pushed
+       a second time (one element cannot sit twice): the same record goes back to it, another record closes the stack
+       and opens fresh from the view. */
+    openInvoice: function (id, label) { openPage('invoice', id, label || 'Invoice'); },
+    openMatch: function (id, label) { openPage('match', id, 'Match · ' + (label || 'Invoice')); },
     /* a list of invoices, each a link to its page */
     invoiceList: function (items, note) {
       if (!items || !items.length) return '';
@@ -188,6 +222,7 @@
       S4.snackbar({ text: 'Loaded. ' + plural(t.became_ready || 0, 'invoice') + ' now Ready to Record, ' + (t.back_to_pending || 0) + ' back to Pending.' });
       refresh();
       AP.emit('exports-loaded', r.load);
+      AP.emit('record-changed', { source: 'sapdata' });
       if (AP.invoices && AP.invoices.reload) AP.invoices.reload();
     });
   }

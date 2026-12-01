@@ -13,7 +13,7 @@ import pytest
 from ap.app import sapdata_service as service
 from ap.app.bridge import Api
 from ap.app.demo import build
-from ap.record import LineFields, NewInvoice, Status
+from ap.record import FlagCode, FlagFields, LineFields, NewInvoice, Status
 
 TODAY = date(2026, 11, 23)
 
@@ -417,3 +417,293 @@ def test_undo_sets_a_ready_set_by_hand_again_by_hand(loaded):
     last = _status_history(loaded.store, 22)[-1]
     assert last.new == "Ready to Record" and last.note.startswith("Set by hand")
     assert last.by == loaded.user
+
+
+# -- a blank vendor ID is "Vendor ID missing", not "another supplier" (GLITCH-1) ----
+
+def _blank_vendor(world, invoice_id=12):
+    """Invoice 12 as typed at intake with no SAP vendor ID (the demo folder's own case)."""
+    world.store.update_invoice(invoice_id, {"vendor_id": None}, by="test")
+    return world.store.get_invoice(invoice_id)
+
+
+def _names_the_right_po(world, invoice_id=12):
+    """The invoice's PO typo fixed: it names the PO the vendor really has."""
+    inv = world.store.get_invoice(invoice_id)
+    world.store.set_lines(invoice_id, [LineFields(po="4593100012", amount=inv.amount)], by="test")
+    world.store.update_invoice(invoice_id, {"pr_po": "4593100012"}, by="test")
+
+
+def _right_po(api, invoice_id=12):
+    m = api.sapdata_match_candidates(invoice_id)
+    return m, next(b for b in m["pos"] if b["po"] == "4593100012")
+
+
+def test_blank_vendor_is_missing_not_another_supplier_and_is_offered_from_the_po(loaded):
+    api = _api(loaded)
+    _blank_vendor(loaded)
+    # the typo'd PO is not in the list: nothing to take the vendor from
+    assert api.sapdata_match_candidates(12)["invoice"]["vendor_offer"] is None
+    _names_the_right_po(loaded)
+    m, block = _right_po(api)
+    offer = m["invoice"]["vendor_offer"]
+    assert offer["vendor_id"] == block["supplier_id"] and offer["po"] == "4593100012"
+    assert offer["vendor_name"]
+    check = api.sapdata_match_check(12, _picks(block))
+    text = " ".join(check["words"]) + check["why"]
+    assert "another supplier" not in text and "Vendor ID missing" in text
+    assert check["covers"] is None and not check["ready"]
+    assert check["parts"][0]["call"] is None and check["parts"][0]["vendor_missing"]
+    assert loaded.store.get_invoice(12).vendor_id is None  # nothing is set silently
+    out = api.sapdata_match_pick(12, _picks(block))
+    assert not out["result"]["ready"] and "Vendor ID missing" in out["result"]["why"]
+    assert loaded.store.get_invoice(12).vendor_id is None
+
+
+def test_use_this_vendor_sets_it_in_history_then_a_covering_gr_makes_it_ready(loaded):
+    api = _api(loaded)
+    _blank_vendor(loaded)
+    _names_the_right_po(loaded)
+    loaded.store.set_flags(12, [FlagFields(code=FlagCode.VENDOR_NOT_SET_UP, note="No vendor")],
+                           by="test")
+    m, block = _right_po(api)
+    out = api.sapdata_use_vendor(12)
+    assert out["vendor"]["vendor_id"] == block["supplier_id"]
+    inv = loaded.store.get_invoice(12)
+    assert inv.vendor_id == block["supplier_id"] and inv.status == Status.PENDING
+    assert FlagCode.VENDOR_NOT_SET_UP not in [f.code for f in inv.flags]
+    edit = [h for h in loaded.store.history(12) if h.field == "vendor_id"][-1]
+    assert edit.by == loaded.user and not edit.old and edit.new == inv.vendor_id
+    assert out["invoice"]["vendor_offer"] is None
+    # now the ordinary rule: the covering GR makes it Ready
+    assert api.sapdata_match_check(12, _picks(block))["covers"] is True
+    assert api.sapdata_match_pick(12, _picks(block))["result"]["ready"]
+
+
+def test_use_this_vendor_undo_puts_the_blank_back_and_the_flag(loaded):
+    api = _api(loaded)
+    _blank_vendor(loaded)
+    _names_the_right_po(loaded)
+    api.sapdata_use_vendor(12)
+    api.sapdata_undo_vendor(12)
+    inv = loaded.store.get_invoice(12)
+    assert not inv.vendor_id and FlagCode.VENDOR_NOT_SET_UP in [f.code for f in inv.flags]
+    _is_error(api.sapdata_undo_vendor(12), "nothing_to_undo")
+
+
+def test_use_this_vendor_is_refused_when_a_vendor_is_set_or_the_pos_disagree(loaded):
+    api = _api(loaded)
+    _is_error(api.sapdata_use_vendor(12), "refused")  # it has a vendor ID already
+    _blank_vendor(loaded)  # its PO is a typo: not in the PO list
+    _is_error(api.sapdata_use_vendor(12), "refused")
+
+
+def test_a_vendor_id_that_differs_from_the_pos_is_still_another_supplier(loaded):
+    api = _api(loaded)
+    _names_the_right_po(loaded)
+    loaded.store.update_invoice(12, {"vendor_id": "999999"}, by="test")
+    m, block = _right_po(api)
+    assert m["invoice"]["vendor_offer"] is None
+    check = api.sapdata_match_check(12, _picks(block))
+    assert not check["ready"] and "another supplier" in " ".join(check["words"] + [check["why"]])
+    _is_error(api.sapdata_use_vendor(12), "refused")
+
+
+def test_vendor_changed_raises_and_clears_the_flag(loaded):
+    store = loaded.store
+    _blank_vendor(loaded)
+    assert service.vendor_changed(store, 12)
+    assert FlagCode.VENDOR_NOT_SET_UP in [f.code for f in store.get_invoice(12).flags]
+    assert not service.vendor_changed(store, 12)
+    store.update_invoice(12, {"vendor_id": "100"}, by="t")
+    assert service.vendor_changed(store, 12)
+    assert FlagCode.VENDOR_NOT_SET_UP not in [f.code for f in store.get_invoice(12).flags]
+
+
+def test_covers_but_a_flag_keeps_it_pending_and_the_result_says_why(loaded):
+    api = _api(loaded)
+    _m, block = _right_po(api)
+    loaded.store.set_flags(12, [FlagFields(code=FlagCode.MANUAL, note="Looks like a duplicate "
+                                           "of Inv. X-1", manual=True)], by="test")
+    out = api.sapdata_match_pick(12, _picks(block))
+    assert not out["result"]["ready"] and out["result"]["status"] == "Pending"
+    assert "Looks like a duplicate of Inv. X-1" in out["result"]["why"]
+
+
+# -- review fixes: the vendor accept and its Undo ----
+
+def _accepted(loaded):
+    api = _api(loaded)
+    _blank_vendor(loaded)
+    _names_the_right_po(loaded)
+    api.sapdata_use_vendor(12)
+    return api
+
+
+def test_undo_vendor_is_refused_once_a_pick_made_it_ready(loaded):
+    api = _accepted(loaded)
+    _m, block = _right_po(api)
+    assert api.sapdata_match_pick(12, _picks(block))["result"]["ready"]
+    _is_error(api.sapdata_undo_vendor(12), "moved_on")
+    inv = loaded.store.get_invoice(12)
+    assert inv.status == Status.READY and inv.vendor_id
+
+
+@pytest.mark.parametrize("status", [Status.RECORDED, Status.PAID])
+def test_undo_vendor_is_refused_for_closed_invoices(loaded, status):
+    api = _accepted(loaded)
+    loaded.store.set_status(12, status, by="test")
+    _is_error(api.sapdata_undo_vendor(12), "read_only")
+    assert loaded.store.get_invoice(12).vendor_id
+
+
+def test_the_vendor_accept_is_written_with_a_note_naming_the_po(loaded):
+    _accepted(loaded)
+    edit = [h for h in loaded.store.history(12) if h.field == "vendor_id"][-1]
+    assert edit.note == "Vendor ID from Match (PO 4593100012)"
+
+
+def test_vendor_changed_keeps_a_persons_own_flag(loaded):
+    store = loaded.store
+    store.set_flags(12, [FlagFields(code=FlagCode.VENDOR_NOT_SET_UP, note="mine", manual=True)],
+                    by="t")
+    _blank_vendor(loaded)
+    assert service.vendor_changed(store, 12)  # the program's own is raised beside it
+    assert sorted(f.note for f in store.get_invoice(12).flags if f.manual) == ["mine"]
+    store.update_invoice(12, {"vendor_id": "100"}, by="t")
+    service.vendor_changed(store, 12)
+    assert [f.note for f in store.get_invoice(12).flags] == ["mine"]
+
+
+def test_no_offer_when_a_named_po_is_not_in_the_list_and_the_words_say_so(loaded):
+    api = _api(loaded)
+    _blank_vendor(loaded)
+    inv = loaded.store.get_invoice(12)
+    half = inv.amount / 2
+    loaded.store.set_lines(12, [LineFields(po="4593100012", amount=half),
+                                LineFields(po="4599999999", amount=inv.amount - half)], by="t")
+    m = api.sapdata_match_candidates(12)
+    assert m["invoice"]["vendor_offer"] is None
+    block = next(b for b in m["pos"] if b["po"] == "4593100012")
+    check = api.sapdata_match_check(12, _picks(block, amount=str(half)))
+    assert "use the PO's vendor" not in " ".join(check["words"])
+    _is_error(api.sapdata_use_vendor(12), "refused")
+
+
+def test_typing_the_vendor_id_on_the_invoice_page_clears_the_flag(loaded):
+    api = _api(loaded)
+    _blank_vendor(loaded)
+    service.vendor_changed(loaded.store, 12)
+    assert FlagCode.VENDOR_NOT_SET_UP in [f.code for f in loaded.store.get_invoice(12).flags]
+    assert "error" not in api.edit_invoice(12, {"vendor_id": "100123"})
+    assert FlagCode.VENDOR_NOT_SET_UP not in [f.code for f in loaded.store.get_invoice(12).flags]
+    api.edit_invoice(12, {"vendor_id": ""})
+    assert FlagCode.VENDOR_NOT_SET_UP in [f.code for f in loaded.store.get_invoice(12).flags]
+
+
+def test_a_too_long_vendor_id_in_the_exports_is_a_plain_sentence(loaded, monkeypatch):
+    api = _api(loaded)
+    _blank_vendor(loaded)
+    _names_the_right_po(loaded)
+    real = service._vendor_offer
+
+    def long_offer(*a, **k):
+        o = real(*a, **k)
+        return o and {**o, "vendor_id": "9" * 40}
+
+    monkeypatch.setattr(service, "_vendor_offer", long_offer)
+    out = api.sapdata_use_vendor(12)
+    assert out["error"]["message"].endswith(".") and out["error"]["code"] == "invalid_input"
+
+
+# -- second review: a blank or changed vendor never stands as Ready to Record ----
+
+def test_clearing_the_vendor_on_the_invoice_page_takes_ready_back(loaded):
+    """Use This Vendor, a covering pick (Ready), then the vendor cleared on the invoice page:
+    Pending, with Vendor Not Set Up and a note saying why, never Ready with a blank vendor."""
+    api = _accepted(loaded)
+    _m, block = _right_po(api)
+    assert api.sapdata_match_pick(12, _picks(block))["result"]["ready"]
+    out = api.edit_invoice(12, {"vendor_id": ""})
+    assert "error" not in out, out
+    inv = loaded.store.get_invoice(12)
+    assert inv.status == Status.PENDING and not inv.vendor_id
+    codes = [f.code for f in inv.flags]
+    assert FlagCode.VENDOR_NOT_SET_UP in codes and FlagCode.NO_GR in codes
+    last = [h for h in loaded.store.history(12) if h.field == "status"][-1]
+    assert "Vendor ID changed" in (last.note or "")
+
+
+@pytest.mark.parametrize("change", [{"vendor_id": "999999"}, {"tax": "1.00"},
+                                    {"company": "1391"}, {"currency": "CAD"}])
+def test_a_gr_field_changed_on_the_invoice_page_takes_ready_back(loaded, change):
+    api = _api(loaded)
+    _m, block = _right_po(api)
+    assert api.sapdata_match_pick(12, _picks(block))["result"]["ready"]
+    assert "error" not in api.edit_invoice(12, change)
+    assert loaded.store.get_invoice(12).status == Status.PENDING
+
+
+def test_a_field_the_gr_does_not_rest_on_leaves_ready(loaded):
+    api = _api(loaded)
+    _m, block = _right_po(api)
+    assert api.sapdata_match_pick(12, _picks(block))["result"]["ready"]
+    assert "error" not in api.edit_invoice(12, {"notes": "checked"})
+    assert loaded.store.get_invoice(12).status == Status.READY
+
+
+def test_undo_vendor_after_ready_pending_ready_never_leaves_a_blank_vendor_ready(loaded):
+    """Ready by hand with a blank vendor, Use This Vendor (status Ready is stored), a covering
+    pick (still Ready): Undo is allowed by the status check, but the invoice goes to Pending."""
+    api = _api(loaded)
+    _blank_vendor(loaded)
+    _names_the_right_po(loaded)
+    loaded.store.set_status(12, Status.READY, by="test")
+    api.sapdata_use_vendor(12)
+    _m, block = _right_po(api)
+    api.sapdata_match_pick(12, _picks(block))
+    out = api.sapdata_undo_vendor(12)
+    inv = loaded.store.get_invoice(12)
+    if "error" in out:
+        assert inv.vendor_id  # refused: the vendor stays
+    else:
+        assert not inv.vendor_id and inv.status == Status.PENDING
+
+
+def test_pr_po_changed_on_the_invoice_page_takes_ready_back(loaded):
+    api = _api(loaded)
+    _m, block = _right_po(api)
+    assert api.sapdata_match_pick(12, _picks(block))["result"]["ready"]
+    assert "error" not in api.edit_invoice(12, {"pr_po": "4599999999"})
+    inv = loaded.store.get_invoice(12)
+    assert inv.status == Status.PENDING
+    assert "PR/PO changed" in [h for h in loaded.store.history(12) if h.field == "status"][-1].note
+
+
+def test_po_lines_replaced_on_the_invoice_page_take_ready_back(loaded):
+    api = _api(loaded)
+    _m, block = _right_po(api)
+    assert api.sapdata_match_pick(12, _picks(block))["result"]["ready"]
+    inv = loaded.store.get_invoice(12)
+    lines = [{"po": "4599999999", "amount": str(inv.amount)}]
+    assert "error" not in api.edit_lines(12, lines)
+    assert loaded.store.get_invoice(12).status == Status.PENDING
+
+
+def test_a_lines_edit_that_keeps_the_po_lines_leaves_ready(loaded):
+    api = _api(loaded)
+    _m, block = _right_po(api)
+    assert api.sapdata_match_pick(12, _picks(block))["result"]["ready"]
+    inv = loaded.store.get_invoice(12)
+    same = [{"po": ln.po, "amount": str(ln.amount), "requestor": "Someone Else"}
+            for ln in inv.lines]
+    assert "error" not in api.edit_lines(12, same)
+    assert loaded.store.get_invoice(12).status == Status.READY
+
+
+def test_a_gr_field_edit_on_a_pending_invoice_adds_no_flag(loaded):
+    _blank_vendor(loaded)
+    before = [f.code for f in loaded.store.get_invoice(12).flags]
+    assert "error" not in _api(loaded).edit_invoice(12, {"tax": "1.00"})
+    inv = loaded.store.get_invoice(12)
+    assert inv.status == Status.PENDING and [f.code for f in inv.flags] == before

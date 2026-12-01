@@ -130,5 +130,10 @@
   }
   setTimeout(ensure, 0);
   AP.on('backend', ensure);
+  /* a change made elsewhere (the invoice page, Record, Inbox...) refreshes the open page; the panel's own are not heard twice */
+  AP.on('record-changed', function (d) { if (!page.hidden && current && !(d && d.from === 'match')) load(current.invoice.id); });
+  /* reached again by going Back to it (no s4-open then): read the record afresh */
+  new MutationObserver(function () { if (!page.hidden && current) load(current.invoice.id); })
+    .observe(page, { attributes: true, attributeFilter: ['hidden'] });
   AP.on('exports-loaded', function () { if (!page.hidden && current) load(current.invoice.id); });
 })();
