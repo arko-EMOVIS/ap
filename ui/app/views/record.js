@@ -107,13 +107,14 @@
     });
 
     S4.tableColumns(tableEl).width('amount', 150);
-    function load() {
-      S4.states.set(states, 'loading');
+    var loaded = false;   /* the grey skeleton only while there is nothing to show */
+    var load = AP.fresh(section, function () {
+      if (!loaded) S4.states.set(states, 'loading');
       return AP.api.record_list().then(function (res) {
         if (AP.isError(res)) {
           var big = res.error.code === 'no_database';
           states.querySelector('[data-error-text]').textContent = res.error.message;
-          count.textContent = ''; first.disabled = true;
+          count.textContent = ''; first.disabled = true; loaded = false;
           if (big) { states.querySelector('[data-empty-title]').textContent = 'No Database Yet'; states.querySelector('[data-empty-text]').textContent = res.error.message; S4.states.set(states, 'empty'); }
           else S4.states.set(states, 'error');
           return;
@@ -121,13 +122,13 @@
         AP.record.user = res.user; AP.record.today = res.today;
         state.rows = res.invoices.map(function (r) { var row = {}; for (var k in r) row[k] = r[k]; row.amount_text = r.amount; row.amount = r.amount == null ? null : Number(r.amount); return row; });
         state.byId = {}; state.rows.forEach(function (r) { state.byId[r.id] = r; });
-        table.setRows(state.rows);
+        AP.setRows(table, state.rows); loaded = true;
         count.textContent = state.rows.length ? state.rows.length + (state.rows.length === 1 ? ' invoice is' : ' invoices are') + ' Ready to Record, oldest first.' : '';
         first.disabled = !state.rows.length;
         S4.states.set(states, state.rows.length ? 'ready' : 'empty');
         AP.emit('record-loaded', state.rows.length);
       });
-    }
+    });
     AP.record = AP.record || {};
     AP.record.reload = load;
     AP.record.openPage = openPage;
@@ -162,7 +163,7 @@
         var lines = res.results.map(function (r) { return '<li><span class="s4-num">' + esc(r.sap_doc) + '</span> ' + esc(r.message) + '</li>'; }).join('');
         pairsBox.innerHTML = '<p class="ap-rec-help"><b>' + res.recorded + ' recorded' + (res.failed ? ', ' + res.failed + ' not' : '') + '.</b></p><ul class="ap-rec-results">' + lines + '</ul>';
         S4.snackbar({ text: res.recorded + (res.recorded === 1 ? ' invoice' : ' invoices') + ' recorded and moved' + (res.not_stamped ? ', ' + res.not_stamped + ' not stamped (see their history)' : ', stamped') + (res.failed ? '; ' + res.failed + ' need a look' : '') });
-        text.value = ''; load();
+        text.value = ''; AP.emit('record-changed', { source: 'record' });
       });
     });
 

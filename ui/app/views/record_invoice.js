@@ -128,7 +128,7 @@
       return '<section class="ap-sapdoc" aria-label="SAP Document"><h3 class="s4-title-small">SAP Document</h3>' +
         '<p class="ap-sapdoc-done"><span class="s4-num ap-sapdoc-number">' + esc(inv.sap_doc || '') + '</span>' +
         '<span class="s4-status"' + (pending ? '' : ' data-tone="success"') + '>' + esc(e.sap_status || 'Pending Match') + '</span></p>' +
-        '<p class="ap-rec-help">' + (inv.status === 'Paid' ? 'This invoice is Paid.' : 'Recorded by ' + esc(inv.recorder || '') + ' on ' + esc(dateText(inv.date_recorded)) + '. ' + (pending ? 'It reads Pending Match until SAP’s Vendor Items export shows the number.' : 'SAP’s Vendor Items export shows this number.')) + '</p>' +
+        '<p class="ap-rec-help">' + (inv.status === 'Paid' ? 'This invoice is Paid.' : 'Recorded by ' + esc(inv.recorder || '') + ' on ' + esc(dateText(inv.date_recorded)) + '. ' + (pending ? (AP.mode === 'folder' ? 'SAP has not confirmed this number. In a demo folder that is expected.' : 'SAP has not confirmed this number yet. It will once the next Vendor Items file is loaded in SAP Data.') : 'SAP has confirmed this number.')) + '</p>' +
         (inv.status === 'Recorded' ? '<button class="s4-button" data-variant="text" type="button" data-rec-undo><span class="s4-icon" data-icon="undo"></span>Undo Recording</button>' : '') + '</section>';
     }
     var off = !e.can_record;
@@ -140,7 +140,7 @@
         '<div class="s4-text-field" data-date-field><label for="rec-date">Date Recorded</label><input id="rec-date" value="' + esc(dateText(e.date_recorded)) + '" placeholder="MM/DD/YYYY" inputmode="numeric" autocomplete="off"' + (off ? ' disabled' : '') + '></div>' +
       '</div>' +
       '<div class="ap-sapdoc-go"><button class="s4-button" data-variant="filled" type="button" data-rec-confirm disabled><span class="s4-icon" data-icon="check"></span>Confirm Recorded</button>' +
-      '<span class="ap-rec-keys">Ctrl+Enter confirms. AP stamps the PDF, checks the stamp and files it in Awaiting Payment.</span></div></section>';
+      '<span class="ap-rec-keys">Ctrl+Enter confirms. AP stamps the PDF, checks the stamp and ' + (AP.mode === 'folder' ? 'moves it to Recorded Invoices' : 'files it in Awaiting Payment') + '.</span></div></section>';
   }
 
   /* ---------- drawing ---------- */
@@ -158,7 +158,7 @@
   function entryHtml(e) {
     return '<div class="ap-rec-entry-body">' +
       '<h3 class="s4-title-small">SAP Entry</h3>' +
-      '<p class="ap-rec-help">Click a box to copy it, then go down the column. The order is AP’s first reading of SAP’s invoice screen and may change after it is mapped with Arko.</p>' +
+      '<p class="ap-rec-help">Click a box to copy it, then go down the column. Copy them from the top down: the order follows SAP’s invoice screen.</p>' +
       boxesHtml(e) +
       (e.mode === 'po' ? poHtml(e) : glHtml(e)) + sapHtml(e) + '</div>';
   }
@@ -325,17 +325,18 @@
         say(res.error.message); btn.disabled = false; return;
       }
       var text = 'Recorded ' + res.sap_doc + (res.stamped ? ', stamped and moved' : ', moved (not stamped)');
-      S4.snackbar({ text: text, action: 'Undo', onAction: function () { undo(id); } });
-      if (AP.record.reload) AP.record.reload();
+      /* one snackbar, so its Undo is never replaced by a second one */
+      S4.snackbar({ text: res.next_id ? text : text + '. That was the last Ready invoice.', action: 'Undo', onAction: function () { undo(id); } });
+      AP.emit('record-changed', { source: 'record' });
       if (res.next_id) openPage(res.next_id, res.next_label);
-      else { say(text + '. That was the last Ready invoice.'); S4.pages.back(app()); }
+      else S4.pages.back(app());
     });
   }
   function undo(id) {
     AP.api.record_undo(id).then(function (res) {
       if (AP.isError(res)) { say(res.error.message); return; }
       say(res.pending ? 'Recording undone. Something changed since, so the invoice is Pending until GR is worked out again. The stamp stays on the PDF.' : 'Recording undone. The stamp stays on the PDF; the original is kept.');
-      if (AP.record.reload) AP.record.reload();
+      AP.emit('record-changed', { source: 'record' });
       var here = S4.pages.current(app());
       if (here && here.name === 'record-invoice' && +here.id === id) load(id); else openPage(id);
     });
