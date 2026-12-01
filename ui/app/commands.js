@@ -75,6 +75,9 @@
         run: function () { S4.desktop.inspector(inspector(), inspector().hidden); S4.commands.refresh(); } },
       { id: 'view.status', label: 'Show Status Bar', group: 'View', type: 'check',
         checked: function () { return !statusBar().hidden; }, run: function () { statusBar().hidden = !statusBar().hidden; } },
+      { id: 'view.invoiceDrafts', label: 'Show Invoice List Drafts', group: 'View', type: 'check', keywords: 'invoices list side panel pdf draft layout',
+        checked: function () { return !!(AP.invoiceDrafts && AP.invoiceDrafts.shown()); },
+        run: function () { if (AP.invoiceDrafts) AP.invoiceDrafts.set(!AP.invoiceDrafts.shown()); S4.commands.refresh(); } },
       { id: 'pdf.zoomIn', label: 'Zoom In', group: 'PDF', icon: 'ap-zoom-in', shortcut: 'mod+=', enabled: hasViewer, run: function () { viewer().zoom(1.2); } },
       { id: 'pdf.zoomOut', label: 'Zoom Out', group: 'PDF', icon: 'ap-zoom-out', shortcut: 'mod+-', enabled: hasViewer, run: function () { viewer().zoom(1 / 1.2); } },
       { id: 'pdf.fitWidth', label: 'Fit Width', group: 'PDF', enabled: hasViewer, run: function () { viewer().zoom('width'); } },
@@ -136,7 +139,7 @@
     S4.commands.menu('ap', [
       { label: 'File', items: ['invoice.new', 'file.openPdf', 'file.spreadsheet', 'file.register', 'exports.load', 'file.inboxFolder', 'file.handOver', '-', 'file.demoSetup', 'file.demoOpen', 'file.demoFill', '-', 'app.settings', '-', 'app.exit'] },
       { label: 'Edit', items: ['edit.undo', 'edit.redo', '-', 'edit.cut', 'edit.copy', 'edit.paste', '-', 'edit.find'] },
-      { label: 'View', items: ['view.sidebar', 'view.inspector', 'view.status', '-',
+      { label: 'View', items: ['view.sidebar', 'view.inspector', 'view.status', 'view.invoiceDrafts', '-',
         { label: 'Zoom (PDF)', icon: 'ap-zoom-in', items: ['pdf.zoomIn', 'pdf.zoomOut', '-', 'pdf.fitWidth', 'pdf.fitPage', 'pdf.actual', '-', 'pdf.rotate'] },
         { label: 'Theme', icon: 'dark-mode', items: ['theme.light', 'theme.system', 'theme.dark'] }] },
       { label: 'Invoice', items: ['invoice.add', 'pdf.openExternal', 'pdf.openSelected', '-',

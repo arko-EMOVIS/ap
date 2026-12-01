@@ -44,6 +44,7 @@
       '<button type="button" class="s4-icon-button" data-copy-icon' + (o.disabled || empty ? ' disabled' : '') + ' aria-label="Copy ' + esc(o.label) + '" data-tooltip="Copy"><span class="s4-icon" data-icon="copy"></span></button>' +
     '</div>';
   }
+  AP.record.copyBox = copyBox;   /* the Invoice List Drafts draw the same boxes (views/invoices_drafts.js) */
 
   function boxesHtml(e) {
     return '<ol class="ap-copy-list" aria-label="SAP entry, in the order SAP asks">' + e.boxes.map(function (b) {
