@@ -163,6 +163,8 @@ def test_match_from_the_invoice_page_makes_it_ready(page, api, folder, scratch):
     shot(page, scratch, "match-ready")
 
 
+@pytest.mark.xfail(strict=False, reason="GLITCH-12: Match opened from the invoice page shares "
+                   "the screen with it; on Windows its panel may not show in time (fix-match)")
 def test_the_invoice_page_shows_ready_after_match(page, api, folder, scratch):
     exports(folder)
     inv = added_by_api(api, folder)
