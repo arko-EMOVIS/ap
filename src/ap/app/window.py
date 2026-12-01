@@ -92,6 +92,22 @@ def fix_mime_types() -> None:
         mimetypes.add_type(kind, ext)
 
 
+# How many connections the local server keeps waiting. pywebview's server is Python's own
+# (wsgiref), which queues 5; WebView2 asks for the page's ~35 files over several connections at
+# once, and on Windows a full queue refuses the rest (ERR_CONNECTION_REFUSED): the page then
+# starts without some of its scripts, a screen stays blank or does nothing. Seen with Edge in the
+# end-to-end tests (tests/e2e) on the Windows runner, November 30, 2026.
+SERVER_QUEUE = 128
+
+
+def widen_server_queue() -> None:
+    """Let the local server keep ``SERVER_QUEUE`` connections waiting (before it starts)."""
+    from wsgiref.simple_server import WSGIServer
+
+    if WSGIServer.request_queue_size < SERVER_QUEUE:
+        WSGIServer.request_queue_size = SERVER_QUEUE
+
+
 def start_options(*, debug: bool = False) -> dict[str, Any]:
     """The arguments for ``webview.start``. Pure: tested."""
     return {
@@ -127,5 +143,6 @@ def open_window(*, framed: bool = False, debug: bool = False, demo: bool = False
     workarea.wire(window, api)
     storage_dir().mkdir(parents=True, exist_ok=True)
     fix_mime_types()
+    widen_server_queue()
     webview.start(**start_options(debug=debug))
     return 0
