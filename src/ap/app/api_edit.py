@@ -16,6 +16,7 @@ from ap.app import services
 from ap.app import status_service as status_svc
 from ap.app.bridge_base import ApiParts, _api, _invalid, _InvoiceIn, error
 from ap.io.store import NotFoundError, StoreError
+from ap.record import Status
 from ap.rules import load_companies
 
 # Calls recorded for the browser preview by ``scripts/make_mock_data.py``: (method, args), each
@@ -28,15 +29,21 @@ _NOT_FOUND = "There is no invoice with that id."
 
 # The fields the GR answer (Ready to Record) rests on: a change on the invoice page sends a Ready
 # invoice back to Pending (``sapdata_service.after_edit``), as a change on Record in SAP does.
-GR_DEPENDS_ON = ("amount", "tax", "gst", "qst", "currency", "company", "vendor_id")
+GR_DEPENDS_ON = ("amount", "tax", "gst", "qst", "currency", "company", "vendor_id", "pr_po")
 _GR_LABELS = {"amount": "Amount", "tax": "Tax", "gst": "GST", "qst": "QST",
-              "currency": "Currency", "company": "Company", "vendor_id": "Vendor ID"}
+              "currency": "Currency", "company": "Company", "vendor_id": "Vendor ID",
+              "pr_po": "PR/PO", "lines": "PO lines"}
 
 
 def gr_note(fields: list[str]) -> str:
     """History's note when such a change sends an invoice back to Pending."""
     names = ", ".join(_GR_LABELS[f] for f in fields)
     return f"{names} changed; load today's exports or Match again to work out GR."
+
+
+def _po_lines(inv) -> list[tuple[str, object]]:
+    """The (PO, amount) pairs the GR answer rests on, as Record in SAP compares them."""
+    return [(ln.po, ln.amount) for ln in inv.lines if ln.po]
 
 
 def _company_codes() -> list[str]:
@@ -96,9 +103,10 @@ class EditApi(ApiParts):
                     sapdata_service.vendor_changed(store, iid)  # Vendor Not Set Up at once
                 changed = [f for f in GR_DEPENDS_ON
                            if getattr(inv, f) != getattr(before, f)]
-                if changed:
+                if changed and before.status == Status.READY:
                     # What the GR answer rests on changed: a Ready to Record invoice goes back
-                    # to Pending until the next load or Match works it out again.
+                    # to Pending until the next load or Match works it out again. (A Pending
+                    # one is left as it is: the next load works its flags out.)
                     sapdata_service.after_edit(store, iid, by, note=gr_note(changed))
             return inv
 
@@ -108,8 +116,18 @@ class EditApi(ApiParts):
     def edit_lines(self, invoice_id: Any = None, lines: Any = None) -> dict[str, Any]:
         """Replace the invoice's lines (several POs or requestors). A split must add up exactly
         to the invoice amount, or every line amount is blank. Old lines are kept as superseded."""
-        return self._edit(invoice_id, lambda store, iid, by: svc.update_lines(
-            store, iid, lines, by=by))
+        def act(store, iid, by):
+            from ap.app import sapdata_service
+
+            with store.transaction():
+                before = store.get_invoice(iid)
+                inv = svc.update_lines(store, iid, lines, by=by)
+                if before.status == Status.READY and _po_lines(inv) != _po_lines(before):
+                    # The PO lines the GR answer rests on changed: back to Pending.
+                    sapdata_service.after_edit(store, iid, by, note=gr_note(["lines"]))
+            return inv
+
+        return self._edit(invoice_id, act)
 
     @_api()
     def void_invoice(

@@ -668,3 +668,42 @@ def test_undo_vendor_after_ready_pending_ready_never_leaves_a_blank_vendor_ready
         assert inv.vendor_id  # refused: the vendor stays
     else:
         assert not inv.vendor_id and inv.status == Status.PENDING
+
+
+def test_pr_po_changed_on_the_invoice_page_takes_ready_back(loaded):
+    api = _api(loaded)
+    _m, block = _right_po(api)
+    assert api.sapdata_match_pick(12, _picks(block))["result"]["ready"]
+    assert "error" not in api.edit_invoice(12, {"pr_po": "4599999999"})
+    inv = loaded.store.get_invoice(12)
+    assert inv.status == Status.PENDING
+    assert "PR/PO changed" in [h for h in loaded.store.history(12) if h.field == "status"][-1].note
+
+
+def test_po_lines_replaced_on_the_invoice_page_take_ready_back(loaded):
+    api = _api(loaded)
+    _m, block = _right_po(api)
+    assert api.sapdata_match_pick(12, _picks(block))["result"]["ready"]
+    inv = loaded.store.get_invoice(12)
+    lines = [{"po": "4599999999", "amount": str(inv.amount)}]
+    assert "error" not in api.edit_lines(12, lines)
+    assert loaded.store.get_invoice(12).status == Status.PENDING
+
+
+def test_a_lines_edit_that_keeps_the_po_lines_leaves_ready(loaded):
+    api = _api(loaded)
+    _m, block = _right_po(api)
+    assert api.sapdata_match_pick(12, _picks(block))["result"]["ready"]
+    inv = loaded.store.get_invoice(12)
+    same = [{"po": ln.po, "amount": str(ln.amount), "requestor": "Someone Else"}
+            for ln in inv.lines]
+    assert "error" not in api.edit_lines(12, same)
+    assert loaded.store.get_invoice(12).status == Status.READY
+
+
+def test_a_gr_field_edit_on_a_pending_invoice_adds_no_flag(loaded):
+    _blank_vendor(loaded)
+    before = [f.code for f in loaded.store.get_invoice(12).flags]
+    assert "error" not in _api(loaded).edit_invoice(12, {"tax": "1.00"})
+    inv = loaded.store.get_invoice(12)
+    assert inv.status == Status.PENDING and [f.code for f in inv.flags] == before
