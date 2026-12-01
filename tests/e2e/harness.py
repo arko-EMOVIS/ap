@@ -37,6 +37,15 @@ MIME = {
 }
 
 
+class _Server(ThreadingHTTPServer):
+    """The test server. Its listen queue is long: a page load (or reload) in Edge opens many
+    connections at once, and on Windows the default queue of 5 refused some of them
+    (ERR_CONNECTION_REFUSED), leaving the page half loaded."""
+
+    request_queue_size = 128
+    daemon_threads = True
+
+
 class FakeWindow:
     """pywebview's window, as far as ``Api`` uses it."""
 
@@ -76,7 +85,7 @@ class Harness:
         api._attach(self.window)
         self.calls: list[tuple[str, list[Any]]] = []
         self.failures: list[str] = []  # calls pywebview could not have answered
-        self._server = ThreadingHTTPServer((LOOPBACK, 0), self._handler())
+        self._server = _Server((LOOPBACK, 0), self._handler())
         self._server.daemon_threads = True
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
 
