@@ -98,7 +98,7 @@
   function refresh() {
     if (!section) return;
     var states = section.querySelector('[data-ov-states]');
-    AP.api.sapdata_overview().then(function (d) {
+    return AP.api.sapdata_overview().then(function (d) {
       if (AP.isError(d)) {
         if (d.error.code === 'no_database') { S4.states.set(states, 'empty'); return; }
         section.querySelector('[data-ov-error]').textContent = d.error.message;
@@ -124,7 +124,6 @@
     AP.on('backend', reload);
     AP.on('exports-loaded', reload);
     AP.on('lines-changed', reload);
-    new MutationObserver(function () { if (!s.hidden) reload(); }).observe(s, { attributes: true, attributeFilter: ['hidden'] });
   }
 
   AP.views.register('overview', { html: html, wire: wire });

@@ -5,7 +5,7 @@
 (function () {
   var AP = window.AP = window.AP || {};
   var esc = function (t) { return t == null ? '' : AP.esc(t); };
-  var SEND_LATER = 'Sending from AP is not switched on yet. For now, save the drafts and send them from Outlook.';
+  var SEND_LATER = 'Sending from AP is not switched on yet. The drafts are saved for you to look at.';
   var KIND_SHORT = { missing_po: 'PO', pending_approval: 'Approval', missing_gr: 'GR', vendor_setup: 'Vendor Setup' };
   var TONE = { Ready: 'primary', Held: 'tertiary', Check: 'error', Sent: '', Drafted: '' };
   var reload = null;   /* the coalescing load (AP.fresh), set in wire */

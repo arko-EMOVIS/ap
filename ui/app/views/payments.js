@@ -38,7 +38,7 @@
           '<div class="s4-text-field"><label for="pay-by">Paid By</label><input id="pay-by" autocomplete="off" maxlength="80"></div>' +
           '<div class="s4-text-field" data-pay-num-field><label for="pay-num">SAP Payment #</label><input id="pay-num" autocomplete="off" inputmode="numeric" maxlength="10" placeholder="1500000000"><div class="s4-text-field-supporting" data-pay-help>10 digits, usually starting 1500. You type it; AP never makes one.</div></div>' +
         '</div>' +
-        '<p class="ap-rec-help">Paid By can be you or AUTOPAY. The number goes on the PDF’s stamp, which AP checks before and after, and the PDF is ' + (AP.mode === 'folder' ? 'moved to Paid Invoices' : 'filed in the vendor’s folder by year and month') + '.</p>' +
+        '<p class="ap-rec-help">Paid By can be you or AUTOPAY. The number goes on the PDF’s stamp, which AP checks before and after, and the PDF is <span data-pay-where>filed in the vendor’s folder by year and month</span>.</p>' +
         '<div class="ap-pay-results" data-pay-results aria-live="polite"></div>' +
         '<div class="s4-expand-actions"><button class="s4-button" data-variant="text" type="button" data-pay-close>Close</button>' +
         '<button class="s4-button" data-variant="filled" type="button" data-pay-confirm disabled>Confirm Paid</button></div>' +
@@ -121,11 +121,12 @@
       var d = state.data, paid = state.mode === 'paid';
       var rows = (paid ? d.paid : d.invoices).map(function (r) { return toRow(r, paid); });
       state.rows = rows; state.byId = {}; rows.forEach(function (r) { state.byId[r.id] = r; });
-      state.selected = [];
+      state.selected = state.selected.filter(function (id) { return state.byId[id]; });   /* still ticked in the table */
       tableEl.querySelectorAll('[data-check]').forEach(function (c) { c.hidden = paid; });
       AP.setRows(table, rows);
       count.textContent = paid ? rows.length + ' paid in the last 45 days.' :
         rows.length ? rows.length + (rows.length === 1 ? ' invoice' : ' invoices') + ' awaiting payment' + (AP.mode === 'folder' ? '.' : ': ' + d.counts.matched + ' Matched, ' + d.counts.pending + ' Pending Match.') : '';
+      $('[data-pay-where]').textContent = AP.mode === 'folder' ? 'moved to Paid Invoices' : 'filed in the vendor’s folder by year and month';
       var hint = $('[data-pay-hint]'), hintText = d.hint && AP.mode === 'folder'
         ? 'This demo folder has no SAP file to check against, so every invoice reads Pending Match. You can still pay them: tick one and press Pay Selected.' : d.hint;
       hint.hidden = !hintText || paid; hint.textContent = hintText || '';

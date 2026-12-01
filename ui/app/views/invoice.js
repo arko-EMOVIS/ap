@@ -47,7 +47,7 @@
     return '<div class="s4-inline-edit ap-field" data-field="' + field + '"><label for="f-' + field + '">' + esc(label) + '</label>' +
       '<input id="f-' + field + '" value="' + esc(val(inv[field])) + '" maxlength="' + (o.max || 100) + '"' +
       (o.mode ? ' inputmode="' + o.mode + '"' : '') + (o.ph ? ' placeholder="' + o.ph + '"' : '') +
-      ' data-undo-text="' + esc(label) + ' changed" autocomplete="off"></div>';
+      ' data-undo-text="' + esc(label.replace(/ \(.*\)$/, '')) + ' changed" autocomplete="off"></div>';
   }
   function money(inv, field, label) { return E(inv, field, label + (inv.currency ? ' (' + inv.currency + ')' : ''), { mode: 'decimal', ph: '0.00', max: 20 }); }
   function dateField(inv, field, label) { return E(inv, field, label, { ph: 'YYYY-MM-DD', max: 10 }); }
@@ -305,7 +305,7 @@
   }
 
   function describe(h) {
-    var name = h.field_label || h.field || '';
+    var name = String(h.field_label || h.field || '').replace(/\bId\b/g, 'ID');
     if (h.action === 'created') return ['Invoice Added', ''];
     if (h.action === 'status' && /^Set by hand/.test(h.note || '')) return [/undone/.test(h.note) ? 'Status Set by Hand, Undone' : 'Status Set by Hand', (h.old || '—') + ' → ' + (h.new || '—') + ' · ' + h.note];
     if (h.action === 'status') return [h.new === 'Void' ? 'Invoice Voided' : 'Status Changed', (h.old || '—') + ' → ' + (h.new || '—') + (h.note ? ' · ' + h.note : '')];
@@ -374,6 +374,32 @@
   setTimeout(ensure, 0);
   AP.on('backend', ensure);
   page.addEventListener('s4-close', function () { token++; current = null; S4.commands.refresh(); });
+
+  /* the page follows the record: it redraws on 'record-changed' while it shows, and when it is shown again after a
+     change (Back from Match, say). Never while a field, the status form or the Void form has the keyboard: that waits
+     until the focus leaves. The PDF viewer is left alone. */
+  function typing() {
+    var a = document.activeElement, box = $('[data-inv-details]');
+    return !!(a && box && box.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));
+  }
+  var waiting = false, follow = null;
+  function followNow() {
+    if (page.hidden || !current) return;
+    if (typing()) { waiting = true; return; }
+    var id = current.invoice.id, mine = token;
+    return AP.api.invoice(id).then(function (res) {
+      if (mine !== token || AP.isError(res) || !current || current.invoice.id !== id) return;
+      if (typing()) { waiting = true; return; }
+      current = res;
+      header(res.invoice); details(res.invoice); history(res.history);
+      AP.emit('invoice-position'); S4.commands.refresh();
+    });
+  }
+  function startFollow() { follow = AP.fresh(page, followNow); }   /* AP.fresh comes from ap.js, the last script */
+  if (document.readyState === 'complete') startFollow(); else window.addEventListener('load', startFollow, { once: true });
+  page.addEventListener('focusout', function () {
+    setTimeout(function () { if (waiting && follow && !typing()) { waiting = false; follow(); } }, 0);
+  });
 
   AP.invoicePage = {
     current: function () { return current && current.invoice; },

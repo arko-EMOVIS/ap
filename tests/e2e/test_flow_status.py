@@ -86,3 +86,27 @@ def test_reminders_counts_are_plain_english(page, flagged):
     go(page, "reminders")
     expect(page.locator(".s4-view[data-view=reminders]")).to_contain_text("1 to check")
     expect(page.locator(".s4-view[data-view=reminders]")).not_to_contain_text("1 lines")
+
+
+def open_invoice_page(page):
+    go(page, "invoices")
+    page.locator("#inv-table tbody tr", has_text="MU-1001").locator("[data-page-open]").click()
+    meta = page.locator(".s4-subpage[data-page=invoice] [data-inv-meta]")
+    expect(meta).to_contain_text("Pending")
+    return meta
+
+
+def test_the_invoice_page_follows_a_change_made_elsewhere(page, api, flagged):
+    meta = open_invoice_page(page)
+    assert "error" not in api.set_status_by_hand(flagged, "Ready to Record", "elsewhere", True)
+    page.evaluate("AP.emit('record-changed', { source: 'test' })")
+    expect(meta).to_contain_text("Ready to Record", timeout=3000)
+
+
+def test_the_invoice_page_is_current_when_shown_again(page, api, flagged):
+    meta = open_invoice_page(page)
+    page.evaluate("document.querySelector('[data-page=invoice]').hidden = true")
+    assert "error" not in api.set_status_by_hand(flagged, "Ready to Record", "elsewhere", True)
+    page.evaluate("AP.emit('record-changed', { source: 'test' })")
+    page.evaluate("document.querySelector('[data-page=invoice]').hidden = false")
+    expect(meta).to_contain_text("Ready to Record", timeout=3000)

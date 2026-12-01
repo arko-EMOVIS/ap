@@ -244,7 +244,7 @@
         if (state.current != null && !state.byId[state.current]) state.current = null;
         if (!db.present) {
           states.querySelector('[data-empty-title]').textContent = 'No Invoices Yet';
-          states.querySelector('[data-empty-text]').textContent = EMPTY_HOW();
+          states.querySelector('[data-empty-text]').textContent = db.message || EMPTY_HOW();
           filterEl.hidden = true; AP.setRows(table, []); loaded = true; S4.states.set(states, 'empty'); inspect(); return;
         }
         if (!state.rows.length) {
