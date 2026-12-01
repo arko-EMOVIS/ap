@@ -59,7 +59,11 @@
           '<div class="ap-set-row" data-words="demo folder now showing mode my data current"><div><b>Now Showing</b><p data-df-now>…</p></div>' +
             '<div class="ap-set-ctl"><button class="s4-button" data-variant="text" type="button" data-df-mine hidden>Show My Data</button></div></div>' +
           '<div class="ap-set-row" data-words="demo folder set up make create pick inbox pending recorded paid"><div><b>Set Up a Demo Folder</b><p>Pick an empty folder (for example in Documents). Only the missing folders are made; nothing that is there is touched. Its database is kept in AP’s own folder on this laptop, not in the folder.</p></div>' +
-            '<div class="ap-set-ctl"><button class="s4-button" data-variant="tonal" type="button" data-df-setup><span class="s4-icon" data-icon="add"></span>Set Up a Demo Folder…</button></div></div>' +
+            '<div class="ap-set-ctl"><label class="s4-switch"><input type="checkbox" role="switch" data-df-sample checked>' +
+              '<span class="s4-switch-track"><span class="s4-switch-handle"></span></span>Fill With Sample Data</label>' +
+              '<button class="s4-button" data-variant="tonal" type="button" data-df-setup><span class="s4-icon" data-icon="add"></span>Set Up a Demo Folder…</button></div></div>' +
+          '<div class="ap-set-row" data-words="demo folder fill sample data emails sap exports match try"><div><b>Fill With Sample Data</b><p>Add five made-up emails to Inbox and today’s made-up SAP exports to the open demo folder. In a new folder (no invoices yet, no load yet) the exports are loaded too, so Match works at once; otherwise load them on SAP Data. Only new files are added; nothing that is there is changed.</p></div>' +
+            '<div class="ap-set-ctl"><button class="s4-button" data-variant="text" type="button" data-df-fill disabled>Fill With Sample Data</button></div></div>' +
           '<div class="ap-set-row" data-words="demo folder open again reopen"><div><b>Open a Demo Folder</b><p>Go back to a demo folder set up before, with its invoices as you left them.</p></div>' +
             '<div class="ap-set-ctl"><button class="s4-button" data-variant="text" type="button" data-df-open>Open a Demo Folder…</button></div></div>' +
           '<h3 class="s4-title-small ap-set-sub">Recent Demo Folders</h3>' +
@@ -264,7 +268,7 @@
 
     /* ---------- Demo Folder: set up, open, recent, back to my data ---------- */
     var dfNow = section.querySelector('[data-df-now]'), dfRecent = section.querySelector('[data-df-recent]');
-    var dfMine = section.querySelector('[data-df-mine]'), dfPath = null;
+    var dfMine = section.querySelector('[data-df-mine]'), dfFill = section.querySelector('[data-df-fill]'), dfSample = section.querySelector('[data-df-sample]'), dfPath = null;
     function drawNow(info) {
       var mode = info.mode || (info.demo ? 'demo' : 'real');
       dfPath = info.folder ? info.folder.path : null;
@@ -273,6 +277,7 @@
       else if (mode === 'demo') dfNow.textContent = 'Demo data: made up, in a folder of its own.';
       else dfNow.textContent = 'My Data.';
       dfMine.hidden = !(mode === 'folder' || mode === 'demo');
+      dfFill.disabled = !(mode === 'folder' && AP.backend === 'pywebview');
     }
     function drawRecent(res) {
       if (AP.isError(res)) { dfRecent.innerHTML = '<p class="ap-set-intro">' + esc(AP.backend === 'pywebview' ? res.error.message : 'Recent demo folders show in the AP window.') + '</p>'; return; }
@@ -293,6 +298,9 @@
     dfRecent.addEventListener('click', function (e) {
       var b = e.target.closest('[data-df-reopen]'); if (b && !b.disabled) AP.demoFolder.open(b.dataset.path);
     });
+    dfSample.checked = AP.demoFolder.sampleOn();
+    dfSample.addEventListener('change', function () { AP.demoFolder.sampleOn(dfSample.checked); });
+    dfFill.addEventListener('click', function () { dfFill.disabled = true; AP.demoFolder.fill().then(function () { dfFill.disabled = false; }); });
     section.querySelector('[data-df-setup]').addEventListener('click', function () { AP.demoFolder.setup(); });
     section.querySelector('[data-df-open]').addEventListener('click', function () { AP.demoFolder.open(); });
     dfMine.addEventListener('click', function () { AP.demoFolder.mine(); });
@@ -318,18 +326,33 @@
 
   /* the demo folder's actions, for Settings and the File menu: Python checks the folder and switches; the page then
      reloads and reads app_info() again, as Show Demo Data does */
+  var SAMPLE_KEY = 'ap-demo-sample';   /* the "Fill With Sample Data" switch, on unless the person turned it off */
+  function sampleOn(value) {
+    if (value === undefined) { try { return localStorage.getItem(SAMPLE_KEY) !== '0'; } catch (e) { return true; } }
+    try { localStorage.setItem(SAMPLE_KEY, value ? '1' : '0'); } catch (e) { /* private mode */ }
+    return !!value;
+  }
+  function say(text) { try { sessionStorage.setItem('ap-demo-folder-said', text); } catch (e) { /* private mode */ } }
+  function sampleText(sample) { return sample ? (AP.isError(sample) ? sample.error.message : sample.message) : ''; }
   function intoFolder(call, made) {
     return call.then(function (r) {
       if (AP.isError(r)) { S4.snackbar({ text: r.error.message }); return; }
       if (!r.ok) return;   /* the folder dialog was closed */
       var n = (r.made || []).length;
-      try { sessionStorage.setItem('ap-demo-folder-said', made ? 'Demo folder ready: ' + r.folder.name + (n ? ' (' + n + (n === 1 ? ' folder' : ' folders') + ' made)' : '') : 'Opened ' + r.folder.name); } catch (e) { /* private mode */ }
+      say(made ? 'Demo folder ready: ' + r.folder.name + (n ? ' (' + n + (n === 1 ? ' folder' : ' folders') + ' made)' : '') + '.' + (r.sample ? ' ' + sampleText(r.sample) : '') : 'Opened ' + r.folder.name);
       location.reload();
     });
   }
   AP.demoFolder = {
-    setup: function (path) { return intoFolder(AP.api.demo_folder_setup(path), true); },
+    sampleOn: sampleOn,
+    setup: function (path) { return intoFolder(sampleOn() ? AP.api.demo_folder_setup(path || null, true) : AP.api.demo_folder_setup(path || null), true); },
     open: function (path) { return intoFolder(AP.api.demo_folder_open(path), false); },
+    fill: function () {
+      return AP.api.demo_folder_fill_sample().then(function (r) {
+        if (AP.isError(r)) { S4.snackbar({ text: r.error.message }); return; }
+        say(r.message); location.reload();   /* the Inbox and SAP Data read the new files */
+      });
+    },
     mine: function () {
       AP.api.set_demo(false).then(function (r) { if (AP.isError(r)) S4.snackbar({ text: r.error.message }); else location.reload(); });
     }
@@ -343,7 +366,9 @@
     { id: 'file.demoSetup', label: 'Set Up a Demo Folder…', group: 'File', icon: 'folder', keywords: 'demo folder try test pick inbox pending recorded paid',
       enabled: function () { return AP.backend === 'pywebview'; }, run: function () { AP.demoFolder.setup(); } },
     { id: 'file.demoOpen', label: 'Open a Demo Folder…', group: 'File', keywords: 'demo folder reopen try test',
-      enabled: function () { return AP.backend === 'pywebview'; }, run: function () { AP.demoFolder.open(); } }
+      enabled: function () { return AP.backend === 'pywebview'; }, run: function () { AP.demoFolder.open(); } },
+    { id: 'file.demoFill', label: 'Fill With Sample Data', group: 'File', keywords: 'demo folder sample data emails sap exports fill try test',
+      enabled: function () { return AP.backend === 'pywebview' && AP.mode === 'folder'; }, run: function () { AP.demoFolder.fill(); } }
   ]);
 
   AP.views.register('settings', { html: html, wire: wire });

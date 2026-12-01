@@ -12,11 +12,12 @@
   var MIN_ZOOM = 0.25, MAX_ZOOM = 4, STEP = 1.2;
   var all = [];
 
-  var libPromise = null;
+  var libPromise = null, loaded = null;
   function base() { return new URL('vendor/pdfjs/', document.baseURI).href; }
   function pdfjs() {
     if (!libPromise) {
       libPromise = import(base() + 'pdf.min.mjs').then(function (lib) {
+        loaded = lib;
         lib.GlobalWorkerOptions.workerSrc = base() + 'pdf.worker.min.mjs';
         return lib;
       });
@@ -63,6 +64,7 @@
     var v = this;
     v.el = el; v.docId = null; v.doc = null; v.pages = []; v.pageEls = []; v.mode = 'width'; v.scale = CSS_UNITS;
     v.rotation = 0; v.current = 1; v.hits = []; v.hit = -1; v.token = 0; v.width = 0;
+    v.query = ''; v.searchToken = 0; v.hitToken = 0; v.near = new Set(); v.idle = []; v.active = 0; v.gen = 0; v.tops = null; v.shown = 0;
     el.classList.add('ap-viewer');
     el.innerHTML = BAR;
     v.bar = el.querySelector('.ap-viewer-bar');
@@ -101,7 +103,7 @@
     v.area.addEventListener('scroll', function () { v.track(); }, { passive: true });
     if ('ResizeObserver' in window) new ResizeObserver(function () {
       var w = v.area.clientWidth; if (!v.doc || Math.abs(w - v.width) < 2) return; v.width = w;
-      if (v.mode !== 'custom' && v.mode !== 'actual') { clearTimeout(v._rs); v._rs = setTimeout(function () { v.render(); }, 120); }
+      if (v.mode !== 'custom' && v.mode !== 'actual') { clearTimeout(v._rs); v._rs = setTimeout(function () { v.relayout(); }, 120); }
     }).observe(v.area);
     v.setEnabled(false);
     all.push(v);
@@ -113,6 +115,7 @@
   };
 
   Viewer.prototype.state = function (html, busy) {
+    this.teardown(); this.pageEls = []; this.tops = null; this.shown = 0;
     this.area.innerHTML = html; this.area.toggleAttribute('aria-busy', !!busy);
     if (!busy) S4.init(this.area);
   };
@@ -120,7 +123,8 @@
   /* the common part: show "source", a Promise of { error } or { name, data (Uint8Array) } */
   Viewer.prototype.show = function (source) {
     var v = this, token = ++v.token;
-    v.doc = null; v.pages = []; v.pageEls = []; v.rotation = 0; v.hits = []; v.hit = -1;
+    var old = v.doc; v.teardown(); if (old && old.destroy) old.destroy().catch(function () {});
+    v.doc = null; v.pages = []; v.pageEls = []; v.rotation = 0; v.hits = []; v.hit = -1; v.textsFor = null;
     v.setEnabled(false); v.pageNo.textContent = 'Page – of –'; v.hitsText.textContent = '';
     v.state('<div class="s4-skeleton ap-viewer-skeleton" aria-hidden="true"></div>', true);
     return Promise.all([source, pdfjs()]).then(function (res) {
@@ -132,7 +136,12 @@
           if (token !== v.token) return;
           v.doc = doc; v.name = r.name;
           var list = []; for (var i = 1; i <= doc.numPages; i++) list.push(doc.getPage(i));
-          return Promise.all(list).then(function (pages) { if (token !== v.token) return; v.pages = pages; v.setEnabled(true); v.width = v.area.clientWidth; return v.render(); });
+          return Promise.all(list).then(function (pages) { if (token !== v.token) return; v.pages = pages; v.setEnabled(true); v.width = v.area.clientWidth; v.build();
+            if (v.search.value.trim()) v.highlight(false);
+            return v.whenIdle(); }, function () {
+            /* another PDF was shown meanwhile and this one was closed ("Transport destroyed"): nothing to say */
+            if (token === v.token) v.broken('This PDF Can’t Be Shown', 'It may be damaged or not a PDF. Try opening it in Acrobat.');
+          });
         }, function (e) {
           if (token !== v.token) return;
           var pw = e && e.name === 'PasswordException';
@@ -181,49 +190,197 @@
     return this.scale;
   };
 
-  Viewer.prototype.render = function () {
-    var v = this; if (!v.doc) return Promise.resolve();
-    var token = ++v.token, lib;
+  /* ---- pages: placeholder boxes for all, a canvas and text layer only near the screen ----
+     Every page has a box of its exact size from the start, so the scrollbar is right. An IntersectionObserver (root: the
+     pages pane, margin: about one and a half screens each way) says which pages are near. Near pages are drawn nearest
+     first, two at a time; a page that leaves the margin has its draw cancelled; drawn pages that are far away are
+     dropped, oldest first, keeping a few so a short scroll back is instant. Scrolling does no drawing work of its own.
+     A page is drawn into a new canvas and swapped in when done, so a zoom never shows a blank page: the old canvas is
+     stretched by CSS until the new one is ready. */
+  var NEAR = '150% 0px', KEEP = 4, CONCURRENT = 2, MAX_PIXELS = 16 * 1024 * 1024;
+
+  function cancelPage(box) {
+    var s = box._ap;
+    if (!s.task) return;
+    var task = s.task, layer = s.layer;
+    s.task = null; s.layer = null; s.drawing = false; s.viewer.active = Math.max(0, s.viewer.active - 1);
+    if (s.partial && s.canvas === s.partial) { s.canvas.width = s.canvas.height = 0; s.canvas.remove(); s.canvas = null; }
+    s.partial = null;
+    try { task.cancel(); } catch (e) { /* already done */ }
+    try { layer.cancel(); } catch (e) { /* already done */ }
+  }
+  function dropPage(box) {
+    var s = box._ap;
+    cancelPage(box);
+    if (s.canvas) { s.canvas.width = s.canvas.height = 0; s.canvas.remove(); }
+    if (s.text) s.text.remove();
+    s.canvas = s.text = null; s.scale = 0;
+  }
+
+  Viewer.prototype.teardown = function () {
+    var v = this;
+    if (v.io) v.io.disconnect();
+    v.io = null; v.near = new Set(); v.gen = (v.gen || 0) + 1; v.active = 0; v.idle = [];
+    (v.pageEls || []).forEach(function (b) { b._ap.task = null; dropPage(b); });
+  };
+
+  /* the placeholder boxes, then size them for the scale and watch them */
+  Viewer.prototype.build = function () {
+    var v = this;
+    v.teardown();
+    v.area.innerHTML = ''; v.area.removeAttribute('aria-busy'); v.pageEls = []; v.tick = 0; v.announced = false;
+    var frag = document.createDocumentFragment();
+    v.pages.forEach(function (page, i) {
+      var box = document.createElement('div');
+      box.className = 'ap-viewer-page'; box.dataset.theme = 'light'; box.dataset.pdfPage = i + 1;
+      box.setAttribute('aria-label', 'Page ' + (i + 1));
+      /* PDF.js sizes its text layer from these (pdf_viewer.css sets them on its own pages) */
+      box.style.setProperty('--scale-round-x', '1px'); box.style.setProperty('--scale-round-y', '1px');
+      box._ap = { i: i, viewer: v, canvas: null, text: null, scale: 0, rot: 0, dpr: 0, task: null, layer: null, drawing: false, seen: 0, waiters: [] };
+      frag.appendChild(box); v.pageEls.push(box);
+    });
+    v.area.appendChild(frag);
+    v.layout(false);
+    v.shown = 0; v.track();
+  };
+
+  /* size every box for the current scale and rotation (a zoom, a rotation, a resize); keeps the reading position */
+  Viewer.prototype.layout = function (keep) {
+    var v = this, anchor = keep && v.tops ? v.anchor() : null;
     v.scale = v.scaleFor(v.mode);
     v.zoomText.textContent = Math.round(v.scale / CSS_UNITS * 100) + '%';
-    var dpr = window.devicePixelRatio || 1;
-    v.area.innerHTML = ''; v.area.removeAttribute('aria-busy'); v.pageEls = [];
-    return pdfjs().then(function (l) {
-      lib = l;
-      return Promise.all(v.pages.map(function (page, i) {
-        var vp = page.getViewport({ scale: v.scale, rotation: v.rotation });
-        var box = document.createElement('div');
-        box.className = 'ap-viewer-page'; box.dataset.theme = 'light'; box.dataset.pdfPage = i + 1;
-        box.setAttribute('aria-label', 'Page ' + (i + 1));
-        box.style.width = Math.floor(vp.width) + 'px'; box.style.height = Math.floor(vp.height) + 'px';
-        /* PDF.js sizes its text layer from these two (pdf_viewer.css sets them on its own pages) */
-        box.style.setProperty('--total-scale-factor', String(v.scale));
-        box.style.setProperty('--scale-round-x', '1px'); box.style.setProperty('--scale-round-y', '1px');
-        var canvas = document.createElement('canvas');
-        canvas.width = Math.floor(vp.width * dpr); canvas.height = Math.floor(vp.height * dpr);
-        canvas.style.width = Math.floor(vp.width) + 'px'; canvas.style.height = Math.floor(vp.height) + 'px';
-        canvas.setAttribute('aria-hidden', 'true');
-        var text = document.createElement('div'); text.className = 'ap-viewer-text';
-        /* see-through text over the drawn page: the contrast checker reads the canvas, not this layer */
-        text.setAttribute('data-s4-skip', '');
-        box.appendChild(canvas); box.appendChild(text); v.area.appendChild(box); v.pageEls.push(box);
-        var drawing = page.render({ canvasContext: canvas.getContext('2d'), canvas: canvas, viewport: vp, transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : null }).promise;
-        var layer = new lib.TextLayer({ textContentSource: page.streamTextContent(), container: text, viewport: vp }).render();
-        return Promise.all([drawing, layer]).catch(function (e) { if (token === v.token) console.warn('AP: page ' + (i + 1) + ' did not draw', e); });
-      }));
-    }).then(function () {
-      if (token !== v.token) return;
-      v.track();
-      if (v.search.value.trim()) v.highlight(false);
-      AP.emit('viewer-rendered', { docId: v.docId, pages: v.pages.length });
+    v.pageEls.forEach(function (box, i) {
+      var vp = v.pages[i].getViewport({ scale: v.scale, rotation: v.rotation }), s = box._ap;
+      var w = Math.floor(vp.width), h = Math.floor(vp.height);
+      box.style.width = w + 'px'; box.style.height = h + 'px';
+      box.style.setProperty('--total-scale-factor', String(v.scale));
+      cancelPage(box);                                    /* a draw at the old scale is no use */
+      if (s.canvas && s.rot !== v.rotation) dropPage(box);
+      else if (s.canvas) { s.canvas.style.width = w + 'px'; s.canvas.style.height = h + 'px'; }  /* stretched until redrawn */
+    });
+    v.measure();
+    if (anchor) v.restore(anchor);
+    v.observe();
+  };
+
+  /* where each page starts in the scrolling pane, worked out from the sizes just set (no layout reads, and right
+     even while the pane is not on screen) */
+  Viewer.prototype.measure = function () {
+    var cs = getComputedStyle(this.area), gap = parseFloat(cs.rowGap) || 0, y = this.padTop = parseFloat(cs.paddingTop) || 0;
+    var tops = [], heights = [];
+    this.pageEls.forEach(function (b) { var h = parseFloat(b.style.height) || 0; tops.push(y); heights.push(h); y += h + gap; });
+    this.tops = tops; this.heights = heights;
+  };
+  /* the reading position as a page and how far down it (so it survives a change of scale) */
+  Viewer.prototype.anchor = function () {
+    var pos = this.area.scrollTop + this.padTop, p = 0, tops = this.tops;
+    for (var i = 0; i < tops.length; i++) if (tops[i] <= pos + 1) p = i;
+    return { p: p, f: (pos - tops[p]) / (this.heights[p] || 1) };
+  };
+  Viewer.prototype.restore = function (a) { this.area.scrollTop = this.tops[a.p] + a.f * this.heights[a.p] - this.padTop; };
+
+  Viewer.prototype.observe = function () {
+    var v = this;
+    if (v.io) v.io.disconnect();
+    v.near = new Set();
+    if (!('IntersectionObserver' in window)) { v.pageEls.forEach(function (b) { v.near.add(b._ap.i); }); v.pump(); return; }
+    /* the first callback reports every box, so `near` is complete before anything is drawn */
+    v.io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) { var i = e.target._ap.i; if (e.isIntersecting) v.near.add(i); else v.near.delete(i); });
+      v.pump();
+    }, { root: v.area, rootMargin: NEAR });
+    v.pageEls.forEach(function (b) { v.io.observe(b); });
+    v.pump();
+  };
+
+  function stale(v, s) { return !s.canvas || s.scale !== v.scale || s.rot !== v.rotation || s.dpr !== (window.devicePixelRatio || 1); }
+
+  /* decide what to draw, cancel what is no longer wanted, drop what is far */
+  Viewer.prototype.pump = function () {
+    var v = this; if (!v.doc || !v.pageEls.length) return;
+    v.tick++;
+    v.pageEls.forEach(function (b) {
+      var s = b._ap;
+      if (v.near.has(s.i)) s.seen = v.tick; else if (s.task) cancelPage(b);
+    });
+    var mid = v.area.scrollTop + v.area.clientHeight / 2;
+    var need = Array.from(v.near).filter(function (i) { var s = v.pageEls[i]._ap; return !s.drawing && stale(v, s); })
+      .sort(function (a, b) { return Math.abs(v.tops[a] + v.heights[a] / 2 - mid) - Math.abs(v.tops[b] + v.heights[b] / 2 - mid); });
+    while (v.active < CONCURRENT && need.length) v.draw(need.shift());
+    v.evict();
+    if (!v.active && !need.length && v.idle.length) { var f = v.idle; v.idle = []; f.forEach(function (fn) { fn(); }); }
+    if (!v.active && !need.length && !v.announced) { v.announced = true; AP.emit('viewer-rendered', { docId: v.docId, pages: v.pages.length }); }
+  };
+
+  Viewer.prototype.evict = function () {
+    var v = this;
+    var far = v.pageEls.filter(function (b) { return b._ap.canvas && !v.near.has(b._ap.i); });
+    if (far.length <= KEEP) return;
+    far.sort(function (a, b) { return a._ap.seen - b._ap.seen; }).slice(0, far.length - KEEP).forEach(dropPage);
+  };
+
+  /* a Promise that is kept when the near pages are drawn */
+  Viewer.prototype.whenIdle = function () { var v = this; return new Promise(function (res) { v.idle.push(res); }); };
+
+  Viewer.prototype.draw = function (i) {
+    var v = this, box = v.pageEls[i], s = box._ap, scale = v.scale, rot = v.rotation, gen = v.gen, lib = loaded;
+    var dpr = window.devicePixelRatio || 1, vp = v.pages[i].getViewport({ scale: scale, rotation: rot });
+    var px = Math.floor(vp.width * dpr) * Math.floor(vp.height * dpr);
+    var out = px > MAX_PIXELS ? dpr * Math.sqrt(MAX_PIXELS / px) : dpr;     /* a huge zoom never asks for a huge canvas */
+    var canvas = document.createElement('canvas');
+    canvas.width = Math.floor(vp.width * out); canvas.height = Math.floor(vp.height * out);
+    canvas.style.width = Math.floor(vp.width) + 'px'; canvas.style.height = Math.floor(vp.height) + 'px';
+    canvas.setAttribute('aria-hidden', 'true');
+    var text = document.createElement('div'); text.className = 'ap-viewer-text';
+    /* see-through text over the drawn page: the contrast checker reads the canvas, not this layer */
+    text.setAttribute('data-s4-skip', '');
+    var task = v.pages[i].render({ canvasContext: canvas.getContext('2d'), canvas: canvas, viewport: vp, transform: out !== 1 ? [out, 0, 0, out, 0, 0] : null });
+    var layer = new lib.TextLayer({ textContentSource: v.pages[i].streamTextContent(), container: text, viewport: vp });
+    s.task = task; s.layer = layer; s.drawing = true; v.active++;
+    /* a page with nothing yet shows its picture as PDF.js paints it; a page being redrawn (zoom) keeps its stretched
+       picture until the new one is complete */
+    if (!s.canvas) { box.insertBefore(canvas, box.firstChild); s.canvas = canvas; s.partial = canvas; }
+    /* the picture goes in as soon as it is drawn; the text layer (slower) follows */
+    var swapCanvas = function () {
+      if (s.canvas !== canvas) { s.canvas.width = s.canvas.height = 0; s.canvas.replaceWith(canvas); s.canvas = canvas; }
+      s.partial = null;
+    };
+    var done = function (ok) {
+      if (s.task !== task || gen !== v.gen) return;                /* cancelled or superseded: its owner has cleaned up */
+      s.task = null; s.layer = null; s.drawing = false; v.active--;
+      if (ok) {
+        swapCanvas();
+        if (s.text) s.text.replaceWith(text); else box.appendChild(text);
+        s.canvas = canvas; s.text = text; s.seen = v.tick;
+        if (v.query) { markPage(box, v.query); v.markCurrent(); }
+      }
+      s.scale = scale; s.rot = rot; s.dpr = dpr;                    /* a failed page is not retried in a loop */
+      var w = s.waiters; s.waiters = []; w.forEach(function (fn) { fn(); });
+      v.pump();
+    };
+    task.promise.then(function () { if (s.task === task && gen === v.gen) swapCanvas(); }, function () {});
+    Promise.all([task.promise, layer.render()]).then(function () { done(true); }, function (e) {
+      if (s.task === task && !(e && e.name === 'RenderingCancelledException')) console.warn('AP: page ' + (i + 1) + ' did not draw', e);
+      done(false);
+    });
+  };
+
+  /* draw one page now, whatever the queue is doing (a search hit on a page that is not drawn yet) */
+  Viewer.prototype.renderNow = function (i) {
+    var v = this, s = v.pageEls[i]._ap;
+    return new Promise(function (res) {
+      if (!stale(v, s) && !s.drawing) return res();
+      s.waiters.push(res);
+      if (!s.drawing) v.draw(i);
     });
   };
 
   Viewer.prototype.track = function () {
-    if (!this.pageEls.length) return;
-    var line = this.area.getBoundingClientRect().top + parseFloat(getComputedStyle(this.area).paddingTop) + 8, n = 1;
-    this.pageEls.forEach(function (p, i) { if (p.getBoundingClientRect().top <= line) n = i + 1; });
-    this.current = n;
+    if (!this.tops || !this.pageEls.length) return;
+    var line = this.area.scrollTop + this.padTop + 8, n = 1, tops = this.tops;
+    for (var i = 0; i < tops.length; i++) if (tops[i] <= line) n = i + 1;
+    if (n === this.shown) return;
+    this.shown = this.current = n;
     this.pageNo.textContent = 'Page ' + n + ' of ' + this.pageEls.length;
     this.bar.querySelector('[data-act="prev"]').disabled = n <= 1;
     this.bar.querySelector('[data-act="next"]').disabled = n >= this.pageEls.length;
@@ -232,8 +389,13 @@
   Viewer.prototype.go = function (n) {
     if (!this.pageEls.length) return;
     n = Math.max(1, Math.min(this.pageEls.length, n));
-    reveal(this.area, this.pageEls[n - 1], 'start');
+    this.area.scrollTop = this.tops[n - 1] - this.padTop;
     this.track();
+  };
+
+  Viewer.prototype.relayout = function () {
+    var v = this; v.shown = 0; v.layout(true); v.track();
+    return v.whenIdle();
   };
 
   Viewer.prototype.zoom = function (how) {
@@ -241,11 +403,10 @@
     if (typeof how === 'number') { this.scale = Math.max(MIN_ZOOM * CSS_UNITS, Math.min(MAX_ZOOM * CSS_UNITS, this.scale * how)); this.mode = 'custom'; }
     else this.mode = how;
     this.group.querySelectorAll('[value]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.value === how)); });
-    var page = this.current;
-    var v = this; return this.render().then(function () { v.go(page); });
+    return this.relayout();
   };
 
-  Viewer.prototype.rotate = function () { if (!this.doc) return; this.rotation = (this.rotation + 90) % 360; var p = this.current, v = this; return this.render().then(function () { v.go(p); }); };
+  Viewer.prototype.rotate = function () { if (!this.doc) return; this.rotation = (this.rotation + 90) % 360; return this.relayout(); };
 
   Viewer.prototype.find = function () { this.search.focus(); this.search.select(); };
 
@@ -255,11 +416,14 @@
     AP.api.open_external(this.docId).then(function (r) { if (AP.isError(r)) S4.snackbar({ text: r.error.message }); });
   };
 
-  /* search: mark every match in the text layer; Enter and Shift+Enter step through them */
+  /* search: the text of every page is read once (getTextContent, no drawing), so a match is found and scrolled to on a
+     page that is not drawn yet. Pages that are drawn show their matches marked in the text layer; Enter and Shift+Enter
+     step through all matches. A hit is { page, k }: the k-th match on that page, in reading order. */
   var originals = new WeakMap();
-  Viewer.prototype.highlight = function (scroll) {
-    var q = this.search.value.trim().toLowerCase(), hits = [];
-    this.area.querySelectorAll('.ap-viewer-text span').forEach(function (s) {
+  function occurrences(lower, q) { var n = 0, at = 0; while ((at = lower.indexOf(q, at)) >= 0) { n++; at += q.length; } return n; }
+  function markPage(box, q) {
+    var text = box._ap.text; if (!text) return;
+    text.querySelectorAll('span').forEach(function (s) {
       if (s.querySelector('span')) return;
       if (!originals.has(s)) originals.set(s, s.textContent);
       var t = originals.get(s), lower = t.toLowerCase();
@@ -267,20 +431,64 @@
       var html = '', from = 0, at;
       while ((at = lower.indexOf(q, from)) >= 0) { html += esc(t.slice(from, at)) + '<mark class="ap-hit">' + esc(t.slice(at, at + q.length)) + '</mark>'; from = at + q.length; }
       s.innerHTML = html + esc(t.slice(from));
-      s.querySelectorAll('mark').forEach(function (m) { hits.push(m); });
     });
-    this.hits = hits; this.hit = hits.length ? 0 : -1;
-    this.showHit(scroll);
+  }
+  Viewer.prototype.pageTexts = function () {
+    var v = this;
+    if (v.textsFor !== v.doc) {
+      v.textsFor = v.doc;
+      var doc = v.doc;
+      v.textsP = Promise.all(v.pages.map(function (p) {
+        return p.getTextContent().then(function (c) { return c.items.map(function (it) { return it.str || ''; }); });
+      })).catch(function () {   /* the PDF was closed for another meanwhile: no text, read again next time */
+        if (v.textsFor === doc) v.textsFor = null;
+        return [];
+      });
+    }
+    return v.textsP;
+  };
+  Viewer.prototype.highlight = function (scroll) {
+    var v = this, q = v.search.value.trim().toLowerCase(), tk = ++v.searchToken, doc = v.doc;
+    v.query = q;
+    v.pageEls.forEach(function (b) { markPage(b, q); });
+    if (!q || !doc) { v.hits = []; v.hit = -1; return Promise.resolve(v.showHit(false)); }
+    return v.pageTexts().then(function (texts) {
+      if (tk !== v.searchToken || doc !== v.doc) return;
+      var hits = [];
+      texts.forEach(function (items, page) {
+        var n = items.reduce(function (a, t) { return a + occurrences(t.toLowerCase(), q); }, 0);
+        for (var k = 0; k < n; k++) hits.push({ page: page, k: k });
+      });
+      v.hits = hits; v.hit = hits.length ? 0 : -1;
+      return v.showHit(scroll);
+    });
   };
   Viewer.prototype.step = function (d) {
     if (!this.hits.length) { this.highlight(true); return; }
     this.hit = (this.hit + d + this.hits.length) % this.hits.length; this.showHit(true);
   };
+  /* the current match gets its own mark, if its page is drawn */
+  Viewer.prototype.markCurrent = function () {
+    var v = this, h = v.hits[v.hit];
+    v.area.querySelectorAll('mark[data-current]').forEach(function (m) { m.removeAttribute('data-current'); });
+    if (!h || !v.pageEls[h.page]) return null;
+    var marks = v.pageEls[h.page].querySelectorAll('mark.ap-hit'), m = marks[Math.min(h.k, marks.length - 1)];
+    if (m) m.toggleAttribute('data-current', true);
+    return m || null;
+  };
   Viewer.prototype.showHit = function (scroll) {
-    var v = this;
-    v.hits.forEach(function (m, i) { m.toggleAttribute('data-current', i === v.hit); });
+    var v = this, tk = ++v.hitToken, h = v.hits[v.hit];
     v.hitsText.textContent = !v.search.value.trim() ? '' : v.hits.length ? (v.hit + 1) + ' of ' + v.hits.length : 'No Matches';
-    if (scroll && v.hit >= 0) reveal(v.area, v.hits[v.hit], 'center');
+    v.markCurrent();
+    if (!scroll || !h) return Promise.resolve();
+    /* bring the page into view first (that starts its drawing), then wait for it and centre the match */
+    var box = v.pageEls[h.page];
+    if (!box._ap.canvas || stale(v, box._ap)) reveal(v.area, box, 'start');
+    v.track();
+    return v.renderNow(h.page).then(function () {
+      if (tk !== v.hitToken) return;
+      var m = v.markCurrent(); if (m) reveal(v.area, m, 'center');
+    });
   };
 
   AP.viewer = {
