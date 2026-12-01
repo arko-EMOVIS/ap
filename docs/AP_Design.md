@@ -722,6 +722,13 @@ if a second app would want it.
 
 - **PDF.js** (`ui/vendor/pdfjs/`, pinned) renders each page to a canvas,
   with its text layer, so text can be selected, searched and copied.
+- **Only pages near the screen are drawn.** Every page has a box of its exact
+  size from the start (so the scrollbar is right); a page gets its canvas and
+  text layer when it comes within about one and a half screens, and a few
+  far ones are kept, the rest dropped. A zoom stretches the old picture until
+  the sharp one is ready and keeps the reading position. Search reads the
+  text of all pages without drawing them, so it finds and scrolls to a match
+  on a page that is not drawn yet.
 - **Bytes come from Python** (`AP.api.pdf(doc_id)`), never from a file URL,
   so the viewer works however the page is served.
 - **Toolbar** (a solid docked toolbar: Orion icon buttons and a connected
