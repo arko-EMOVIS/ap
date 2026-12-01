@@ -689,6 +689,11 @@ Answers from Arko to questions raised during the build, with the date. Decisions
        once. He wants a side view: the table stays, a panel shows the
        selected invoice's details, with a way to see its PDF there. Drafts
        first. And a UX review of every page for the goal of a helper app.
+    5. Copy boxes on a selected invoice (relayed the same day): "if I
+       click onto an invoice I should be able to quickly copy details such
+       as invoice date, invoice amount, invoice number, etc quickly." Built
+       into every Invoices-list draft (`.ap-copy`, the formats Record in SAP
+       copies); whether they belong on other screens is in the UX review.
 
 ## Open questions for Arko
 
