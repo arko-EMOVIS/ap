@@ -65,3 +65,17 @@ def test_pdfjs_modules_are_served_as_javascript(monkeypatch):
     assert mimetypes.guess_type("ui/vendor/pdfjs/pdf.min.mjs")[0] == "text/javascript"
     assert mimetypes.guess_type("pdf.worker.min.mjs")[0] == "text/javascript"
     assert mimetypes.guess_type("x.wasm")[0] == "application/wasm"
+
+
+def test_the_local_server_keeps_many_connections_waiting():
+    """WebView2 loads the page's files over several connections at once; Python's default
+    queue of 5 refused some on Windows, so the page started without some scripts."""
+    from wsgiref.simple_server import WSGIServer
+
+    from webview.http import ThreadedAdapter  # pywebview's own server adapter
+
+    from ap.app.window import SERVER_QUEUE, widen_server_queue
+
+    widen_server_queue()
+    assert WSGIServer.request_queue_size >= SERVER_QUEUE
+    assert ThreadedAdapter is not None  # still the wsgiref-based server this widens

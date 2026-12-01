@@ -18,6 +18,8 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.6"]
+# the end-to-end tests (tests/e2e): the page in Chromium/Edge on the real Python; never shipped
+e2e = ["playwright>=1.48"]
 
 [project.scripts]
 ap = "ap.__main__:main"
@@ -28,6 +30,7 @@ where = ["src"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+markers = ["e2e: the page in a browser on the real Python (tests/e2e; needs the e2e extra)"]
 
 [tool.ruff]
 line-length = 100
