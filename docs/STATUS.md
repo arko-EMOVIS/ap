@@ -7,69 +7,54 @@ questions) is in `archive/STATUS_agent_era.md`.
 
 ## Now
 
-- **November 30, 2026: make the demo run perfectly** (Arko: no view of
-  the `.msg` email contents, "very glitchy", PDF viewer laggy). Plan, one
-  PR each:
-  1. **E2E harness** (PR 92, `tests/e2e/`, dev only, never shipped): the
-     page in Chromium/Edge on the **real** `Api` over a 127.0.0.1-only test
-     channel that answers exactly as pywebview 6 does (same `json.dumps`
-     and escaping). CI runs it in Edge. Finding: on the real Python the
-     email body renders in Chromium, and nothing in pywebview's WebView2
-     code blocks the frame; the leading suspect is *how* the emails were
-     put in (a `.msg` dropped on the window only opens PDFs: "Only PDF
-     files can be opened"). Asked Arko.
-  2. **Flow tests + glitch list** (branch `e2e-flow`): every demo step
-     end to end, broken ones `xfail(strict)` "GLITCH-n".
-  3. **Fill With Sample Data** (branch `demo-sample`): made-up emails and
-     today's made-up SAP exports in a new demo folder, loaded, so Match
-     works at once.
-  4. **Viewer performance** (branch `viewer-perf`): it drew every page at
-     once and redrew all of them on each zoom (about 14 s per zoom step on a
-     20-page PDF in the test browser, now about 0.3 s; 2 canvases at load
-     instead of 20). Pages are drawn near the screen only, a few kept;
-     search reads all text without drawing. Measure with
-     `scripts/measure_viewer.py`; tests in `tests/e2e/test_viewer.py`.
-  5. Then: glitch fixes (Inbox: drop or add `.msg` files into the Inbox),
-     a UI pass at 1080p/1440p light and dark, `docs/DEMO.md`.
-
-  **State at the end of November 30 (for a fresh session):**
-  - **GitHub Actions is blocked by billing** ("recent account payments
-    have failed or your spending limit needs to be increased"): no
-    Windows check runs, so nothing can merge and AP Beta gets no new
-    build until Arko fixes it. Said on PRs 92 and 93.
-  - PR 92 (`e2e-harness`) also fixes a real bug found by the first
-    Windows run: after a reload in Edge the page could miss
-    `pywebviewready` and wait for ever with no data (`ui/app/api.js` now
-    polls for the bridge).
-  - PR 93 (`demo-sample`, from `main`): reviewed (no must-fix; six
-    should-fix done); the only Windows failure was the test's own
-    backslash keys, fixed in b3a251e.
-  - Pushed, PRs not yet opened (stacked on PR 92): `viewer-perf`,
-    `e2e-flow` (50 e2e tests, 18 strict xfail "GLITCH-n", the 8-step
-    walkthrough `tests/e2e/test_walkthrough.py` with
-    `AP_WALKTHROUGH_DIR`), then on `e2e-flow`: `fix-screens` (lists
-    reload on `record-changed`, `AP.fresh`/`AP.setRows` in `ap.js`, Orion
-    table bug worked round), `fix-match` (blank vendor ID: "Use This
-    Vendor", a person's accept; Match pushed on the page stack),
-    `fix-inbox` (Vendor ID field, company in a demo folder, drop/Add
-    Files → `inbox_import`). Merged together they pass (only two XPASS
-    marks to drop).
-  - Reviews of those three: must-fix in fix-match (Undo of Use This
-    Vendor could leave Ready; worked on closed invoices) and fix-screens
-    (stale invoice page after Back from Match); fix-inbox: no file-safety
-    fault, but real-mode imports took the open file's company. Fixes in
-    progress on the same branches; fix-match needs a second review pass
-    on the fix (a wrong Ready).
-  - Then: one PR per branch in order 92 → viewer-perf → e2e-flow →
-    fix-screens → fix-match → fix-inbox (93 any time); the walkthrough
-    again (after set to Arko); UI pass; `docs/DEMO.md`.
-  - Orion bug for the s4-orion repo (needs Arko's OK): `S4.table.setRows`
-    with fewer rows after a row was current throws in `draw()` (`keep =
-    keyOf(items[current])` reads the new rows at an old index; same in
-    `redraw()`).
-  - Questions to Arko (November 30): how the `.msg` files were put in;
-    sample data on by default; a made-up `.msg` from his Outlook; other
-    glitches he remembers.
+- **November 30 to December 1, 2026: make the demo run perfectly**
+  (Arko: no view of the `.msg` email contents, "very glitchy", PDF viewer
+  laggy; and "show me screenshot by screenshot one invoice").
+  - **Merged:** PR 92 e2e harness (`tests/e2e/`, dev only: the page in
+    Chromium/Edge on the **real** `Api` over 127.0.0.1, answered as
+    pywebview 6 does; CI runs it in Edge) and two real fixes it found:
+    pywebview's local server queued only 5 connections, so on Windows the
+    page could start without some scripts (now 128,
+    `window.widen_server_queue`), and the page no longer waits for ever if
+    `pywebviewready` is missed. PR 93 Fill With Sample Data (5 made-up
+    emails and today's made-up SAP exports, loaded into a fresh demo
+    folder; on by default). PR 94 viewer (pages drawn near the screen
+    only; zoom about 0.3 s instead of about 14 s on 20 pages; 2 canvases at
+    load instead of 20). PR 95 flow tests of every demo step with the
+    glitch list (strict xfail "GLITCH-n"), the 8-step walkthrough
+    (`AP_WALKTHROUGH_DIR`), and a viewer fix ("Transport destroyed").
+  - **In PRs, in this order:** 96 `fix-screens` (lists follow the record,
+    `AP.fresh`/`AP.setRows`, plain words), then `fix-match` (blank vendor
+    ID: Use This Vendor, a person's accept; Match on the page stack; the
+    invoice page's GR-field and line edits take Ready back), then
+    `fix-inbox` (Vendor ID field, company in a demo folder, drop or Add
+    Files → `inbox_import`, company picker in real mode, `docs/DEMO.md`,
+    this STATUS). Each branch holds the one before it.
+  - **Reviews:** sample data (no must-fix; six should-fix done); Match +
+    screens (3 must-fix: Undo of Use This Vendor could leave Ready, worked
+    on closed invoices, stale invoice page) fixed; second pass found the
+    invoice page's vendor edit kept Ready and the Undo compared status
+    only: fixed (6cb02c6); a third check found PR/PO and Edit Lines kept
+    Ready too (older gaps): fixed (6414f62). Inbox: no file-safety fault;
+    real-mode imports took the open file's company: fixed (a picker).
+  - **Arko's email view:** never reproduced; the email renders on the real
+    Python in Chromium and Edge. Leading causes: a `.msg` dropped on the
+    window only opened PDFs (now the Inbox takes it), or the page started
+    half loaded (the server queue, fixed in PR 92). Asked Arko how he put
+    the files in.
+  - **Next:** merge 96, fix-match, fix-inbox (Windows check green each);
+    Arko tries the beta with `docs/DEMO.md`; a UI pass at 1080p/1440p,
+    light and dark, with Orion's checker; the status bar's "Not Imported /
+    Editing: Not Set Up / No Checkpoint Yet" means nothing in a demo folder
+    (to plainer words).
+  - **Orion bug for s4-orion (needs Arko's OK):** `S4.table.setRows` with
+    fewer rows after a row was current throws in `draw()` (`keep =
+    keyOf(items[current])` reads the new rows at the old index; same in
+    `redraw()`); and a `popstate` that lands just after `S4.app.go` can
+    show the old view beside the new one.
+  - **Questions to Arko (November 30):** how the `.msg` files were put in;
+    sample data on by default (built so); a made-up `.msg` from his
+    Outlook; other glitches he remembers.
 - **November 24, 2026: demo first** (Decisions 48). The next build is a
   bare-minimum end-to-end demo, in four pieces (`HANDOFF.md`, D1 to D4):
   1. **D1:** the demo folder area and the email Inbox (reads Outlook
@@ -667,6 +652,29 @@ Answers from Arko to questions raised during the build, with the date. Decisions
       can go back to Pending.
     - Undo of a pick puts back the lines; a Ready set by hand before the
       pick comes back as "Set by hand".
+
+53. (Dec 1, 2026) **Demo polish: Claude's readings, not confirmed.**
+    - A blank SAP vendor ID on an invoice is "Vendor ID missing", not "PO
+      for another supplier". Match offers the PO's vendor (only when every
+      PO named on the invoice is in the PO list, in its company, for one
+      supplier) as **Use This Vendor**: a person's accept, in History, with
+      Undo (refused once the invoice moved on or is closed; Undo always
+      works the status out again).
+    - Changing on the invoice page anything the GR answer rests on
+      (amount, taxes, currency, company, vendor ID, PR/PO, the PO lines)
+      sends a Ready to Record invoice back to Pending with a note, a Ready
+      set by hand too, as Record in SAP already did. A Pending invoice is
+      left as it is.
+    - Fill With Sample Data is on by default; it loads the sample exports
+      only into a fresh demo folder (no invoices, no load yet); sample
+      invoices carry no tax; company 1391.
+    - Files dropped on the Inbox or added with Add Files… (`.pdf`, `.msg`,
+      `.eml`, up to 25 MB) are copied in as new files (" (2)" on a clash,
+      a file with the same bytes is skipped), ledgered; in real mode the
+      person picks which company's Inbox.
+    - In a demo folder the Inbox form starts with no company (the last one
+      picked is suggested); the Vendor ID is suggested from the vendor's
+      name.
 
 ## Open questions for Arko
 

@@ -16,9 +16,11 @@
   var PREFIX = { USD: '$', CAD: 'CAD$', EUR: '€', GBP: '£' };
   var REASONS = ['Statement', 'Remittance', 'Reminder', 'Not AP', 'Duplicate'];
 
-  var S = { email: null, att: -1, attData: {}, files: [], labels: {}, today: '', companies: [], current: null, busy: false, loaded: false, error: null,
+  var S = { offered: null, folderPath: '', imported: {}, pending: null, importing: false, email: null, att: -1, attData: {}, files: [], labels: {}, today: '', companies: [], current: null, busy: false, loaded: false, error: null,
             needsLook: [], quiet: false, suggested: {}, touched: {}, dirty: false, vendors: {}, selText: '', token: 0, sig: '', loadedPdf: null };
-  var root = null, section = null, viewer = null, pollTimer = null, checkTimer = null, checkToken = 0;
+  var root = null, section = null, viewer = null, pollTimer = null, checkTimer = null, checkToken = 0, idTimer = null, idToken = 0;
+  var COMPANY_KEY = 'ap-inbox-company';   /* a demo folder has no company: the one picked last time is suggested */
+  var IMPORT_TYPES = ['.pdf', '.msg', '.eml'], IMPORT_MAX = 25 * 1024 * 1024;
   var $ = function (sel) { return root && root.querySelector(sel); };
   var $$ = function (sel) { return root ? Array.prototype.slice.call(root.querySelectorAll(sel)) : []; };
 
@@ -32,12 +34,36 @@
   function index() { for (var i = 0; i < S.files.length; i++) if (S.files[i].id === S.current) return i; return -1; }
   function dateText(iso) { return AP.invoices ? AP.invoices.dateText(iso) : (iso || ''); }
   function say(text) { S4.snackbar({ text: text }); }
+  /* the record changed (Add Invoice, Undo, Not an Invoice, an email done, a Match pick): other screens reload on this */
+  /* another screen changed the record (exports loaded, a match made there): an open Match Now panel is drawn again from it */
+  function refreshMatch() {
+    var el = $('[data-in-match]'), host = el && el.querySelector('[data-mp-host]');
+    if (!host || !S.offered || !AP.matchPanel) return;
+    var wasOpen = !host.hidden, again = AP.matchPanel.offer(el, S.offered.id, S.offered.label);
+    if (wasOpen && again) again.open();
+  }
+  function recordChanged() { AP.emit('inbox-changed'); AP.emit('record-changed', { source: 'inbox' }); }
   function hasDraft(id) { try { return !!localStorage.getItem(DRAFT + id); } catch (e) { return false; } }
   function readDraft(id) { try { var t = localStorage.getItem(DRAFT + id); return t ? JSON.parse(t) : null; } catch (e) { return null; } }
   function writeDraft(id, v) { try { localStorage.setItem(DRAFT + id, JSON.stringify(v)); } catch (e) {} }
   function clearDraft(id) { try { localStorage.removeItem(DRAFT + id); } catch (e) {} }
   function prefixFor(cur) { return PREFIX[cur] != null ? PREFIX[cur] : (cur || '$'); }
   function defaultCurrency(company) { return company === '1320' ? 'CAD' : 'USD'; }
+  function inboxWhere() { return AP.mode === 'folder' ? 'the demo folder’s Inbox' : 'a company’s AP Inbox folder'; }
+  function companyKey() { return S.folderPath ? COMPANY_KEY + ':' + S.folderPath : ''; }   /* one memory per demo folder */
+  function rememberedCompany() { try { var k = companyKey(); return k ? localStorage.getItem(k) || '' : ''; } catch (e) { return ''; } }
+  function rememberCompany(c) { try { var k = companyKey(); if (c && k) localStorage.setItem(k, c); } catch (e) {} }
+  /* the company a new form starts on: the file's own; the one company that has files; in a demo folder the last one
+     picked (a suggestion); otherwise none, and the person picks */
+  function companyStart(file) {
+    if (file && file.company) return { value: file.company };
+    var seen = {}; S.files.forEach(function (f) { if (f.company) seen[f.company] = 1; });
+    var one = Object.keys(seen);
+    if (one.length === 1) return { value: one[0] };
+    var last = AP.mode === 'folder' ? rememberedCompany() : '';
+    if (last && S.companies.indexOf(last) >= 0) return { value: last, suggested: true };
+    return { value: '' };
+  }
 
   /* ---------- the form ---------- */
   function field(key, label, control, o) {
@@ -63,7 +89,7 @@
   }
   function formHtml(v) {
     var cur = v.currency, pre = prefixFor(cur);
-    var companyOpts = S.companies.map(function (c) { return [c, S.labels[c] ? c + ' · ' + String(S.labels[c]).replace(/^\d+\s*[-·]?\s*/, '') : c]; });
+    var companyOpts = (v.company ? [] : [['', 'Pick a Company']]).concat(S.companies.map(function (c) { return [c, S.labels[c] ? c + ' · ' + String(S.labels[c]).replace(/^\d+\s*[-·]?\s*/, '') : c]; }));
     var sug = (v._poSuggestions || []).map(function (p) { return '<option value="' + esc(p.value) + '" data-supporting="Printed on the PDF">' + esc(p.value) + '</option>'; }).join('');
     var lines = (v.gl_lines && v.gl_lines.length ? v.gl_lines : [{}]).map(glRow).join('');
     return '' +
@@ -71,10 +97,11 @@
       '<fieldset class="ap-in-group"><legend class="s4-title-small">Invoice</legend>' +
         '<div class="s4-form-row">' +
           field('date_received', 'Date Received', input('date_received', v.date_received, 'type="date"'), { suggest: false }) +
-          field('company', 'Company', select('company', v.company, companyOpts), { suggest: false }) +
+          field('company', 'Company', select('company', v.company, companyOpts)) +
         '</div>' +
-        field('vendor_name', 'Vendor', '<input id="in-vendor_name" data-f="vendor_name" value="' + esc(v.vendor_name || '') + '" autocomplete="off"><input type="hidden" data-f="vendor_id" value="' + esc(v.vendor_id || '') + '"><template></template>',
+        field('vendor_name', 'Vendor', '<input id="in-vendor_name" data-f="vendor_name" value="' + esc(v.vendor_name || '') + '" autocomplete="off"><template></template>',
           { cls: 's4-combobox', attrs: 'data-free data-min-chars="0"', help: 'Pick a vendor, or type a new one.' }) +
+        field('vendor_id', 'Vendor ID', input('vendor_id', v.vendor_id, 'inputmode="numeric"'), { help: 'The vendor’s SAP number. Leave it empty if there is none yet.' }) +
         '<div class="s4-form-row">' +
           field('invoice_number', 'Invoice No.', input('invoice_number', v.invoice_number)) +
           field('invoice_date', 'Invoice Date', input('invoice_date', v.invoice_date, 'type="date"')) +
@@ -125,8 +152,8 @@
   }
 
   function blank(file) {
-    var company = (file && file.company) || S.companies[0] || '1391';
-    return { date_received: S.today, company: company, vendor_id: '', vendor_name: '', invoice_number: '', invoice_date: '', currency: defaultCurrency(company),
+    var start = companyStart(file), company = start.value;
+    return { _companySuggested: !!start.suggested || !!(file && S.imported[file.id] && company), date_received: S.today, company: company, vendor_id: '', vendor_name: '', invoice_number: '', invoice_date: '', currency: defaultCurrency(company),
       tax: '', gst: '', qst: '', amount: '', description: '', requestor: '', coding: 'po', po_numbers: [], gl_lines: [], service_period: '',
       passthrough: '', project: '', passthrough_month: '', notes: '' };
   }
@@ -183,11 +210,12 @@
   function showCheck(res, all) {
     if (!root || AP.isError(res)) return;
     var banner = $('[data-in-banner]'), list = res.warnings || [];
+    if (!banner) return res;   /* the form was replaced while the check ran */
     var rows = list.map(function (w) { return '<li>' + esc(w.text) + '</li>'; });
     if (res.vendor_not_set_up) rows.push('<li>This vendor has no SAP vendor ID, so the invoice will be flagged Vendor Not Set Up.</li>');
     if (S.error) banner.innerHTML = '<div class="s4-banner" role="alert" data-tone="error"><span class="s4-icon" data-icon="error"></span><div class="s4-banner-text"><b>Not Added</b><br>' + esc(S.error) + '</div></div>';
     else banner.innerHTML = rows.length
-      ? '<div class="s4-banner" role="status" data-tone="tertiary"><span class="s4-icon" data-icon="warning"></span><div class="s4-banner-text"><b>' + (list.length ? 'Check Before Adding' : 'Good to Know') + '</b><ul class="ap-in-warnings">' + rows.join('') + '</ul><span class="ap-in-warn-note">You can still add it. The warning is kept on the invoice as a flag.</span></div></div>'
+      ? '<div class="s4-banner" role="status" data-tone="' + (list.length ? 'warning' : 'info') + '"><span class="s4-icon" data-icon="warning"></span><div class="s4-banner-text"><b>' + (list.length ? 'Check Before Adding' : 'Good to Know') + '</b><ul class="ap-in-warnings">' + rows.join('') + '</ul><span class="ap-in-warn-note">You can still add it. The warning is kept on the invoice as a flag.</span></div></div>'
       : '';
     S4.init(banner);
     ['company', 'invoice_date', 'date_received', 'passthrough_month', 'tax', 'gst', 'qst', 'amount', 'po_numbers', 'gl_lines', 'currency'].forEach(function (k) {
@@ -209,7 +237,32 @@
     var mine = ++checkToken;
     return AP.api.inbox_check(collect()).then(function (res) { if (mine === checkToken) return showCheck(res, all); return res; });
   }
-  function scheduleCheck() { clearTimeout(checkTimer); checkTimer = setTimeout(function () { runCheck(false); }, 350); }
+  function scheduleCheck() { clearTimeout(checkTimer); checkTimer = setTimeout(function () { checkTimer = null; if ($('[data-in-banner]')) runCheck(false); }, 350); }
+  /* the form is being replaced or emptied: nothing planned for the old one may run on the new */
+  function dropPending() { clearTimeout(checkTimer); checkTimer = null; clearTimeout(idTimer); idTimer = null; checkToken++; idToken++; }
+
+  /* the SAP vendor number is suggested from the vendor's name using the vendors AP knows (SAP vendor records, earlier
+     invoices); a number the person typed is never replaced */
+  function putVendorId(id, source) {
+    var el = $('[data-f="vendor_id"]'); if (!el) return;
+    if (id) { setVal('vendor_id', id); mark('vendor_id', source); }
+    else if (el.value && S.suggested.vendor_id) { setVal('vendor_id', ''); accept('vendor_id'); }
+    else if (el.value && !S.touched.vendor_id) setVal('vendor_id', '');
+    runCheck(false);
+  }
+  function suggestVendorId(name) {
+    clearTimeout(idTimer); var mine = ++idToken, text = String(name || '').trim();
+    if (S.touched.vendor_id) return;
+    if (!text) { putVendorId('', ''); return; }
+    idTimer = setTimeout(function () {
+      idTimer = null;
+      AP.api.inbox_lookup_vendors(text).then(function (r) {
+        if (mine !== idToken || S.touched.vendor_id || AP.isError(r) || !$('[data-f="vendor_id"]')) return;
+        var hit = r.vendors.filter(function (v) { return v.id && v.name.trim().toLowerCase() === text.toLowerCase(); })[0];
+        putVendorId(hit ? hit.id : '', hit ? (hit.source === 'sapdata' ? 'From the SAP vendor records' : 'From an earlier invoice from this vendor') : '');
+      });
+    }, 250);
+  }
 
   function changed(e) {
     if (S.quiet) return;
@@ -219,7 +272,7 @@
   }
   function saveDraft() {
     var f = currentFile(); if (!f || !S.dirty) return;
-    var v = collect(); v._suggested = Object.keys(S.suggested);
+    var v = collect(); v._suggested = Object.assign({}, S.suggested);   /* key: where the suggestion came from */
     writeDraft(dkey(f), v); renderTree();
   }
 
@@ -236,13 +289,13 @@
     });
     vend.addEventListener('s4-change', function (e) {
       var d = e.detail || {}, v = S.vendors[d.label || d.value];
-      form.querySelector('[data-f="vendor_id"]').value = v && v.id ? v.id : '';
       var t = vend.querySelector('[data-f="vendor_name"]'); if (v) t.value = v.name;
+      if (v && v.id && !S.touched.vendor_id) putVendorId(v.id, v.source === 'sapdata' ? 'From the SAP vendor records' : 'From an earlier invoice from this vendor');
+      else suggestVendorId(t ? t.value : '');
     });
     vend.addEventListener('input', function (e) {
       if (e.target.dataset.f !== 'vendor_name') return;
-      var v = S.vendors[e.target.value];
-      form.querySelector('[data-f="vendor_id"]').value = v && v.id ? v.id : '';   /* a typed name that is not a listed one has no ID */
+      suggestVendorId(e.target.value);   /* a typed name has no ID until a known vendor of that name is found */
     });
     S4.combobox.source(req, function (q) {
       return AP.api.inbox_lookup_people(q).then(function (r) { return AP.isError(r) ? [] : r.people.map(function (p) { return { value: p.name, label: p.name }; }); });
@@ -264,6 +317,7 @@
     });
     var company = form.querySelector('[data-f="company"]'), currency = form.querySelector('[data-f="currency"]');
     company.addEventListener('change', function () {
+      if (AP.mode === 'folder' && !S.quiet) rememberCompany(company.value);
       form.querySelector('[data-in-1320]').hidden = company.value !== '1320';
       if (!S.touched.currency) { currency.value = defaultCurrency(company.value); currency.dispatchEvent(new Event('change', { bubbles: true })); }
     });
@@ -296,10 +350,11 @@
 
   /* ---------- opening a file ---------- */
   function renderForm(values, poSuggestions) {
-    var host = $('[data-in-form]'); S.suggested = {}; S.touched = {}; S.dirty = false; S.error = null;
+    var host = $('[data-in-form]'); dropPending(); S.suggested = {}; S.touched = {}; S.dirty = false; S.error = null;
     values._poSuggestions = poSuggestions || [];
     host.innerHTML = formHtml(values);
     wireForm();
+    if (values._companySuggested && values.company) mark('company', 'The company picked last time in this demo folder');
   }
 
   function loadPdf(file) {
@@ -330,10 +385,23 @@
     loadPdf(file);
     openForm(file, mine);
   }
+  /* a restored draft: what was still a suggestion is marked again; everything else that holds something counts as
+     typed (a lookup never replaces it) */
+  function restoreMarks(draft) {
+    var sug = draft._suggested || {};
+    if (Array.isArray(sug)) { var o = {}; sug.forEach(function (k) { o[k] = 'Suggested earlier'; }); sug = o; }
+    Object.keys(draft).forEach(function (k) {
+      if (k.charAt(0) === '_' || sug[k] || k === 'gl_lines' || k === 'suggested') return;
+      var v = draft[k];
+      if ((typeof v === 'string' && v.trim() !== '') || (Array.isArray(v) && v.length)) S.touched[k] = true;
+    });
+    Object.keys(sug).forEach(function (k) { mark(k, sug[k] || 'Suggested earlier'); });
+  }
   function openForm(file, mine) {
     var key = dkey(file), draft = readDraft(key), values = blank(file);
-    if (draft) { for (var k in draft) if (k.charAt(0) !== '_') values[k] = draft[k]; }
+    if (draft) { for (var k in draft) if (k.charAt(0) !== '_') values[k] = draft[k]; values._companySuggested = false; }
     renderForm(values);
+    if (draft) restoreMarks(draft);
     S.dirty = !!draft;
     chrome(); renderTree();
     runCheck(false);
@@ -353,7 +421,7 @@
   function openEmail(file, mine) {
     showPane('email');
     $('[data-in-pane="email"]').innerHTML = '<p class="ap-em-note" role="status">Opening the email…</p>';
-    $('[data-in-form]').innerHTML = ''; $('[data-in-atts]').innerHTML = ''; $('[data-in-tabs]').innerHTML = '';
+    dropPending(); $('[data-in-form]').innerHTML = ''; $('[data-in-atts]').innerHTML = ''; $('[data-in-tabs]').innerHTML = '';
     chrome(); renderTree();
     AP.api.inbox_email(file.id).then(function (r) {
       if (mine !== S.token) return;
@@ -438,7 +506,7 @@
   /* the form shows beside a PDF flagged Invoice that is not added yet; otherwise a sentence says what to do */
   function formFor(a, mine) {
     var host = $('[data-in-form]'), f = currentFile();
-    S.dirty = false;
+    dropPending(); S.dirty = false;
     if (a && a.kind === 'pdf' && a.flag === 'invoice' && !a.added) { openForm(f, mine); return; }
     S.suggested = {}; S.touched = {};
     host.innerHTML = '<p class="ap-em-note">' + (!a ? 'Open an attachment, then flag it Invoice, Statement or Other.' :
@@ -460,11 +528,11 @@
     });
   }
   function emailDone(done) {
-    var at = index(); AP.emit('inbox-changed');
+    var at = index(); recordChanged();
     var text = done.message + (done.notice ? '. ' + done.notice : '');
     if (!done.token || done.undo_available === false) S4.snackbar({ text: text, multiline: true, duration: 12000 });
     else S4.snackbar({ text: text, multiline: !!done.notice, action: 'Undo', onAction: function () {
-      AP.api.inbox_email_undo_done(done.token).then(function (u) { if (AP.isError(u)) { say(u.error.message); return; } say(u.message); refresh({ open: u.id }); }); } });
+      AP.api.inbox_email_undo_done(done.token).then(function (u) { if (AP.isError(u)) { say(u.error.message); return; } say(u.message); recordChanged(); refresh({ open: u.id }); }); } });
     refresh({ after: at });
   }
   function markDone() {
@@ -479,7 +547,8 @@
   function undoEmailAdd(token) {
     AP.api.inbox_email_undo_add(token).then(function (r) {
       if (AP.isError(r)) { say(r.error.message); return; }
-      say(r.message + (r.notice ? '. ' + r.notice : '')); AP.emit('inbox-changed');
+      var mm = $('[data-in-match]'); if (mm) mm.innerHTML = ''; S.offered = null;   /* the Match Now step was for that invoice, as in undoAdd */
+      say(r.message + (r.notice ? '. ' + r.notice : '')); recordChanged();
       reloadEmail(S.att); refresh();
     });
   }
@@ -494,9 +563,10 @@
     if (s.vendor && !(v.vendor_name || '').trim()) {
       var box = $('[data-in-field="vendor_name"]');
       S.vendors[s.vendor.name] = { id: s.vendor.id, name: s.vendor.name };
-      setVal('vendor_name', s.vendor.name); $('[data-f="vendor_id"]').value = s.vendor.id || '';
+      setVal('vendor_name', s.vendor.name);
       if (box) S.touched.vendor_name = false;
       mark('vendor_name', s.vendor.source || 'Found in the PDF text and the vendor list'); S.dirty = false;
+      if (s.vendor.id && !S.touched.vendor_id && !(v.vendor_id || '').trim()) { setVal('vendor_id', s.vendor.id); mark('vendor_id', s.vendor.source || 'Found in the PDF text and the vendor list'); S.dirty = false; }
     }
     if (s.invoice_number) put('invoice_number', s.invoice_number.value, s.invoice_number.source);
     if (s.invoice_date) put('invoice_date', s.invoice_date.value, s.invoice_date.source);
@@ -515,20 +585,40 @@
   }
 
   /* ---------- the list: the tree, the count, the empty state ---------- */
+  function treeNode(f) {
+    return { id: f.id, label: isEmail(f) ? (f.subject || f.name) : f.name.replace(/\.pdf$/i, ''), icon: isEmail(f) ? 'mail' : 'document',
+      count: isEmail(f) ? (f.todo ? f.todo + ' To Do' : (f.attachments ? 'Handled' : '')) : (hasDraft(f.id) ? 'Draft' : ''), selected: f.id === S.current };
+  }
+  function itemTip(it, f) {
+    it.dataset.fileId = f.id; it.title = f.name + where(f) + ' · ' + (isEmail(f) ? 'received ' : 'added ') + dateText(f.added);   /* the date added is in the tooltip: a date beside the name squeezed it */
+  }
+  /* the same files as already drawn: only the selection, the labels and the counts change, in place. The list is never
+     redrawn inside the click that chose an item (that threw away the node Orion was still using, and the focus with it) */
+  function updateTree(tree, items) {
+    items.forEach(function (it, i) {
+      var f = S.files[i], n = treeNode(f), row = it.querySelector(':scope > .s4-tree-row');
+      it.setAttribute('aria-selected', String(n.selected));
+      var label = row && row.querySelector('.s4-tree-label'); if (label && label.textContent !== n.label) label.textContent = n.label;
+      var trailing = row && row.querySelector(':scope > .s4-tree-trailing'), count = trailing && trailing.querySelector('.s4-tree-count');
+      if (n.count) {
+        if (count) { if (count.textContent !== n.count) count.textContent = n.count; }
+        else if (row) { if (trailing) trailing.remove(); row.insertAdjacentHTML('beforeend', '<span class="s4-tree-trailing"><span class="s4-tree-count">' + esc(n.count) + '</span></span>'); }
+      } else if (trailing) trailing.remove();
+      itemTip(it, f);
+    });
+  }
   function renderTree() {
     var tree = document.getElementById('inbox-files'), empty = document.getElementById('inbox-files-empty');
     if (!tree) return;
-    var sig = JSON.stringify(S.files.map(function (f) { return [f.id, hasDraft(f.id), f.id === S.current, f.todo]; }));
-    if (empty) { empty.hidden = !!S.files.length; empty.textContent = S.loaded ? 'No files waiting. PDFs put in a company’s AP Inbox folder show here.' : 'Looking for files…'; }
-    if (sig === S.sig) return; S.sig = sig;
-    S4.tree.render(tree, S.files.map(function (f) {
-      return { id: f.id, label: isEmail(f) ? (f.subject || f.name) : f.name.replace(/\.pdf$/i, ''), icon: isEmail(f) ? 'mail' : 'document',
-        count: isEmail(f) ? (f.todo ? f.todo + ' To Do' : (f.attachments ? 'Handled' : '')) : (hasDraft(f.id) ? 'Draft' : ''), selected: f.id === S.current };
-    }));
-    tree.querySelectorAll('.s4-tree-item').forEach(function (it, i) {
-      var f = S.files[i]; if (!f) return;
-      it.dataset.fileId = f.id; it.title = f.name + where(f) + ' · ' + (isEmail(f) ? 'received ' : 'added ') + dateText(f.added);   /* the date added is in the tooltip: a date beside the name squeezed it */
-    });
+    if (empty) { empty.hidden = !!S.files.length; empty.textContent = S.loaded ? 'No files waiting. PDFs and emails put in ' + inboxWhere() + ' show here.' : 'Looking for files…'; }
+    var items = Array.prototype.slice.call(tree.querySelectorAll(':scope > .s4-tree-item'));
+    var same = items.length === S.files.length && S.files.length > 0 && items.every(function (it, i) { return it.dataset.fileId === S.files[i].id; });
+    if (same) { updateTree(tree, items); return; }
+    var ring = document.activeElement && tree.contains(document.activeElement) && document.activeElement.closest('.s4-tree-item');
+    var focusId = ring && ring.dataset.fileId;
+    S4.tree.render(tree, S.files.map(treeNode));
+    tree.querySelectorAll('.s4-tree-item').forEach(function (it, i) { if (S.files[i]) itemTip(it, S.files[i]); });
+    if (focusId) { var again = tree.querySelector('.s4-tree-item[data-file-id="' + focusId + '"]'); if (again) again.focus({ preventScroll: true }); }
   }
   /* files AP moved but has no record of (a stop halfway): listed with where they are and what to do; nothing is fixed for you */
   function showLook() {
@@ -549,10 +639,10 @@
     S4.commands.refresh();
   }
   function showEmpty() {
-    S.current = null;
+    S.current = null; dropPending();
     $('[data-in-split]').hidden = true; $('[data-in-empty]').hidden = false;
     var e = $('[data-in-empty]').querySelector('.s4-empty-text');
-    if (e) e.textContent = S.error || 'Put invoice PDFs in a company’s AP Inbox folder and they open here beside the form.';
+    if (e) e.textContent = S.error || 'Put invoice PDFs or emails in ' + inboxWhere() + ', or drop them here, and they open beside the form.';
     var t = $('[data-in-empty]').querySelector('.s4-empty-title'); if (t) t.textContent = S.error ? 'The Inbox Can’t Be Read' : 'No Files Waiting';
     chrome(); renderTree();
   }
@@ -568,6 +658,7 @@
       S.files = r.files;
       if (!S.files.length) { showEmpty(); return; }
       var cur = currentFile();
+      if (!active() && !opts.open) { chrome(); renderTree(); return; }   /* the sidebar's list is kept even before this screen is opened; nothing is opened until it is */
       if (opts.open && S.files.some(function (f) { return f.id === opts.open; })) { openFile(opts.open); return; }
       if (opts.after != null && !cur) { openFile(S.files[Math.min(Math.max(opts.after, 0), S.files.length - 1)].id); return; }
       if (!cur) { openFile(S.files[Math.min(Math.max(before, 0), S.files.length - 1)].id); return; }
@@ -609,8 +700,8 @@
         if (AP.isError(r)) { S.error = r.error.message; showCheck(res, false); S4.commands.refresh(); return; }
         var at = index(); clearDraft(dkey(f)); S.dirty = false;
         S4.snackbar({ text: r.message + (r.notice ? '. ' + r.notice : ''), action: 'Undo', multiline: !!r.notice, duration: r.notice ? 12000 : undefined, onAction: function () { undoAdd(r.token); } });
-        AP.emit('inbox-changed');
-        if (AP.matchPanel && r.invoice_id) AP.matchPanel.offer($('[data-in-match]'), r.invoice_id, r.label);
+        recordChanged();
+        if (AP.matchPanel && r.invoice_id) { S.offered = { id: r.invoice_id, label: r.label }; AP.matchPanel.offer($('[data-in-match]'), r.invoice_id, r.label); }
         if (isEmail(f)) { afterEmailAdd(r, f); return; }
         refresh({ after: at });
       });
@@ -621,7 +712,7 @@
     if (r.done) {
       var text = r.message + '. The email is done and moved to Done' + (r.notice ? '. ' + r.notice : '');
       S4.snackbar({ text: text, multiline: true, duration: 10000, action: r.done.token ? 'Undo Done' : undefined, onAction: function () {
-        AP.api.inbox_email_undo_done(r.done.token).then(function (u) { if (AP.isError(u)) { say(u.error.message); return; } say(u.message); refresh({ open: u.id }); }); } });
+        AP.api.inbox_email_undo_done(r.done.token).then(function (u) { if (AP.isError(u)) { say(u.error.message); return; } say(u.message); recordChanged(); refresh({ open: u.id }); }); } });
       refresh({ after: index() }); return;
     }
     S4.snackbar({ text: r.message + (r.notice ? '. ' + r.notice : ''), action: 'Undo', multiline: !!r.notice, duration: r.notice ? 12000 : undefined, onAction: function () { undoEmailAdd(r.token); } });
@@ -630,8 +721,8 @@
   function undoAdd(token) {
     AP.api.inbox_undo_add(token).then(function (r) {
       if (AP.isError(r)) { say(r.error.message); return; }
-      var mm = $('[data-in-match]'); if (mm) mm.innerHTML = '';   /* the Match Now step was for that invoice */
-      say(r.message + (r.notice ? '. ' + r.notice : '')); AP.emit('inbox-changed'); refresh({ open: r.file_id });
+      var mm = $('[data-in-match]'); if (mm) mm.innerHTML = ''; S.offered = null;   /* the Match Now step was for that invoice */
+      say(r.message + (r.notice ? '. ' + r.notice : '')); recordChanged(); refresh({ open: r.file_id });
     });
   }
   function notInvoice(reason) {
@@ -642,11 +733,12 @@
       if (AP.isError(r)) { say(r.error.message); return; }
       var at = index(); clearDraft(f.id);
       var text = r.message + (r.notice ? '. ' + r.notice : '');
+      recordChanged();
       if (r.undo_available === false) { S4.snackbar({ text: text, multiline: true, duration: 12000 }); refresh({ after: at }); return; }   /* moved, but there is nothing to undo with */
       S4.snackbar({ text: text, multiline: !!r.notice, action: 'Undo', onAction: function () {
         AP.api.inbox_undo_not_invoice(r.token).then(function (u) {
           if (AP.isError(u)) { say(u.error.message); return; }
-          say(u.message); refresh({ open: u.file_id });
+          say(u.message); recordChanged(); refresh({ open: u.file_id });
         }); } });
       refresh({ after: at });
     });
@@ -678,6 +770,91 @@
     }
   }
 
+  /* ---------- files put in by hand: Add Files…, or a drop on this screen (Outlook emails dragged in arrive as Files too) ---------- */
+  function extOf(name) { var m = /\.[^.\\/]*$/.exec(name || ''); return m ? m[0].toLowerCase() : ''; }
+  function toBase64(file) {
+    return new Promise(function (resolve, reject) {
+      var r = new FileReader();
+      r.onload = function () { var s = String(r.result), i = s.indexOf(','); resolve(i < 0 ? '' : s.slice(i + 1)); };
+      r.onerror = function () { reject(r.error); };
+      r.readAsDataURL(file);
+    });
+  }
+  function importFiles(files) {
+    files = Array.prototype.slice.call(files || []).filter(function (f) { return f && (f.name || f.size); });
+    if (!files.length) return Promise.resolve();
+    if (S.importing || S.pending) { say('Still adding the last files'); return Promise.resolve(); }
+    if (AP.mode !== 'folder') { askCompany(files); return Promise.resolve(); }   /* several Inboxes: the person says which, never the open file's */
+    return runImport(files, null);
+  }
+  function askCompany(files) {
+    var host = $('[data-in-importpick]'); if (!host) return;
+    S.pending = files;
+    var opts = '<option value="">Pick a Company</option>' + S.companies.map(function (c) {
+      return '<option value="' + esc(c) + '">' + esc(S.labels[c] ? c + ' · ' + String(S.labels[c]).replace(/^\d+\s*[-·]?\s*/, '') : c) + '</option>'; }).join('');
+    host.innerHTML = '<section class="s4-pane ap-in-pick" aria-label="Which Inbox">' +
+      '<span class="ap-in-pick-text"><b>' + files.length + (files.length === 1 ? ' file' : ' files') + '</b> to add. Which company’s Inbox are they for?</span>' +
+      '<div class="s4-text-field" data-in-field="import_company"><select id="in-import_company" data-in-importco>' + opts + '</select><label for="in-import_company">Company</label></div>' +
+      '<button class="s4-button" data-variant="tonal" type="button" data-in-importgo disabled>Add to This Inbox</button>' +
+      '<button class="s4-button" data-variant="text" type="button" data-in-importcancel>Cancel</button></section>';
+    S4.init(host);
+    var sel = host.querySelector('select'), go = host.querySelector('[data-in-importgo]');
+    sel.addEventListener('change', function () { go.disabled = !sel.value; });
+    host.querySelector('[data-in-importcancel]').addEventListener('click', function () { S.pending = null; host.innerHTML = ''; });
+    go.addEventListener('click', function () {
+      if (!sel.value || !S.pending) return;
+      var list = S.pending, company = sel.value; S.pending = null; host.innerHTML = '';
+      runImport(list, company);
+    });
+    sel.focus();
+  }
+  function runImport(files, company) {
+    S.importing = true;
+    var added = [], skipped = [];
+    var chain = files.reduce(function (p, f) {
+      return p.then(function () {
+        if (IMPORT_TYPES.indexOf(extOf(f.name)) < 0) { skipped.push(f.name + ': only PDF, MSG and EML files'); return; }
+        if (f.size > IMPORT_MAX) { skipped.push(f.name + ': over 25 MB'); return; }
+        if (!f.size) { skipped.push(f.name + ': empty'); return; }
+        return toBase64(f).then(function (b64) { return AP.api.inbox_import(f.name, b64, company); }).then(function (r) {
+          if (AP.isError(r)) skipped.push(f.name + ': ' + r.error.message); else added.push(r);
+        }, function () { skipped.push(f.name + ': could not be read'); });
+      });
+    }, Promise.resolve());
+    return chain.then(function () {
+      S.importing = false;
+      var text = added.length ? (added.length === 1 ? added[0].message : added.length + ' files added to the Inbox') : '';
+      var notes = added.map(function (a) { return a.notice; }).filter(Boolean); if (notes.length) text += '. ' + notes[0];
+      added.forEach(function (a) { S.imported[a.id] = true; });
+      if (skipped.length) text += (text ? '. ' : '') + 'Not added: ' + skipped.join('; ');
+      if (text) S4.snackbar({ text: text, multiline: true, duration: skipped.length || notes.length ? 12000 : undefined });
+      if (!added.length) return;
+      if (!active()) S4.app.go(document.querySelector('.s4-app'), 'inbox');
+      return refresh({ open: added[0].id });   /* the list is read again and the first new file opens */
+    });
+  }
+  function droppedFiles(dt) {
+    var out = [];
+    if (dt.items && dt.items.length) Array.prototype.forEach.call(dt.items, function (it) { if (it.kind === 'file') { var f = it.getAsFile(); if (f) out.push(f); } });
+    return out.length ? out : Array.prototype.slice.call(dt.files || []);
+  }
+  function hasFiles(e) { var t = e.dataTransfer && e.dataTransfer.types; return !!t && Array.prototype.indexOf.call(t, 'Files') >= 0; }
+  function wireImport(sec) {
+    var overlay = sec.querySelector('[data-in-drop]'), input = sec.querySelector('[data-in-fileinput]'), depth = 0;
+    function over(on) { sec.classList.toggle('ap-in-dropping', on); if (overlay) overlay.hidden = !on; }
+    sec.addEventListener('click', function (e) { if (e.target.closest && e.target.closest('[data-in-addfiles]')) input.click(); });
+    input.addEventListener('change', function () { var list = Array.prototype.slice.call(input.files || []); input.value = ''; importFiles(list); });
+    /* capture phase: a drop on this screen is handled here and never reaches the PDF Preview's handler on the document */
+    sec.addEventListener('dragenter', function (e) { if (!hasFiles(e)) return; e.preventDefault(); e.stopPropagation(); depth++; over(true); }, true);
+    sec.addEventListener('dragover', function (e) { if (!hasFiles(e)) return; e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'copy'; }, true);
+    sec.addEventListener('dragleave', function (e) { if (!hasFiles(e)) return; e.stopPropagation(); depth = Math.max(0, depth - 1); if (!depth) over(false); }, true);
+    sec.addEventListener('drop', function (e) {
+      if (!hasFiles(e)) return;
+      e.preventDefault(); e.stopPropagation(); depth = 0; over(false);
+      importFiles(droppedFiles(e.dataTransfer));
+    }, true);
+  }
+
   /* ---------- the view ---------- */
   function html() {
     return '' +
@@ -685,6 +862,8 @@
       '<span class="ap-in-count s4-title-medium" role="status" aria-live="polite" data-in-count>Looking…</span>' +
       '<span class="ap-in-which" data-in-which></span>' +
       '<span class="ap-in-grow"></span>' +
+      '<button class="s4-button" data-variant="text" type="button" data-in-addfiles><span class="s4-icon" data-icon="add"></span>Add Files…</button>' +
+      '<input type="file" multiple accept=".pdf,.msg,.eml" hidden data-in-fileinput aria-label="Add Files to the Inbox">' +
       '<button class="s4-button" data-variant="text" type="button" data-in-prev data-cmd="go.previous"><span class="s4-icon" data-icon="back"></span>Previous</button>' +
       '<button class="s4-button" data-variant="text" type="button" data-in-next data-cmd="go.next">Next<span class="s4-icon" data-icon="forward"></span></button>' +
       '<button class="s4-button" data-variant="tonal" type="button" data-menu="in-notinv-menu" data-in-notinv>Not an Invoice<span class="s4-icon" data-icon="chevron-down"></span></button>' +
@@ -692,6 +871,7 @@
         return '<button class="s4-menu-item" type="button" value="' + esc(r) + '">' + esc(r) + '</button>'; }).join('') + '</div>' +
     '</div>' +
     '<div data-in-look class="ap-in-look"></div>' +
+    '<div data-in-importpick></div>' +
     '<div data-in-match></div>' +   /* "Match Now" for the invoice just added (elements/match_panel.js) */
     '<div class="s4-split ap-in-split" data-layout="supporting" data-resizable data-resize-key="intake" data-in-split hidden>' +
       '<section class="s4-split-pane ap-in-main" aria-label="Invoice PDF or email"><div class="ap-em-tabs" data-in-tabs hidden></div>' +
@@ -702,9 +882,12 @@
     '</div>' +
     '<div class="ap-in-empty" data-in-empty hidden>' +
       AP.views.empty({ icon: 'inbox', title: 'No Files Waiting',
-        text: 'Put invoice PDFs in a company’s AP Inbox folder and they open here beside the form.',
-        action: '<button class="s4-button" data-variant="tonal" type="button" data-cmd="help.samplePdf"><span class="s4-icon" data-icon="document"></span>Show Sample PDF</button>' }) +
-    '</div>';
+        text: 'Put invoice PDFs or emails in a company’s AP Inbox folder, or drop them here, and they open beside the form.',
+        action: '<span class="ap-in-empty-actions"><button class="s4-button" data-variant="tonal" type="button" data-in-addfiles><span class="s4-icon" data-icon="add"></span>Add Files…</button>' +
+          '<button class="s4-button" data-variant="text" type="button" data-cmd="help.samplePdf"><span class="s4-icon" data-icon="document"></span>Show Sample PDF</button></span>' }) +
+    '</div>' +
+    '<div class="ap-in-drop" data-in-drop hidden role="status"><span class="s4-icon" data-icon="add"></span><span class="s4-title-medium">Drop Files to Add Them to the Inbox</span>' +
+      '<span class="ap-em-note">PDF, MSG and EML files. They are copied in as new files; nothing is replaced.</span></div>';
   }
 
   function wire(sec) {
@@ -740,10 +923,14 @@
     /* the right-click menu of the viewer's selection: made from the same commands as the Invoice menu and the palette */
     setTimeout(function () { S4.commands.menu('viewer-selection', ['use.invoiceNo', 'use.invoiceDate', 'use.amount', 'use.po']); }, 0);
 
+    AP.ready.then(function () { return AP.api.app_info(); }).then(function (i) { S.folderPath = (i && i.folder && i.folder.path) || ''; });
     registerCommands();
     new MutationObserver(function () { if (active()) opened(); else stopPolling(); }).observe(sec, { attributes: true, attributeFilter: ['hidden'] });
-    AP.on('backend', function () { if (active()) opened(); });
-    if (active()) opened();
+    AP.on('backend', function () { if (active()) opened(); else refresh(); });   /* the sidebar's Inbox Files list does not wait for this screen to be opened */
+    AP.on('lines-changed', function () { var host = $('[data-in-match] [data-mp-host]'); if (active() && host && !host.hidden) recordChanged(); });   /* a Match pick in Match Now */
+    AP.on('record-changed', function (e) { if (e && e.source === 'inbox') return; if (active() && S.busy) return; refresh(); refreshMatch(); });
+    if (active()) opened(); else refresh();
+    wireImport(sec);
   }
   function opened() { startPolling(); refresh(); }
 

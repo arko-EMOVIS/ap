@@ -889,7 +889,8 @@ def _lines(r: ReadForm) -> list[LineFields]:
 
 MAX_PATH = 259  # Windows' limit on a full path, less the end mark
 NAME_MAX = 150  # characters of the house name before ".pdf"; the vendor part is cut to fit
-_SUGGESTED_LABELS = {"vendor_name": "vendor", "invoice_number": "invoice no.",
+_SUGGESTED_LABELS = {"vendor_name": "vendor", "vendor_id": "vendor ID", "company": "company",
+                     "invoice_number": "invoice no.",
                      "invoice_date": "invoice date", "amount": "amount", "po_numbers": "PO / PR"}
 
 
@@ -1186,7 +1187,180 @@ def needs_a_look(config: Config, store: Store | None) -> list[dict[str, Any]]:
                           "there, or move it back by hand."}[kind]
             found.append({"name": origin.name, "where": to.relative_to(root).as_posix(),
                           "action": kind, "what": what})
+        for action in ledger.actions(_IMPORT_KIND):
+            to = config.guard(root / str(action.params.get("to", "")))
+            partial = to.with_name(to.name + ".partial")
+            half = partial.is_file()
+            if action.phase == "done" or (action.phase == "failed" and not half):
+                continue  # finished, or it failed before anything was written
+            if not half and to.is_file():
+                continue  # the file is in place (only the log's last line is missing)
+            where = (partial if half else to).relative_to(root).as_posix()
+            found.append({
+                "name": to.name, "where": where, "action": "import",
+                "what": ("AP was adding this file to the Inbox when it stopped, and a "
+                         "half-written copy ending in .partial is left. AP ignores it. Look at "
+                         "it, then remove it yourself and add the file again." if half else
+                         "AP started adding this file to the Inbox but it is not there. Add "
+                         "the file again.")})
         return found
     except Exception:
         log.exception("could not look for moves the record has no trace of")
         return []
+
+
+# -- putting files in by hand (Add Files…, or a drop on the Inbox) -----------------------------
+
+IMPORT_SUFFIXES = (".pdf", ".msg", ".eml")
+IMPORT_MAX_BYTES = 25 * 1024 * 1024
+IMPORT_NAME_MAX = 100  # characters of the name before its extension
+_IMPORT_KIND = "inbox_import"
+_BIDI = "‪‫‬‭‮⁦⁧⁨⁩‎‏؜"
+_NAME_BAD = re.compile(r'[\x00-\x1f\x7f:<>"|?*' + _BIDI + "]")
+_RESERVED = re.compile(r"^(?:con|prn|aux|nul|conin\$|conout\$|com[0-9¹²³]|lpt[0-9¹²³])$",
+                       re.IGNORECASE)
+
+
+def import_name(name: str) -> str:
+    """A safe file name for a file a person gives AP: no folder parts, no control, bidi or
+    reserved characters, no Windows reserved name, no trailing dot or space, at most
+    ``IMPORT_NAME_MAX`` characters before its extension, and only a ``.pdf``, ``.msg`` or
+    ``.eml`` extension (any case; the extension is written in lower case). ``InboxError`` for
+    anything else."""
+    only = InboxError("AP takes PDF, MSG and EML files here. Other kinds are not added.",
+                      "bad_type")
+    base = re.split(r"[\\/]", name or "")[-1]
+    base = " ".join(_NAME_BAD.sub(" ", base).split())
+    stem, dot, ext = base.rpartition(".")
+    if not dot or f".{ext.casefold()}" not in IMPORT_SUFFIXES:
+        raise only
+    stem = stem.strip(" .")[:IMPORT_NAME_MAX].strip(" .")
+    if not stem:
+        stem = "Imported file"
+    if _RESERVED.match(stem.split(".")[0].strip()):
+        stem += "_"
+    return f"{stem}.{ext.casefold()}"
+
+
+def _import_free(folder: Path, name: str) -> str:
+    """``name``, or ``name (2)``, ``name (3)``… the first that is free (also as a ``.partial``
+    and ignoring case), so nothing is ever replaced."""
+    try:
+        taken = {e.name.casefold() for e in os.scandir(folder)}
+    except OSError:
+        taken = set()
+    stem, _, ext = name.rpartition(".")
+    for n in range(1, 100):
+        cand = name if n == 1 else f"{stem} ({n}).{ext}"
+        if cand.casefold() not in taken and f"{cand}.partial".casefold() not in taken:
+            return cand
+    raise InboxError("There are already many files with that name in the Inbox. Rename the "
+                     "file and try again.", "name_taken")
+
+
+def _import_same(folder: Path, data: bytes, sha: str) -> str | None:
+    """The name of a file already in the Inbox folder with exactly these bytes, if any."""
+    try:
+        for e in os.scandir(folder):
+            if (Path(e.name).suffix.casefold() in IMPORT_SUFFIXES and e.is_file()
+                    and not e.is_symlink() and e.stat().st_size == len(data)
+                    and _sha(Path(e.path)) == sha):
+                return e.name
+    except OSError:
+        return None
+    return None
+
+
+def import_file(config: Config, name: str, data: bytes, key: str | None = None,
+                companies: CompanyRules | None = None) -> dict[str, Any]:
+    """Copy a file a person gave AP (``name``, its bytes) into an Inbox folder as a NEW file.
+
+    Only ``.pdf``, ``.msg`` and ``.eml``, at most ``IMPORT_MAX_BYTES``. The name is made safe
+    (``import_name``); on a clash it gets `` (2)`` and so on. The Inbox folder must exist and be
+    inside the configured root with no link on the way. The bytes are written to
+    ``<name>.partial`` (created exclusively), then renamed to the final name without
+    overwriting, through the ledger (before and after). Nothing is ever replaced or deleted.
+    ``key`` is the inbox (company code) when there are several; ``InboxError`` otherwise.
+    """
+    safe = import_name(name)
+    if not data:
+        raise InboxError("That file is empty, so it was not added.", "empty")
+    if len(data) > IMPORT_MAX_BYTES:
+        raise InboxError(f"That file is over {IMPORT_MAX_BYTES // 1048576} MB, so it was not "
+                         "added.", "too_big")
+    dirs = _inbox_dirs(config, companies)
+    if key is None:
+        if len(dirs) != 1:
+            raise InboxError("Pick which company's Inbox the file is for, then add it again.",
+                             "invalid_input")
+        box = dirs[0]
+    else:
+        box = next((d for d in dirs if d.key == key), None)
+        if box is None:
+            raise InboxError("There is no such Inbox folder.", "not_found")
+    folder = config.guard(box.path)
+    _safe_folder(config, folder)
+    if not folder.is_dir():
+        raise InboxError("The Inbox folder is not there, and AP does not make it here.",
+                         "not_found")
+    final = _import_free(folder, safe)
+    dst, partial = folder / final, folder / f"{final}.partial"
+    if len(str(partial)) > MAX_PATH:
+        raise InboxError("The file's path would be too long for Windows. Nothing was added; "
+                         "shorten the name.", "name_too_long")
+    sha = hashlib.sha256(data).hexdigest()
+    same = _import_same(folder, data, sha)
+    if same:
+        raise InboxError(f'That file is already in the Inbox as "{same}", so it was not added '
+                         "again.", "duplicate")
+    token = _new_token()
+    ledger_ok = True
+    try:
+        ledger = Ledger(LocalFileStore(config.agent_state_dir))
+    except (LedgerUnavailableError, LedgerCorruptError, FileBusyError, OSError) as exc:
+        raise InboxError("AP's file log could not be opened, so nothing was added. "
+                         f"Try again in a moment. ({type(exc).__name__})", "busy") from None
+
+    def check() -> State:
+        try:
+            if not dst.exists():
+                return ABSENT
+            return PRESENT if _sha(dst) == sha else UNCLEAR
+        except OSError:
+            return UNCLEAR
+
+    def do() -> dict[str, Any]:
+        with partial.open("xb") as fh:  # exclusive: never opens an existing file
+            fh.write(data)
+            fh.flush()
+            os.fsync(fh.fileno())
+        move_no_overwrite(partial, dst)  # refuses an existing name
+        return {"to": _rel(config, dst)}
+
+    params = {"from": "(given by the person)",
+              "to": dst.relative_to(config.sandbox_root).as_posix(),
+              "sha256": sha, "why": "file added to the Inbox by hand"}
+    try:
+        ledger.run(_action("import", token), _IMPORT_KIND, params, do, check)
+    except Exception as exc:
+        state = check()
+        if state == PRESENT:
+            ledger_ok = False  # in place and intact; only the ledger's last line is missing
+        elif state == ABSENT:
+            if isinstance(exc, FileExistsError):
+                raise InboxError(f'A file named "{final}" appeared just now. Nothing was '
+                                 "overwritten; add it again.", "name_taken") from None
+            if isinstance(exc, PermissionError):
+                raise InboxError("The Inbox folder is locked or still syncing from OneDrive. "
+                                 "Nothing was added; try again in a moment.", "busy") from None
+            left = (" A half-written file ending in .partial is in the Inbox folder; AP "
+                    "ignores it and never deletes it." if partial.exists() else "")
+            raise InboxError(f"The file could not be written ({type(exc).__name__}). Nothing "
+                             f"was added.{left}", "failed") from None
+        else:
+            raise InboxError(f'A file is at "{_rel(config, dst)}" but it is not what AP wrote. '
+                             "AP did not touch it. Look at it yourself.", "unclear") from None
+    return {"name": final, "id": file_id(box.key, final), "size": len(data), "token": token,
+            "renamed": final != Path(name.replace("\\", "/")).name,
+            "message": f"{final} added to the Inbox",
+            "notice": None if ledger_ok else _LEDGER_NOTE}

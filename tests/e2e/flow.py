@@ -21,8 +21,6 @@ from ap.app.sample import invoice_pdf
 # The page errors of glitches found (each has its own strict xfail test that asserts there is
 # none); other tests of the flow tolerate only these.
 KNOWN_PAGE_ERRORS = {
-    "GLITCH-2": "Cannot set properties of null (setting 'innerHTML')",
-    "GLITCH-4": "Cannot read properties of null (reading 'querySelectorAll')",
     "GLITCH-11": "Cannot read properties of undefined (reading 'id')",
 }
 
