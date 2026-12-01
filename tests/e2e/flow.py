@@ -131,9 +131,11 @@ def go(page: Page, view: str) -> None:
     expect(page.locator(f'.s4-view[data-view="{view}"]')).to_be_visible()
 
 
-def set_up_demo_folder(page: Page, harness, folder: Path) -> None:
+def set_up_demo_folder(page: Page, harness, folder: Path, *, sample: bool = False) -> None:
     """File → Set Up a Demo Folder…, the folder dialog answered with ``folder``; the page
-    reloads into folder mode."""
+    reloads into folder mode. ``sample``: the Fill With Sample Data switch (Settings → Demo
+    Folder), off here so each test brings its own made-up files."""
+    page.evaluate("on => localStorage.setItem('ap-demo-sample', on ? '1' : '0')", sample)
     harness.window.dialog_answer = [str(folder)]
     with page.expect_navigation():
         menu(page, "File", "Set Up a Demo Folder")
