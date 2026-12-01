@@ -614,3 +614,57 @@ def test_a_too_long_vendor_id_in_the_exports_is_a_plain_sentence(loaded, monkeyp
     monkeypatch.setattr(service, "_vendor_offer", long_offer)
     out = api.sapdata_use_vendor(12)
     assert out["error"]["message"].endswith(".") and out["error"]["code"] == "invalid_input"
+
+
+# -- second review: a blank or changed vendor never stands as Ready to Record ----
+
+def test_clearing_the_vendor_on_the_invoice_page_takes_ready_back(loaded):
+    """Use This Vendor, a covering pick (Ready), then the vendor cleared on the invoice page:
+    Pending, with Vendor Not Set Up and a note saying why, never Ready with a blank vendor."""
+    api = _accepted(loaded)
+    _m, block = _right_po(api)
+    assert api.sapdata_match_pick(12, _picks(block))["result"]["ready"]
+    out = api.edit_invoice(12, {"vendor_id": ""})
+    assert "error" not in out, out
+    inv = loaded.store.get_invoice(12)
+    assert inv.status == Status.PENDING and not inv.vendor_id
+    codes = [f.code for f in inv.flags]
+    assert FlagCode.VENDOR_NOT_SET_UP in codes and FlagCode.NO_GR in codes
+    last = [h for h in loaded.store.history(12) if h.field == "status"][-1]
+    assert "Vendor ID changed" in (last.note or "")
+
+
+@pytest.mark.parametrize("change", [{"vendor_id": "999999"}, {"tax": "1.00"},
+                                    {"company": "1391"}, {"currency": "CAD"}])
+def test_a_gr_field_changed_on_the_invoice_page_takes_ready_back(loaded, change):
+    api = _api(loaded)
+    _m, block = _right_po(api)
+    assert api.sapdata_match_pick(12, _picks(block))["result"]["ready"]
+    assert "error" not in api.edit_invoice(12, change)
+    assert loaded.store.get_invoice(12).status == Status.PENDING
+
+
+def test_a_field_the_gr_does_not_rest_on_leaves_ready(loaded):
+    api = _api(loaded)
+    _m, block = _right_po(api)
+    assert api.sapdata_match_pick(12, _picks(block))["result"]["ready"]
+    assert "error" not in api.edit_invoice(12, {"notes": "checked"})
+    assert loaded.store.get_invoice(12).status == Status.READY
+
+
+def test_undo_vendor_after_ready_pending_ready_never_leaves_a_blank_vendor_ready(loaded):
+    """Ready by hand with a blank vendor, Use This Vendor (status Ready is stored), a covering
+    pick (still Ready): Undo is allowed by the status check, but the invoice goes to Pending."""
+    api = _api(loaded)
+    _blank_vendor(loaded)
+    _names_the_right_po(loaded)
+    loaded.store.set_status(12, Status.READY, by="test")
+    api.sapdata_use_vendor(12)
+    _m, block = _right_po(api)
+    api.sapdata_match_pick(12, _picks(block))
+    out = api.sapdata_undo_vendor(12)
+    inv = loaded.store.get_invoice(12)
+    if "error" in out:
+        assert inv.vendor_id  # refused: the vendor stays
+    else:
+        assert not inv.vendor_id and inv.status == Status.PENDING

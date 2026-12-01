@@ -3,7 +3,6 @@ picked in Match, from the Inbox (Match Now) and from the invoice page: Ready to 
 
 from __future__ import annotations
 
-import pytest
 from playwright.sync_api import expect
 
 from .conftest import TODAY
@@ -170,7 +169,6 @@ def test_match_from_the_invoice_page_makes_it_ready(page, api, folder, scratch):
     shot(page, scratch, "match-ready")
 
 
-@pytest.mark.xfail(strict=True, reason="needs fix-screens invoice page reload")
 def test_the_invoice_page_shows_ready_and_the_vendor_after_match(page, api, folder, scratch):
     """A Pending invoice with no vendor ID: Use This Vendor, Use This Match, then Open Invoice
     goes back to the invoice page it came from, which shows Ready to Record and the vendor ID."""
@@ -195,7 +193,7 @@ def test_the_invoice_page_shows_ready_and_the_vendor_after_match(page, api, fold
     expect(page.locator(".s4-subpage[data-page=match]")).to_be_hidden()
     expect(page.locator(".s4-subpage[data-page=invoice] [data-inv-meta]")).to_contain_text(
         "Ready to Record", timeout=2000)
-    expect(page.locator("[data-inv-details]")).to_contain_text(VENDOR_ID)
+    expect(page.locator(".s4-subpage[data-page=invoice] #f-vendor_id")).to_have_value(VENDOR_ID)
 
 
 def test_a_page_is_never_stacked_twice(page, api, folder, scratch):

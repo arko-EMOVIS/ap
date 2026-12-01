@@ -1467,6 +1467,9 @@ def undo_vendor(folder: Path, store: Store, today: date, user: str, invoice_id: 
                       company_codes=[c.code for c in rules.companies.company],
                       note=VENDOR_UNDO_NOTE)
         vendor_changed(store, inv.id)
+        # A blank vendor ID never stands as Ready to Record, however the status got there
+        # (Ready, Pending, Ready again; or Ready by hand): back to Pending until worked out again.
+        after_edit(store, inv.id, user, note=VENDOR_UNDO_NOTE)
         store.add_record(AREA, VENDOR_KIND, str(inv.id), {**data, "state": "undone"},
                          by=user, invoice_id=inv.id, note=VENDOR_UNDO_NOTE)
     return match_candidates(folder, store, today, invoice_id=inv.id, rules=rules)
