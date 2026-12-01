@@ -4,6 +4,8 @@ in the panel; Enter opens the invoice page. Everything made up, in the test's ow
 
 from __future__ import annotations
 
+import re
+
 import pytest
 from playwright.sync_api import expect
 
@@ -139,9 +141,11 @@ def test_enter_opens_the_invoice_page(page, invoices, key):
     row.click()
     row.focus()
     page.keyboard.press("Enter")
-    expect(page.locator('.s4-subpage[data-page="invoice"]')).to_be_visible(timeout=5000)
-    assert any(r["no"] in page.locator('.s4-subpage[data-page="invoice"]').inner_text()
-               for r in invoices)
+    invoice_page = page.locator('.s4-subpage[data-page="invoice"]')
+    expect(invoice_page).to_be_visible(timeout=5000)
+    # the page fills in once Python answers: wait for an invoice number, do not read it at once
+    any_number = re.compile("|".join(re.escape(r["no"]) for r in invoices))
+    expect(invoice_page).to_contain_text(any_number, timeout=10000)
 
 
 @pytest.mark.parametrize("key", ["a", "c"])
