@@ -30,7 +30,15 @@
     trail.forEach(function (t, i) { if (t.name === name) at = i; });
     if (at >= 0 && at < trail.length - 1) {
       if (trail[at].id === key) { history.go(-(trail.length - 1 - at)); return; }
-      S4.pages.reset(a);   /* closes every page at once: the view shows again and the page opens fresh */
+      /* back to the view through the browser's history (reset would leave stale entries that Back then replays as
+         Forward); open the page once the stack has emptied */
+      S4.pages.home(a);
+      var tries = 0;
+      (function wait() {
+        if ((S4.pages.depth(a) || !a.querySelector('.s4-view:not([hidden])')) && ++tries < 60) { setTimeout(wait, 30); return; }
+        setTimeout(function () { go(a, function () { S4.pages.open(a, name, { id: key, title: title }); }); }, 0);
+      })();
+      return;
     }
     go(a, function () { S4.pages.open(a, name, { id: key, title: title }); });
   }

@@ -1488,7 +1488,7 @@ def _live(store: Store, today: date, inv: Invoice, picks: Picks, exports: Export
     except SapDataProblem as exc:
         return _empty_check(str(exc), problem=True)
     run, outcome = _trial(store, _with_lines(inv, lines), exports, rules, today)
-    named, _prs = _invoice_pos(_with_lines(inv, lines), rules.matching)
+    named, _prs = _invoice_pos(inv, rules.matching)  # the POs named on the invoice, as the button
     offered = _vendor_offer(inv, named, _summaries(exports.po_lines)) is not None
     return _check(run, outcome, as_of, vendor_blank=not (inv.vendor_id or "").strip(),
                   offered=offered)
@@ -1565,7 +1565,8 @@ def match_pick(folder: Path, store: Store, today: date, user: str, invoice_id: i
             if _plain_flags(now.flags) != _plain_flags(outcome.all_flags):
                 store.set_flags(inv.id, outcome.all_flags, by=PROGRAM,
                                 note=f"Worked out in Match{when}")
-            offered = _vendor_offer(inv, pos, _summaries(exports.po_lines)) is not None
+            named, _prs = _invoice_pos(now, rules.matching)
+            offered = _vendor_offer(now, named, _summaries(exports.po_lines)) is not None
             checked = _check(run, outcome, as_of, vendor_blank=not (inv.vendor_id or "").strip(),
                              offered=offered)
             words = [w for w in checked["words"] if not w.startswith("Use This Match")]

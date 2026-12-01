@@ -207,8 +207,19 @@ def test_a_page_is_never_stacked_twice(page, api, folder, scratch):
     page.locator('.s4-subpage[data-page=invoice] [data-cmd="invoice.match"]').click()
     expect(page.locator(".s4-subpage[data-page=match] [data-mp-check]")).to_be_visible()
     # another invoice's page opens fresh (one invoice page element cannot hold two)
-    page.evaluate("AP.sapdata.openInvoice(999999, 'Other')")
-    page.wait_for_timeout(600)
-    shown = page.locator(".s4-subpage:not([hidden])")
-    assert shown.count() == 1
+    from datetime import date
+
+    from ap.record import NewInvoice
+    other = api._store.add_invoice(NewInvoice(
+        date_received=date(2026, 11, 20), company="1391", vendor_name="Other Vendor",
+        invoice_number="OT-1", currency="USD"), by="test")
+    page.evaluate(f"AP.sapdata.openInvoice({other.id}, 'Other')")
+    expect(page.locator(f'.s4-subpage[data-page=invoice][data-page-id="{other.id}"]')
+           ).to_be_visible()
+    expect(page.locator(".s4-subpage:not([hidden])")).to_have_count(1)
     assert page.evaluate("document.querySelector('.s4-app')._s4pages.stack.length") == 1
+    page.locator(".s4-app-bar-back").click()
+    page.wait_for_timeout(600)
+    expect(page.locator('.s4-view[data-view="invoices"]')).to_be_visible()
+    assert page.locator(".s4-subpage:not([hidden])").count() == 0
+    assert page.evaluate("document.querySelector('.s4-app')._s4pages.stack.length") == 0
