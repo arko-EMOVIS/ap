@@ -7,6 +7,12 @@ questions) is in `archive/STATUS_agent_era.md`.
 
 ## Now
 
+- **December 8, 2026: SAP exports and matching guide** (docs only).
+  `docs/guides/SAP_Exports_Matching_Guide.md`: how to read the four SAP
+  exports and match an invoice to PR, PO and GR, with the tolerance and
+  variance rules and worked examples, written from the built engine
+  rules. Arko will use it to teach Claude and later turn it into a skill.
+
 - **December 1, 2026: UX review and the Invoices list drafts** (Decisions
   54).
   - **Merged:** PR 99, `docs/UX_REVIEW.md` (every page at 1080p/1440p,
