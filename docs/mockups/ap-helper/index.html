@@ -16,18 +16,34 @@
   .am-line > .am-grow { flex: 1 1 auto; min-inline-size: 0; }
   .am-line :is(h2, h3, p), .am-work .s4-pane > h3 { margin: 0; }
 
+  /* Orion issue #41: a window's content meets the title bar and sidebar with a square corner; here it is a rounded sheet on the chrome */
+  @container s4-app (width >= 840px) {
+    .s4-app-body { margin-inline-end: var(--s4-space-2); border-radius: var(--md-sys-shape-corner-large-increased); }
+  }
+  .s4-app { --am-page: var(--md-sys-color-surface); --am-chrome: var(--md-sys-color-surface-container-low); }
+  .s4-app[data-window] { background: var(--am-chrome); }
+  .s4-app-body { background: var(--am-page); }
+
+  /* Orion issue #42: the open row's mid gray reads as switched off; here it takes the inverted neutral chips and button groups wear */
+  @container s4-app (width >= 840px) {
+    .am-pick .s4-list-item[aria-selected="true"], .am-pick .s4-list-item[aria-selected="true"] :is(.s4-list-headline, .s4-list-supporting, .s4-list-trailing, .s4-list-amount) { color: var(--md-sys-color-inverse-on-surface); }
+    .am-pick .s4-list-item[aria-selected="true"] { background: var(--md-sys-color-inverse-surface); }
+  }
+
   /* today: the queue, the change, the invoice */
   #today-split { --s4-split-list: calc(var(--s4-space-16) * 6); }
   .am-work { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4-space-4); align-items: start; }
   @container (width >= 900px) { .am-work { grid-template-columns: minmax(0, 1fr) minmax(0, 0.85fr); } }
 
-  /* the change: what the tracker says now, and what to paste */
+  /* the change: what the tracker says now, and the value to paste (a copy box) */
   .am-swap { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1.4fr); align-items: stretch; gap: var(--s4-space-3); }
   .am-swap > .s4-icon { align-self: center; color: var(--md-sys-color-on-surface-variant); }
-  .am-cell { display: flex; flex-direction: column; justify-content: center; gap: var(--s4-space-1); padding: var(--s4-space-4); border-radius: var(--md-sys-shape-corner-large); background: var(--md-sys-color-surface-container-high); }
-  .am-cell b { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
-  .am-cell[data-new] { background: var(--md-sys-color-inverse-surface); color: var(--md-sys-color-inverse-on-surface); }
-  .am-cell[data-new] .am-muted { color: inherit; }
+  .am-cell { display: flex; flex-direction: column; justify-content: center; gap: var(--s4-space-1); padding-inline: var(--s4-space-4); }
+  .am-swap .s4-copy-value { font-size: var(--md-sys-typescale-headline-small-size); line-height: var(--md-sys-typescale-headline-small-line-height); font-weight: var(--md-sys-typescale-emphasized-headline-small-weight); }
+  .am-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(calc(var(--s4-space-16) * 2.75), 1fr)); gap: var(--s4-space-2); }
+  .am-facts[data-two] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .am-col[data-tight] { gap: var(--s4-space-2); }
+  .am-ok { display: inline-flex; align-items: center; gap: var(--s4-space-2); }
 
   /* the road: request, order, receipt, recorded, paid */
   .am-road { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--s4-space-1); margin: 0; padding: 0; list-style: none; }
@@ -63,7 +79,9 @@
   .am-share { display: flex; gap: var(--s4-space-1); block-size: var(--s4-space-10); }
   .am-share button { appearance: none; border: 0; padding: 0; cursor: pointer; flex: var(--am-part) 1 0; min-inline-size: var(--s4-space-3); border-radius: var(--md-sys-shape-corner-small); background: var(--md-sys-color-surface-container-highest); }
   .am-share button[data-owes] { background: var(--md-sys-color-on-surface); }
-  .am-people { --s4-split-list: calc(var(--s4-space-16) * 6); }
+  #shared-split { --s4-split-list: calc(var(--s4-space-16) * 6); }
+  .am-duo { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4-space-4); align-items: start; }
+  @container (width >= 800px) { .am-duo { grid-template-columns: minmax(0, 0.6fr) minmax(0, 1fr); } }
 
   /* invoices: the stages, as one bar you filter with */
   .am-stages { display: grid; grid-template-columns: repeat(auto-fit, minmax(calc(var(--s4-space-16) * 2.4), 1fr)); gap: var(--s4-space-2); }
@@ -102,7 +120,7 @@
               <p class="s4-body-medium am-muted" style="margin:0">Since yesterday: 2 GRs posted, 1 PO approved, 3 new invoices.</p>
               <div class="s4-meter" data-value="0" data-max="9" id="progress"><div class="s4-meter-head"><span class="s4-meter-label" id="left"></span></div><div class="s4-meter-track"><i class="s4-meter-fill"></i></div></div>
             </div>
-            <ul class="s4-list" id="queue" data-style="segmented" role="listbox" aria-label="Changes to make"></ul>
+            <ul class="s4-list am-pick" id="queue" data-style="segmented" role="listbox" aria-label="Changes to make"></ul>
           </section>
           <section class="s4-split-pane" data-sticky aria-label="Selected Change"><div id="work"></div></section>
         </div>
@@ -119,12 +137,13 @@
       </section>
 
       <section class="s4-view am-col" data-view="shared" data-title="Shared Invoices" hidden>
-        <div class="am-line">
-          <div class="s4-button-group" data-connected data-select="single" aria-label="Invoice" id="shared-pick">
-            <button class="s4-button" type="button" value="0" aria-pressed="true">Nimbus Cloud, November</button><button class="s4-button" type="button" value="1" aria-pressed="false">Brightline Consulting, November</button>
-          </div>
+        <div class="s4-split" id="shared-split" data-resizable data-resize-key="ap-shared">
+          <section class="s4-split-pane am-col" aria-label="Shared invoices">
+            <div class="s4-search" role="search"><span class="s4-icon" data-icon="search"></span><input class="s4-search-input" type="search" id="shared-find" placeholder="Find a Vendor, Invoice or Person" aria-label="Find a vendor, invoice or person"></div>
+            <ul class="s4-list am-pick" id="shared-list" data-style="segmented" role="listbox" aria-label="Shared invoices"></ul>
+          </section>
+          <section class="s4-split-pane" data-sticky aria-label="Selected invoice"><div class="am-col" id="shared"></div></section>
         </div>
-        <div class="am-col" id="shared"></div>
       </section>
 
       <section class="s4-view am-col" data-view="invoices" data-title="Invoices" hidden>

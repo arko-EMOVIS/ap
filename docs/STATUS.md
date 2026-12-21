@@ -741,14 +741,14 @@ Answers from Arko to questions raised during the build, with the date. Decisions
        and what it read in the PDFs) and Arko's file (Done, Wrong, Emailed,
        notes), in a new `AP Matching Data` folder inside the 1391 Accounts
        Payable folder.
-    2. **Claude keeps making the judgments.** Arko is happy with the
-       scheduled run. Refresh in the app: agreed if testing shows the
-       automatic part is good enough (first test below).
+    2. **Claude keeps making the judgments.** Refresh in the app rechecks
+       facts only (a GR posted, a PO approved, Done marks); new suggestions
+       come from Claude's run (Arko: "sure").
     3. **Copy, go to the cell, paste.** The app never writes the tracker.
        Finding the cell in the open Excel is still to be proven.
-    4. **Screens, in order:** the tracker updates (working name Today), POs,
-       Files, multi-requestor invoices (working name Shared Invoices; not
-       needed early), Invoices, Metrics. They need not copy the workbook:
+    4. **Screens, in order:** Today (the tracker updates), Purchase Orders,
+       Files, Shared Invoices (multi-requestor; not needed early), Invoices,
+       Metrics. Names confirmed. They need not copy the workbook:
        what bothers Arko today is the grid look.
     5. **Metrics** stay from the earlier app, read from the tracker, and will
        be shared with others. A small daily snapshot is kept for trends the
@@ -765,6 +765,13 @@ Answers from Arko to questions raised during the build, with the date. Decisions
     - **Open:** what to drop from the earlier app (Arko asked for a list);
       Claude's reading, not confirmed: Inbox, intake, Record in SAP,
       Payments, stamping, Reminders, the database as the record.
+    - **Mockup, round 2 (same day):** Arko likes the overall look. Changed
+      on his notes: Today shows the proof beside each change (the PO, GR
+      document, amount and who posted it; invoice against SAP line by line;
+      every GR on the PO), with Orion's copy boxes; Shared Invoices is a
+      searchable list, not a tab switch, so it grows; the window's content
+      is rounded and the selected row is dark. The last two come from Orion:
+      4RK0S4H4/Orion#41 and #42, tracked here as issues 103 and 104.
     - **First test, rules alone against rules plus Claude** (the matching
       script from Arko's handoff, one day's data). As the tracker stood: the
       same PR/PO and GR on all 100 active invoices. With one PR/PO cell
