@@ -7,6 +7,14 @@ questions) is in `archive/STATUS_agent_era.md`.
 
 ## Now
 
+- **December 21, 2026: the pivot** (Decisions 55). AP becomes a helper that
+  works beside the AP spreadsheet; it no longer replaces it. Only mockups
+  exist (`docs/mockups/ap-helper/`, made-up data, Orion 2.2.1). **Do not
+  build until Arko has approved the screens.** `CLAUDE.md`, `AP_Plan.md`,
+  `AP_Design.md` and `HANDOFF.md` still describe the earlier app; rewriting
+  them is the first step after approval, then the build goes to subagents.
+  Everything below this entry is from before the pivot.
+
 - **December 1, 2026: UX review and the Invoices list drafts** (Decisions
   54).
   - **Merged:** PR 99, `docs/UX_REVIEW.md` (every page at 1080p/1440p,
@@ -725,6 +733,48 @@ Answers from Arko to questions raised during the build, with the date. Decisions
        as invoice date, invoice amount, invoice number, etc quickly." Built
        into every Invoices-list draft (`.ap-copy`, the formats Record in SAP
        copies); whether they belong on other screens is in the UX review.
+
+55. (Dec 21, 2026) **The pivot: a helper beside the AP spreadsheet (Arko).**
+    The tracker stays the record. The app takes the place of `AP
+    Matching.xlsx`, the workbook a scheduled Claude run writes each weekday.
+    1. **Two data files, one writer each** (agreed): Claude's file (results
+       and what it read in the PDFs) and Arko's file (Done, Wrong, Emailed,
+       notes), in a new `AP Matching Data` folder inside the 1391 Accounts
+       Payable folder.
+    2. **Claude keeps making the judgments.** Arko is happy with the
+       scheduled run. Refresh in the app: agreed if testing shows the
+       automatic part is good enough (first test below).
+    3. **Copy, go to the cell, paste.** The app never writes the tracker.
+       Finding the cell in the open Excel is still to be proven.
+    4. **Screens, in order:** the tracker updates (working name Today), POs,
+       Files, multi-requestor invoices (working name Shared Invoices; not
+       needed early), Invoices, Metrics. They need not copy the workbook:
+       what bothers Arko today is the grid look.
+    5. **Metrics** stay from the earlier app, read from the tracker, and will
+       be shared with others. A small daily snapshot is kept for trends the
+       tracker cannot show.
+    6. An invoice stays open **until it is paid**.
+    7. One user at a time; someone may fill in for Arko.
+    8. Export to Excel stays.
+    9. **Hard rules may change** (Arko: "Sure"): the app may read the live
+       tracker, exports and invoice PDFs, and write only in its data
+       folder; it never moves, renames or stamps a PDF. `CLAUDE.md` gets
+       this wording with the plan rewrite; until then it stands as is.
+    10. **Orion 2.2.1** (his skill file and the repo's release are the same).
+    11. **Mock up first,** then build with subagents if he likes it.
+    - **Open:** what to drop from the earlier app (Arko asked for a list);
+      Claude's reading, not confirmed: Inbox, intake, Record in SAP,
+      Payments, stamping, Reminders, the database as the record.
+    - **First test, rules alone against rules plus Claude** (the matching
+      script from Arko's handoff, one day's data). As the tracker stood: the
+      same PR/PO and GR on all 100 active invoices. With one PR/PO cell
+      blanked at a time (76 invoices): the rules put the right number first
+      on 34, had it lower on the list on 7, offered nothing on 26 and only
+      wrong numbers on 9. Adding the PDF references Claude had stored: 33,
+      9, 25 and 9. So the facts are safe to automate; finding a missing
+      PR/PO is not. Limits: one day; the tracker already held Claude's and
+      Arko's earlier work; Claude's own judgment that day was not replayed.
+
 
 ## Open questions for Arko
 
