@@ -31,7 +31,7 @@ def import_everything() -> list[str]:
              if not m.name.endswith("__main__")]
     names += ["webview", "openpyxl", "pymupdf", "pandas"]
     if sys.platform == "win32":  # pragma: no cover - needs Windows
-        names += ["pythoncom", "pywintypes", "win32com.client", "win32gui",
+        names += ["pythoncom", "pywintypes", "win32com.client", "win32gui", "win32timezone",
                   "webview.platforms.winforms", "webview.platforms.edgechromium"]
     for name in names:
         importlib.import_module(name)
@@ -51,6 +51,27 @@ def check_page(root: Path) -> None:
     missing = [u for u in [*wanted, *NEEDED] if u and not (root / u).is_file()]
     if missing:
         raise RuntimeError("page files missing: " + ", ".join(missing))
+
+
+def check_excel_door() -> str:
+    """The parts Go to Cell needs from Windows, without Excel: a date that comes from another
+    program through COM (its conversion loads ``win32timezone`` on the way), and the search for
+    running Excels."""
+    if sys.platform != "win32":
+        return "Go to Cell is for Windows: not checked here"
+    from win32com.client import Dispatch  # pragma: no cover - needs Windows
+
+    from ap.excel import ComDoor, cell_text
+
+    door = ComDoor()
+    with door.session():
+        made = Dispatch("Scripting.FileSystemObject").GetFolder(tempfile.gettempdir()).DateCreated
+        text = cell_text(made)
+        if not re.match(r"(19|20)\d\d-\d\d-\d\d ", text):
+            raise RuntimeError(f"a date from COM came back as {text!r}")
+        books = len(door.workbooks())
+        door.protected()
+    return f"a date from COM reads as {text}; {books} workbooks open"
 
 
 def _answer(result: Any, step: str) -> Any:
@@ -86,6 +107,7 @@ def run(*, report: Path | None = None, make_api: Callable[[], Any] = _demo_api) 
         with tempfile.TemporaryDirectory(prefix="ap-self-test-", ignore_cleanup_errors=True) as tmp:
             os.environ["LOCALAPPDATA"] = str(Path(tmp) / "local")
             lines.append(f"imported {len(import_everything())} modules")
+            lines.append(check_excel_door())
             check_page(ui_root())
             lines.append("page files are there")
             from ap.demo import build_world

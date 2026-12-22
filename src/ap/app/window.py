@@ -194,7 +194,8 @@ def open_window(*, framed: bool = False, debug: bool = False, demo: bool = False
 def _open(*, framed: bool, debug: bool, demo: bool) -> int:
     from ap.app.instance import SingleInstance
 
-    one = SingleInstance("AP-demo" if demo else "AP")
+    # one name for both: the demo can switch to the real data, and the other way round
+    one = SingleInstance("AP")
     if not one.first():
         one.ask_to_show()
         return 0

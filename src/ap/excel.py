@@ -4,7 +4,8 @@ It only looks and selects. It never writes a cell, saves, closes, or changes a f
 Excel calls here read a property, read a block of values, or are ``Application.Goto``.
 
 The row is found again every time, by the invoice number, the vendor ID and the vendor name,
-because rows move when people sort. Not found exactly once: nothing is selected, and AP says so.
+because rows move when people sort. When the tracker has the invoice twice, the amount, the dates
+and the order tell the rows apart. Not sure which row it is: nothing is selected, and AP says so.
 
 The logic talks to the small ``ExcelDoor`` interface; ``ComDoor`` is the real one (Windows).
 """
@@ -15,10 +16,11 @@ import logging
 import re
 import sys
 import time
-from collections.abc import Callable, Iterator
+import traceback
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Protocol
@@ -96,8 +98,37 @@ def cell_text(value: Any) -> str:
     return str(value).strip()
 
 
+def plain(value: Any) -> str:
+    return " ".join(cell_text(value).split()).casefold()
+
+
 def same(a: Any, b: Any) -> bool:
-    return " ".join(cell_text(a).split()).casefold() == " ".join(cell_text(b).split()).casefold()
+    return plain(a) == plain(b)
+
+
+def _as_day(value: Any) -> str:
+    """A date cell, or the date AP read from it, as the same text."""
+    if isinstance(value, datetime | date):
+        return f"{value.year:04}-{value.month:02}-{value.day:02}"
+    if isinstance(value, int | float) and not isinstance(value, bool) and 0 < value < 200_000:
+        return (date(1899, 12, 30) + timedelta(days=int(value))).isoformat()
+    return ""  # AP reads what is not a date as no date
+
+
+def _as_cents(value: Any) -> str:
+    try:
+        return str(Decimal(str(value or 0)).quantize(Decimal("0.01")) + 0)
+    except ArithmeticError:
+        return cell_text(value)
+
+
+# what tells two rows of one invoice apart: first what does not change, then what people edit
+TELL_FIRST = (
+    ("Amount", "amount", _as_cents),
+    ("Invoice Date", "invoice_date", _as_day),
+    ("Date Received", "received", _as_day),
+)
+TELL_NEXT = (("PR/PO", "prpo", plain), ("File Name", "file_name", plain))
 
 
 def column_letter(n: int) -> str:
@@ -121,7 +152,8 @@ def is_tracker(full_name: str, target: Target) -> bool:
     """Is this open workbook the tracker, and not a copy with the same name?
 
     A synced file is known to Excel by its SharePoint web address, so the last folders are
-    compared. A file on this PC must be exactly the tracker's path.
+    compared, up to the company's ("1391 - …"). A file on this PC must be exactly the tracker's
+    path, and one in somebody's own OneDrive on the web must be at the same place in ours.
     """
     ours, theirs = _parts(str(target.path)), _parts(full_name)
     if not theirs or theirs[-1] != ours[-1]:
@@ -130,14 +162,20 @@ def is_tracker(full_name: str, target: Target) -> bool:
         return theirs == ours
     if target.demo:
         return False
-    if len(theirs) < 2 or len(ours) < 2 or theirs[-2] != ours[-2]:
+    if len(theirs) < 3 or len(ours) < 3 or theirs[-3:] != ours[-3:]:
         return False
-    if len(theirs) >= 3 and len(ours) >= 3:
-        # "1391 - …": another company's folder is another file
-        mine, other = (re.match(r"^(\d{4})\b", p[-3]) for p in (ours, theirs))
-        if mine and other and mine.group(1) != other.group(1):
-            return False
+    if theirs[0] == "personal":  # /personal/<who>/Documents/…: a private OneDrive
+        root = next((n for n, p in enumerate(ours) if p.startswith("onedrive")), None)
+        return root is not None and theirs[3:] == ours[root + 1 :]
     return True
+
+
+def _where(full_name: str) -> str:
+    """The file and the folders it is in, for a message."""
+    text = full_name
+    if re.match(r"^https?://", text, re.I):
+        text = unquote(re.sub(r"^https?://[^/]*/", "", text.split("?")[0], flags=re.I))
+    return text
 
 
 def _column(ws: Any, col: int, first: int, last: int) -> list[Any]:
@@ -171,8 +209,9 @@ def _sheet(workbook: Any) -> Any:
     raise APError("row_not_found", f"The tracker has no “{SHEET}” tab.")
 
 
-def find_spot(ws: Any, invoice: Invoice, field: str) -> Spot:
-    """The one cell for this invoice and field, or an ``APError`` that says why not."""
+def find_spot(ws: Any, invoice: Invoice, field: str, twins: Sequence[Invoice] = ()) -> Spot:
+    """The one cell for this invoice and field, or an ``APError`` that says why not. ``twins``
+    are all of the tracker's rows for this invoice as AP read them, in tracker order."""
     used = ws.UsedRange
     first_row, first_col = int(used.Row), int(used.Column)
     last_row = first_row + int(used.Rows.Count) - 1
@@ -212,6 +251,16 @@ def find_spot(ws: Any, invoice: Invoice, field: str) -> Spot:
             "row_not_found",
             f"Invoice {invoice.number} from {invoice.vendor} is not in the open tracker." + more,
         )
+    if len(twins) > 1:
+        hit = _tell_apart(ws, names, hits, invoice, twins)
+        hits = [hit] if hit else hits
+        if not hit and len(hits) == 1:
+            raise APError(
+                "row_not_found",
+                f"AP read invoice {invoice.number} from {invoice.vendor} {len(twins)} times. The "
+                f"open tracker has it once, in row {hits[0]}, and that is not surely this one. "
+                "Save the tracker, then refresh.",
+            )
     if len(hits) > 1:
         rows = ", ".join(str(h) for h in hits[:5])
         raise APError(
@@ -222,17 +271,50 @@ def find_spot(ws: Any, invoice: Invoice, field: str) -> Spot:
     return Spot(hits[0], names.index(wanted) + 1)
 
 
+def _tell_apart(
+    ws: Any, names: list[str], hits: list[int], invoice: Invoice, twins: Sequence[Invoice]
+) -> int | None:
+    """The row that is this invoice among rows with the same number and vendor, or None when that
+    is not certain. A step counts only when as many open rows as rows AP read fit it: otherwise
+    the tracker changed since."""
+    rows, alike = list(hits), list(twins)
+    for step in (TELL_FIRST, TELL_NEXT):
+        for head, attr, form in step:
+            if head not in names:
+                continue
+            col = names.index(head) + 1
+            want = form(getattr(invoice, attr))
+            rows = [r for r in rows if form(_column(ws, col, r, r)[0]) == want]
+            alike = [t for t in alike if form(getattr(t, attr)) == want]
+        if len(rows) != len(alike) or not rows:
+            return None
+        if len(rows) == 1:
+            return rows[0]
+    # alike in everything: their order is what is left
+    if len(hits) != len(twins):
+        return None
+    place = next((n for n, t in enumerate(alike) if t.id == invoice.id), None)
+    return rows[place] if place is not None else None
+
+
 def _open_tracker(door: ExcelDoor, target: Target) -> Any:
     copies = 0
-    ours, read_only = [], []
+    found = []
     for wb in door.workbooks():
         full = str(wb.FullName)
         if is_tracker(full, target):
-            (read_only if bool(wb.ReadOnly) else ours).append(wb)
+            found.append((full, wb))
         elif _parts(full)[-1:] == _parts(target.path.name):
             copies += 1
-    if ours or read_only:
-        return (ours or read_only)[0]
+    if len(found) > 1:
+        files = " and ".join(f"“{_where(full)}”" for full, _ in found)
+        raise APError(
+            "tracker_not_open",
+            f"The tracker is open more than once in Excel: {files}. Close all but the one you "
+            "work in, then try again.",
+        )
+    if found:
+        return found[0][1]
     if door.unsure:
         raise ExcelBusy
     if any(_parts(n)[-1:] == _parts(target.path.name) for n in door.protected()):
@@ -246,11 +328,13 @@ def _open_tracker(door: ExcelDoor, target: Target) -> Any:
     raise APError("tracker_not_open", NOT_OPEN)
 
 
-def go_to(door: ExcelDoor, target: Target, invoice: Invoice, field: str) -> dict[str, Any]:
+def go_to(
+    door: ExcelDoor, target: Target, invoice: Invoice, field: str, twins: Sequence[Invoice] = ()
+) -> dict[str, Any]:
     """One try. ``ExcelBusy`` when Excel turned a call away."""
     wb = _open_tracker(door, target)
     ws = _sheet(wb)
-    spot = find_spot(ws, invoice, field)
+    spot = find_spot(ws, invoice, field, twins)
     cell = ws.Range(spot.cell)
     hidden_row = bool(cell.EntireRow.Hidden)
     hidden_col = bool(cell.EntireColumn.Hidden)
@@ -264,7 +348,23 @@ def go_to(door: ExcelDoor, target: Target, invoice: Invoice, field: str) -> dict
         text = f"Cell {spot.cell} is selected. Switch to Excel to see it."
     else:
         text = f"Cell {spot.cell} is selected."
+    if bool(wb.ReadOnly):
+        text += " The tracker is open read-only, so changes to it cannot be saved."
     return {"ok": True, "cell": spot.cell, "hidden": hidden_row or hidden_col, "message": text}
+
+
+def _try(*args: Any) -> dict[str, Any] | tuple[str, str] | None:
+    """``go_to`` with its error as plain text (None: busy). An error keeps every variable of the
+    calls it went through, Excel's objects too, and those must be gone before COM closes."""
+    try:
+        return go_to(*args)
+    except ExcelBusy:
+        return None
+    except APError as exc:
+        return exc.code, exc.message
+    except Exception:
+        log.warning("Excel answered with an error\n%s", traceback.format_exc())
+        return "not_available", NO_ANSWER
 
 
 def go_to_cell(
@@ -272,6 +372,7 @@ def go_to_cell(
     target: Target,
     invoice: Invoice,
     field: str,
+    twins: Sequence[Invoice] = (),
     *,
     patience: float = 3.0,
     sleep: Callable[[float], None] = time.sleep,
@@ -283,12 +384,15 @@ def go_to_cell(
     end = clock() + patience
     with door.session():
         while True:
-            try:
-                return go_to(door, target, invoice, field)
-            except ExcelBusy as exc:
-                if clock() >= end:
-                    raise APError("excel_busy", BUSY) from exc
-                sleep(0.25)
+            got = _try(door, target, invoice, field, twins)
+            if got is not None or clock() >= end:
+                break
+            sleep(0.25)
+    if got is None:
+        raise APError("excel_busy", BUSY)
+    if isinstance(got, tuple):
+        raise APError(*got)
+    return got
 
 
 # -- the real Excel ------------------------------------------------------------------------------
@@ -377,11 +481,6 @@ class ComDoor:  # pragma: no cover - needs Windows and Excel
         pythoncom.CoInitialize()
         try:
             yield
-        except (APError, ExcelBusy):
-            raise
-        except pythoncom.com_error as exc:
-            log.warning("Excel answered with an error", exc_info=True)
-            raise APError("not_available", NO_ANSWER) from exc
         finally:
             import gc
 
