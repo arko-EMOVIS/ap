@@ -78,6 +78,7 @@
   AP.empty = function (icon, title, text, action) {
     return h`<div class="s4-empty"><span class="s4-empty-icon">${AP.icon(icon)}</span><h2 class="s4-empty-title">${title}</h2><p class="s4-empty-text">${text}</p>${action || ''}</div>`;
   };
+  AP.openTracker = function () { return AP.api.open_tracker().then(function (r) { if (AP.isError(r)) AP.say(r.error.message); }); };
   AP.reveal = function (el) { if (el) el.scrollIntoView({ block: 'nearest' }); };
   /* any words of a search, in any order */
   AP.matcher = function (q) {

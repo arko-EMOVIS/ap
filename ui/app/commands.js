@@ -16,7 +16,7 @@
         AP.say(r.name + ' saved', 'Open', function () { AP.api.open_export(r.name).then(say); });
       });
     } },
-    { id: 'tracker', label: 'Open Tracker', group: 'AP', icon: 'table', keywords: 'excel spreadsheet', enabled: ready, run: function () { AP.api.open_tracker().then(say); } },
+    { id: 'tracker', label: 'Open Tracker', group: 'AP', icon: 'table', keywords: 'excel spreadsheet', enabled: ready, run: AP.openTracker },
     { id: 'copy', label: 'Copy and Go to Cell', group: 'Today', icon: 'copy', enabled: function () { return AP.today.any() && view() === 'today'; }, run: function () { AP.today.copy(); } },
     { id: 'undo', label: 'Undo the Last Mark', group: 'Today', icon: 'undo', enabled: function () { return AP.today.canUndo(); }, run: function () { AP.today.undo(); } },
     { id: 'find', label: 'Find an Invoice', group: 'AP', icon: 'search', shortcut: 'mod+f', enabled: ready, run: function () {

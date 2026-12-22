@@ -24,7 +24,7 @@
   }
   function bytes(b64) { var s = atob(b64), a = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; }
   function complain(r) { if (AP.isError(r)) AP.say(r.error.message); }
-  var TITLES = { not_found: 'PDF Not Found', cloud_only: 'Still in the Cloud' };
+  var TITLES = { not_found: 'PDF Not Found', pdf_missing: 'PDF Not Found', cloud_only: 'Still in the Cloud' };
   function esc(t) { return String(t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   /* the viewer is its own pane: only .am-viewer-pages scrolls. Scroll that element by hand (never scrollIntoView, which
      would also move the hidden-overflow panes around it) so that `el` lands `place` ('start' or 'center') in the pane */
@@ -167,7 +167,7 @@
     this.setEnabled(false);
     this.state('<div class="s4-empty am-viewer-state"><span class="s4-empty-icon"><span class="s4-icon" data-icon="' + (code === 'cloud_only' ? 'cloud' : 'document') + '"></span></span>' +
       '<h3 class="s4-empty-title">' + esc(title) + '</h3><p class="s4-empty-text">' + esc(text) + '</p><div class="s4-row">' +
-      (code === 'not_found' ? '' : '<button class="s4-button" data-variant="tonal" data-color="neutral" type="button" data-broken="external">Open in Your PDF App</button>') +
+      (TITLES[code] === TITLES.not_found ? '' : '<button class="s4-button" data-variant="tonal" data-color="neutral" type="button" data-broken="external">Open in Your PDF App</button>') +
       '<button class="s4-button" data-variant="text" data-color="neutral" type="button" data-broken="again">Try Again</button></div></div>', false);
     var v = this;
     this.area.querySelectorAll('[data-broken]').forEach(function (b) {

@@ -13,7 +13,7 @@
     var open = st.reduce(function (a, s) { return a + s.count; }, 0), by = {};
     st.forEach(function (s) { s.amounts.forEach(function (a) { by[a.currency] = (by[a.currency] || 0) + a.amount; }); });
     var cur = Object.keys(by).sort(function (a, b) { return by[b] - by[a]; });
-    var top = st.slice().sort(function (a, b) { return b.count - a.count; })[0], mine = st.filter(function (s) { return s.stage === 'ready' || s.stage === 'to_pay'; }).reduce(function (a, s) { return a + s.count; }, 0);
+    var mine = st.filter(function (s) { return s.stage === 'ready' || s.stage === 'to_pay'; }).reduce(function (a, s) { return a + s.count; }, 0);
     var lastM = mo[mo.length - 1] || {}, firstM = mo.filter(function (x) { return x.days_to_record != null; })[0] || {}, old = M.aging[M.aging.length - 1];
     var hist = M.history, dh = hist.length > 1 ? hist[hist.length - 1].open - hist[0].open : 0;
     var others = M.people.filter(function (p) { return p.name && p.name !== 'You'; }).slice(0, 8), rec = mo.reduce(function (a, x) { return a + x.recorded - x.received; }, 0);
@@ -25,8 +25,8 @@
         ${cur.map(function (c) { return h`<div class="s4-stat"><span class="s4-stat-label">Open in ${c}</span><span class="s4-stat-value">${AP.short(by[c], c)}</span><span class="s4-stat-meta">${AP.n(S.snap.invoices.filter(function (i) { return S.OPEN.indexOf(i.stage) >= 0 && i.currency === c; }).length, 'invoice')}</span></div>`; })}
         ${lastM.days_to_record != null ? h`<div class="s4-stat"><span class="s4-stat-label">Days to Record</span><span class="s4-stat-value">${lastM.days_to_record}</span><span class="s4-stat-meta">${faster > 0 ? AP.n(faster, 'day') + ' faster than in ' + AP.month(firstM.month) : faster < 0 ? AP.n(-faster, 'day') + ' slower than in ' + AP.month(firstM.month) : 'Median, ' + AP.month(lastM.month)}</span></div>` : ''}
         ${old ? h`<div class="s4-stat"><span class="s4-stat-label">${old.name}</span><span class="s4-stat-value">${old.count}</span><span class="s4-stat-meta">${old.oldest_days ? 'The oldest is ' + old.oldest_days + ' days' : 'None'}</span></div>` : ''}
-      </div></section>
-      ${st.length ? fig('m-stage', 'bar', 'Open Invoices by Stage', top.count ? top.count + ' of ' + open + ' ' + ({ no_po: 'Need a PO', approval: 'Are in Approval', waiting_gr: 'Are Waiting for a GR', ready: 'Are Ready to Record', to_pay: 'Are to Be Paid' }[top.stage]) : 'Nothing Is Open') : ''}
+      </div>
+      ${open ? h`<ol class="am-band" aria-label="Open invoices by stage">${st.filter(function (s) { return s.count; }).map(function (s) { return h`<li data-you="${s.stage === 'ready' || s.stage === 'to_pay'}" style="flex-grow: ${s.count}"><b>${s.count}</b><span>${S.STAGE[s.stage]}</span></li>`; })}</ol>` : ''}</section>
       ${others.length ? fig('m-people', 'bar', 'Open Invoices by Person', 'Waiting On: ' + others[0].name + ' Has the Most, ' + others[0].count) : ''}
       ${mo.length ? fig('m-flow', 'column', 'Received and Recorded by Month', 'Received and Recorded: ' + (rec >= 0 ? 'Keeping Up' : AP.n(-rec, 'Invoice') + ' Behind This Year'), h`data-legend="toggle"`) : ''}
       ${mo.length ? fig('m-days', 'line', 'Median Days to Record and to Pay', 'Days to Record: ' + (faster ? (faster > 0 ? 'Down' : 'Up') + ' from ' + firstM.days_to_record + ' to ' + lastM.days_to_record : 'Steady'), h`data-legend="toggle"`) : ''}
@@ -39,7 +39,6 @@
       if (!el._due || !el.getClientRects().length) return;
       el._due = false;
       var one = function (id, labels, name, values) { if (AP.$(id)) S4.chart(AP.$(id), { labels: labels, series: [{ name: name, values: values }] }); };
-      one('m-stage', st.map(function (s) { return S.STAGE[s.stage]; }), 'Invoices', st.map(function (s) { return s.count; }));
       one('m-people', others.map(function (p) { return p.name; }), 'Invoices', others.map(function (p) { return p.count; }));
       one('m-age', M.aging.map(function (a) { return a.name; }), 'Invoices', M.aging.map(function (a) { return a.count; }));
       one('m-trend', hist.map(function (d) { return AP.monthDay(d.day); }), 'Open', hist.map(function (d) { return d.open; }));

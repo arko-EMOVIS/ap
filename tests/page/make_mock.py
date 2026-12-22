@@ -3,6 +3,7 @@
 Every vendor, person, number and amount is invented. Run again after a change to ``ap.model``:
 ``python -m tests.page.make_mock``. ``test_mock.py`` checks that the file is up to date and valid.
 """
+# ruff: noqa: E501 - a made-up world reads best one thing per line
 
 from __future__ import annotations
 
@@ -16,6 +17,7 @@ from ap.model import (
     Check,
     Checked,
     DayPoint,
+    Duplicate,
     FileIssue,
     GrDoc,
     Invoice,
@@ -210,7 +212,10 @@ def build() -> Snapshot:  # noqa: PLR0915 - one made-up world, told top to botto
 
     lo1 = w.inv(LONG, "2026-SU-000481", 41280.75, 33, "approval", "4599990240-PA/4599990241")
     w.po("4599990240", LONG, 24000.0, 0, "approval", "Site assessment, phase 1", queue=[lo1], age=60)
-    w.po("4599990241", LONG, 15000.0, 0, "ok", "Site assessment, phase 2", age=60)
+    w.po("4599990241", LONG, 15000.0, 0, "ok", "Site assessment, phase 2", queue=[lo1], age=60)
+    for number, part in (("4599990240", 24000.0), ("4599990241", 11904.11)):
+        split = w.pos[number]
+        split.queue[0].amount, split.left_after = part, round(split.left - part, 2)
     change(lo1, "PR/PO", "4599990240/4599990241", "PO Approved", "The first of its two POs was approved this morning.",
            "Theo Lindqvist posts one GR on each PO.", po_numbers=["4599990240", "4599990241"],
            checks=[check("POs", "4599990240 and 4599990241", "Both approved"), check("Vendor ID", "918760", "918760"),
@@ -388,6 +393,18 @@ def build() -> Snapshot:  # noqa: PLR0915 - one made-up world, told top to botto
         found.paid_by, found.file_id, found.days = "AP Team", "" if i % 3 else found.file_id, None
     for p in paid:
         p.days = None
+    twice = [
+        w.inv("Harbor Telecom", "88-20377", 3445.0, 63, "paid", "4599989950", "Yes", payment_date=ago(31), paid_by="AP Team", days=None),
+        w.inv("Harbor Telecom", "88-20377", 3445.0, 24, "to_pay", "4599989950", "Yes", id="88-20377|917602|2"),
+        w.inv("Pinegate Supplies", "PG-5410", 684.2, 88, "paid", "4599990301", "Yes", payment_date=ago(60), paid_by="AP Team", days=None),
+        w.inv("Pinegate Supplies", "PG-5410", 684.2, 71, "paid", "4599990301", "Yes", id="PG-5410|917890|2", payment_date=ago(38), paid_by="AP Team", days=None),
+    ]
+    duplicates = [
+        Duplicate(key="88-20377|917602|DUP|2", vendor="Harbor Telecom", number="88-20377", invoice_ids=[twice[0].id, twice[1].id],
+                  open=True, paid_twice=False, same_amount=True, detail="One of the two rows is already paid. The other one is ready to pay."),
+        Duplicate(key="PG-5410|917890|DUP|2", vendor="Pinegate Supplies", number="PG-5410", invoice_ids=[twice[2].id, twice[3].id],
+                  open=False, paid_twice=True, same_amount=True, detail="Both rows are marked paid."),
+    ]
 
     w.invoices.sort(key=lambda i: (i.received or date(2026, 1, 1), i.id))
     for n, i in enumerate(w.invoices):
@@ -467,7 +484,7 @@ def build() -> Snapshot:  # noqa: PLR0915 - one made-up world, told top to botto
         run=RunInfo(today=TODAY, refreshed_at=datetime(2026, 12, 22, 9, 32), tracker_saved_at=datetime(2026, 12, 22, 9, 27),
                     exports_date=TODAY, claude_run_at=datetime(2026, 12, 22, 9, 6), held_suggestions=2),
         changes=changes, checked=checked, pos=list(w.pos.values()), prs=w.prs, files=files, shared=shared,
-        invoices=w.invoices, news=news, marks=marks)
+        invoices=w.invoices, news=news, marks=marks, duplicates=duplicates)
     snap.metrics = metrics(w.invoices)
     return Snapshot.model_validate(snap.model_dump())
 

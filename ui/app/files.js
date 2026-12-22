@@ -18,9 +18,9 @@
     }));
   }
   function compare(f) {
-    if (f.kind === 'other' || f.kind === 'missing') return h`<dl class="am-diffs"><div><dt>${f.kind === 'missing' ? 'Searched' : 'Found'}</dt><dd>${f.found}</dd></div>${f.correct ? h`<div data-new><dt>${f.kind === 'missing' ? 'Belongs In' : 'Expected'}</dt><dd>${f.correct}</dd></div>` : ''}</dl>`;
+    if (f.kind === 'other' || f.kind === 'missing') return P.seam(f.kind === 'missing' ? 'Searched' : 'Found', f.found, f.correct && (f.kind === 'missing' ? 'Belongs In' : 'Expected'), f.correct);
     var d = AP.diff(f.found, f.correct);
-    return h`<dl class="am-diffs"><div><dt>${f.kind === 'move' ? 'It Is In' : 'Its Name'}</dt><dd>${AP.marked(d[0])}</dd></div><div data-new><dt>${f.kind === 'move' ? 'Belongs In' : 'Should Be'}</dt><dd>${AP.marked(d[1])}</dd></div></dl>`;
+    return P.seam(f.kind === 'move' ? 'It Is In' : 'Its Name', AP.marked(d[0]), f.kind === 'move' ? 'Belongs In' : 'Should Be', AP.marked(d[1]));
   }
   function open(key) {
     var f = key && get(key), el = AP.$('files-work'); if (!f) return;

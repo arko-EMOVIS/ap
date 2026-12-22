@@ -11,6 +11,8 @@
     if (!on) return;
     if (S.phase === 'first-run') {
       var bad = s.folder && (s.problems || []).length;
+      if (bad && (s.missing || /not there/i.test(s.problems[0]))) return void AP.draw(el, h`<div class="am-finish"><span class="am-mark">${AP.icon('folder')}</span><h2 class="s4-headline-medium">The Folder Is Not There</h2><p class="am-path">${s.folder}</p>${s.problems.map(function (p) { return h`<p class="am-muted">${p}</p>`; })}
+        <div class="s4-row"><button class="s4-button" data-size="m" type="button" data-again>Try Again</button><button class="s4-button" data-size="m" data-variant="tonal" data-color="neutral" type="button" data-choose>Choose Folder</button></div></div>`);
       AP.draw(el, h`<div class="am-finish"><span class="am-mark">${AP.icon('folder')}</span><h2 class="s4-headline-medium">${bad ? 'That Is Not the Folder' : 'Choose Your Accounts Payable Folder'}</h2>
         ${bad ? h`<p class="am-path">${s.folder}</p>${s.problems.map(function (p) { return h`<p class="am-muted">${p}</p>`; })}` : h`<p class="am-muted">It holds the tracker, the SAP exports and the invoice PDFs.<br>AP only reads them. Nothing in it is changed.</p>`}
         <button class="s4-button" data-size="m" type="button" data-choose>Choose Folder</button></div>`);
@@ -64,6 +66,9 @@
     cover(); banner(); status();
     S4.commands.refresh();
   });
+  document.addEventListener('click', function (e) { if (e.target.closest('[data-again]')) S.start().then(function () { if (S.phase === 'first-run') AP.say('The folder is still not there.'); }); });
+  /* Back. The app's window has no browser keys of its own, so this one is ours */
+  document.addEventListener('keydown', function (e) { if (e.altKey && e.key === 'ArrowLeft' && !e.ctrlKey && S4.pages.current(AP.app())) { e.preventDefault(); S4.pages.back(AP.app()); } });
   AP.on('fresh', function () { AP.say('Everything is up to date'); });
   document.addEventListener('click', function (e) { var b = e.target.closest('[data-cmd-run]'); if (b) S4.commands.run(b.dataset.cmdRun); });
 

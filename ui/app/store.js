@@ -88,6 +88,8 @@
     return Object.keys(S.marks).filter(function (k) { var m = S.marks[k]; return m.status !== 'emailed' && m.at.slice(0, 10) === S.today && fields.indexOf(S.field(k)) >= 0; }).length;
   };
   S.files = function () { return S.snap.files.filter(function (f) { return !settled(f.key); }); };
+  /* the same invoice in the tracker more than once: a risk of paying it twice. Until a person says it is not */
+  S.twins = function (id) { return (S.snap.duplicates || []).filter(function (d) { return !settled(d.key) && (!id || d.invoice_ids.indexOf(id) >= 0); }); };
   S.owing = function (s) { return s.shares.filter(function (p) { return p.to_post > 0; }); };
   S.amount = function (i) { return AP.money(i.amount, i.currency); };
   /* POs and PRs in one list, in the order they need a person */

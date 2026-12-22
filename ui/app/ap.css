@@ -76,10 +76,10 @@
 .am-muted { color: var(--md-sys-color-on-surface-variant); font-size: var(--md-sys-typescale-body-medium-size); line-height: var(--md-sys-typescale-body-medium-line-height); }
 .am-grow { flex: 1 1 0; min-inline-size: 0; }
 .am-line { display: flex; align-items: flex-start; gap: var(--s4-space-3); }
-.am-head { display: flex; align-items: flex-start; gap: var(--s4-space-4); padding: var(--s4-space-1) var(--s4-space-1) var(--s4-space-2); }
+.am-head { display: flex; align-items: flex-start; gap: var(--s4-space-4); padding: 0 var(--s4-space-1) var(--s4-space-1); }
 .am-link { padding: 0; border: 0; border-radius: var(--md-sys-shape-corner-extra-small); background: none; color: inherit; font: inherit; text-align: start; text-decoration: underline; text-decoration-color: var(--md-sys-color-outline); text-underline-offset: var(--s4-space-1); cursor: pointer; }
 .am-link:hover { text-decoration-color: currentColor; }
-:is(.am-link, .am-find, .am-stage, .am-slice):focus-visible { outline: var(--s4-focus-ring-width) solid var(--s4-focus-ring-color); outline-offset: var(--s4-focus-ring-offset); }
+:is(.am-link, .am-find, .am-stage, .am-slice, .am-alert):focus-visible { outline: var(--s4-focus-ring-width) solid var(--s4-focus-ring-color); outline-offset: var(--s4-focus-ring-offset); }
 .am-copies { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--s4-space-16) * 2.3)), 1fr)); gap: var(--s4-space-2); }
 .am-side .am-copies { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 @container am-detail (width >= 1300px) { .am-side .am-copies { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
@@ -92,7 +92,7 @@
 .am-hero > span { color: var(--md-sys-color-on-surface-variant); }
 .am-hero[data-tone="error"] > b, .am-short { color: var(--md-sys-color-error); }
 .am-table { --s4-table-max-height: none; --s4-size-table-row: var(--s4-space-8); --s4-size-table-header: var(--s4-space-8); }
-.am-table :is(thead, tbody) tr > :is(th, td) { border-block: 0; }
+.am-table :is(thead, tbody, tfoot) tr > :is(th, td) { border-block: 0; }
 .am-table small, .am-checks small { display: block; color: var(--md-sys-color-on-surface-variant); font-size: var(--md-sys-typescale-body-small-size); line-height: var(--md-sys-typescale-body-small-line-height); }
 .am-table :is(th, td) { padding-inline: var(--s4-space-3); }
 .am-table :is(th, td):first-child { padding-inline-start: var(--s4-space-2); }
@@ -101,6 +101,9 @@
 .am-table tr[data-mine="true"] > td:first-child { border-radius: var(--md-sys-shape-corner-small) 0 0 var(--md-sys-shape-corner-small); }
 .am-table tr[data-mine="true"] > td:last-child { border-radius: 0 var(--md-sys-shape-corner-small) var(--md-sys-shape-corner-small) 0; }
 .am-topost > :is(th, td) { font-size: var(--md-sys-typescale-title-large-size); line-height: var(--md-sys-typescale-title-large-line-height); font-weight: var(--md-sys-typescale-emphasized-title-large-weight); }
+.am-topost[data-on="true"] > :is(th, td) { background: var(--md-sys-color-inverse-surface); color: var(--md-sys-color-inverse-on-surface); padding-block: var(--s4-space-2); }
+.am-topost > th:first-child { padding-inline-start: var(--s4-space-3); border-radius: var(--md-sys-shape-corner-medium) 0 0 var(--md-sys-shape-corner-medium); }
+.am-topost > td:last-child { padding-inline-end: var(--s4-space-3); border-radius: 0 var(--md-sys-shape-corner-medium) var(--md-sys-shape-corner-medium) 0; }
 .am-next, .am-warn { display: flex; gap: var(--s4-space-2); align-items: flex-start; --s4-icon-size: var(--s4-size-icon-small); }
 p.am-next { color: var(--md-sys-color-on-surface-variant); }
 .am-warn .s4-icon { color: var(--s4-color-warning); }
@@ -125,15 +128,20 @@ p.am-next { color: var(--md-sys-color-on-surface-variant); }
 .am-finish > .s4-progress { inline-size: 100%; }
 
 /* ==================== signature pieces ==================== */
-/* 1. the change: the value now, quiet; the value to put there, the strongest thing on the card */
-.am-changes { display: flex; flex-direction: column; gap: var(--s4-space-3); }
-.am-change { display: grid; grid-template-columns: minmax(0, 2fr) auto minmax(0, 3fr); grid-template-rows: auto auto; column-gap: var(--s4-space-3); align-items: center; font-variant-numeric: tabular-nums; }
-.am-change-label { grid-area: 1 / 1; align-self: end; color: var(--md-sys-color-on-surface-variant); font-size: var(--md-sys-typescale-label-medium-size); line-height: var(--md-sys-typescale-label-medium-line-height); }
-.am-change-now { grid-area: 2 / 1; align-self: start; min-inline-size: 0; color: var(--md-sys-color-on-surface-variant); font-size: var(--md-sys-typescale-title-medium-size); line-height: var(--md-sys-typescale-title-medium-line-height); overflow-wrap: break-word; }
-.am-change-arrow { grid-area: 1 / 2 / 3 / 3; display: grid; place-items: center; color: var(--md-sys-color-on-surface-variant); }
-.am-change-new { grid-area: 1 / 3 / 3 / 4; }
+/* 1. the change: one shape in two tones. The value now is the quiet half, the value to put there the dark one, and the
+      arrow sits on the seam. Only the change being made is dark; the one after it waits in gray */
+.am-changes { display: flex; flex-direction: column; gap: var(--s4-space-1); }
+.am-change { display: grid; grid-template-columns: minmax(0, 2fr) auto minmax(0, 3fr); grid-template-rows: auto auto; background: var(--md-sys-color-surface-container-high); border-radius: var(--md-sys-shape-corner-large); font-variant-numeric: tabular-nums; }
+.am-change-label { grid-area: 1 / 1; align-self: end; padding: var(--s4-space-3) var(--s4-space-6) 0 var(--s4-space-4); color: var(--md-sys-color-on-surface-variant); font-size: var(--md-sys-typescale-label-medium-size); line-height: var(--md-sys-typescale-label-medium-line-height); }
+.am-change-now { grid-area: 2 / 1; align-self: start; min-inline-size: 0; padding: 0 var(--s4-space-6) var(--s4-space-3) var(--s4-space-4); font-size: var(--md-sys-typescale-title-medium-size); line-height: var(--md-sys-typescale-title-medium-line-height); overflow-wrap: break-word; }
+.am-change-arrow, .am-seam-joint, .am-twins-joint { z-index: 1; display: grid; place-items: center; align-self: center; justify-self: center; inline-size: var(--s4-space-8); block-size: var(--s4-space-8); border-radius: var(--md-sys-shape-corner-full); background: var(--md-sys-color-surface-container-low); color: var(--md-sys-color-on-surface); --s4-icon-size: var(--s4-size-icon-small); }
+.am-change-arrow { grid-area: 1 / 2 / 3 / 3; margin-inline: calc(var(--s4-space-4) * -1); }
+.am-change-new { grid-area: 1 / 3 / 3 / 4; min-block-size: var(--s4-space-16); block-size: 100%; padding-inline-start: var(--s4-space-8); border-radius: var(--md-sys-shape-corner-large); background: var(--md-sys-color-surface-container-highest); }
 .am-change-new .s4-copy-value { font-size: var(--md-sys-typescale-title-large-size); line-height: var(--md-sys-typescale-title-large-line-height); font-weight: var(--md-sys-typescale-emphasized-title-large-weight); overflow-wrap: break-word; }
+.am-change[data-on="true"] > .am-change-new { background: var(--md-sys-color-inverse-surface); color: var(--md-sys-color-inverse-on-surface); }
+.am-change[data-on="true"] > .am-change-new :is(.s4-icon, .s4-copy-value) { color: inherit; }
 .am-change[data-on="true"] .s4-copy-value { font-size: var(--md-sys-typescale-headline-medium-size); line-height: var(--md-sys-typescale-headline-medium-line-height); letter-spacing: var(--md-sys-typescale-headline-medium-tracking); font-weight: var(--md-sys-typescale-emphasized-headline-medium-weight); }
+.am-change[data-long="true"] .s4-copy-value { font-size: var(--md-sys-typescale-title-large-size); line-height: var(--md-sys-typescale-title-large-line-height); letter-spacing: normal; }
 
 /* 2. three-way match: invoice, PO and GR, and a joint between each pair */
 .am-match { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, auto) minmax(var(--s4-space-16), 1fr) minmax(0, auto) minmax(var(--s4-space-16), 1fr) minmax(0, auto); gap: var(--s4-space-3); align-items: start; }
@@ -150,7 +158,7 @@ p.am-next { color: var(--md-sys-color-on-surface-variant); }
 .am-dot > .s4-icon { position: relative; box-sizing: content-box; padding: var(--s4-space-1); border-radius: var(--md-sys-shape-corner-full); background: var(--am-tint); color: var(--am-ink); }
 
 .am-checks { inline-size: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: var(--md-sys-typescale-body-medium-size); line-height: var(--md-sys-typescale-body-medium-line-height); }
-.am-checks :is(th, td) { padding: var(--s4-space-1) var(--s4-space-3) var(--s4-space-1) 0; text-align: start; vertical-align: top; font-weight: inherit; }
+.am-checks :is(th, td) { overflow-wrap: break-word; padding: var(--s4-space-1) var(--s4-space-3) var(--s4-space-1) 0; text-align: start; vertical-align: top; font-weight: inherit; }
 .am-checks thead th { padding-block: 0; color: var(--md-sys-color-on-surface-variant); font-size: var(--md-sys-typescale-label-medium-size); }
 .am-checks tbody th { inline-size: 32%; color: var(--md-sys-color-on-surface-variant); }
 .am-checks :is(th, td):last-child { padding-inline-end: 0; text-align: end; white-space: nowrap; }
@@ -192,7 +200,7 @@ p.am-next { color: var(--md-sys-color-on-surface-variant); }
 .am-slice[aria-pressed="true"] { min-inline-size: calc(var(--s4-space-16) * 1.4); block-size: var(--s4-space-16); border-radius: var(--md-sys-shape-corner-large); font-size: var(--md-sys-typescale-label-large-size); font-weight: var(--md-sys-typescale-emphasized-label-large-weight); }
 .am-slice[data-most="posted"][aria-pressed="true"] { color: var(--md-sys-color-on-surface); }
 .am-shared { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4-space-3); align-items: start; }
-@container am-detail (width >= 720px) { .am-shared { grid-template-columns: calc(var(--s4-space-16) * 4.4) minmax(0, 1fr); } }
+@container am-detail (width >= 620px) { .am-shared { grid-template-columns: clamp(var(--s4-space-16) * 3.4, 40%, var(--s4-space-16) * 4.4) minmax(0, 1fr); } }
 
 /* 5. how far an invoice is */
 .am-road { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--s4-space-1); font-size: var(--md-sys-typescale-label-medium-size); line-height: var(--md-sys-typescale-label-medium-line-height); color: var(--md-sys-color-on-surface-variant); }
@@ -201,28 +209,72 @@ p.am-next { color: var(--md-sys-color-on-surface-variant); }
 .am-road > [data-state="here"] > i { background: linear-gradient(to right, var(--md-sys-color-primary) 50%, var(--md-sys-color-surface-container-highest) 50%); }
 .am-road > [data-state="here"] { color: var(--md-sys-color-on-surface); font-weight: var(--md-sys-typescale-emphasized-label-medium-weight); }
 
-/* 6. what differs between two names or folders */
-.am-diffs { margin: 0; display: grid; gap: var(--s4-space-3); }
-.am-diffs > div { --am-hit: var(--md-sys-color-error-container); --am-hit-ink: var(--md-sys-color-on-error-container); }
-.am-diffs > div[data-new] { --am-hit: var(--s4-color-success-container); --am-hit-ink: var(--s4-color-on-success-container); }
-.am-diffs dt { color: var(--md-sys-color-on-surface-variant); font-size: var(--md-sys-typescale-label-medium-size); }
-.am-diffs dd { margin: 0; font-size: var(--md-sys-typescale-body-large-size); line-height: var(--md-sys-typescale-body-large-line-height); overflow-wrap: anywhere; }
+/* 6. the seam: a name or a folder as it is, over what it should be. What differs is marked in both */
+.am-seam { margin: 0; display: grid; grid-template-columns: minmax(0, 1fr); border-radius: var(--md-sys-shape-corner-large); background: var(--md-sys-color-surface-container-high); }
+.am-seam > div { padding: var(--s4-space-3) var(--s4-space-4); --am-hit: var(--md-sys-color-error-container); --am-hit-ink: var(--md-sys-color-on-error-container); }
+.am-seam > div:has(+ .am-seam-joint) { padding-block-end: var(--s4-space-5); }
+.am-seam > div[data-new] { padding-block-start: var(--s4-space-5); border-radius: var(--md-sys-shape-corner-large); background: var(--md-sys-color-inverse-surface); color: var(--md-sys-color-inverse-on-surface); --am-hit: var(--s4-color-success-container); --am-hit-ink: var(--s4-color-on-success-container); }
+.am-seam-joint { margin-block: calc(var(--s4-space-4) * -1); justify-self: start; margin-inline-start: var(--s4-space-4); }
+.am-seam dt { font-size: var(--md-sys-typescale-label-medium-size); line-height: var(--md-sys-typescale-label-medium-line-height); }
+.am-seam > div:not([data-new]) > dt { color: var(--md-sys-color-on-surface-variant); }
+.am-seam dd { margin: 0; font-size: var(--md-sys-typescale-body-large-size); line-height: var(--md-sys-typescale-body-large-line-height); overflow-wrap: anywhere; }
 .am-diff { padding-inline: var(--s4-space-hairline); border-radius: var(--md-sys-shape-corner-extra-small); background: var(--am-hit); color: var(--am-hit-ink); font-weight: var(--md-sys-typescale-emphasized-body-large-weight); }
+
+/* 7. one invoice in the tracker twice: its rows as halves that touch, and the warning on the seam */
+.am-twins { display: flex; flex-wrap: wrap; row-gap: var(--s4-space-1); --am-tint: var(--s4-color-warning-container); --am-ink: var(--s4-color-on-warning-container); }
+.am-twin { flex: 1 1 calc(var(--s4-space-16) * 3); min-inline-size: 0; display: flex; flex-direction: column; padding: var(--s4-space-3) var(--s4-space-4); border-radius: var(--md-sys-shape-corner-large); background: var(--md-sys-color-surface-container-high); font-size: var(--md-sys-typescale-body-medium-size); line-height: var(--md-sys-typescale-body-medium-line-height); font-variant-numeric: tabular-nums; }
+.am-twin:not(:first-child) { padding-inline-start: var(--s4-space-8); }
+.am-twin[data-paid="true"] { background: var(--am-tint); color: var(--am-ink); }
+.am-twin-row { font-size: var(--md-sys-typescale-label-medium-size); line-height: var(--md-sys-typescale-label-medium-line-height); }
+.am-twin > b { font-size: var(--md-sys-typescale-title-large-size); line-height: var(--md-sys-typescale-title-large-line-height); font-weight: var(--md-sys-typescale-emphasized-title-large-weight); }
+.am-twin > .s4-row { margin-block-start: var(--s4-space-2); }
+.am-twin [data-to-row] { background: var(--md-sys-color-surface-container-low); }
+.am-twin [data-page-open] { color: inherit; }
+.am-twins-joint { flex: none; margin-inline: calc(var(--s4-space-4) * -1); color: var(--s4-color-warning); }
+/* the same warning above Today's list */
+.am-alert { display: flex; align-items: center; gap: var(--s4-space-3); inline-size: 100%; margin-block-end: var(--s4-space-2); padding: var(--s4-space-2) var(--s4-space-3) var(--s4-space-2) var(--s4-space-2); border: 0; border-radius: var(--md-sys-shape-corner-large); background: var(--s4-color-warning-container); color: var(--s4-color-on-warning-container); font: inherit; font-size: var(--md-sys-typescale-body-medium-size); line-height: var(--md-sys-typescale-body-medium-line-height); text-align: start; cursor: pointer; --s4-icon-size: var(--s4-size-icon-small); transition: background-color var(--s4-motion-state); }
+/* the pane clips an outer ring here */
+.s4-app .am-alert:focus-visible { outline-offset: calc(var(--s4-focus-ring-width) * -1); }
+.am-alert[aria-pressed="true"] { background: var(--md-sys-color-inverse-surface); color: var(--md-sys-color-inverse-on-surface); }
+.am-alert > .am-grow > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.am-alert-mark { display: grid; place-items: center; flex: none; inline-size: var(--s4-space-8); block-size: var(--s4-space-8); border-radius: var(--md-sys-shape-corner-full); background: var(--md-sys-color-surface-container-low); color: var(--s4-color-warning); }
+.am-twice { display: inline-flex; align-items: center; gap: var(--s4-space-1); --s4-icon-size: var(--s4-size-icon-small); }
+.am-twice > .s4-icon { color: var(--s4-color-warning); }
+
+/* 8. where the open invoices are: one band, a piece per stage, yours in color */
+.am-band { list-style: none; margin: 0; padding: 0; display: flex; gap: calc(var(--s4-space-1) / 2); }
+.am-band > li { flex: 1 1 0; min-inline-size: calc(var(--s4-space-16) * 1.8); display: flex; flex-direction: column; padding: var(--s4-space-3) var(--s4-space-4); white-space: nowrap; border-radius: var(--md-sys-shape-corner-small); background: var(--md-sys-color-surface-container-highest); font-size: var(--md-sys-typescale-label-large-size); line-height: var(--md-sys-typescale-label-large-line-height); font-variant-numeric: tabular-nums; }
+.am-band > li:first-child { border-start-start-radius: var(--md-sys-shape-corner-large); border-end-start-radius: var(--md-sys-shape-corner-large); }
+.am-band > li:last-child { border-start-end-radius: var(--md-sys-shape-corner-large); border-end-end-radius: var(--md-sys-shape-corner-large); }
+.am-band > li[data-you="true"] { background: var(--md-sys-color-primary); color: var(--md-sys-color-on-primary); }
+.am-band > li > b { font-size: var(--md-sys-typescale-headline-small-size); line-height: var(--md-sys-typescale-headline-small-line-height); font-weight: var(--md-sys-typescale-emphasized-headline-small-weight); }
 
 /* ---------- Invoices ---------- */
 .am-register { display: flex; flex-direction: column; gap: var(--s4-space-3); flex: 1 1 0; min-block-size: 0; }
 .am-stages { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--s4-space-1); }
-.am-stage { display: flex; flex-direction: column; align-items: flex-start; padding: var(--s4-space-3) var(--s4-space-4); border: 0; border-radius: var(--md-sys-shape-corner-small); background: var(--md-sys-color-surface-container-low); color: var(--md-sys-color-on-surface); font: inherit; font-size: var(--md-sys-typescale-label-large-size); text-align: start; cursor: pointer; font-variant-numeric: tabular-nums; transition: background-color var(--s4-motion-state), border-radius var(--s4-motion-morph); }
+.am-stage { display: flex; flex-direction: column; align-items: flex-start; padding: var(--s4-space-3) var(--s4-space-4); border: 0; border-radius: var(--md-sys-shape-corner-small); background: var(--md-sys-color-surface-container-low); color: var(--md-sys-color-on-surface); font: inherit; font-size: var(--md-sys-typescale-label-large-size); text-align: start; cursor: pointer; font-variant-numeric: tabular-nums; overflow: hidden; transition: background-color var(--s4-motion-state), border-radius var(--s4-motion-morph); }
+/* a pillar in each tile, as tall as the stage's share of the fullest one: the strip reads as a chart. Yours in color */
+.am-stage { position: relative; }
+.am-stage > i { position: absolute; inset-block-end: 0; inset-inline-end: var(--s4-space-4); inline-size: var(--s4-space-10); block-size: calc(var(--am-part) * (100% - var(--s4-space-2))); min-block-size: var(--s4-space-1); border-radius: var(--md-sys-shape-corner-small) var(--md-sys-shape-corner-small) 0 0; background: var(--md-sys-color-surface-container-highest); transition: block-size var(--s4-motion-morph); }
+.am-stage[data-you="true"] > i { background: var(--md-sys-color-primary); }
+.am-stage[aria-pressed="true"] > i { background: color-mix(in srgb, currentColor 30%, transparent); }
+.am-stages { container: am-stages / inline-size; }
+@container am-stages (width < 1240px) { .am-stage { padding-inline: var(--s4-space-3); } .am-stage > .am-muted { white-space: nowrap; } .am-stage > i { inset-block: 0 auto; inline-size: calc(var(--am-part) * 100%); block-size: var(--s4-space-1); inset-inline: 0 auto; border-radius: 0 var(--md-sys-shape-corner-full) var(--md-sys-shape-corner-full) 0; } }
 .am-stage:first-child { border-start-start-radius: var(--s4-shape-pane); border-end-start-radius: var(--s4-shape-pane); }
 .am-stage:last-child { border-start-end-radius: var(--s4-shape-pane); border-end-end-radius: var(--s4-shape-pane); }
 .am-stage:hover { background: var(--md-sys-color-surface-container-high); }
 .am-stage > b { font-size: var(--md-sys-typescale-headline-medium-size); line-height: var(--md-sys-typescale-headline-medium-line-height); font-weight: var(--md-sys-typescale-emphasized-headline-medium-weight); }
 .am-stage[aria-pressed="true"] { background: var(--md-sys-color-inverse-surface); color: var(--md-sys-color-inverse-on-surface); }
 .am-stage[aria-pressed="true"] > .am-muted { color: inherit; }
-.am-tools { display: flex; align-items: center; gap: var(--s4-space-4); }
+.am-tools { display: flex; flex-wrap: wrap; row-gap: var(--s4-space-2); align-items: center; gap: var(--s4-space-4); }
+.am-tools > .am-grow { flex-basis: auto; }
 .am-tools > .s4-search { flex: 0 1 calc(var(--s4-space-16) * 5); }
 .am-table-states { flex: 1 1 0; min-block-size: 0; display: flex; flex-direction: column; }
 .am-table-states > .s4-table-wrap { flex: 0 1 auto; min-block-size: 0; --s4-table-max-height: none; }
+.am-table-states :is(thead, tbody) tr > :is(th, td) { border-block-color: transparent; }
+.am-table-states > .s4-table-hint { display: none; }
+#invoices-twins .s4-icon { color: var(--s4-color-warning); }
+#invoices-twins [aria-pressed="true"] .s4-icon { color: inherit; }
 .am-table-states .am-link { text-decoration: none; }
 .am-credit { color: var(--md-sys-color-on-surface-variant); }
 .am-old { color: var(--md-sys-color-error); font-weight: var(--md-sys-typescale-emphasized-body-medium-weight); }

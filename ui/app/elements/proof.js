@@ -2,7 +2,9 @@
      change what the tracker says now, and the new value
      match  invoice, PO and GR side by side, and whether each pair agrees
      fuel   a PO's money, used up from the left; what does not fit runs past its end
-     road   how far an invoice is, from PO to paid */
+     road   how far an invoice is, from PO to paid
+     twins  the tracker rows that look like one invoice, side by side
+     seam   two halves of one shape, what is and what should be, with an arrow on the seam */
 (function () {
   var AP = window.AP, h = AP.h, S = AP.store;
   var P = AP.proof = {};
@@ -14,11 +16,44 @@
   function breaks(v) { return String(v).split('/').map(function (p, i) { return h`${i ? h`/<wbr>` : ''}${p}`; }); }
   P.change = function (list, active) {
     return h`<div class="am-changes">${list.map(function (c) {
-      return h`<div class="am-change" data-on="${c === active}" role="group" aria-label="${c.field}, from ${c.now || 'empty'} to ${c.to}"><span class="am-change-label">${c.field}</span>
+      return h`<div class="am-change" data-on="${c === active}" data-long="${(c.now || '').length + c.to.length > 24}" role="group" aria-label="${c.field}, from ${c.now || 'empty'} to ${c.to}"><span class="am-change-label">${c.field}</span>
         <span class="am-change-now">${c.now ? breaks(c.now) : 'Empty'}</span><span class="am-change-arrow">${AP.icon('forward')}</span>
         <button class="s4-copy am-change-new" type="button" data-copy-value="${c.to}"><span class="s4-copy-label s4-visually-hidden">New ${c.field}</span><span class="s4-copy-value">${breaks(c.to)}</span></button></div>`;
     })}</div>`;
   };
+
+  /* ---------- a name or a folder: what it is now over what it should be ---------- */
+  P.seam = function (a, was, b, will) {
+    return h`<dl class="am-seam"><div><dt>${a}</dt><dd>${was}</dd></div>${b ? h`<span class="am-seam-joint" aria-hidden="true">${AP.icon('chevron-down')}</span><div data-new><dt>${b}</dt><dd>${will}</dd></div>` : ''}</dl>`;
+  };
+
+  /* ---------- the same invoice twice: its rows side by side, touching ---------- */
+  P.twins = function (d, at) {
+    var rows = d.invoice_ids.map(function (id) { return S.inv[id]; }).filter(Boolean);
+    /* two payment dates can be one SAP invoice typed twice: say what the tracker shows, never that money left twice */
+    var paid = rows.filter(function (i) { return i.payment_date; }).length, says = d.paid_twice ? (paid === rows.length ? paid === 2 ? 'Both' : 'All ' + paid : paid) + ' rows are marked paid. Check SAP for one payment or two.' : d.detail;
+    return h`<section class="s4-pane am-act" aria-label="Possible duplicate, ${d.vendor} ${d.number}">
+      <div class="am-line"><div class="am-grow"><h3 class="s4-title-large">In the Tracker ${rows.length === 2 ? 'Twice' : rows.length + ' Times'}</h3><p class="am-muted">${at ? '' : h`${d.vendor}, invoice ${d.number}. `}${says}${d.same_amount ? '' : ' The amounts differ.'}</p></div>${d.paid_twice ? AP.status('Check SAP', 'warning') : d.open ? AP.status('Check Before Paying', 'warning') : AP.status('Check', 'warning')}</div>
+      <div class="am-twins">${rows.map(function (i, n) {
+        return h`${n ? h`<span class="am-twins-joint" aria-hidden="true">${AP.icon('warning')}</span>` : ''}<div class="am-twin" data-paid="${!!i.payment_date}" role="group" aria-label="Row ${i.row}">
+          <span class="am-twin-row">${i.id === at ? 'This one, row ' : 'Row '}${i.row}</span><b>${S.amount(i)}</b><span>${i.received ? 'Received ' + AP.date(i.received) : 'No received date'}</span><span>${i.payment_date ? 'Paid ' + AP.date(i.payment_date) : S.STAGE[i.stage]}</span>
+          <div class="s4-row"><button class="s4-button" data-size="xs" data-variant="tonal" data-color="neutral" type="button" data-to-row="${i.id}">Go to Cell</button>${i.id === at ? '' : h`<button class="s4-button" data-size="xs" data-variant="text" data-color="neutral" type="button" data-page-open="invoice" data-page-id="${i.id}">Open</button>`}</div></div>`;
+      })}</div>
+      <div class="s4-row"><button class="s4-button" data-variant="tonal" data-color="neutral" type="button" data-not-twins="${d.key}">Not a Duplicate</button></div></section>`;
+  };
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-to-row], [data-not-twins]'); if (!b) return;
+    if (b.dataset.toRow) {
+      AP.api.go_to_cell(b.dataset.toRow, 'PR/PO').then(function (r) {
+        if (!AP.isError(r)) return AP.say(r.hidden ? r.message || 'A filter hides that row in Excel.' : 'Excel is at ' + r.cell + '.');
+        if (r.error.code === 'tracker_not_open') return AP.say('The tracker is not open.', 'Open Tracker', AP.openTracker);
+        AP.say(r.error.message);
+      });
+    } else {
+      var key = b.dataset.notTwins, before = S.marks[key];
+      S.mark(key, 'wrong').then(function (ok) { if (ok) AP.say(key.split('|')[0] + ': not a duplicate', 'Undo', function () { S.unmark(key, before); }); });
+    }
+  });
 
   /* ---------- three-way match ---------- */
   var LINK = { ok: 'tick', check: 'warning', wrong: 'error', open: 'minus' };

@@ -36,7 +36,7 @@
     return h`<div class="s4-table-wrap am-table" data-layout="scroll"><table class="s4-table"><thead><tr><th scope="col">Item</th>${acc ? h`<th scope="col">Account</th>` : ''}${page ? h`<th scope="col">Page</th>` : ''}<th scope="col" class="s4-num">Amount</th></tr></thead><tbody>
       ${p.lines.map(function (l) { return h`<tr><td>${l.item}</td>${acc ? h`<td>${l.account}</td>` : ''}${page ? h`<td>${l.page || ''}</td>` : ''}<td class="s4-num">${m(l.amount)}</td></tr>`; })}</tbody>
       <tfoot>${[['Total', p.billed], p.grs.length || p.existing_gr ? ['Existing GR', -p.existing_gr] : null].filter(Boolean).map(function (r) { return h`<tr><th scope="row" colspan="${1 + acc + page}">${r[0]}</th><td class="s4-num">${r[1] < 0 ? '−' + m(-r[1]) : m(r[1])}</td></tr>`; })}
-        <tr class="am-topost"><th scope="row" colspan="${1 + acc + page}">GR to Post</th><td class="s4-num">${m(p.to_post)}</td></tr></tfoot></table></div>`;
+        <tr class="am-topost" data-on="${p.to_post > 0}"><th scope="row" colspan="${1 + acc + page}">GR to Post</th><td class="s4-num">${m(p.to_post)}</td></tr></tfoot></table></div>`;
   }
   /* what goes into the email: a table Outlook keeps as a table, and tabs for everything else */
   function rows(s, p) {

@@ -5,7 +5,7 @@
   AP.mockPdf = function (i) {
     var ch = AP.mockSnapshot.changes.filter(function (c) { return c.invoice_id === i.id && c.printed; })[0];
     var money = AP.money(i.amount, i.currency), tax = i.amount - i.net, y = 470;
-    var a = '0.12 0.16 0.22 rg 0 712 612 80 re f 1 1 1 rg ' + t(48, 744, i.vendor.length > 40 ? 13 : 22, latin(i.vendor), true) + t(500, 746, 14, 'INVOICE') + '0.1 0.1 0.1 rg ' +
+    var a = '0.12 0.16 0.22 rg 0 712 612 80 re f 1 1 1 rg ' + t(48, 744, i.vendor.length > 40 ? 13 : 22, latin(i.vendor), true) + (i.vendor.length > 40 ? '' : t(500, 746, 14, 'INVOICE')) + '0.1 0.1 0.1 rg ' +
       t(48, 672, 9, 'BILL TO', true) + t(48, 656, 11, 'Company ' + i.company + ', Accounts Payable') + t(48, 641, 11, '100 Sample Street') +
       t(380, 672, 9, 'INVOICE NUMBER', true) + t(380, 656, 11, latin(i.number)) + t(380, 632, 9, 'DATE', true) + t(380, 616, 11, AP.date(i.invoice_date) || 'Not dated');
     if (ch) a += t(48, 590, 11, latin(ch.printed), true); else if (i.po_numbers.length) a += t(48, 590, 11, 'Your PO ' + i.po_numbers.join(', '));

@@ -14,7 +14,7 @@
   }
 
   AP.queue = function (o) {
-    var q = { current: null, order: [] }, list = AP.$(o.list);
+    var q = { current: null, order: [], off: false }, list = AP.$(o.list);
 
     q.visible = function () {
       return !list.closest('.s4-view').hidden && !S4.pages.current(AP.app()) && !document.querySelector('dialog[open]') && AP.store.phase === 'ready';
@@ -22,7 +22,8 @@
     q.render = function () {
       var secs = o.sections().filter(function (s) { return s.items.length; });
       var order = [].concat.apply([], secs.map(function (s) { return s.items.map(function (x) { return x.id; }); }));
-      if (order.indexOf(q.current) < 0) {
+      if (q.off) q.current = null;
+      else if (order.indexOf(q.current) < 0) {
         /* the item that came after the one that left, still in the list; else the one before it */
         var at = q.order.indexOf(q.current), after = at < 0 ? [] : q.order.slice(at + 1).concat(q.order.slice(0, at).reverse());
         q.current = after.filter(function (id) { return order.indexOf(id) >= 0; })[0] || order[0] || null;
@@ -38,13 +39,15 @@
     q.el = function () { return list.querySelector('[aria-selected="true"]'); };
     q.select = function (id, focus) {
       if (q.order.indexOf(id) < 0) return false;
-      q.current = id;
+      q.current = id; q.off = false;
       list.querySelectorAll('[role="option"]').forEach(function (x) { var on = x.dataset.value === id; x.setAttribute('aria-selected', String(on)); x.tabIndex = on ? 0 : -1; });
       list._apHtml = null;                       /* the marks on screen moved without a redraw */
       var el = q.el(); if (focus && el) el.focus({ preventScroll: true });
       AP.reveal(el); o.open(id);
       return true;
     };
+    /* nothing in the list is open: the pane shows something of its own (Today's double entries) */
+    q.clear = function () { q.off = true; q.current = null; list._apHtml = null; q.render(); };
     /* the open row folds away, then the list closes up: after() draws the new list */
     q.leave = function (after) {
       var el = q.el(), li = el && el.closest('li');
@@ -60,7 +63,7 @@
       if ((key === 'ArrowDown' || key === 'ArrowUp') && !t.closest(OWN)) {
         var i = q.order.indexOf(q.current) + (key === 'ArrowDown' ? 1 : -1);
         e.preventDefault(); e.stopPropagation();
-        if (q.order[i]) q.select(q.order[i], true);
+        if (q.order[i]) q.select(q.order[i], true); else if (i < 0 && q.current && o.above) o.above();
         return;
       }
       var act = o.keys && o.keys[key]; if (!act || e.repeat) return;
