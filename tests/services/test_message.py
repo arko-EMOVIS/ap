@@ -229,6 +229,69 @@ def test_a_po_waiting_for_approval_is_not_called_a_new_po():
     assert "new PO" not in m.text and m.warnings == [f"7004: {s.notes[0]}"]
 
 
+def one_part(room, pos, orders, amount=700.0):
+    i = invoice("7005")
+    s = share("7005", [("Ines", "", 2, amount)], room=room, pos=pos, short=max(amount - room, 0))
+    whole = SharedInvoice(invoice_id=i.id, currency="USD", total=amount, shares=[s])
+    m = send([ask(i, "GR", id=s.key, pos=s.pos)], snapshot([i], [whole], orders))
+    return m, {r[0]: r[-1] for r in tables(m.html)[1]}
+
+
+def test_the_room_is_the_engines_when_a_po_has_closed_lines():
+    # value less received says 500; the closed line took more than its value, so 1,000 is open
+    m, part = one_part(1000, [MAIN], [order(MAIN, 1100, 600)])
+    assert part[f"Post on PO {MAIN}"] == "$700.00" and "new PO" not in m.text
+    # less is open than value less received
+    m, part = one_part(400, [MAIN], [order(MAIN, 900)])
+    assert part[f"Post on PO {MAIN}"] == "$400.00" and part["Needs a new PO"] == "$300.00"
+    # and which of two POs has it is not known
+    m, part = one_part(1000, [MAIN, SECOND], [order(MAIN, 1100, 600), order(SECOND, 50)])
+    assert part[f"Post on PO {MAIN} or {SECOND}"] == "$700.00" and "new PO" not in m.text
+
+
+def test_a_po_that_is_not_in_the_exports_is_not_called_a_new_po():
+    for pos, orders in (([MAIN], []), ([MAIN, SECOND], [order(SECOND, 100)])):
+        room = 100 if orders else 0
+        m, part = one_part(room, pos, orders)
+        assert "new PO" not in m.text and "additional PO" not in m.text
+        assert part["GR to Post"] == "$700.00"
+        assert m.warnings == [f"7005: PO {MAIN} is not in the SAP exports."]
+        assert m.subject == "Action Required: Invoices Missing GR (1 missing GR)"
+
+
+def test_pending_approval_of_a_part_names_its_own_po():
+    i = invoice("7006", prpo=f"{MAIN}, {SECOND}-PA, 4599000003-PA")
+    row = ask(i, "PA", id=f"{i.id}|GRREQ|WEB", pos=[SECOND])
+    assert tables(send([row], snapshot([i])).html)[0][1][-2] == SECOND
+
+
+@pytest.mark.parametrize(
+    ("prpo", "shown"),
+    [
+        ("PRs 2099000001, 2099000002", "PR 2099000001\nPR 2099000002"),
+        ("Minor PR#2099000001", "PR #2099000001"),
+        (f"{MAIN}-PA", MAIN),
+    ],
+)
+def test_the_numbers_of_a_pending_approval(prpo, shown):
+    i = invoice("7007", prpo=prpo)
+    assert tables(send([ask(i, "PA")], snapshot([i])).html)[0][1][-2] == shown
+
+
+@pytest.mark.parametrize("name", ["Priya Nair", "Nair, Priya", "Nair,  Priya M.", "Priya,"])
+def test_the_greeting_uses_the_first_name(name):
+    i = invoice("7008")
+    m = send([ask(i, "GR")], snapshot([i]), person=Person(name=name, email="p@example.com"))
+    assert m.text.startswith("Hello Priya,\n")
+
+
+def test_a_manager_address_that_is_two_is_not_copied():
+    i = invoice("7009")
+    who = PRIYA.model_copy(update={"manager_email": "elena@example.com; other@example.com"})
+    m = send([ask(i, "GR")], snapshot([i]), cc_manager=True, person=who)
+    assert m.cc == "" and "not valid" in m.warnings[0]
+
+
 # -- wording -------------------------------------------------------------------------------------
 def test_the_approved_wording_whole():
     a = invoice("A-1", amount=1250.5, prpo="No", description="Splice kits")

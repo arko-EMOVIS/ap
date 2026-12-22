@@ -24,6 +24,8 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
+from ap.duplicates import not_dismissed
+from ap.engine.util import fmt, tolerance
 from ap.errors import APError, NotSaved
 from ap.io.jsondoc import JsonDoc
 from ap.io.safe import WriteArea, open_shared
@@ -61,13 +63,13 @@ SETTING_TEXT_MAX = 1000
 def missing_for(prpo: str, gr: str) -> tuple[Missing | None, bool]:
     """What the tracker's two cells say is missing, and whether a PO covers only part."""
     po, got = prpo.strip().upper(), gr.strip().upper()
-    if po in ("", "NO", "NONE"):
+    if po != "N/A" and not re.search(r"\d{6}", po):  # blank, "No", "TBD": no number, no PO
         return "PO", False
     if po.endswith("/"):
         return "PO", True
     if po == "N/A" or got in ("YES", "N/A", "PARTIAL"):
         return None, False
-    if re.search(r"PR(?![A-Z])|-\s*PA\b", po):
+    if re.search(r"(?<![A-Z])PRS?(?![A-Z])|-\s*PA\b", po):  # not the PR in "Apr" or "approved"
         return "PA", False
     return "GR", False
 
@@ -80,7 +82,15 @@ def share_missing(share: Share, snapshot: Snapshot) -> tuple[Missing, bool]:
         return "PO", False
     if share.room <= 0 and any(p.lane == "approval" for p in known):
         return "PA", False
-    return "GR", bool(known) and share.short > 0
+    return "GR", share.short > 0 and not _absent(share, snapshot)
+
+
+def _absent(share: Share, snapshot: Snapshot) -> bool:
+    """One of its POs is not in the SAP exports, and the others cannot take the whole part. Its
+    room is not known then, so nobody is told to ask for a new PO."""
+    known = {p.number for p in snapshot.pos}
+    enough = share.room >= share.to_post and share.short <= 0
+    return not enough and any(po not in known for po in share.pos)
 
 
 def name_key(name: str) -> str:
@@ -119,7 +129,7 @@ def _today_says(invoice: Invoice, missing: Missing, changes: list[Change]) -> tu
             return "The PO is not approved yet. Update the tracker first.", True
         what = {"PO": "The PO is in SAP.", "PA": "The PO is approved.", "GR": "The GR is in SAP."}
         return f"{what[missing]} Update the tracker first.", True
-    if any(c.field == "PR/PO" for c in sure):
+    if any(c.field == "PR/PO" and _numbers(c.to) for c in sure):
         return "Today has another PO for this invoice. Update the tracker first.", False
     if _after(invoice.prpo, invoice.gr, changes) != missing:
         return "Today has a suggestion for this invoice. Check it first.", False
@@ -152,6 +162,8 @@ class Sent(BaseModel):
 class Saved:
     people: list[Person] = field(default_factory=list)
     ticks: dict[str, bool] = field(default_factory=dict)
+    # ticked although the row had a reason to stay out: only then the tick counts against one
+    insisted: set[str] = field(default_factory=set)
     settings: ReminderSettings = field(default_factory=ReminderSettings)
     log: list[Sent] = field(default_factory=list)
 
@@ -171,16 +183,16 @@ def build_list(snapshot: Snapshot | None, saved: Saved, today: date, now: dateti
     left_out = 0
 
     for who, credit, row in _rows(snapshot) if snapshot else ():
-        if row.missing == "PA" and not saved.settings.pending_approval:
-            left_out += 1
-            continue
         row.last_sent = sends.get(row.id)
-        key = name_key(who or "")
-        reason = ""
         if who is None:
             row.on = False
             check.append(row)
             continue
+        if row.missing == "PA" and not saved.settings.pending_approval:
+            left_out += 1
+            continue
+        key = name_key(who)
+        reason = ""
         if credit:
             reason = "A credit memo."
         elif key in ("", "n/a", "no", name_key(NO_OWNER)):
@@ -191,7 +203,9 @@ def build_list(snapshot: Snapshot | None, saved: Saved, today: date, now: dateti
             row.on, row.warning = False, " ".join(filter(None, (reason, row.warning)))
             check.append(row)
             continue
-        row.on = saved.ticks.get(row.id, row.on)
+        ticked = saved.ticks.get(row.id)
+        if ticked is not None:
+            row.on = ticked and (row.on or row.id in saved.insisted)
         groups[key].append(row)
         names.setdefault(key, " ".join(who.split()))
 
@@ -244,6 +258,50 @@ def _problem(person: Person) -> str:
     return ""
 
 
+def starts_unticked(snapshot: Snapshot | None) -> set[str]:
+    """The rows with a reason to stay out of the email, whatever a person ticked."""
+    return {row.id for _, _, row in _rows(snapshot) if not row.on} if snapshot else set()
+
+
+def _entered_again(snapshot: Snapshot) -> set[str]:
+    """The later rows of an invoice that is in the tracker twice. A credit memo with the same
+    number is not the same invoice."""
+    credit = {i.id: i.amount < 0 for i in snapshot.invoices}
+    out: set[str] = set()
+    for d in not_dismissed(snapshot.duplicates, snapshot.marks):
+        for kind in (False, True):
+            out |= set([x for x in d.invoice_ids if credit.get(x) is kind][1:])
+    return out
+
+
+def _check_row(i: Invoice, warning: str, missing: Missing | None = "GR", **kw) -> ReminderRow:
+    has = {"id": i.id, "amount": i.amount, "pos": _numbers(i.prpo), **kw}
+    return ReminderRow(**_same(i), missing=missing or "GR", on=False, warning=warning, **has)
+
+
+def _nobody_asked(i: Invoice, shares: list[Share], wrong: set[str]) -> ReminderRow | None:
+    """What a shared invoice has more, or less, than its parts together."""
+    # a credit memo is taken off a part, not off the invoice
+    billed = sum(s.billed for s in shares) - sum(
+        x.amount for s in shares for x in s.lines if ", credit memo " in x.item
+    )
+    gap = round(i.net - billed, 2)
+    if abs(gap) <= max(tolerance(i.net), 0.01):
+        return None
+    if gap < 0:
+        warning = f"The parts add up to {fmt(-gap, i.currency)} more than the invoice."
+        return _check_row(i, f"{warning} Check Shared Invoices.", id=f"{i.id}|CHECK", amount=-gap)
+    here = {s.key for s in shares}
+    start = f"{i.number}|{i.vendor_id}|GRREQ|"
+    dropped = any(k.startswith(start) and k not in here for k in wrong)
+    unknown = any(f.startswith("No PO is known") for f in i.findings)
+    reasons = ["a part was marked Wrong"] * dropped + ["an account has no PO in AP"] * unknown
+    why = " and ".join(reasons) or "a part was marked Wrong, or has no PO"
+    why = f"{why[0].upper()}{why[1:]}."
+    warning = f"Nobody is asked for {fmt(gap, i.currency)} of this invoice. {why}"
+    return _check_row(i, f"{warning} Check Shared Invoices.", id=f"{i.id}|CHECK", amount=gap)
+
+
 def _rows(snapshot: Snapshot) -> Iterable[tuple[str | None, bool, ReminderRow]]:
     """(who, is it a credit memo, row) of everything that waits. Who is None: check it first."""
     wrong = {k for k, m in snapshot.marks.items() if m.status == "wrong"}
@@ -251,31 +309,37 @@ def _rows(snapshot: Snapshot) -> Iterable[tuple[str | None, bool, ReminderRow]]:
     for c in snapshot.changes:
         changes[c.invoice_id].append(c)
     shares = {s.invoice_id: s.shares for s in snapshot.shared}
+    again = _entered_again(snapshot)
     for i in snapshot.invoices:
         # "ready" with a change: SAP has it, the tracker does not say so yet. It is listed too
         if i.stage not in WAITING and not (i.stage == "ready" and i.id in changes):
             continue
         missing, partly = missing_for(i.prpo, i.gr)
         theirs = [c for c in changes.get(i.id, ()) if c.key not in wrong]
+        if i.id in again:
+            yield None, False, _check_row(i, "This invoice is in the tracker twice.", missing)
+            continue
         # GR = Partial on a shared invoice: some of the people posted, the others are still asked
-        if i.id in shares and (missing or i.gr.strip().upper() == "PARTIAL"):
+        if (i.shared or i.id in shares) and (missing or i.gr.strip().upper() == "PARTIAL"):
+            mine = shares.get(i.id, [])
             parts = [
-                (s.person, False, _share_row(i, s, snapshot, theirs))
-                for s in shares[i.id]
-                if s.to_post > 0
+                (s.person, False, _share_row(i, s, snapshot, theirs)) for s in mine if s.to_post > 0
             ]
             yield from parts
+            nobody = _nobody_asked(i, mine, wrong)
+            if nobody:
+                yield None, False, nobody
             # the parts replace the whole invoice, except for a PO that none of them asks for
             if missing != "PO" or any(r.missing == "PO" or r.partly for _, _, r in parts):
+                if not parts and not nobody:
+                    warning = "Everyone has posted. Update the tracker first."
+                    yield None, False, _check_row(i, warning)
                 continue
         if missing is None:
             # its two cells ask for nothing, yet it waits: mostly a GR of Partial. Never left out
             if i.stage in WAITING:
-                row = ReminderRow(
-                    **_same(i), id=i.id, missing="GR", amount=i.amount, pos=_numbers(i.prpo)
-                )
-                row.warning = f"The tracker's GR says {i.gr.strip() or 'nothing'}. Check it first."
-                yield None, False, row
+                warning = f"The tracker's GR says {i.gr.strip() or 'nothing'}. Check it first."
+                yield None, False, _check_row(i, warning)
             continue
         warning, settled = _today_says(i, missing, theirs)
         yield (
@@ -304,6 +368,11 @@ def _same(i: Invoice) -> dict[str, Any]:
     }
 
 
+def _in_approval(share: Share, snapshot: Snapshot) -> list[str]:
+    waiting = {p.number for p in snapshot.pos if p.lane == "approval"}
+    return [po for po in share.pos if po in waiting]
+
+
 def _share_row(i: Invoice, share: Share, snapshot: Snapshot, changes: list[Change]) -> ReminderRow:
     missing, partly = share_missing(share, snapshot)
     mark = snapshot.marks.get(share.key)
@@ -314,8 +383,8 @@ def _share_row(i: Invoice, share: Share, snapshot: Snapshot, changes: list[Chang
         on, warning = False, "You marked this GR request Wrong."
     elif mark and mark.status == "done":
         on, warning = False, "You marked this GR request Done. SAP does not show the GR yet."
-    elif share.pos and not any(p.number in share.pos for p in snapshot.pos):
-        warning = "The PO is not in the SAP exports. Check it first."
+    elif missing == "GR" and _absent(share, snapshot):
+        on, warning = False, "The PO is not in the SAP exports. Check it first."
     elif partly:
         warning = "The PO does not have enough room. The email asks for a new PO."
     return ReminderRow(
@@ -323,7 +392,7 @@ def _share_row(i: Invoice, share: Share, snapshot: Snapshot, changes: list[Chang
         id=share.key,
         missing=missing,
         amount=share.to_post,
-        pos=share.pos,
+        pos=_in_approval(share, snapshot) if missing == "PA" else share.pos,
         partly=partly,
         on=on,
         warning=warning,
@@ -409,6 +478,15 @@ def _at(value: Any) -> datetime:
     return _when(value.get("at")) if isinstance(value, dict) else LONG_AGO
 
 
+def _set_at(settings: dict[str, Any], name: str) -> datetime:
+    """When a setting was changed. A file from before each had its own time has one for all."""
+    if name not in settings:
+        return LONG_AGO
+    times = settings.get("times")
+    own = times.get(name) if isinstance(times, dict) else None
+    return _when(own or settings.get("at"))
+
+
 def _log_ids(raw: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return {str(e.get("id")): e for e in raw["log"] if isinstance(e, dict) and e.get("id")}
 
@@ -463,9 +541,11 @@ class ReminderStore:
                 if _at(value) > _at(raw["ticks"].get(key)):
                     raw["ticks"][key] = value
                     changed = True
-            if _at(other["settings"]) > _at(raw["settings"]):
-                raw["settings"] = {**raw["settings"], **other["settings"]}
-                changed = True
+            for name in ReminderSettings.model_fields:
+                at = _set_at(other["settings"], name)
+                if at > _set_at(raw["settings"], name):
+                    self._put_setting(raw, name, other["settings"][name], at.isoformat())
+                    changed = True
             ours = _log_ids(raw)
             for key, value in _log_ids(other).items():
                 if key not in ours:
@@ -489,6 +569,8 @@ class ReminderStore:
         for key, value in raw["ticks"].items():
             if isinstance(value, dict) and isinstance(value.get("on"), bool):
                 out.ticks[key] = value["on"]
+                if value.get("insisted") is True:
+                    out.insisted.add(key)
             else:
                 self._odd += 1
         out.settings, odd = self._settings(raw)
@@ -551,7 +633,8 @@ class ReminderStore:
 
     def _stamp(self, *before: datetime) -> str:
         """Now, or just after the last word on it: another PC's clock may run ahead."""
-        return max(self.now(), *(b + timedelta(milliseconds=1) for b in before)).isoformat()
+        later = [b + timedelta(milliseconds=1) for b in before]
+        return max([self.now(), *later]).isoformat()
 
     def _put_person(self, raw: dict[str, Any], person: Person) -> None:
         key = name_key(person.name)
@@ -576,6 +659,9 @@ class ReminderStore:
                 raise APError("exists", f"{person.name} is in the directory already.")
             if old and old != key:
                 self._take_person(raw, old)
+                for entry in raw["log"]:  # what was sent to them stays theirs
+                    if isinstance(entry, dict) and name_key(str(entry.get("name") or "")) == old:
+                        entry.update(name=person.name, at=self._stamp(_at(entry)))
             self._put_person(raw, person)
             return True
 
@@ -585,20 +671,34 @@ class ReminderStore:
     def remove_person(self, name: str) -> None:
         self._update(lambda raw: self._take_person(raw, name_key(name)))
 
-    def set_ticks(self, ids: list[str], on: bool, finished: Iterable[str] = ()) -> None:
-        """``finished``: invoices recorded or paid; their old ticks are forgotten."""
-        done = set(finished)
+    def set_ticks(
+        self, ids: list[str], on: bool, finished: Iterable[str] = (), unticked: Iterable[str] = ()
+    ) -> None:
+        """``finished``: invoices recorded or paid; their old ticks are forgotten. ``unticked``:
+        the rows that start unticked now, so a tick on one is a person who insists."""
+        done, out = set(finished), set(unticked)
 
         def change(raw: dict[str, Any]) -> bool:
             ticks = raw["ticks"]
             for key in ids:
-                ticks[key] = {"on": on, "at": self._stamp(_at(ticks.get(key)))}
+                at = self._stamp(_at(ticks.get(key)))
+                ticks[key] = {"on": on, "insisted": on and key in out, "at": at}
             for key in [k for k in ticks if k.split("|GRREQ|")[0] in done]:
                 if _at(ticks[key]) < self.now() - KEEP_TICKS:
                     del ticks[key]
             return bool(ids)
 
         self._update(change)
+
+    @staticmethod
+    def _put_setting(raw: dict[str, Any], name: str, value: Any, at: str) -> None:
+        settings = raw["settings"]
+        if not isinstance(settings.get("times"), dict):
+            settings["times"] = {n: settings.get("at") for n in settings if n != "at"}
+            settings["times"].pop("times", None)
+        settings[name] = value
+        settings["times"][name] = at
+        settings["at"] = max(_when(at), _at(settings)).isoformat()
 
     def set_settings(self, settings: dict[str, Any]) -> ReminderSettings:
         """Change the settings given; the others stay. Only what differs from before is saved, so
@@ -611,8 +711,8 @@ class ReminderStore:
             made[:] = [new]
             old, wanted = now.model_dump(mode="json"), new.model_dump(mode="json")
             differ = {k: v for k, v in wanted.items() if v != old[k]}
-            if differ:
-                raw["settings"].update(differ, at=self._stamp(_at(raw["settings"])))
+            for name, value in differ.items():
+                self._put_setting(raw, name, value, self._stamp(_set_at(raw["settings"], name)))
             return bool(differ)
 
         self._update(change)
@@ -675,16 +775,20 @@ class ReminderStore:
         ]
 
     def mark_sent(self, name: str, sent: bool) -> None:
-        """The person says the last message AP opened for ``name`` was sent, or was not."""
-        mine = [e for e in self.load().log if name_key(e.name) == name_key(name) and e.opened]
-        mine = [e for e in mine if (not e.sent if sent else e.sent or e.probably)]
+        """The person says the last message AP opened for ``name`` was sent, or was not. Only that
+        one is meant, never an older one: saying the same twice changes nothing."""
+        now = self.now()
+        mine = [
+            e
+            for e in self.load().log
+            if name_key(e.name) == name_key(name) and e.opened and now - _when(e.opened) <= WATCHED
+        ]
         if not mine:
-            what = "was not opened in Outlook yet" if sent else "is not marked as sent"
-            raise APError("not_found", f"The message for this person {what}.")
+            raise APError("not_found", "AP opened no message for this person lately.")
         last = max(mine, key=lambda e: _when(e.opened))
-        if sent:
-            self.log_sent(last.id, last.probably or self.now(), "person")
-        else:
+        if sent and not last.sent:
+            self.log_sent(last.id, last.probably or now, "person")
+        elif not sent and (last.sent or last.probably):
             self.undo_sent(last.id)
 
     # -- the old workbook --------------------------------------------------------------------
@@ -730,6 +834,9 @@ class ReminderStore:
             counts["warnings"].append("A person without a usable name was left out.")
             return
         there = raw["people"].get(name_key(person.name))
+        if there is None and name_key(person.name) in raw["removed"]:
+            counts["warnings"].append(f"{person.name} was removed in AP and stays out.")
+            return
         if there is None:
             self._put_person(raw, person)
             counts["people"] += 1
@@ -773,8 +880,7 @@ class ReminderStore:
                 what = name.replace("_", " ")
                 counts["warnings"].append(f"The workbook's “{what}” could not be used.")
                 continue
-            raw["settings"][name] = clean.model_dump(mode="json")[name]
-            raw["settings"]["at"] = self._stamp(_at(raw["settings"]))
+            self._put_setting(raw, name, clean.model_dump(mode="json")[name], self._stamp())
             counts["settings"] += 1
 
 

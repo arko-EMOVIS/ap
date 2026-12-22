@@ -31,7 +31,7 @@ from ap.history import History
 from ap.io.safe import WriteArea, read_steady
 from ap.marks import LONG_AGO, MarkStore, Typed
 from ap.model import EngineInput, Invoice, Mark, ReminderList, Review, RunInfo, Snapshot
-from ap.reminders import ReminderStore, build_list
+from ap.reminders import ReminderStore, build_list, starts_unticked
 
 log = logging.getLogger(__name__)
 
@@ -498,10 +498,9 @@ class Workspace:
         return out.model_copy(update={"warnings": self.reminder_store.warnings})
 
     def set_ticks(self, ids: list[str], on: bool) -> None:
-        with self._lock:
-            snap = self._snapshot
+        snap = self.snapshot()
         done = [i.id for i in snap.invoices if i.stage in ("to_pay", "paid")] if snap else []
-        self.reminder_store.set_ticks(ids, on, done)
+        self.reminder_store.set_ticks(ids, on, done, starts_unticked(snap))
 
     # -- files -----------------------------------------------------------------------------------
     def invoice_and_twins(self, invoice_id: str) -> tuple[Invoice, list[Invoice]]:

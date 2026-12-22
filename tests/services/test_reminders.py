@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from ap.duplicates import find_duplicates
 from ap.errors import APError
 from ap.io.safe import WriteArea
 from ap.model import (
@@ -18,9 +19,18 @@ from ap.model import (
     RunInfo,
     Share,
     SharedInvoice,
+    ShareLine,
     Snapshot,
 )
-from ap.reminders import NAME, ReminderStore, Saved, Sent, build_list, missing_for
+from ap.reminders import (
+    NAME,
+    ReminderStore,
+    Saved,
+    Sent,
+    build_list,
+    missing_for,
+    starts_unticked,
+)
 
 from .conftest import NOW, TODAY
 
@@ -50,6 +60,12 @@ ROW = "INV-1|900001"
         ("4599000001/PR 2099000001", "No", ("PA", False)),
         ("4599000001", "No", ("GR", False)),
         ("4599000001, 4599000002", "", ("GR", False)),
+        ("TBD", "No", ("PO", False)),
+        ("No PO", "", ("PO", False)),
+        ("n/a", "", (None, False)),
+        ("PRs 2099000001, 2099000002", "No", ("PA", False)),
+        ("4599000001 Apr", "No", ("GR", False)),
+        ("4599000001 (approved)", "No", ("GR", False)),
     ],
 )
 def test_what_is_missing(prpo, gr, want):
@@ -98,7 +114,9 @@ def listed(snapshot, **saved):
 
 
 def shared(*shares, **kw) -> Snapshot:
-    invoice = inv(shared=True, **{"requestor": "Priya Nair, Marcus Hale", **kw})
+    net = round(sum(s.billed for s in shares), 2)
+    has = {"requestor": "Priya Nair, Marcus Hale", "amount": net, "net": net, **kw}
+    invoice = inv(shared=True, **has)
     whole = SharedInvoice(invoice_id=invoice.id, currency="USD", total=100, shares=list(shares))
     return snap(invoice, shared=[whole], pos=[order("4599000001"), order("4599000002", "approval")])
 
@@ -191,7 +209,7 @@ def test_a_part_whose_po_cannot_take_it():
         share("B Two", "2", 1, room=0, short=1),
         share("C Three", "3", 1, room=5, short=1),
         share("D Four", "4", 1, pos=["4599000002"], room=0, short=1),
-        share("E Five", "5", 1, pos=["4599000009"], room=0, short=1),
+        share("E Five", "5", 1, pos=["4599000001", "4599000009"], room=0, short=1),
         share("No receptor in SAP", "6", 1),
     )
     got = listed(s, settings=ReminderSettings(pending_approval=True))
@@ -201,7 +219,8 @@ def test_a_part_whose_po_cannot_take_it():
         "E": ("GR", False),
     }  # fmt: skip
     assert "new PO" in rows["B Two"].warning
-    assert "not in the SAP exports" in rows["E Five"].warning
+    assert "not in the SAP exports" in rows["E Five"].warning and not rows["E Five"].on
+    assert rows["D Four"].pos == ["4599000002"]
     assert [r.id for r in got.check] == [SHARE + "6"]
 
 
@@ -216,9 +235,59 @@ def test_a_missing_po_on_a_shared_invoice_is_not_lost():
     assert [p.person.name for p in got.people] == ["Marcus Hale"]
 
 
-def test_nothing_is_asked_when_every_part_is_posted():
-    got = listed(shared(share("Priya Nair", "WEB", 0)))
-    assert got.people == [] and got.check == []
+@pytest.mark.parametrize("stage", ["waiting_gr", "ready"])
+def test_every_part_posted_is_said(stage):
+    s = shared(share("Priya Nair", "WEB", 0).model_copy(update={"billed": 100}), stage=stage)
+    s.changes = [change()] if stage == "ready" else []
+    got = listed(s)
+    assert got.people == []
+    assert [r.warning for r in got.check] == ["Everyone has posted. Update the tracker first."]
+
+
+def test_a_part_nobody_is_asked_for_is_said():
+    s = shared(share("Priya Nair", "WEB", 60), net=100, amount=113)
+    got = listed(s)
+    assert [r.amount for r in got.people[0].rows] == [60]
+    (row,) = got.check
+    assert row.amount == 40 and "$40.00" in row.warning and row.id != ROW
+    s.marks[SHARE + "DATA"] = Mark(status="wrong", at=NOW)  # and gone after the refresh
+    assert "A part was marked Wrong." in listed(s).check[0].warning
+    s.shared = []  # every part was marked Wrong
+    got = listed(s)
+    assert got.people == [] and [r.amount for r in got.check] == [100]
+    more = listed(shared(share("Priya Nair", "WEB", 60), net=50, amount=50)).check[0]
+    assert more.amount == 10 and "more than the invoice" in more.warning
+
+
+def test_a_credit_memo_in_a_part_leaves_nothing_over():
+    part = share("Priya Nair", "WEB", 80)
+    part.lines = [
+        ShareLine(item="web", amount=100), ShareLine(item="web, credit memo 9", amount=-20),
+    ]  # fmt: skip
+    assert listed(shared(part, net=100, amount=100)).check == []
+
+
+def twins(*invoices, **kw) -> Snapshot:
+    return snap(*invoices, duplicates=find_duplicates(list(invoices)), **kw)
+
+
+def test_an_invoice_in_the_tracker_twice_is_asked_about_once():
+    first, again = inv(), inv(id=f"{ROW}|2", row=4)
+    memo = inv(id=f"{ROW}|3", row=5, amount=-5)
+    s = twins(first, again, memo)
+    got = listed(s)
+    assert [r.id for r in got.people[0].rows] == [ROW]
+    twice = "This invoice is in the tracker twice."
+    assert [r.id for r in got.check if r.warning == twice] == [again.id]
+    s.marks[s.duplicates[0].key] = Mark(status="wrong", at=NOW)  # two real invoices
+    assert len(listed(s).people[0].rows) == 2
+    # shared, and waiting for approval while that is switched off
+    whole = shared(share("Priya Nair", "WEB", 60))
+    again = again.model_copy(update={"prpo": "4599000002-PA"})
+    s = twins(*whole.invoices, again, shared=whole.shared, pos=whole.pos)
+    got = listed(s)
+    assert [r.id for r in got.people[0].rows] == [SHARE + "WEB"] and got.left_out == 0
+    assert [(r.id, r.warning) for r in got.check] == [(again.id, twice)]
 
 
 def test_a_gr_request_marked_wrong_starts_unticked():
@@ -251,10 +320,16 @@ def test_a_change_marked_wrong_settles_nothing():
     assert row.on and row.warning == ""
 
 
-def test_a_remembered_tick_wins():
-    s = snap(inv(), changes=[change()])
-    row = listed(s, ticks={ROW: True}).people[0].rows[0]
+def test_a_tick_counts_against_a_warning_only_when_made_after_it(store):
+    settled = snap(inv(), changes=[change()])
+    store.set_ticks([ROW], True)  # an ordinary row that day; the GR came later
+    row = build_list(settled, store.load(), TODAY, NOW).people[0].rows[0]
+    assert not row.on and row.warning
+    store.set_ticks([ROW], True, unticked=starts_unticked(settled))
+    row = build_list(settled, store.load(), TODAY, NOW).people[0].rows[0]
     assert row.on and row.warning
+    store.set_ticks([ROW], False, unticked=starts_unticked(settled))
+    assert not build_list(settled, store.load(), TODAY, NOW).people[0].rows[0].on
     assert not listed(snap(inv()), ticks={ROW: False}).people[0].rows[0].on
 
 
@@ -389,11 +464,63 @@ def test_opened_sent_and_taken_back(store):
     store.mark_sent("priya nair", True)
     assert store.load().log[0].how == "person"
     store.mark_sent("Priya Nair", False)
-    for name, value in (("Priya Nair", False), ("Marcus Hale", True)):
-        with pytest.raises(APError):
-            store.mark_sent(name, value)
+    with pytest.raises(APError):
+        store.mark_sent("Marcus Hale", True)
     with pytest.raises(APError):
         store.log_sent("nobody knows", NOW)
+
+
+def test_only_the_last_message_is_meant(store):
+    def log(row, minutes=0, days=0) -> str:
+        at = NOW - timedelta(days=days, minutes=minutes)
+        return store.log_opened("Priya Nair", "", "", [row], [row], at)
+
+    def state():
+        return [bool(e.sent) for e in store.load().log]
+
+    log("OLD", days=50)
+    with pytest.raises(APError):
+        store.mark_sent("Priya Nair", True)  # too long ago to be the one meant
+    store.log_sent(log("A", minutes=9), NOW)
+    before = store.load()
+    store.mark_sent("Priya Nair", True)  # a page that did not know yet, or a second click
+    assert store.load() == before and state() == [False, True]
+    log("B")
+    store.mark_sent("Priya Nair", False)
+    assert state() == [False, True, False]  # the older one did go out
+    store.mark_sent("Priya Nair", True)
+    store.mark_sent("Priya Nair", True)
+    assert state() == [False, True, True]
+    store.mark_sent("Priya Nair", False)
+    store.mark_sent("Priya Nair", False)
+    assert state() == [False, True, False]
+
+
+def test_a_new_name_keeps_what_was_sent(store):
+    store.save_person(PRIYA)
+    store.log_sent(opened(store), NOW)
+    store.save_person(PRIYA.model_copy(update={"name": "Priya N. Nair"}), "Priya Nair")
+    s = snap(inv(requestor="Priya N. Nair"))
+    assert build_list(s, store.load(), TODAY, NOW).people[0].recent
+
+
+def test_settings_of_two_pcs_are_merged_one_by_one(folder, tmp_path):
+    clock = [NOW]
+    a = make(folder, tmp_path / "a", now=lambda: clock[0])
+    b = make(tmp_path / "AP" / "b", tmp_path / "b", now=lambda: clock[0])
+    old = {"people": {}, "settings": {"cc": "team@example.com", "at": NOW.isoformat()}}
+    for s in (a, b):  # written before each setting had its own time
+        s.folder.mkdir()
+        (s.folder / NAME).write_text(json.dumps(old), encoding="utf-8")
+    clock[0] += timedelta(minutes=1)
+    a.set_settings({"cc": "new@example.com"})
+    clock[0] += timedelta(minutes=1)
+    b.set_settings({"days_between": 4})
+    (folder / "ap-reminders-DESK2.json").write_bytes((b.folder / NAME).read_bytes())
+    a.absorb()
+    (folder / "ap-reminders-DESK2.json").unlink()
+    got = a.load().settings
+    assert (got.cc, got.days_between) == ("new@example.com", 4) and a.warnings == []
 
 
 def test_a_person_settles_what_was_probably_sent(store):
@@ -513,6 +640,15 @@ def test_an_import_adds_and_never_overwrites(store):
     assert (again["people"], again["filled"], again["sent"]) == (0, 0, 0)
     assert len(store.load().log) == 1
     assert build_list(snap(inv()), saved, TODAY, NOW).people[0].last_sent == at
+
+
+def test_an_import_leaves_out_who_was_removed(store):
+    store.save_person(PRIYA)
+    store.remove_person("Priya Nair")
+    got = store.merge_import([PRIYA], [])
+    assert got["people"] == 0 and "removed" in got["warnings"][0] and store.load().people == []
+    store.save_person(PRIYA)  # typed again: that counts
+    assert store.load().people == [PRIYA]
 
 
 def test_a_setting_put_back_to_the_usual_one_is_still_the_persons(store):
