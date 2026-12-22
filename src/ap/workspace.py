@@ -29,7 +29,8 @@ from ap.folders import Folders
 from ap.history import History
 from ap.io.safe import WriteArea, read_steady
 from ap.marks import LONG_AGO, MarkStore, Typed
-from ap.model import EngineInput, Invoice, Mark, Review, RunInfo, Snapshot
+from ap.model import EngineInput, Invoice, Mark, ReminderList, Review, RunInfo, Snapshot
+from ap.reminders import ReminderStore, build_list
 
 log = logging.getLogger(__name__)
 
@@ -117,6 +118,7 @@ class Workspace:
         backups = cache / "backups"
         self.marks = MarkStore(self.area, self.folders.data, backups, now=now)
         self.history = History(self.area, self.folders.data, backups, now=now)
+        self.reminder_store = ReminderStore(self.area, self.folders.data, backups, now=now)
         self.copies = sources.Copies(self.area, cache, sleep)
         self.counts = Counts(self.area, cache / "export-counts.json")
         self._lock = threading.RLock()  # the fields below
@@ -300,6 +302,7 @@ class Workspace:
         run = claude_run.load_run(self.folders, self.sleep, today, self.area, self.cache)
         setup, setup_notes = claude_run.load_setup(self.folders, self.sleep)
         self.marks.absorb()
+        self.reminder_store.absorb()
         marks = self.marks.load(run.marks)
         since = run.state.get("wrong_at")
         since = since if isinstance(since, dict) else {}
@@ -467,6 +470,19 @@ class Workspace:
             if c.key == key:
                 return c.label
         return ""
+
+    # -- reminders -----------------------------------------------------------------------------
+    def reminders(self) -> ReminderList:
+        """The list as it is now: made fresh, so a tick or a send shows at once."""
+        saved = self.reminder_store.load()
+        out = build_list(self.snapshot(), saved, self.today(), self.now())
+        return out.model_copy(update={"warnings": self.reminder_store.warnings})
+
+    def set_ticks(self, ids: list[str], on: bool) -> None:
+        with self._lock:
+            snap = self._snapshot
+        done = [i.id for i in snap.invoices if i.stage in ("to_pay", "paid")] if snap else []
+        self.reminder_store.set_ticks(ids, on, done)
 
     # -- files -----------------------------------------------------------------------------------
     def invoice_and_twins(self, invoice_id: str) -> tuple[Invoice, list[Invoice]]:
