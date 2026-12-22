@@ -1,0 +1,526 @@
+"""Reads the tracker and the four SAP exports (never writes them) into plain records.
+
+What was read is kept in memory by path, time and size, because reading Excel takes most of a
+refresh. The kept records are never changed: a run copies the PO facts it adjusts.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import re
+import threading
+import warnings
+import zipfile
+from collections import defaultdict
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import pandas as pd
+
+from .notation import parse_prpo
+from .util import (
+    CENT,
+    EngineError,
+    as_date,
+    blank,
+    cell_text,
+    company_code,
+    is_po,
+    money,
+    norm_ref,
+    sap_user,
+    total,
+    unique,
+)
+
+OUR_COMPANIES = {1279, 1280, 1320, 1391}
+PLANT_TO_COMPANY = {2791: 1279, 2801: 1280, 3201: 1320, 3911: 1391}
+USABLE_PO_STATUS = {"approved", "without release strategy"}
+
+EXPORTS = {
+    "po": "Purchase Order list",
+    "md": "Material Documents",
+    "rtp": "Requisition to Procurement",
+    "mp": "Minor Purchasing",
+}
+_NEEDED = {
+    "po": [
+        "Purchase Order",
+        "Purchasing Document",
+        "Company Code",
+        "Supplier",
+        "Vendor Name",
+        "Status of document",
+        "Net Order Value",
+        "Delivered amount",
+        "Invoiced amount",
+        "Amount to deliver",
+        "Amount to invoice",
+        "Currency",
+        "Receptor",
+        "Short Text",
+    ],
+    "md": [
+        "Purchase order",
+        "Pos.",
+        "Plant",
+        "Mov. Type",
+        "Amount DC",
+        "Document currency",
+        "Posting Date",
+        "Entry Date",
+        "Reference",
+        "Material Document",
+        "User Name",
+    ],
+    "rtp": [
+        "Purchase Requisition / Pos",
+        "Purchase Order",
+        "Status of document",
+        "Company Code",
+        "Created By",
+        "Short Text",
+        "Total value",
+        "Currency",
+        "Supplier",
+        "Vendor Name",
+    ],
+}
+_NEEDED["mp"] = _NEEDED["rtp"]
+
+
+# -- one read per file version --------------------
+_KEPT: dict[tuple, object] = {}
+_LOCK = threading.Lock()
+_KEEP = 12
+
+
+def _kept(kind: str, paths: list[Path], make: Callable[[], object]):
+    try:
+        stats = [p.stat() for p in paths]
+    except OSError as e:
+        raise EngineError(f"{paths[0].name} could not be opened. Is the folder synced?") from e
+    key = (kind, *((str(p), s.st_mtime_ns, s.st_size) for p, s in zip(paths, stats, strict=True)))
+    with _LOCK:
+        if key in _KEPT:
+            _KEPT[key] = _KEPT.pop(key)  # the most recent last
+            return _KEPT[key]
+    value = make()
+    with _LOCK:
+        _KEPT[key] = value
+        while len(_KEPT) > _KEEP:
+            _KEPT.pop(next(iter(_KEPT)))
+    return value
+
+
+# -- the SAP exports --------------------
+_FOLDER_DATE = re.compile(r"(\d{1,2})[ ._-](\d{1,2})[ ._-](\d{4})")
+
+
+def folder_date(name: str) -> dt.date | None:
+    m = _FOLDER_DATE.search(name)
+    try:
+        return dt.date(int(m.group(3)), int(m.group(1)), int(m.group(2))) if m else None
+    except ValueError:
+        return None
+
+
+def export_date(path: Path) -> dt.date | None:
+    """The date in the file's name, or in its folder's ('12 9 2026')."""
+    m = re.search(r"(\d{2})-(\d{2})-(\d{4})", path.name)
+    if m:
+        try:
+            return dt.date(int(m.group(3)), int(m.group(1)), int(m.group(2)))
+        except ValueError:
+            pass
+    return folder_date(path.parent.name)
+
+
+def _which(path: Path) -> str | None:
+    name = path.name.lower().replace("_", " ")
+    if name.startswith("~$") or path.suffix.lower() not in (".xlsx", ".xls"):
+        return None
+    return next((k for k, label in EXPORTS.items() if label.lower() in name), None)
+
+
+def find_exports(where: str | Path) -> dict[str, Path]:
+    """The four files in ``where``, or in the newest of its dated subfolders."""
+    root = Path(where)
+    try:
+        inside = list(root.iterdir()) if root.is_dir() else []
+        files = [p for p in inside if _which(p)]
+        if not files:
+            dated = [p for p in inside if folder_date(p.name) and p.is_dir()]
+            if dated:
+                root = max(dated, key=lambda p: folder_date(p.name))
+                files = [p for p in root.iterdir() if _which(p)]
+        found: dict[str, Path] = {}
+        for p in files:
+            k = _which(p)
+            if k not in found or p.stat().st_mtime > found[k].stat().st_mtime:
+                found[k] = p
+    except OSError as e:
+        raise EngineError(f"The folder {root.name} could not be read. Is it synced?") from e
+    missing = [label for k, label in EXPORTS.items() if k not in found]
+    if missing:
+        raise EngineError(f"SAP exports missing in the folder {root.name}: {', '.join(missing)}.")
+    return found
+
+
+def _frame(kind: str, path: Path) -> pd.DataFrame:
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            df = pd.read_excel(path)
+    except (OSError, ValueError, KeyError, zipfile.BadZipFile) as e:
+        raise EngineError(
+            f"{path.name} could not be read. It may still be downloading or syncing."
+        ) from e
+    df.columns = [str(c).strip() for c in df.columns]
+    gone = [c for c in _NEEDED[kind] if c not in df.columns]
+    if gone:
+        raise EngineError(f"{path.name} has no column named {', '.join(gone)}.")
+    return df.drop_duplicates()
+
+
+@dataclass
+class Receipt:
+    """One Material Documents line: a GR (101), or a reversal (102, a negative amount)."""
+
+    po: str
+    line: str
+    company: int | None  # None: a plant that is not ours
+    plant: int
+    doc: str
+    reference: str
+    date: dt.date | None
+    entered: dt.date | None
+    movement: int
+    amount: float
+    currency: str
+    user: str
+    text: str
+
+
+@dataclass
+class Exports:
+    files: dict[str, Path]
+    file_dates: dict[str, dt.date | None]
+    md_latest: dt.date | None
+    po: dict[str, dict]
+    pr: dict[str, dict]
+    receipts: dict[str, list[Receipt]]  # our plants, by PO, in the file's order
+    references: list[tuple[str, str, Receipt]]  # every plant: (as typed, letters and digits, line)
+
+
+def _int(v) -> int:
+    try:
+        return 0 if blank(v) else int(float(v))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _number(v) -> str:
+    n = _int(v)
+    return str(n) if n else ""
+
+
+def _load_receipts(df: pd.DataFrame):
+    by_po: dict[str, list[Receipt]] = defaultdict(list)
+    refs = []
+    for r in df.to_dict("records"):
+        po = _number(r["Purchase order"])
+        if not po:
+            continue
+        plant = _int(r["Plant"])
+        x = Receipt(
+            po=po,
+            line=str(_int(r["Pos."]) * 10),
+            company=PLANT_TO_COMPANY.get(plant),
+            plant=plant,
+            doc=cell_text(r["Material Document"]),
+            reference=cell_text(r["Reference"]).strip(),
+            date=as_date(r["Posting Date"]),
+            entered=as_date(r["Entry Date"]) or as_date(r["Posting Date"]),
+            movement=_int(r["Mov. Type"]),
+            amount=money(r["Amount DC"]),
+            currency=cell_text(r["Document currency"]),
+            user=sap_user(r["User Name"]),
+            text=cell_text(r.get("Short Text")),
+        )
+        if x.company:
+            by_po[po].append(x)
+        if x.reference:
+            typed = re.sub(r"[\s\-/._]", "", x.reference.upper())
+            refs.append((typed, norm_ref(x.reference), x))
+    return dict(by_po), refs
+
+
+def _index_pos(df: pd.DataFrame, receipts: dict[str, list[Receipt]]) -> dict[str, dict]:
+    groups: dict[str, list[dict]] = defaultdict(list)
+    for r in df.to_dict("records"):
+        num = _number(r["Purchasing Document"])
+        if num and _int(r["Company Code"]) in OUR_COMPANIES:
+            groups[num].append(r)
+    out = {}
+    for num in sorted(groups):
+        g = groups[num]
+        lines = []
+        for r in g:
+            line = cell_text(r["Purchase Order"]).split("/")[-1].strip()
+            n, d, i = (
+                money(r[c]) for c in ("Net Order Value", "Delivered amount", "Invoiced amount")
+            )
+            to_deliver, to_invoice = money(r["Amount to deliver"]), money(r["Amount to invoice"])
+            lines.append(
+                {
+                    "line": int(line) if line.isdigit() else 0,
+                    "text": cell_text(r["Short Text"]),
+                    "N": n,
+                    "D": d,
+                    "I": i,
+                    # received, not yet invoiced
+                    "open_gr": round(min(d - i, to_invoice - to_deliver), 2),
+                    # still invoiceable; 0 when SAP closed the line (final invoice)
+                    "left": round(min(n - i, to_invoice), 2),
+                    "receptor": cell_text(r["Receptor"]),
+                    "status": cell_text(r["Status of document"]),
+                }
+            )
+        lines.sort(key=lambda x: x["line"])
+        first = g[0]
+        got = sorted(receipts.get(num, []), key=lambda x: x.date or dt.date.min)
+        last_gr = got[-1].date if got else None
+        delivery = max(filter(None, (as_date(r.get("Delivery Date")) for r in g)), default=None)
+        bad = [x["status"] for x in lines if x["status"].lower() not in USABLE_PO_STATUS]
+        gls = unique(cell_text(r.get("G/L Account")) for r in g)
+        out[num] = {
+            "po": num,
+            "company": _int(first["Company Code"]),
+            "supplier": _int(first["Supplier"]),
+            "vendor": cell_text(first["Vendor Name"]),
+            "currency": cell_text(first["Currency"]),
+            "status": bad[0] if bad else lines[0]["status"],
+            "usable": not bad,
+            "N": total(x["N"] for x in lines),
+            "D": total(x["D"] for x in lines),
+            "I": total(x["I"] for x in lines),
+            "open_gr": total(max(x["open_gr"], 0) for x in lines),
+            "over_inv": total(-x["open_gr"] for x in lines if x["open_gr"] < -CENT),
+            "left": total(max(x["left"], 0) for x in lines),
+            "receptor": ", ".join(unique(x["receptor"] for x in lines if x["receptor"])),
+            "texts": "; ".join(unique(x["text"] for x in lines if x["text"]))[:120],
+            "last_gr": last_gr,
+            "receipts": got,  # oldest first
+            "wbs": cell_text(first.get("WBS Element")),
+            "cost_center": cell_text(first.get("Cost Center")),
+            "gl": ", ".join(x for x in gls if x),
+            "delivery": delivery,
+            "last_date": max(filter(None, (delivery, last_gr)), default=None),
+        }
+    return out
+
+
+def _index_prs(frames: list[tuple[str, pd.DataFrame]]) -> dict[str, dict]:
+    groups: dict[str, list[dict]] = defaultdict(list)
+    for source, df in frames:
+        for r in df.to_dict("records"):
+            num = cell_text(r["Purchase Requisition / Pos"]).split("/")[0].strip()
+            if num and _int(r["Company Code"]) in OUR_COMPANIES:
+                po = cell_text(r["Purchase Order"]).split("/")[0].strip()
+                groups[num].append(r | {"_source": source, "_po": po})
+    out = {}
+    for num in sorted(groups):
+        g = groups[num]
+        status = [cell_text(r["Status of document"]) for r in g]
+        live = [r for r, s in zip(g, status, strict=True) if s.lower() != "cancelled"]
+
+        def first(col, rows=g):
+            return next((r[col] for r in rows if not blank(r[col])), None)
+
+        out[num] = {
+            "pr": num,
+            "source": g[0]["_source"],
+            "company": _int(g[0]["Company Code"]),
+            "statuses": unique(status),
+            "pos": unique(r["_po"] for r in g if is_po(r["_po"])),
+            "unconverted": [r for r in live if not r["_po"]],  # lines that are not a PO yet
+            "total": money(sum(money(r["Total value"]) for r in live)),
+            "currency": cell_text(g[0]["Currency"]),
+            "vendor": cell_text(first("Vendor Name")),
+            "supplier": _int(first("Supplier")) or None,
+            "created_by": cell_text(first("Created By")),
+            "text": "; ".join(unique(t for r in g if (t := cell_text(r["Short Text"]))))[:120],
+            "lines": len(g),
+            "wbs": "; ".join(unique(t for r in g if (t := cell_text(r.get("WBS element"))))),
+            "delivery": min(
+                filter(None, (as_date(r.get("Delivery Date")) for r in g)), default=None
+            ),
+        }
+    return out
+
+
+def load_exports(where: str | Path) -> Exports:
+    files = find_exports(where)
+
+    def make() -> Exports:
+        md = _frame("md", files["md"])
+        receipts, refs = _load_receipts(md)
+        ours = [x for rows in receipts.values() for x in rows]
+        dates = [d for x in ours for d in (x.date, x.entered) if d]
+        return Exports(
+            files=files,
+            file_dates={k: export_date(p) for k, p in files.items()},
+            md_latest=max(dates, default=None),
+            po=_index_pos(_frame("po", files["po"]), receipts),
+            pr=_index_prs([(EXPORTS[k], _frame(k, files[k])) for k in ("rtp", "mp")]),
+            receipts=receipts,
+            references=refs,
+        )
+
+    return _kept("exports", [files[k] for k in EXPORTS], make)  # type: ignore[return-value]
+
+
+# -- the tracker --------------------
+TRACKER_SHEET = "AP Invoices"
+CLOUD_SHEET = "AWS PO Tracker"  # the side sheet that splits a cloud invoice by account
+_TRACKER_NEEDED = ["Company", "Vendor ID", "Vendor Name", "Invoice #", "Amount", "PR/PO", "GR"]
+
+
+@dataclass
+class Tracker:
+    rows: list[dict]  # header -> value, plus _row, _status, _cell, _cc, _ours, _net
+    letters: dict[str, str]  # header -> column letter
+    cloud: dict | None = None
+    recorded_on: dict[str, list[dict]] = field(default_factory=dict)  # PO -> recorded rows
+
+
+def tracker_status(r: dict) -> str:
+    """The tracker's own Status formula. Excel ignores case, so "yes" counts as "Yes"."""
+    prpo = cell_text(r.get("PR/PO")).strip().upper()
+    gr = cell_text(r.get("GR")).strip().upper()
+    if cell_text(r.get("Paid By")).strip().upper() == "N/A":
+        return "N/A"
+    has_ref = prpo not in ("N/A", "NO", "")
+    ok = prpo == "N/A" or (has_ref and gr == "YES")
+    if ok and as_date(r.get("Date Recorded")):
+        return "Recorded"
+    named = cell_text(r.get("Vendor ID")) and cell_text(r.get("Invoice #"))
+    if prpo == "N/A" or (ok and named):
+        return "Ready to Record"
+    return "Pending"
+
+
+def net_amount(r: dict) -> float:
+    """POs never include GST or QST; US sales tax (the Tax column) stays in."""
+    return round(money(r.get("Amount")) - money(r.get("GST")) - money(r.get("QST")), 2)
+
+
+def _letter(i: int) -> str:
+    out = ""
+    i += 1
+    while i:
+        i, rest = divmod(i - 1, 26)
+        out = chr(65 + rest) + out
+    return out
+
+
+def make_tracker(header: list, rows: list[tuple[int, tuple]], cloud: dict | None) -> Tracker:
+    """``rows`` are (Excel row number, values)."""
+    names = [cell_text(h).strip() or f"col{j}" for j, h in enumerate(header)]
+    gone = [c for c in _TRACKER_NEEDED if c not in names]
+    if gone:
+        raise EngineError(f"The tracker has no column named {', '.join(gone)}.")
+    out = Tracker(rows=[], letters={h: _letter(j) for j, h in enumerate(names)}, cloud=cloud)
+    recorded = defaultdict(list)
+    for number, values in rows:
+        r = dict(zip(names, values, strict=False))
+        if all(r.get(c) in (None, "") for c in ("Vendor Name", "Invoice #", "Amount")):
+            continue
+        cached = r.get("Status")  # what the workbook worked out, when it is there
+        good = isinstance(cached, str) and cached.strip() and not cached.startswith("#")
+        r["_row"] = number
+        r["_status"] = cached if good else tracker_status(r)
+        r["_cell"] = parse_prpo(r.get("PR/PO"))
+        r["_cc"] = company_code(r.get("Company"))
+        r["_ours"] = r["_cc"] in OUR_COMPANIES
+        r["_net"] = net_amount(r)
+        out.rows.append(r)
+        if r["_status"] == "Recorded":
+            for po in r["_cell"].pos:
+                recorded[po].append(r)
+    out.recorded_on = dict(recorded)
+    return out
+
+
+def _cloud_sheet(rows: list[list]) -> dict | None:
+    """Rows are cloud accounts (Owner, PO), then a column per month with its amount. Row 1 names
+    the invoice above some months; a Total row closes the table."""
+    if len(rows) < 3 or "PO" not in rows[1]:
+        return None
+    header = rows[1]
+    po_col = header.index("PO")
+    months = [
+        j for j, h in enumerate(header) if j > po_col and h and not str(h).upper().startswith("GR")
+    ]
+    items, totals = [], {}
+    for r in rows[2:]:
+        if r[0] is None:
+            continue
+        if str(r[0]).strip().lower() == "total":
+            totals = {j: money(r[j]) for j in months}
+            break
+        items.append(r)
+    by_invoice = {}
+    for j, v in enumerate(rows[0]):
+        m = re.search(r"(\d{6,})", cell_text(v))
+        if m:
+            by_invoice[m.group(1)] = j
+    return {
+        "items": items,
+        "total": totals,
+        "by_invoice": by_invoice,
+        "po_col": po_col,
+        "header": header,
+    }
+
+
+def _sheet_rows(wb, name: str) -> list[list]:
+    ws = wb[name]
+    ws.reset_dimensions()  # some programs write the wrong size, which would cut the sheet short
+    rows = [list(r) for r in ws.iter_rows(values_only=True)]
+    width = max((len(r) for r in rows), default=0)
+    return [r + [None] * (width - len(r)) for r in rows]
+
+
+def load_tracker(path: str | Path) -> Tracker:
+    p = Path(path)
+
+    def make() -> Tracker:
+        import openpyxl
+
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                wb = openpyxl.load_workbook(p, data_only=True, read_only=True)
+        except (OSError, ValueError, KeyError, zipfile.BadZipFile) as e:
+            raise EngineError(
+                "The tracker could not be read. It may still be saving or syncing; try again."
+            ) from e
+        try:
+            if TRACKER_SHEET not in wb.sheetnames:
+                raise EngineError(f"The tracker has no sheet named {TRACKER_SHEET}.")
+            rows = _sheet_rows(wb, TRACKER_SHEET)
+            at = next((i for i, r in enumerate(rows) if "Invoice #" in r and "PR/PO" in r), None)
+            if at is None:
+                raise EngineError("The tracker's header row (Invoice #, PR/PO) was not found.")
+            cloud = (
+                _cloud_sheet(_sheet_rows(wb, CLOUD_SHEET)) if CLOUD_SHEET in wb.sheetnames else None
+            )
+        finally:
+            wb.close()
+        body = [(at + 2 + k, tuple(r)) for k, r in enumerate(rows[at + 1 :])]
+        return make_tracker(rows[at], body, cloud)
+
+    return _kept("tracker", [p], make)  # type: ignore[return-value]
