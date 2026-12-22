@@ -468,6 +468,7 @@ def _purchase_orders(
                 open_gr=p["open_gr"],
                 left=p["left"],
                 left_after=left_after,
+                room=ctx.room_to_post(p),
                 lane=lane,
                 note=note.strip(),
                 grs=ev.grs(po).docs,
