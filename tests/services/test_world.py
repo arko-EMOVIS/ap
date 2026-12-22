@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from datetime import date
+from pathlib import Path
 
 import pytest
 
@@ -29,6 +30,12 @@ def test_the_made_up_world(tmp_path):
     snap = Snapshot.model_validate(raw)
     assert snap.run.exports_fresh and snap.run.claude_run_at and snap.run.warnings == []
     assert snap.changes and snap.checked and snap.pos and snap.prs and snap.files and snap.shared
+
+    # "for you" is one number, wherever it is shown
+    you = [i for i in snap.invoices if i.stage not in ("paid", "na") and i.waiting_on == "You"]
+    assert next(n.count for n in snap.metrics.people if n.name == "You") == len(you) > 0
+    page = (Path(__file__).parents[2] / "ui" / "app" / "metrics.js").read_text(encoding="utf-8")
+    assert "p.name === 'You'" in page and "mine = you ? you.count : 0" in page
 
     # each open invoice's PDF opens, and a paid one is found when asked for
     shown = [i for i in snap.invoices if i.stage != "paid" and i.file_id]

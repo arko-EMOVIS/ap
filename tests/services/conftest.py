@@ -10,6 +10,7 @@ from pathlib import Path
 import openpyxl
 import pytest
 
+from ap.engine import loading
 from ap.model import Change, EngineInput, Invoice, Review
 from ap.workspace import Workspace
 
@@ -54,16 +55,27 @@ def save_tracker(path: Path, rows=ROWS) -> None:
     wb.save(path)
 
 
+def save_export(path: Path, rows=4, company=1391, plant=3911, without=()) -> None:
+    """One SAP export: the columns AP needs, and rows that only count."""
+    name = path.stem.split(" (")[0]
+    kind = next(k for k, label in loading.EXPORTS.items() if label == name)
+    heads = [c for c in loading._NEEDED[kind] if c not in without]
+    wb = openpyxl.Workbook()
+    wb.active.append(heads)
+    fixed = {"Company Code": company, "Plant": plant}
+    for n in range(rows):
+        wb.active.append([fixed.get(c, n) for c in heads])
+    wb.save(path)
+
+
 def save_exports(folder: Path, names=None) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     for name in names or (
         "Purchase Order list", "Material Documents", "Requisition to Procurement",
         "Minor Purchasing",
     ):  # fmt: skip
-        wb = openpyxl.Workbook()
-        wb.active.append(["Made up"])
         path = folder / f"{name}.xlsx"
-        wb.save(path)
+        save_export(path)
         try:
             saved = datetime.strptime(folder.name, "%m %d %Y").replace(hour=8).timestamp()
         except ValueError:
