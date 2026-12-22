@@ -1,4 +1,4 @@
-# PyInstaller spec for AP, the Windows app (P1).
+# PyInstaller spec for AP, the Windows app.
 # Build from the repo root:  pyinstaller --noconfirm --clean packaging/ap.spec
 # Output: dist/AP/AP.exe (one folder, no console window). The Inno Setup script
 # (packaging/ap.iss) wraps that folder in a per-user installer.

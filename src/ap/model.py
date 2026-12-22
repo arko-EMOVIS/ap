@@ -42,7 +42,7 @@ class GrDoc(M):
     posted_by: str = ""
     text: str = ""
     counts_for: str = ""  # invoice id, when it is known which invoice the GR is for
-    counts_label: str = ""  # "77120, this invoice waits", "77031, recorded", "Not used yet", "Reversed"
+    counts_label: str = ""  # "77120, waiting", "77031, recorded", "Not used yet", "Reversed"
 
 
 class Check(M):
@@ -219,6 +219,22 @@ class Invoice(M):
     shared: bool = False
 
 
+class Duplicate(M):
+    """Tracker rows that look like the same invoice entered twice: a risk of paying it twice.
+
+    ``key`` is ``invoice|vendor id|DUP|<how many rows>``. Marked "wrong" means a person said they
+    are not duplicates; the warning comes back when another row is added."""
+
+    key: str
+    vendor: str
+    number: str
+    invoice_ids: list[str]  # two or more, in tracker order
+    open: bool  # at least one is not paid yet
+    paid_twice: bool  # two or more have a payment date
+    same_amount: bool
+    detail: str  # one plain sentence
+
+
 # -- since last time, metrics ----------------------------------------------------------------
 class News(M):
     kind: Literal["new_invoice", "sap", "tracker", "ready", "gone", "flag"]
@@ -306,6 +322,7 @@ class Snapshot(M):
     shared: list[SharedInvoice] = []
     invoices: list[Invoice] = []
     news: list[News] = []
+    duplicates: list[Duplicate] = []  # made by the service from the invoices
     metrics: Metrics = Field(default_factory=Metrics)
     marks: dict[str, Mark] = {}
 
@@ -342,8 +359,10 @@ class EngineInput(M):
     tracker: str  # a private copy; never the live file
     exports: str  # the "SAP Exports" folder, a dated folder, or a folder with the four files
     today: date
-    state: dict = {}  # what earlier runs learned: refs and keywords read on PDFs, feedback, last rows
-    claude_suggestions: list[str] | None = None  # keys Claude's run offered; None: no run to compare
+    # what earlier runs learned: refs and keywords read on PDFs, feedback, last rows
+    state: dict = {}
+    # the keys Claude's run offered; None: no run to compare with
+    claude_suggestions: list[str] | None = None
     setup: Setup = Field(default_factory=Setup)
     marks: dict[str, Mark] = {}
     pdfs: list[PdfFile] = []
