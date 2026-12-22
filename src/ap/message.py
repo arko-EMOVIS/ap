@@ -476,7 +476,23 @@ def _copies(person: ReminderPerson, settings: ReminderSettings, manager: bool) -
     return "; ".join(out)
 
 
-def _attachments(rows: list[ReminderRow], invoices: dict[str, Invoice]):
+def _pdf(i: Invoice, file_id: str) -> Attachment:
+    name = re.sub(r'[\\/:*?"<>|]', "-", _clean(i.file_name or i.number))
+    name += "" if name.lower().endswith(".pdf") else ".pdf"
+    return Attachment(file_id=file_id, name=name, invoice_id=i.id)
+
+
+def _credit_memos(parts: list[Part], invoices: dict[str, Invoice]) -> list[Invoice]:
+    """The credit memos deducted from these parts: the lines name them by number."""
+    numbers = {
+        (p.invoice.vendor_id, _clean(x.item.partition(", credit memo ")[2]))
+        for p in parts
+        for x in p.share.lines
+    }
+    return [i for i in invoices.values() if i.number and (i.vendor_id, _clean(i.number)) in numbers]
+
+
+def _attachments(rows: list[ReminderRow], invoices: dict[str, Invoice], parts: list[Part]):
     files: dict[str, Attachment] = {}
     missing: dict[str, str] = {}
     for r in rows:
@@ -486,9 +502,12 @@ def _attachments(rows: list[ReminderRow], invoices: dict[str, Invoice]):
         if not r.file_id:
             missing[i.id] = f"No PDF was found for {_clean(i.number)}."
             continue
-        name = re.sub(r'[\\/:*?"<>|]', "-", _clean(i.file_name or i.number))
-        name += "" if name.lower().endswith(".pdf") else ".pdf"
-        files.setdefault(i.id, Attachment(file_id=r.file_id, name=name, invoice_id=i.id))
+        files.setdefault(i.id, _pdf(i, r.file_id))
+    for i in _credit_memos(parts, invoices):
+        if i.file_id:
+            files.setdefault(i.id, _pdf(i, i.file_id))
+        else:
+            missing[i.id] = f"No PDF was found for credit memo {_clean(i.number)}."
     return list(files.values()), [w for k, w in missing.items() if k not in files]
 
 
@@ -513,7 +532,7 @@ def compose(
     split = split_by_po(snapshot)
     ids = {r.id for r in rows if r.missing == "GR"}
     parts = [p for key, p in split.items() if key in ids]  # oldest first
-    files, no_file = _attachments(rows, invoices)
+    files, no_file = _attachments(rows, invoices, parts)
     warnings += no_file
     for p in parts:
         if p.new or p.approval:

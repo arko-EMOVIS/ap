@@ -418,6 +418,8 @@ def test_the_made_up_company(tmp_path):
             m = send([row], snap, person=Person(name=s.person, email="p@example.com"))
             part = {r[0]: r[-1] for r in tables(m.html)[1]}
             assert part["GR to Post"] == part[f"Post on PO {s.pos[0]}"] == money(s.to_post, "USD")
-            assert "Needs a new PO" not in part and len(m.attachments) == 1 and not m.warnings
+            assert "Needs a new PO" not in part and not m.warnings
+            memos = {y.item.partition(", credit memo ")[2] for y in s.lines} - {""}
+            assert {a.invoice_id.split("|")[0] for a in m.attachments} == {i.number} | memos
             asked += 1
     assert asked == 6
