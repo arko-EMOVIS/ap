@@ -40,6 +40,7 @@ from .util import (
     fmt_date,
     money,
     month_words,
+    no_amount,
     tolerance,
     total,
     unique,
@@ -113,6 +114,21 @@ def _warnings(ctx: Context) -> list[str]:
             f"{n} {'invoice was' if n == 1 else 'invoices were'} recorded after the SAP "
             f"exports were made, so their GR counts as used: "
             f"{', '.join(ctx.recorded_since)}."
+        )
+    unread = [
+        r for r in ctx.tracker.rows
+        if r["_ours"] and no_amount(r) and r["_status"] in ("Pending", "Ready to Record")
+    ]  # fmt: skip
+    if unread:
+        named = ", ".join(
+            f"{cell_text(r.get('Invoice #')).strip() or cell_text(r.get('Vendor Name')).strip()} "
+            f"(row {r['_row']})"
+            for r in unread[:5]
+        )
+        more = f" and {len(unread) - 5} more" if len(unread) > 5 else ""
+        out.append(
+            f"The tracker has no amount AP can read for {named}{more}. It shows as 0.00 and is "
+            "not matched. Correct the amount in the tracker."
         )
     return out
 

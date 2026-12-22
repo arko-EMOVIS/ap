@@ -266,3 +266,13 @@ def test_a_new_tracker_is_read_again(world):
     assert len(world.run().changes) == 1
     world.invoices[0]["GR"] = "Yes"
     assert world.run().changes == []
+
+
+def test_an_amount_that_cannot_be_read_is_said(world):
+    world.inv("AM-1", "#REF!")
+    world.inv("AM-2", None)
+    world.inv("AM-3", 0)
+    said = [w for w in world.run().warnings if "no amount" in w]
+    assert len(said) == 1
+    assert "AM-1 (row 2), AM-2 (row 3). It shows as 0.00" in said[0]
+    assert "AM-3" not in said[0]
