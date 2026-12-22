@@ -32,6 +32,16 @@ Numbering carries on from the first app (1 to 55 are in `docs/archive/app_v1/STA
       decoration on Nothing to Change it "just looks weird", "went too far": that screen is plain.
     - Any new visual piece is shown to Arko before it is settled.
 
+59. **GR rules confirmed** (Arko, December 22, 2026).
+    - One GR marks a whole batch Yes only when it equals the batch's total, with or without its credit memos, and names
+      no other invoice.
+    - Two equal invoices and one GR that names neither, not a monthly service: a suggestion for the older one.
+    - A blank currency, or a blank vendor ID with another vendor name in SAP: a suggestion, never a sure Yes.
+    - Facts update on Refresh; a new suggestion waits for Claude's next run. This settles decision 57.
+    - The updated `ap-matching` skill is installed before the app is used, so both follow the same rules.
+    - Real amounts in the older documents (`docs/archive/`): replace them later, not now. The past stays useful during the
+      transition.
+
 ## Open questions for Arko
 
 None block the build.
