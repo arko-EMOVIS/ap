@@ -12,7 +12,7 @@ PATHEX = [str(ROOT / "src")]
 EXCLUDES = ["tkinter", "matplotlib", "pytest", "playwright"]
 # The app's icon (Arko, November 25, 2026): AP.exe, AP-Beta.exe, the window and the installer.
 ICON = str(ROOT / "packaging" / "ap.ico")
-# pywin32 (Go to Cell talks to Excel): parts that are only named at run time.
+# pywin32 (Go to Cell talks to Excel, reminders to Outlook): parts that are only named at run time.
 PYWIN32 = [
     "pythoncom",
     "pywintypes",
@@ -23,6 +23,7 @@ PYWIN32 = [
     "win32timezone",  # imported from C as soon as a cell holds a date
     "win32com",
     "win32com.client",
+    "win32com.client.dynamic",
 ]
 
 
