@@ -14,7 +14,7 @@
   function build() {
     if (table) return;
     table = S4.table(AP.$('invoices-table'), { id: 'id', noun: 'invoice', nouns: 'invoices', cell: CELL });
-    /* Orion issue: TBD-table-fit-cell. A column is sized from the raw value (41280.75), not from what cell() shows
+    /* Orion issue: #43. A column is sized from the raw value (41280.75), not from what cell() shows
        (CAD$41,280.75), so money was cut off. Size it from what is shown, once, when the table is first on screen. */
     var cols = S4.tableColumns(AP.$('invoices-table')), raw = cols.texts;
     cols.texts = function (f) { return f === 'amount' ? table.view.map(function (n) { var r = table.rows[n]; return AP.money(r.amount, r.currency); }) : raw.call(cols, f); };

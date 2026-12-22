@@ -15,7 +15,7 @@
 /* Orion issue #42: the selected row of a list is too close to the others to see at a glance */
 .am-queue .s4-list-item[aria-selected="true"], .am-people .s4-list-item[aria-pressed="true"] { background: var(--md-sys-color-inverse-surface); color: var(--md-sys-color-inverse-on-surface); }
 :is(.am-queue .s4-list-item[aria-selected="true"], .am-people .s4-list-item[aria-pressed="true"]) :is(.s4-list-headline, .s4-list-supporting, .s4-list-trailing, .s4-list-amount, .am-note) { color: inherit; }
-/* Orion issue: TBD-palette-selected-kbd. The shortcut on the selected row of the palette is dark on dark */
+/* Orion issue: #44. The shortcut on the selected row of the palette is dark on dark */
 .s4-palette .s4-list-item[aria-selected="true"] .s4-kbd { color: inherit; background: color-mix(in srgb, currentColor 16%, transparent); }
 /* ==================================== end of workarounds ==================================== */
 
