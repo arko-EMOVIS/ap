@@ -114,7 +114,7 @@ def test_reference_names_another_invoice(reference, number):
 
 @pytest.mark.parametrize(
     "reference",
-    ["", "JUN 1 JUN 30 26", "JAN RENT", "11/19/2025", "MAY-26", "1,145.25", "Cancel GR",
+    ["", "JUN 1 JUN 30 26", "JAN RENT", "11/19/2025", "MAY-26", "1,234.56", "Cancel GR",
      "50% DEPOSIT", "PO 4500111222", "PROJECT 20431188", "DN 7731", "AUG 2026"],
 )  # fmt: skip
 def test_reference_that_names_no_invoice(reference):

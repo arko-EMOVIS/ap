@@ -7,9 +7,10 @@ Start here. Older history: `docs/archive/`.
 The helper app is built and joined on `claude/zen-meitner-b4a709` (PR 102, a draft): engine, services, six screens, the
 made-up company and the Windows installer. The Windows build is green.
 
-- **Under way:** GR rule fixes from the engine review, in the app and in the `ap-matching` skill; screen polish.
-- **Next:** a second independent review of the GR fixes alone, a second full test pass, then the installer and the
-  updated skill for Arko.
+- **Done:** the GR rule fixes from the first engine review, in the app and in the `ap-matching` skill; the screen fixes
+  from the first test pass.
+- **Under way:** a second independent review of the GR fixes, and a second full test pass.
+- **Next:** their fixes, then the installer and the updated skill for Arko.
 - **Not proven yet:** Go to Cell with real Excel, the window on Arko's computer, OneDrive files, folder dialogs.
 
 ## Decisions
@@ -50,3 +51,6 @@ Numbering carries on from the first app (1 to 55 are in `docs/archive/app_v1/STA
 ## Open questions for Arko
 
 None block the build.
+
+1. On a monthly PO, a GR that names a newer invoice's number: does it go to that invoice, or still to the oldest one?
+   Claude's reading, not confirmed: to the invoice it names.
