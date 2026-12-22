@@ -40,6 +40,11 @@
       "what": "S4.table sizes a column from the raw value, not from what cell() shows, so money was cut off",
       "where": "app/invoices.js",
       "issue": "TBD-table-fit-cell"
+    },
+    {
+      "what": "The shortcut on the palette's selected row takes the row's color",
+      "where": "app/ap.css",
+      "issue": "TBD-palette-selected-kbd"
     }
   ],
   "ignore": []

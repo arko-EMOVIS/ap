@@ -30,7 +30,7 @@
       <section class="s4-pane am-act" aria-label="What is wrong"><div class="am-line"><div class="am-grow"><h3 class="s4-title-large">${f.title}</h3><p class="am-muted">${f.what_to_do}</p></div>${f.late ? AP.status('Still Not Fixed', 'warning') : t[0] ? AP.status(t[0], t[1]) : ''}</div>
         ${compare(f)}${f.detail ? h`<p class="am-muted">${f.detail}</p>` : ''}
         <div class="s4-row am-buttons">${what ? h`<button class="s4-button" type="button" id="files-copy" data-value="${what[1]}" data-tooltip="${what[0]} (Enter)">${what[0]}${AP.kbd('Enter')}</button>` : ''}
-          ${f.file_id ? h`<button class="s4-button" data-variant="tonal" data-color="neutral" type="button" id="files-show" data-file="${f.file_id}">Show in Folder</button>` : ''}
+          ${f.file_id ? h`<button class="s4-icon-button" type="button" id="files-show" data-file="${f.file_id}" aria-label="Show in Folder" data-tooltip="Show in Folder">${AP.icon('folder')}</button>` : ''}
           <button class="s4-button" ${what ? h`data-variant="tonal" data-color="neutral"` : ''} type="button" id="files-done" data-tooltip="Done (D)">Done${AP.kbd('D')}</button>
           <button class="s4-button" data-variant="tonal" data-color="neutral" type="button" id="files-bad" data-tooltip="Wrong (W)">Wrong${AP.kbd('W')}</button></div>
         ${AP.wrongNote(WRONG, f.key, 'AP will not list it again.')}

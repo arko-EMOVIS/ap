@@ -4,6 +4,7 @@
   function note(x) {
     var p = x.o;
     if (x.pr) return [AP.money(p.value, p.currency), p.to_convert ? 'to convert' : p.approved ? 'approved' : 'in approval'];
+    if (p.left_after >= 0 && !p.usable) return [AP.money(p.value, p.currency), 'in approval'];
     return p.left_after < 0 ? [AP.money(-p.left_after, p.currency), 'short', 'error'] : [AP.money(p.left_after, p.currency), 'left'];
   }
   function sections() {

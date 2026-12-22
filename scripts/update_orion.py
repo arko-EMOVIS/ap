@@ -36,7 +36,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--skill", required=True, type=Path, help="the unpacked Orion skill")
     skill = ap.parse_args(argv).skill.resolve()
 
-    found = re.search(r"\bOrion (\d+\.\d+\.\d+)", (skill / "assets" / "orion.js").read_text("utf-8"))
+    banner = (skill / "assets" / "orion.js").read_text("utf-8")
+    found = re.search(r"\bOrion (\d+\.\d+\.\d+)", banner)
     if found is None:
         print("No Orion version found in assets/orion.js", file=sys.stderr)
         return 1

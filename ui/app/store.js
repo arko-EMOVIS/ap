@@ -14,6 +14,9 @@
   function take(snap) {
     S.snap = snap; S.marks = Object.assign({}, snap.marks); S.acked = {};
     S.inv = index(snap.invoices, 'id'); S.po = index(snap.pos, 'number'); S.pr = index(snap.prs, 'number'); S.change = index(snap.changes, 'key');
+    /* SAP writes vendor names in capitals; the tracker's spelling is the one people read */
+    var name = {}; snap.invoices.forEach(function (i) { if (i.vendor_id) name[i.vendor_id] = i.vendor; });
+    snap.pos.forEach(function (p) { if (name[p.vendor_id]) p.vendor = name[p.vendor_id]; });
     S.today = snap.run.today; S.phase = 'ready'; S.error = '';
   }
 
@@ -44,7 +47,7 @@
   };
   AP.on('progress', function (p) { S.refreshing = true; S.step = p; AP.emit('state'); });
   AP.on('snapshot', function (p) {
-    var quiet = S.quiet !== false && S.snap;
+    var quiet = S.quiet !== false;
     S.refreshing = false; S.quiet = true; S.step = null;
     take(p.snapshot); AP.emit('data'); AP.emit('state');
     if (!quiet) AP.emit('fresh');
@@ -85,7 +88,7 @@
   S.late = function (kind) { return S.snap.checked.filter(function (c) { return !c.ok && c.kind === kind && S.marks[c.key] && !S.acked[c.key]; }); };
   S.pending = function () { return S.snap.changes.filter(function (c) { return !settled(c.key); }); };
   S.doneToday = function (fields) {
-    return Object.keys(S.marks).filter(function (k) { var m = S.marks[k]; return m.status !== 'emailed' && m.at.slice(0, 10) === S.today && fields.indexOf(S.field(k)) >= 0; }).length;
+    return Object.keys(S.marks).filter(function (k) { var m = S.marks[k]; return m.status !== 'emailed' && AP.local(m.at).slice(0, 10) === S.today && fields.indexOf(S.field(k)) >= 0; }).length;
   };
   S.files = function () { return S.snap.files.filter(function (f) { return !settled(f.key); }); };
   /* the same invoice in the tracker more than once: a risk of paying it twice. Until a person says it is not */

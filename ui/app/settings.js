@@ -4,10 +4,12 @@
   var KEYS = [['Next or Previous', ['↑', '↓']], ['Copy and Go to the Cell', ['Enter']], ['Done', ['D']], ['Wrong', ['W']], ['Undo', ['U']], ['Search Everything', ['Ctrl', 'K']], ['Refresh', ['F5']], ['Find an Invoice', ['Ctrl', 'F']], ['Back', ['Alt', '←']]];
   function render() {
     var s = S.setup || {}, i = S.info, mode = S4.theme().mode || 'system';
+    /* what is inside the folder is named from the folder */
+    var short = function (p) { return p && s.folder && p.indexOf(s.folder) === 0 ? p.slice(s.folder.length + 1) : p; };
     AP.draw(AP.$('settings'), h`
       <section class="s4-pane" aria-label="Folder"><h2 class="s4-pane-title">Accounts Payable Folder</h2>
         <p class="am-path">${s.folder || 'No folder yet'}</p>
-        <dl class="s4-dl"><div class="s4-dl-row"><dt>Tracker</dt><dd>${s.tracker || 'Not found'}</dd></div><div class="s4-dl-row"><dt>SAP Exports</dt><dd>${s.exports || 'Not found'}</dd></div><div class="s4-dl-row"><dt>Claude’s Results</dt><dd>${s.results || 'No run yet'}</dd></div></dl>
+        <dl class="s4-dl"><div class="s4-dl-row"><dt>Tracker</dt><dd>${short(s.tracker) || 'Not found'}</dd></div><div class="s4-dl-row"><dt>SAP Exports</dt><dd>${short(s.exports) || 'Not found'}</dd></div><div class="s4-dl-row"><dt>Claude’s Results</dt><dd>${short(s.results) || 'No run yet'}</dd></div></dl>
         ${(s.problems || []).map(function (p) { return h`<p class="am-warn">${AP.icon('warning')}<span>${p}</span></p>`; })}
         <div class="s4-row"><button class="s4-button" data-variant="tonal" data-color="neutral" type="button" data-choose>Choose Folder</button></div></section>
       <section class="s4-pane" aria-label="Look"><h2 class="s4-pane-title">Look</h2>

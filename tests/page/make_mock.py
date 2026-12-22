@@ -120,6 +120,11 @@ class World:
            text: str = "", status: str = "Approved", grs: list[GrDoc] | None = None,
            queue: list[Invoice] | None = None, note: str = "", age: int = 90) -> PurchaseOrder:
         vid, company, cur, owner, what = VENDORS[vendor]
+        if invoiced and not grs:  # what was invoiced was received first
+            parts = 1 if invoiced < 5000 else 3
+            each = round(invoiced / parts, 2)
+            grs = [self.gr(None, round(invoiced - each * (parts - 1), 2) if n == 0 else each, 40 + 30 * n, owner, cur,
+                           ref=f"{CODE[vendor]}-{int(number[-3:]) + n}", label="paid") for n in range(parts)]
         waiting = [Queued(invoice_id=i.id, amount=i.net) for i in queue or []]
         received = round(sum(g.amount for g in grs or []), 2)
         left = round(value - invoiced, 2)

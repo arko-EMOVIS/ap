@@ -63,6 +63,7 @@
     var nos = c && c.field === 'PR/PO' ? c.po_numbers : c && c.po_numbers.length ? c.po_numbers : i.po_numbers;
     var pos = nos.map(function (n) { return S.po[n]; }).filter(Boolean), pr = nos.map(function (n) { return S.pr[n]; }).filter(Boolean)[0];
     if (i.prpo === 'N/A') return '';
+    if (pos.length) nos = pos.map(function (p) { return p.number; });
     var docs = [].concat.apply([], pos.map(function (p) { return p.grs.filter(function (g) { return g.counts_for === i.id || (c && c.gr_docs.indexOf(g.doc) >= 0); }); }));
     var taxed = Math.abs(i.amount - i.net) > 0.005, cur = i.currency, a, b, guess = c && !c.sure;
     if (!nos.length) a = ['open', 'No PO yet'];
@@ -115,6 +116,7 @@
 
   /* every GR on it: which invoice each one is for. mark: the documents that settle the open change */
   P.grs = function (grs, invoiceId, mark) {
+    var doc = function (d) { return d.replace(/^\d{4}\//, ''); };      /* SAP's year in front is not part of the number */
     if (!grs.length) return h`<p class="am-muted">No GR on this PO yet.</p>`;
     mark = mark || [];
     return h`<div class="s4-table-wrap am-table" data-layout="scroll"><table class="s4-table" data-copy-cells><thead><tr>
@@ -122,7 +124,7 @@
       ${grs.map(function (g) {
         var sure = !!invoiceId && g.counts_for === invoiceId, mine = sure || mark.indexOf(g.doc) >= 0;
         var ref = g.reference || 'Blank', what = sure ? ref + ', this invoice' : mine ? ref + ', maybe this invoice' : g.counts_label ? (g.reference && g.counts_label.indexOf(g.reference) >= 0 ? '' : ref + ', ') + g.counts_label : ref;
-        return h`<tr data-mine="${mine}"><td data-copy-value="${g.doc}">${g.doc}</td><td data-copy-value="${AP.date(g.date)}">${AP.date(g.date)}<small>${g.posted_by}</small></td><td data-copy-value="${g.reference}">${what}</td><td class="s4-num" data-copy-value="${AP.plain(g.amount)}">${AP.money(g.amount, g.currency)}</td></tr>`;
+        return h`<tr data-mine="${mine}"><td data-copy-value="${doc(g.doc)}">${doc(g.doc)}</td><td data-copy-value="${AP.date(g.date)}">${AP.date(g.date)}<small>${g.posted_by}</small></td><td data-copy-value="${g.reference}">${what}</td><td class="s4-num" data-copy-value="${AP.plain(g.amount)}">${AP.money(g.amount, g.currency)}</td></tr>`;
       })}</tbody></table></div>`;
   };
 
@@ -147,7 +149,7 @@
         <p class="am-muted">${p.text}</p></div>${p.lane === 'ok' ? AP.status(p.status, tone(p)) : AP.status(p.usable ? lane : p.status, p.lane === 'short' ? 'error' : 'warning')}</header>
       <section class="s4-pane" aria-label="How much is left">
         <div class="am-hero" data-tone="${head[2]}"><b>${head[0]}</b><span>${head[1]}</span></div>
-        ${P.fuel(p)}${p.left_after < 0 && /another PO/i.test(p.note) ? '' : sentence(p.note)}
+        ${P.fuel(p)}${p.left_after < 0 && /another PO|short/i.test(p.note) ? '' : sentence(p.note)}
         <div class="am-copies">${AP.copy('PO', p.number)}${AP.copy('Vendor ID', p.vendor_id)}${p.coding ? AP.copy('Coding', p.coding) : ''}</div>
         <dl class="am-facts">${P.fact('PO Value', AP.money(p.value, p.currency))}${P.fact('Received', AP.money(p.received, p.currency))}${P.fact('Received, Not Invoiced', p.open_gr ? AP.money(p.open_gr, p.currency) : '')}${P.fact('Posts the GR', p.owner)}${P.fact('Company', p.company)}${P.fact('Delivery Date', AP.date(p.delivery_date))}</dl>
       </section>

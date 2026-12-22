@@ -48,13 +48,21 @@
   AP.month = function (ym) { return MONTHS[+ym.slice(5, 7) - 1]; };
   AP.monthDay = function (iso) { return MONTHS[+iso.slice(5, 7) - 1] + ' ' + +iso.slice(8, 10); };
   AP.dayName = function (iso) { return 'Sunday Monday Tuesday Wednesday Thursday Friday Saturday'.split(' ')[new Date(iso.slice(0, 10) + 'T12:00').getDay()]; };
+  /* Python writes moments in UTC ("...Z"); everything here is shown, and counted, in this PC's own time */
+  AP.local = function (iso) {
+    if (!iso || !/T.*(Z|[+-]\d\d:?\d\d)$/.test(iso)) return iso;
+    var d = new Date(iso), two = function (n) { return String(n).padStart(2, '0'); };
+    return d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()) + 'T' + two(d.getHours()) + ':' + two(d.getMinutes()) + ':' + two(d.getSeconds());
+  };
   AP.time = function (iso) {
+    iso = AP.local(iso);
     var hh = +iso.slice(11, 13), m = iso.slice(14, 16);
     return (hh % 12 || 12) + ':' + m + (hh < 12 ? ' AM' : ' PM');
   };
   /* "9:06 AM" today, "Yesterday 9:06 AM", else "December 18" */
   AP.when = function (iso, today) {
     if (!iso) return '';
+    iso = AP.local(iso);
     var gap = Math.round((new Date(today + 'T12:00') - new Date(iso.slice(0, 10) + 'T12:00')) / 864e5);
     var t = iso.length > 10 ? ' ' + AP.time(iso) : '';
     return gap === 0 ? (t ? t.trim() : 'Today') : gap === 1 ? 'Yesterday' + t : AP.monthDay(iso);

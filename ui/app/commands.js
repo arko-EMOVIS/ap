@@ -3,7 +3,7 @@
 (function () {
   var AP = window.AP, S = AP.store;
   function ready() { return S.phase === 'ready'; }
-  function view() { var v = document.querySelector('.s4-view:not([hidden])'); return v ? v.dataset.view : 'today'; }
+  function view() { var v = document.querySelector('.s4-nav-rail .s4-nav-item[aria-current]'); return v ? v.dataset.view : 'today'; }
   var EXPORT = ['today', 'orders', 'files', 'shared', 'invoices', 'metrics'];
   function say(r) { if (AP.isError(r)) AP.say(r.error.message); }
 
@@ -17,18 +17,23 @@
       });
     } },
     { id: 'tracker', label: 'Open Tracker', group: 'AP', icon: 'table', keywords: 'excel spreadsheet', enabled: ready, run: AP.openTracker },
-    { id: 'copy', label: 'Copy and Go to Cell', group: 'Today', icon: 'copy', enabled: function () { return AP.today.any() && view() === 'today'; }, run: function () { AP.today.copy(); } },
-    { id: 'undo', label: 'Undo the Last Mark', group: 'Today', icon: 'undo', enabled: function () { return AP.today.canUndo(); }, run: function () { AP.today.undo(); } },
     { id: 'find', label: 'Find an Invoice', group: 'AP', icon: 'search', shortcut: 'mod+f', enabled: ready, run: function () {
       var box = document.querySelector('.s4-subpage[data-page="pdf"]:not([hidden]) input') || document.querySelector('.s4-view:not([hidden]) .s4-search-input');
       if (box && box.getClientRects().length) { box.focus(); box.select(); } else AP.invoicesView.search();
     } },
+    { id: 'folder', label: 'Choose Folder', group: 'AP', icon: 'folder', run: function () { AP.choose(); } },
+    { id: 'copy', label: 'Copy and Go to Cell', group: 'Today', icon: 'copy', enabled: function () { return AP.today.any() && view() === 'today'; }, run: function () { AP.today.copy(); } },
+    { id: 'undo', label: 'Undo the Last Mark', group: 'Today', icon: 'undo', enabled: function () { return AP.today.canUndo(); }, run: function () { AP.today.undo(); } },
     { id: 'recording', label: 'Show Invoices Ready to Record', group: 'Invoices', icon: 'bills', enabled: ready, run: function () { AP.invoicesView.show('ready'); } },
-    { id: 'paying', label: 'Show Invoices to Be Paid', group: 'Invoices', icon: 'wallet', enabled: ready, run: function () { AP.invoicesView.show('to_pay'); } },
-    { id: 'folder', label: 'Choose Folder', group: 'AP', icon: 'folder', run: function () { AP.choose(); } }
+    { id: 'paying', label: 'Show Invoices to Be Paid', group: 'Invoices', icon: 'wallet', enabled: ready, run: function () { AP.invoicesView.show('to_pay'); } }
   ]);
-  document.addEventListener('s4-change', function (e) { if (e.detail && e.detail.view) S4.commands.refresh(); });
-  document.addEventListener('s4-open', function () { setTimeout(S4.commands.refresh, 0); });
+  /* the screen or page in front changed: say again what can be done here (once it is really in front) */
+  var soon = 0;
+  function again() { clearTimeout(soon); soon = setTimeout(function () { S4.commands.refresh(); soon = setTimeout(S4.commands.refresh, 600); }, 60); }
+  document.addEventListener('s4-change', function (e) { if (e.detail && e.detail.view) again(); });
+  document.addEventListener('s4-open', again, true);
+  document.addEventListener('s4-close', again, true);
+  window.addEventListener('hashchange', again); window.addEventListener('popstate', again);
 
   /* ---------- searching the snapshot from the palette ---------- */
   var MAX = 8, added = [];

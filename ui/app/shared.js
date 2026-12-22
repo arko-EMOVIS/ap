@@ -21,7 +21,7 @@
       { title: 'Every GR Is In', items: all.filter(function (s) { return !S.owing(s).length; }).map(one) }];
   }
   function person(s) { return s.shares.filter(function (p) { return p.key === who[s.invoice_id]; })[0] || S.owing(s).filter(function (p) { return !emailed(p); })[0] || S.owing(s)[0] || s.shares[0]; }
-  function state(p) { return p.to_post <= 0 ? ['GR Posted', 'success'] : emailed(p) ? ['Emailed ' + AP.when(emailed(p).at.slice(0, 10), S.today), 'info'] : ['To Email', 'warning']; }
+  function state(p) { return p.to_post <= 0 ? ['GR Posted', 'success'] : emailed(p) ? ['Emailed ' + AP.when(AP.local(emailed(p).at).slice(0, 10), S.today), 'info'] : ['To Email', 'warning']; }
 
   /* the split: each person's piece of the invoice; press one to open it */
   function split(s, me) {
@@ -32,11 +32,11 @@
     })}</div>`;
   }
   function table(s, p) {
-    var m = function (n) { return AP.money(n, s.currency); }, acc = p.lines.some(function (l) { return l.account; }), page = p.lines.some(function (l) { return l.page; });
-    return h`<div class="s4-table-wrap am-table" data-layout="scroll"><table class="s4-table"><thead><tr><th scope="col">Item</th>${acc ? h`<th scope="col">Account</th>` : ''}${page ? h`<th scope="col">Page</th>` : ''}<th scope="col" class="s4-num">Amount</th></tr></thead><tbody>
-      ${p.lines.map(function (l) { return h`<tr><td>${l.item}</td>${acc ? h`<td>${l.account}</td>` : ''}${page ? h`<td>${l.page || ''}</td>` : ''}<td class="s4-num">${m(l.amount)}</td></tr>`; })}</tbody>
-      <tfoot>${[['Total', p.billed], p.grs.length || p.existing_gr ? ['Existing GR', -p.existing_gr] : null].filter(Boolean).map(function (r) { return h`<tr><th scope="row" colspan="${1 + acc + page}">${r[0]}</th><td class="s4-num">${r[1] < 0 ? '−' + m(-r[1]) : m(r[1])}</td></tr>`; })}
-        <tr class="am-topost" data-on="${p.to_post > 0}"><th scope="row" colspan="${1 + acc + page}">GR to Post</th><td class="s4-num">${m(p.to_post)}</td></tr></tfoot></table></div>`;
+    var m = function (n) { return AP.money(n, s.currency); }, page = p.lines.some(function (l) { return l.page; });
+    return h`<div class="s4-table-wrap am-table" data-layout="scroll"><table class="s4-table"><thead><tr><th scope="col">${p.lines.some(function (l) { return l.account; }) ? 'Item, Account' : 'Item'}</th>${page ? h`<th scope="col">Page</th>` : ''}<th scope="col" class="s4-num">Amount</th></tr></thead><tbody>
+      ${p.lines.map(function (l) { return h`<tr><td>${l.item}${l.account ? h`<small class="am-account">${l.account}</small>` : ''}</td>${page ? h`<td>${l.page || ''}</td>` : ''}<td class="s4-num">${m(l.amount)}</td></tr>`; })}</tbody>
+      <tfoot>${[['Total', p.billed], p.grs.length || p.existing_gr ? ['Existing GR', -p.existing_gr] : null].filter(Boolean).map(function (r) { return h`<tr><th scope="row" colspan="${1 + page}">${r[0]}</th><td class="s4-num">${r[1] < 0 ? '−' + m(-r[1]) : m(r[1])}</td></tr>`; })}
+        <tr class="am-topost" data-on="${p.to_post > 0}"><th scope="row" colspan="${1 + page}">GR to Post</th><td class="s4-num">${m(p.to_post)}</td></tr></tfoot></table></div>`;
   }
   /* what goes into the email: a table Outlook keeps as a table, and tabs for everything else */
   function rows(s, p) {
@@ -61,13 +61,13 @@
     var elsewhere = S.snap.shared.filter(function (x) { return x !== s && S.owing(x).some(function (p) { return p.person === me.person; }); });
     var had = document.activeElement && document.activeElement.closest('[data-share]'), key = had && had.dataset.share, cls = had && had.className;
     AP.draw(el, h`
-      <header class="am-head"><div class="am-grow"><h2 class="s4-headline-small">${i.vendor}</h2><p class="am-muted">${P.under(i)}${s.period ? ', for ' + s.period : ''}</p></div>${i.file_id ? h`<button class="s4-button" data-variant="tonal" data-color="neutral" type="button" data-page-open="pdf" data-page-id="${i.file_id}">${AP.icon('document')}View PDF</button>` : ''}</header>
+      <header class="am-head"><div class="am-grow"><h2 class="s4-headline-small">${i.vendor}</h2><p class="am-muted">${P.under(i)}${s.period ? ', ' + s.period : ''}</p></div>${i.file_id ? h`<button class="s4-button" data-variant="tonal" data-color="neutral" type="button" data-page-open="pdf" data-page-id="${i.file_id}">${AP.icon('document')}View PDF</button>` : ''}</header>
       <section class="s4-pane" aria-label="The split">
         <div class="am-line"><div class="am-hero am-grow"><b>${left > 0 ? AP.money(left, s.currency) : AP.money(s.total, s.currency)}</b><span>${left > 0 ? 'GR Still to Post, of ' + AP.money(s.total, s.currency) : 'Every GR Is In'}</span></div><span class="am-muted">${s.shares.length - o.length} of ${s.shares.length} posted</span></div>
         ${split(s, me)}</section>
       <div class="am-shared">
         <ul class="s4-list am-people" data-style="segmented" aria-label="People">${s.shares.map(function (p) {
-          var t = state(p); return h`<li><button class="s4-list-item am-person" type="button" data-share="${p.key}" aria-pressed="${p === me}"><span class="s4-list-content"><span class="s4-list-headline">${p.person}</span><span class="s4-list-supporting">${p.group}</span></span><span class="s4-list-trailing"><span class="s4-list-amount">${AP.money(p.to_post > 0 ? p.to_post : p.billed, s.currency)}</span><span class="am-note" data-tone="${p.to_post > 0 && !emailed(p) ? 'warning' : ''}">${t[0]}</span></span></button></li>`;
+          var t = state(p); return h`<li><button class="s4-list-item am-person" type="button" data-share="${p.key}" aria-pressed="${p === me}"><span class="s4-list-content"><span class="s4-list-headline">${p.person}</span><span class="s4-list-supporting">${/^\d{10}$/.test(p.group) ? 'PO ' + p.group : p.group}</span></span><span class="s4-list-trailing"><span class="s4-list-amount">${AP.money(p.to_post > 0 ? p.to_post : p.billed, s.currency)}</span><span class="am-note" data-tone="${p.to_post > 0 && !emailed(p) ? 'warning' : ''}">${t[0]}</span></span></button></li>`;
         })}</ul>
         <section class="s4-pane" aria-label="${me.person}">
           <div class="am-line"><div class="am-grow"><h3 class="s4-title-large">${me.person}</h3><p class="am-muted">${me.pos.map(function (n, k) { return h`${k ? ', ' : ''}PO ${AP.link('order', n, n)}`; })}${me.coding ? ', ' + me.coding : ''}</p></div>${AP.status(st[0], st[1])}</div>
@@ -77,7 +77,7 @@
           <div class="s4-row am-buttons">
             <button class="s4-button" ${me.to_post > 0 ? '' : h`data-variant="tonal" data-color="neutral"`} type="button" id="shared-copy">${AP.icon('copy')}Copy Table</button>
             ${me.to_post > 0 ? emailed(me) ? h`<button class="s4-button" data-variant="tonal" data-color="neutral" type="button" id="shared-unmail">Not Emailed</button>` : h`<button class="s4-button" data-variant="tonal" data-color="neutral" type="button" id="shared-mail">Mark Emailed</button>` : ''}</div>
-          ${me.grs.length ? h`<div class="am-stack"><h4 class="s4-group-title">Existing GR</h4><ul class="am-plain">${me.grs.map(function (g) { return h`<li><span>${g.doc}</span><span class="am-muted">${AP.date(g.date)}</span><b>${AP.money(g.amount, g.currency)}</b></li>`; })}</ul></div>` : ''}
+          ${me.grs.length ? h`<div class="am-stack"><h4 class="s4-group-title">Existing GR</h4><ul class="am-plain">${me.grs.map(function (g) { return h`<li><span>${g.doc.replace(/^\d{4}\//, '')}</span><span class="am-muted">${AP.date(g.date)}</span><b>${AP.money(g.amount, g.currency)}</b></li>`; })}</ul></div>` : ''}
           ${elsewhere.length ? h`<div class="am-stack"><h4 class="s4-group-title">${first(me.person)} Also Owes a GR On</h4><ul class="am-plain">${elsewhere.map(function (x) { var y = S.inv[x.invoice_id]; return h`<li><button class="am-link" type="button" data-shared-open="${x.invoice_id}" data-person="${me.person}">${y.vendor}</button><span class="am-muted">${x.period || y.number}</span><b>${AP.money(S.owing(x).filter(function (p) { return p.person === me.person; })[0].to_post, x.currency)}</b></li>`; })}</ul></div>` : ''}
         </section></div>`);
     if (key) { var back = Array.prototype.filter.call(el.querySelectorAll('[data-share]'), function (b) { return b.dataset.share === key && b.className === cls; })[0]; if (back) back.focus({ preventScroll: true }); }
