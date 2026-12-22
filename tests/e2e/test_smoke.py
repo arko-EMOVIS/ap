@@ -224,3 +224,18 @@ def test_done_and_an_early_refresh_say_that_the_tracker_has_not_changed(app, pag
     }""")
     page.wait_for_function("window.again && !AP.store.refreshing")
     assert page.evaluate("AP.store.late('change').some(c => c.key === window.doneKey)")
+
+
+def test_undo_works_while_the_mark_is_still_being_saved(app, page):
+    ready(app, page)
+    page.evaluate("""() => { const real = AP.api.set_mark;
+        AP.api.set_mark = async (...a) => {
+            await new Promise(ok => setTimeout(ok, 900)); return real(...a); }; }""")
+    page.locator("#today-list [aria-selected=true]").focus()
+    first = page.evaluate("document.activeElement.dataset.value")
+    marks = page.evaluate("Object.keys(AP.store.marks).length")
+    page.keyboard.press("d")
+    page.wait_for_function("v => document.activeElement.dataset.value !== v", arg=first)
+    page.keyboard.press("u")
+    page.wait_for_function("v => document.activeElement.dataset.value === v", arg=first)
+    assert page.evaluate("Object.keys(AP.store.marks).length") == marks

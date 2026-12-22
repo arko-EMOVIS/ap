@@ -91,14 +91,22 @@
     var x = item(), c = x && x.changes[0]; if (!c) return;
     var before = S.marks[c.key], name = x.inv.vendor + ' ' + x.inv.number, id = q.current;
     q.acted = true;
+    /* U works from the moment of the mark: saving can take a while on a slow folder, and the undo waits for it */
+    var go, taken = false, saved = new Promise(function (ok) { go = ok; });
     function save() {
       S.mark(c.key, status, note).then(function (ok) {
-        if (!ok) return;
-        step.clear(c.key); lastAct = undo;
-        AP.say(name + (status === 'done' ? ': done' : ': marked wrong'), 'Undo', undo);
+        go(ok);
+        if (!ok) { if (lastAct === undo) lastAct = null; return; }
+        step.clear(c.key);
+        if (!taken) AP.say(name + (status === 'done' ? ': done' : ': marked wrong'), 'Undo', undo);
       });
     }
-    function undo() { lastAct = null; S.unmark(c.key, before).then(function () { q.select(id, true); }); }
+    function undo() {
+      if (taken) return;
+      taken = true; if (lastAct === undo) lastAct = null;
+      saved.then(function (ok) { return ok && S.unmark(c.key, before); }).then(function () { q.select(id, true); });
+    }
+    lastAct = undo;
     if (x.changes.length > 1) save(); else q.leave(save);
   }
   var lastAct = null;
@@ -157,7 +165,9 @@
     AP.draw(AP.$('today-news'), S.snap.news.length ? h`<button class="s4-button" data-variant="text" data-color="neutral" type="button" data-expand="news">${AP.n(S.snap.news.length, 'Thing')} Changed Since Yesterday</button><div class="s4-expand" id="news" hidden><div class="s4-expand-body">${newsList()}</div></div>` : h``);
     var bad = wrongs().length, box = AP.$('today-wrongs');       /* the parts are drawn one by one: an open list stays open */
     if (!box.firstChild) box.innerHTML = '<button class="s4-button" data-variant="text" data-color="neutral" type="button" data-expand="wrongs"></button><div class="s4-expand" id="wrongs" hidden><div class="s4-expand-body" id="wrongs-list"></div></div>';
-    box.hidden = !bad; box.firstChild.textContent = bad + ' Marked Wrong'; AP.draw(AP.$('wrongs-list'), bad ? wrongList() : h``);
+    box.hidden = !bad; box.firstChild.textContent = bad + ' Marked Wrong'; 
+    var had = document.activeElement, at = had && had.closest('#wrongs-list') ? backs().indexOf(had) : -1;
+    if (AP.draw(AP.$('wrongs-list'), bad ? wrongList() : h``) && at >= 0) { var rest = backs(), to = rest[Math.min(at, rest.length - 1)]; if (to) to.focus({ preventScroll: true }); }
     AP.draw(AP.$('today-companies'), cos.length > 1 && (items().length > 8 || company) ? h`<div class="s4-chip-set" data-select="single" data-clearable aria-label="Company">${cos.map(function (c) { return h`<button class="s4-chip" data-type="filter" type="button" value="${c}" aria-pressed="${c === company}">${c}</button>`; })}</div>` : h``);
     AP.$('today-list').dataset.held = held;
   }
