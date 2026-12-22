@@ -368,7 +368,8 @@ def test_app_info(make_api):
 def test_a_line_is_given_and_taken_back(make_api, root):
     api = make_api()
     assert api.line_rules() == {"rules": []}
-    line = {"vendor_id": "900001", "item": "Web", "person": "Dana Whitlock", "po": "4599000001"}
+    line = {"vendor_id": "900001", "item": "Web", "person": "Dana Whitlock", "po": "4599000001",
+            "since": "2026-12-01"}  # fmt: skip
     bad = api.assign_line(line | {"po": "12"})
     assert bad["error"]["code"] == "invalid_input" and "10 digits" in bad["error"]["message"]
     assert "who the line" in api.assign_line(line | {"person": ""})["error"]["message"]

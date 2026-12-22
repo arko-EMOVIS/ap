@@ -13,7 +13,16 @@ from dataclasses import dataclass, field
 
 from .claims import ONLY_ONE, UNSURE, Used
 from .context import Context, Item, Note, Split
-from .lines import NO_RECEPTOR, add_group, group_for, now_on, problems, rule_for, say_given
+from .lines import (
+    NO_RECEPTOR,
+    add_group,
+    first_last,
+    group_for,
+    now_on,
+    problems,
+    rule_for,
+    say_given,
+)
 from .references import names
 from .util import (
     CENT,
@@ -76,7 +85,8 @@ def split_cloud_invoices(ctx: Context, items: dict[int, Item]) -> None:
         owners = {g.key: (g.po, ctx.owner_for(g.po, g.owner)) for g in groups}
         for d in [doc, *credits]:
             for account, x in d["lines"].items():
-                key, rule = group_of.get(account), rule_for(ctx, item, account, str(x["id"] or ""))
+                was = key = group_of.get(account)
+                rule = rule_for(ctx, item, account, str(x["id"] or ""))
                 if rule:
                     key = group_for(rule, now_on(ctx, rule.po), owners)
                 label = account if d is doc else f"{account}, credit memo {d['number']}"
@@ -88,6 +98,7 @@ def split_cloud_invoices(ctx: Context, items: dict[int, Item]) -> None:
                         "amount": x["amount"],
                         "group": key or UNMAPPED,
                         "rule": rule,
+                        "was": was,
                     }
                 )
                 if key:
@@ -197,6 +208,7 @@ class Part:
     each: dict[str, float] = field(default_factory=dict)  # what it has on each PO
     notes: list[str] = field(default_factory=list)  # why a GR may not be this one's
     unassigned: list[dict] = field(default_factory=list)  # the invoice's lines with no PO
+    changed: dt.datetime | None = None  # when a rule last changed what is billed here
     existing: float = 0.0
     over: float = 0.0
     to_post: float = 0.0
@@ -282,10 +294,20 @@ def _parts_of(ctx: Context, item: Item):
     return lines, groups, period
 
 
-def _take_grs(ctx: Context, ledger: Ledger, left: dict[int, list[Used]], own: bool) -> None:
+def _posted_by(user: str, owner: str, owners: list[str]) -> bool:
+    """This owner posted it: the same first and last name, or the same last name when no one on
+    the PO fits better."""
+    best = [n for n in owners if first_last(n) == first_last(user)]
+    return first_last(owner) == first_last(user) if best else same_owner(user, owner)
+
+
+def _take_grs(
+    ctx: Context, ledger: Ledger, left: dict[int, list[Used]], owners: dict[str, list] | None
+) -> None:
     """The GR each part has, from the same ledger as the invoices' own answers. ``left``: what a
-    PO's GR still has for the other groups on it. ``own``: only what the person posted, on a PO
-    that a line was given to, so it does not count for someone else there."""
+    PO's GR still has for the other groups on it. ``owners`` (by PO): only what the person posted,
+    on a PO that a line was given to, so it does not count for someone else there."""
+    own = owners is not None
     for x in ledger.parts:
         row = x.item.row["_row"]
         for t in ctx.takers:
@@ -293,12 +315,13 @@ def _take_grs(ctx: Context, ledger: Ledger, left: dict[int, list[Used]], own: bo
                 continue
             if own and t.pos[0] not in ctx.given_pos:
                 continue
-            mine = min(x.each.get(t.pos[0], t.need), t.need)
+            mine = min(x.each.get(t.pos[0], 0.0) if x.each else t.need, t.need)
             whole = mine > t.need - CENT
             mine = round(mine - total(u.amount for u in x.grs if u.piece.po == t.pos[0]), 2)
             for u in left.setdefault(id(t), [Used(u.piece, u.amount, u.how) for u in t.got]):
                 if own and not (
-                    u.piece.receipt and same_owner(u.piece.receipt.user, ledger.owner)
+                    u.piece.receipt
+                    and _posted_by(u.piece.receipt.user, ledger.owner, owners[t.pos[0]])
                 ):
                     continue
                 amount = u.amount if whole and not own else round(min(u.amount, mine), 2)
@@ -325,7 +348,8 @@ def _room(ctx: Context, ledger: Ledger, used: dict[str, float]) -> None:
     known = [ctx.po[po] for po in ledger.pos if po in ctx.po]
     room = {p["po"]: max(ctx.room_to_post(p) - used[p["po"]], 0) for p in known if p["usable"]}
     ledger.room = total(room.values())
-    owed = ledger.owed
+    # what they can post on POs of their own does not need the ones they share
+    owed = max(ledger.owed - total(v for po, v in room.items() if po not in ctx.given_pos), 0)
     for po in [x for x in room if x in ctx.given_pos]:
         take = round(min(owed, room[po]), 2)
         used[po], owed = round(used[po] + take, 2), round(owed - take, 2)
@@ -383,16 +407,20 @@ def shared_ledgers(ctx: Context, items: dict[int, Item]) -> list[Ledger]:
             part.unassigned = [x for x in lines if x["group"] == UNMAPPED]
             for ref in unique(now_on(ctx, x["rule"].po) for x in mine if x.get("rule")):
                 part.notes += problems(ctx, item, ref)
+            moved = [x["rule"].at for x in lines
+                     if x.get("rule") and (x["group"] == key) != (x["was"] == key)]  # fmt: skip
+            part.changed = max(moved, key=lambda at: at.timestamp(), default=None)
             ledger.parts.append(part)
     left: dict[int, list[Used]] = {}
     used: dict[str, float] = defaultdict(float)
     order = sorted(ledgers.values(), key=lambda x: x.given)  # who had the PO first goes first
+    owners = {po: [x.owner for x in order if po in x.pos] for x in order for po in x.pos}
     for ledger in order:
         ledger.parts.sort(key=lambda x: (x.date or dt.date.max, x.item.number))
         if ctx.given_pos:
-            _take_grs(ctx, ledger, left, own=True)
+            _take_grs(ctx, ledger, left, owners)
     for ledger in order:
-        _take_grs(ctx, ledger, left, own=False)
+        _take_grs(ctx, ledger, left, None)
         _room(ctx, ledger, used)
         for x in ledger.parts:
             for g in ctx.grs_elsewhere(x.item.row, set(ledger.pos) | set(x.item.pos)):

@@ -7,7 +7,7 @@ import pytest
 from ap.engine.lines import line_name
 from ap.model import LineRule
 
-from .world import HALDEN, NIMBUS, ORCHARD, change, invoice
+from .world import HALDEN, NIMBUS, ORCHARD, TODAY, change, invoice
 
 A, B, C = "4500111222", "4500111333", "4500111444"
 PRIYA, THEO, DANA = "Priya Nair", "Theo Lindqvist", "Dana Whitlock"
@@ -304,3 +304,121 @@ def test_two_lines_that_match_one_rule_both_move(world):
     named(world, "Koch (10 h)", "Felix", "Koch (30 h)")
     by, _ = shares(world, rule("Koch (99 h)", DANA, C, vendor=ORCHARD), number="BC-1")
     assert {n: x.billed for n, x in by.items()} == {THEO: 250.5, DANA: 749.5}
+
+
+# -- what the review of the first version found --------------------
+def delivered(world):
+    """The PO list as SAP has it after the GRs."""
+    for p in world.pos:
+        po, value = p["Purchasing Document"], p["Net Order Value"]
+        got = sum(g["Amount DC"] for g in world.grs if g["Purchase order"] == po)
+        p.update({"Delivered amount": got, "Amount to deliver": value - got})
+        p["Amount to invoice"] = value
+
+
+def two_months(world):
+    """Consultants Noor (A, 400.00) and Ines (B, 600.00) on BC-10001 and BC-10002."""
+    for po, who in ((A, PRIYA), (B, THEO), (C, DANA)):
+        world.po(po, 9000, vendor=ORCHARD, owner=who.upper())
+    lines, numbers = [(A, 400.0, "Noor"), (B, 600.0, "Ines")], ("BC-10001", "BC-10002")
+    world.state = {
+        "invoice_refs": {n: [[po, a, str(ORCHARD)] for po, a, _ in lines] for n in numbers},
+        "invoice_items": {
+            n: [{"ref": po, "amount": a, "item": x, "page": 1} for po, a, x in lines]
+            for n in numbers
+        },
+    }
+
+
+@pytest.mark.parametrize("cell", [f"{A}/{B}", f"{A}/{C}"])
+def test_a_recorded_invoice_keeps_the_pos_it_was_recorded_with(world, cell):
+    two_months(world)
+    day = dt.date(2026, 12, 1)
+    old = B if B in cell else C
+    for po, a, who in ((A, 400, PRIYA), (A, 400, PRIYA), (old, 600, THEO)):
+        world.gr(po, a, user=who.upper())
+    delivered(world)
+    world.inv("BC-10001", 1000, cell, "Yes", vendor=ORCHARD, date=day, recorded=TODAY)
+    world.inv("BC-10003", 600, old, vendor=ORCHARD, who=THEO, date=dt.date(2026, 12, 3))
+    world.rules = [rule("Ines", DANA, C, vendor=ORCHARD, since=day)]
+    rev = world.run()
+    waits = invoice(rev, "BC-10003").id  # the recorded one used the GR on this PO
+    assert not [c for c in rev.changes if c.invoice_id == waits and c.field == "GR" and c.sure]
+
+
+def extra_po(world, amount=9000):
+    world.share((PRIYA, A, ["web", "mail"]), (THEO, B, ["data"]))
+    for po, who, value in ((A, PRIYA, 9000), (B, THEO, 9000), (C, PRIYA, amount)):
+        world.po(po, value, vendor=NIMBUS, owner=who.upper())
+    lines = [("web", "101", 300.0), ("mail", "102", 200.0), ("data", "103", 500.0)]
+    world.state["aws_docs"] = {n: doc(n, lines) for n in ("C-90011", "C-90012")}
+    world.gr(C, 100, ref="C-90011", user="PRIYA NAIR (P)")
+    world.inv("C-90011", 1000, f"{A}/{B}", vendor=NIMBUS, date=dt.date(2026, 11, 1))
+    world.inv("C-90012", 1000, f"{A}/{B}", vendor=NIMBUS)
+
+
+@pytest.mark.parametrize("who", ["DANA WHITLOCK (D)", "AP CLERK (X)"])
+def test_a_gr_on_a_shared_po_is_not_counted_for_who_owes_nothing_there(world, who):
+    extra_po(world)
+    world.gr(C, 200, ref="C-90012", user=who)
+    delivered(world)
+    mine = rule("mail", DANA, C, account="102", invoice="C-90012")
+    by, _ = shares(world, mine, number="C-90012")
+    assert {n: x.existing_gr for n, x in by.items()} == {PRIYA: 0, THEO: 0, DANA: 200}
+
+
+def test_a_full_first_name_beats_the_same_last_name(world):
+    cloud(world)
+    world.grs[0]["User Name"] = "RAVI NAIR (RNAIR)"
+    by, _ = shares(world, rule("data", "Ravi Nair", A, account="103"))
+    assert by["Ravi Nair"].existing_gr == 300 and by[PRIYA].existing_gr == 0
+
+
+def test_room_on_their_own_po_comes_before_a_shared_one(world):
+    extra_po(world, amount=400)  # 300.00 left on C, and Priya has 9,000.00 on A
+    delivered(world)
+    mine = rule("mail", DANA, C, account="102", invoice="C-90012")
+    by, _ = shares(world, mine, number="C-90012")
+    assert (by[DANA].room, by[DANA].short) == (300, 0)
+
+
+def test_a_pr_that_became_two_pos_says_so(world):
+    consultants(world)
+    world.pr(2000000777, 900, vendor=ORCHARD, po=C)
+    world.pr(2000000777, 900, vendor=ORCHARD, po=B, line=20)
+    by, rev = shares(world, rule("Ines", DANA, "2000000777", vendor=ORCHARD), number="BC-1")
+    assert f"PR 2000000777 became POs {C} and {B}. Choose one." in by[DANA].notes
+    assert "2000000777" in change(rev, "PR/PO").to
+
+
+def test_one_name_on_two_pos_moves_only_the_line_that_was_chosen(world):
+    named(world, "Ines (10 h)", "Felix", "Ines (30 h)")
+    old = rule("Ines", DANA, C, vendor=ORCHARD)
+    by, _ = shares(world, old.model_copy(update={"from_po": B}), number="BC-1")
+    assert {n: x.billed for n, x in by.items()} == {PRIYA: 400, THEO: 250.5, DANA: 349.5}
+    assert {x.item: x.from_po for p in by.values() for x in p.lines} == {
+        "Ines (10 h)": A, "Felix": "", "Ines (30 h)": B,
+    }  # fmt: skip
+
+
+def test_the_chosen_po_does_not_matter_when_the_name_is_there_once(world):
+    consultants(world)
+    mine = rule("Ines", DANA, C, vendor=ORCHARD).model_copy(update={"from_po": A})
+    by, _ = shares(world, mine, number="BC-1")
+    assert by[DANA].billed == 349.5
+
+
+def test_an_old_wrong_does_not_hide_a_line_that_was_given(world):
+    cloud(world)
+    world.mark(f"C-9001|{NIMBUS}|GRREQ|{THEO}", "wrong")
+    by, _ = shares(world, rule("mail", THEO, B, account="102"))
+    assert by[THEO].billed == 699.9
+
+
+@pytest.mark.parametrize(("day", "said"), [(16, False), (19, True)])
+def test_an_email_before_the_line_moved_does_not_count(world, day, said):
+    cloud(world)
+    world.mark(f"C-9001|{NIMBUS}|GRREQ|{THEO}", "emailed", day=dt.date(2026, 12, day))
+    by, _ = shares(world, rule("mail", THEO, B, account="102"))
+    assert any("Emailed" in n for n in by[THEO].notes) is said
+    assert by[THEO].changed and by[PRIYA].changed

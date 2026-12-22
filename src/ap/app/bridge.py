@@ -458,7 +458,7 @@ class Api:
 
     @_api
     def assign_line(self, rule: Any = None) -> dict[str, Any]:
-        return {"rule": self._need().lines.add(rule).model_dump(mode="json")}
+        return {"rule": self._need().give_line(rule).model_dump(mode="json")}
 
     @_api
     def remove_line_rule(self, rule: Any = None) -> dict[str, Any]:

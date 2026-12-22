@@ -610,7 +610,7 @@ def _shared(run: Run, ev: Evidence) -> list[SharedInvoice]:
         for part in led.parts:
             r = part.item.row
             key = gr_request_key(part.item.number, led.vendor_id, led.key)
-            if key in ctx.wrong:
+            if key in ctx.wrong and not any(x.get("rule") for x in part.lines):
                 continue
             inv = found.setdefault(
                 r["_row"],
@@ -644,6 +644,7 @@ def _line(x: dict) -> ShareLine:
         amount=x["amount"],
         page=x["page"] if isinstance(x["page"], int) else None,
         rule=x.get("rule"),
+        from_po=x.get("from_po") or "",
     )
 
 
@@ -662,10 +663,12 @@ def _share(ctx: Context, ev: Evidence, led: Ledger, part, key: str) -> Share:
                 f"PO {', '.join(led.blocked)} is waiting for approval, so no GR can be "
                 "posted on it yet."
             )
-        mark = ctx.marks.get(key)
-        when = (
-            mark.at.date() if mark and mark.status == "emailed" else as_date(ctx.emailed.get(key))
-        )
+        mark, when = ctx.marks.get(key), as_date(ctx.emailed.get(key))
+        if part.changed and when and when <= part.changed.date():
+            when = None  # that email had another amount
+        if mark and mark.status == "emailed":
+            new = not part.changed or mark.at.timestamp() > part.changed.timestamp()
+            when = mark.at.date() if new else when
         if when:
             notes.append(f"Emailed on {fmt_date(when)}, not posted yet.")
     elif part.short > CENT:
@@ -721,6 +724,7 @@ def _share(ctx: Context, ev: Evidence, led: Ledger, part, key: str) -> Share:
         over=part.over,
         room=led.room,
         short=led.short if part.to_post > CENT else 0,
+        changed=part.changed,
         notes=notes,
     )
 

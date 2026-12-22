@@ -60,9 +60,15 @@ def same_text(a, b) -> bool:
     return "".join(str(a or "").split()).casefold() == "".join(str(b or "").split()).casefold()
 
 
-def rule_for(ctx: Context, item: Item, name: str, account: str = "") -> LineRule | None:
+def rule_for(
+    ctx: Context, item: Item, name: str, account: str = "", on: str = ""
+) -> LineRule | None:
     """The rule that decides this line: one for this invoice before one from now on, then the
-    newest. An account number in the rule decides, else the line's name (``line_name``)."""
+    newest. An account number in the rule decides, else the line's name (``line_name``).
+    ``on``: the line's PO, when the invoice has its name on several. A recorded invoice only
+    follows a rule that its own PR/PO cell shows: it was recorded with the POs in there."""
+    done = item.row["_status"] not in ("Pending", "Ready to Record")
+    cell = cell_text(item.row.get("PR/PO"))
 
     def fits(x: LineRule) -> bool:
         if x.vendor_id.strip() != cell_text(item.row.get("Vendor ID")):
@@ -71,6 +77,10 @@ def rule_for(ctx: Context, item: Item, name: str, account: str = "") -> LineRule
             if not same_text(x.account, account):
                 return False
         elif line_name(x.item) != line_name(name):
+            return False
+        if on and x.from_po and now_on(ctx, x.from_po) != on:
+            return False
+        if done and x.po not in cell and now_on(ctx, x.po) not in cell:
             return False
         if x.invoice.strip():
             return x.invoice.strip() == item.number
@@ -88,7 +98,7 @@ def now_on(ctx: Context, ref: str) -> str:
     return q["pos"][0] if q and len(q["pos"]) == 1 and not q["unconverted"] else ref
 
 
-def _name(person: str) -> str:
+def first_last(person: str) -> str:
     words = person.upper().split()
     return " ".join(unique([words[0], words[-1]])) if words else ""
 
@@ -96,16 +106,16 @@ def _name(person: str) -> str:
 def _spelled(ctx: Context, person: str, ref: str) -> str:
     """The name as SAP's PO or the tracker has it, when that is the same person."""
     known = [ctx.owner_for(ref), *ctx.people]
-    return next((n for n in known if _name(n) == _name(person)), " ".join(person.split()))
+    return next((n for n in known if first_last(n) == first_last(person)), " ".join(person.split()))
 
 
 def group_for(rule: LineRule, ref: str, known: dict[str, tuple[str, str]]) -> str:
     """The group the line joins: that person's own on the PO, else a new one. ``known``: each
     group's (PO, owner)."""
     for key, (po, owner) in known.items():
-        if po == ref and _name(owner) == _name(rule.person):
+        if po == ref and first_last(owner) == first_last(rule.person):
             return key
-    return f"{ref} {_name(rule.person)}"
+    return f"{ref} {first_last(rule.person)}"
 
 
 def add_group(ctx: Context, groups: dict, key: str, rule: LineRule, ref: str) -> None:
@@ -142,12 +152,20 @@ def say_given(ctx: Context, item: Item, lines: list[dict]) -> None:
             item.prs.append((ref, ctx.pr.get(ref)))
 
 
+def became(ref: str, pos: list[str]) -> str:
+    if len(pos) == 1:
+        return f"PR {ref} became PO {pos[0]}, but not all of it yet. Choose the PO instead."
+    return f"PR {ref} became POs {', '.join(pos[:-1])} and {pos[-1]}. Choose one."
+
+
 def problems(ctx: Context, item: Item, ref: str) -> list[str]:
     """Why the PO or PR a person named may not do, in words. That it is full, waiting for approval
     or not in the PO list is said for every share."""
     if not is_po(ref):
         if ref not in ctx.pr:
             return [f"PR {ref} is in neither requisition export. Check the number."]
+        if pos := ctx.pr[ref]["pos"]:
+            return [became(ref, pos)]
         return [f"PR {ref} is not a PO yet, so no GR can be posted on it yet."]
     p = ctx.po.get(ref)
     if not p:
@@ -190,7 +208,9 @@ def give_lines(ctx: Context, item: Item, period: str) -> bool:
         return False
     lines = _lines(ctx, item)
     for x in lines:
-        x["rule"] = rule_for(ctx, item, x["item"])
+        same = {y["on"] for y in lines if line_name(y["item"]) == line_name(x["item"])}
+        x["from_po"] = x["on"] if len(same) > 1 else ""
+        x["rule"], x["was"] = rule_for(ctx, item, x["item"], on=x["from_po"]), x["on"]
     given = [x for x in lines if x["rule"]]
     if not given:
         return False

@@ -126,3 +126,23 @@ def test_the_copied_table_of_someone_who_posted_everything(shared, app):
     owes = next(p for p in shares if p["to_post"] > 0)
     text = page.evaluate(mail, owes["key"])["text"]
     assert text.endswith(f"${owes['to_post']:,.2f}") and "Everything" not in text
+
+
+def test_an_invoice_without_a_date_gets_only_this_invoice(shared):
+    page = shared
+    page.evaluate("""() => { const s = AP.store, id = s.snap.shared[0].invoice_id;
+        s.inv[id].invoice_date = null; AP.sharedView.open(id); }""")
+    page.locator("#shared-work [data-line-give]").first.click()
+    form = page.locator("#shared-give")
+    assert "has no date" in form.inner_text() and form.locator("#give-when").count() == 0
+
+
+def test_an_email_from_before_a_line_moved_is_not_shown(shared):
+    said = shared.evaluate("""() => { const s = AP.store, x = s.snap.shared.find(
+            s => s.shares.some(p => p.to_post > 0)), p = x.shares.find(p => p.to_post > 0);
+        s.marks[p.key] = { status: 'emailed', at: '2026-12-20T09:00:00Z' };
+        return ['2026-12-19T09:00:00Z', '2026-12-21T09:00:00Z'].map(at => { p.changed = at;
+            AP.sharedView.open(x.invoice_id);
+            const table = document.querySelector('.am-split-table');
+            return table.innerText.includes('Emailed'); }); }""")
+    assert said == [True, False]

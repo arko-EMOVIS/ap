@@ -29,9 +29,9 @@ from ap.export_check import Counts
 from ap.folders import Folders
 from ap.history import History
 from ap.io.safe import WriteArea, read_steady
-from ap.lines import LineStore
+from ap.lines import LineStore, check
 from ap.marks import LONG_AGO, MarkStore, Typed
-from ap.model import EngineInput, Invoice, Mark, ReminderList, Review, RunInfo, Snapshot
+from ap.model import EngineInput, Invoice, LineRule, Mark, ReminderList, Review, RunInfo, Snapshot
 from ap.reminders import ReminderStore, build_list
 
 log = logging.getLogger(__name__)
@@ -195,6 +195,16 @@ class Workspace:
         with self._lock:
             typed = self._workbook_marks.get(key) if isinstance(key, str) else None
         self.marks.clear(key, typed.mark if typed else None)
+
+    def give_line(self, fields: Any) -> LineRule:
+        """Saves whose a line is. Not a PR that became several POs: nobody can tell which."""
+        ref, snap = check(fields).po, self.snapshot()
+        pos = next((p.po.split(", ") for p in snap.prs if p.number == ref), []) if snap else []
+        if len(pos) > 1:
+            from ap.engine.lines import became  # pandas comes with it, so only when needed
+
+            raise APError("invalid_input", became(ref, pos))
+        return self.lines.add(fields)
 
     def snapshot(self) -> Snapshot | None:
         """The last result with the marks as they are now."""

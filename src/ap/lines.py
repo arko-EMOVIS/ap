@@ -46,6 +46,7 @@ class NewRule(BaseModel):
     po: str = Field(max_length=40)
     invoice: _text(100) = ""
     since: date | None = None
+    from_po: Annotated[str, StringConstraints(pattern=r"^((45|20)[0-9]{8})?$")] = ""
 
     @field_validator("vendor_id", "item", "account", "person", "invoice")
     @classmethod
@@ -170,6 +171,11 @@ class LineStore:
     # -- writing -----------------------------------------------------------------------------
     def add(self, fields: Any) -> LineRule:
         new = check(fields)
+        if not new.invoice and not new.since:
+            raise APError(
+                "invalid_input",
+                "The invoice has no date, so AP can only give the line away on this invoice.",
+            )
         made: list[LineRule] = []
 
         def change(raw: dict[str, Any]) -> bool:

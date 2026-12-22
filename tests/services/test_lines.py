@@ -127,3 +127,17 @@ def test_the_refresh_reads_the_rules_and_notices_a_new_one(make_ws):
     ws.refresh_now()
     assert seen == [[], [rule]]
     assert timedelta(0) == rule.at - NOW
+
+
+def test_a_rule_without_an_invoice_or_a_date_is_refused(store, folder):
+    with pytest.raises(APError, match="no date"):
+        store.add(NEW | {"since": None})
+    assert not folder.exists()
+    assert store.add(NEW | {"since": None, "invoice": "C-9001"}).invoice == "C-9001"
+
+
+def test_the_po_a_line_came_from(store):
+    assert store.add(NEW | {"from_po": "4599990002"}).from_po == "4599990002"
+    assert store.load()[0].from_po == "4599990002"
+    with pytest.raises(APError):
+        store.add(NEW | {"from_po": "somewhere"})

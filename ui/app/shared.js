@@ -2,7 +2,7 @@
    much GR is in SAP and how much is left to post. */
 (function () {
   var AP = window.AP, h = AP.h, S = AP.store, P = AP.proof, find = AP.$('shared-find'), q, last = null;
-  var emailed = function (s) { var m = S.marks[s.key]; return m && m.status === 'emailed' ? m : null; };
+  var emailed = function (s) { var m = S.marks[s.key]; return m && m.status === 'emailed' && !(s.changed && new Date(m.at) <= new Date(s.changed)) ? m : null; };   /* an email before a line moved had another amount */
   function get(id) { return S.snap.shared.filter(function (s) { return s.invoice_id === id; })[0]; }
   function group(p) { return /^\d{10}$/.test(p.group) ? 'PO ' + p.group : p.group; }
   function first(name) { return name.split(' ')[0]; }
@@ -25,7 +25,7 @@
   /* ---------- whose a line is: a person can give one to someone else, from now on or only here ---------- */
   var giving = null;   /* the open form: { id, line, person, po, only } */
   var LINE_DAYS = 'Every Invoice From Now On', LINE_ONE = 'Only This Invoice';
-  function lineId(l) { return l.item + '|' + l.account; }
+  function lineId(l) { return l.item + '|' + l.account + '|' + l.from_po; }
   function lineName(l) { return l.item.replace(/, credit memo \S+$/, ''); }   /* a credit memo follows its account */
   function lineAt(s, id) { return s.shares.reduce(function (a, p) { return a.concat(p.lines); }, []).concat(s.unassigned).filter(function (l) { return lineId(l) === id; })[0]; }
   /* the people and POs of this vendor, for the lists under the two fields: [[person, PO], …] */
@@ -44,7 +44,7 @@
       <div class="s4-text-field"><input id="give-po" list="give-pos" maxlength="20" autocomplete="off"><label for="give-po">PO</label></div></div>
       <datalist id="give-people">${once(all.map(function (x) { return x[0]; })).map(function (n) { return h`<option value="${n}"></option>`; })}</datalist>
       <datalist id="give-pos">${all.map(function (x) { return h`<option value="${x[1]}">${x[0]}</option>`; })}</datalist>
-      <div class="am-give-foot"><div class="s4-button-group" id="give-when" data-connected data-select="single" data-fit="content" aria-label="For"><button class="s4-button" type="button" value="all" aria-pressed="true">${LINE_DAYS}</button><button class="s4-button" type="button" value="one" aria-pressed="false">${LINE_ONE}</button></div>
+      <div class="am-give-foot">${!S.inv[s.invoice_id].invoice_date ? h`<p class="s4-body-small">Only this invoice, because it has no date.</p>` : h`<div class="s4-button-group" id="give-when" data-connected data-select="single" data-fit="content" aria-label="For"><button class="s4-button" type="button" value="all" aria-pressed="true">${LINE_DAYS}</button><button class="s4-button" type="button" value="one" aria-pressed="false">${LINE_ONE}</button></div>`}
       <div class="am-give-act"><button class="s4-button" data-variant="text" data-color="neutral" type="button" data-give-cancel>Cancel</button><button class="s4-button" type="submit">Save</button></div></div></form></td></tr>`;
   }
   function lineRow(s, l) {
@@ -56,7 +56,7 @@
   function refill() {
     var f = AP.$('shared-give'); if (!f || !giving) return;
     AP.$('give-person').value = giving.person; AP.$('give-po').value = giving.po;
-    if (giving.only) S4.buttonGroup.set(AP.$('give-when'), 'one');
+    if (giving.only && AP.$('give-when')) S4.buttonGroup.set(AP.$('give-when'), 'one');
   }
   function focusOn(attr, id) { Array.prototype.some.call(document.querySelectorAll('#shared-work [' + attr + ']'), function (b) { if (b.getAttribute(attr) !== id) return false; b.focus({ preventScroll: true }); return true; }); }
   function stopGiving() { var line = giving && giving.line; giving = null; if (q.current) open(q.current); if (line) focusOn('data-line-give', line); }
@@ -83,7 +83,7 @@
     if (g.saving) return;
     g.saving = true;
     var name = lineName(l);
-    sendRule({ vendor_id: i.vendor_id, item: name, account: l.account, person: who, po: po, invoice: g.only ? i.number : '', since: g.only ? null : i.invoice_date }, name + ' goes to ' + who + (g.only ? ' on this invoice.' : ' from now on.')).then(function (r) {
+    sendRule({ vendor_id: i.vendor_id, item: name, account: l.account, person: who, po: po, from_po: l.from_po, invoice: g.only ? i.number : '', since: g.only ? null : i.invoice_date }, name + ' goes to ' + who + (g.only ? ' on this invoice.' : ' from now on.')).then(function (r) {
       g.saving = false;
       if (AP.isError(r)) return AP.say(r.error.message);
       if (giving === g) stopGiving();
@@ -162,7 +162,7 @@
     if (b.dataset.lineBack) { var l = lineAt(s, b.dataset.lineBack); if (l && l.rule) dropRule(l.rule, lineName(l) + ' was taken back from ' + l.rule.person + '.'); return; }
     if (b.dataset.lineGive) {
       if (giving && giving.line === b.dataset.lineGive) return stopGiving();
-      giving = { id: s.invoice_id, line: b.dataset.lineGive, person: '', po: '', only: false }; open(s.invoice_id);
+      giving = { id: s.invoice_id, line: b.dataset.lineGive, person: '', po: '', only: !S.inv[s.invoice_id].invoice_date }; open(s.invoice_id);
       var field = AP.$('give-person'); if (field) field.focus(); return;
     }
     var p = s.shares.filter(function (x) { return x.key === b.dataset.shareCopy; })[0], m = mail(s, p);

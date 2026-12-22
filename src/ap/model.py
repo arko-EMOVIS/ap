@@ -159,6 +159,7 @@ class ShareLine(M):
     page: int | None = None
     amount: Money
     rule: LineRule | None = None  # a person gave this line to who has it here
+    from_po: str = ""  # for a new rule's ``from_po``: the invoice has this name on several POs
 
 
 class Share(M):
@@ -177,6 +178,7 @@ class Share(M):
     over: Money = 0
     room: Money  # what the POs can still receive
     short: Money = 0  # how much the POs are missing
+    changed: datetime | None = None  # a rule changed the amount then; an older mark is about less
     notes: list[str] = []  # a new PR on the way, a GR to reverse
 
 
@@ -334,6 +336,7 @@ class LineRule(M):
     po: str
     invoice: str = ""  # only this invoice number; empty: every invoice from now on
     since: date | None = None  # "from now on": invoices dated on or after this one
+    from_po: str = ""  # the PO or PR it was on, when the invoice has the name on several
     at: datetime
 
 
