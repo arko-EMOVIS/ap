@@ -136,17 +136,52 @@ def test_a_version_that_arrives_between_two_tries_is_not_replaced(area, tmp_path
     assert len(arrived) == 1 and [p.name for p in path.parent.iterdir()] == ["a.json"]
 
 
-def test_a_file_ap_holds_open_can_be_replaced(tmp_path):
-    """The way Excel and OneDrive save. On Windows, Python's own ``open`` would refuse it."""
+def swap_aside(new, path):
+    """How Excel saves: the old file is moved aside, the new one takes its name, the old one goes.
+
+    Windows refuses a plain move over an open file however it was opened, so that is not tested."""
+    aside = path.with_name("aside.tmp")
+    os.rename(path, aside)
+    os.rename(new, path)
+    aside.unlink()
+
+
+def replace_file(new, path):
+    """The one Windows call made for saving over a file (``ReplaceFileW``)."""
+    import ctypes
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    if not kernel.ReplaceFileW(str(path), str(new), None, 0, None, None):
+        raise ctypes.WinError(ctypes.get_last_error())
+
+
+@pytest.mark.parametrize("save", [swap_aside, replace_file])
+def test_a_file_ap_holds_open_can_be_saved_by_another_program(tmp_path, save):
+    if save is replace_file and sys.platform != "win32":
+        pytest.skip("a Windows call")
     path, new = tmp_path / "2026 Ünïcode.xlsx", tmp_path / "new"
     path.write_bytes(b"old" * 1000)
     new.write_bytes(b"new")
     with safe.open_shared(path) as fh:
         assert fh.read(3) == b"old"
-        os.replace(new, path)
+        save(new, path)
         assert fh.read(3) == b"old"
     assert path.read_bytes() == b"new"
-    path.write_bytes(b"again")  # nothing holds it any more
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="only Windows refuses it")
+def test_an_ordinary_open_would_make_the_save_fail(tmp_path):
+    """Why ``open_shared`` exists."""
+    path, new = tmp_path / "a.xlsx", tmp_path / "new"
+    path.write_bytes(b"old")
+    new.write_bytes(b"new")
+    with open(path, "rb"), pytest.raises(PermissionError):
+        swap_aside(new, path)
+
+
+def test_a_file_ap_holds_open_can_be_deleted(tmp_path):
+    path = tmp_path / "a.xlsx"
+    path.write_bytes(b"again")
     with safe.open_shared(path) as fh:
         path.unlink()
         assert fh.read() == b"again"
