@@ -4,7 +4,7 @@
   var AP = window.AP;
   var S = AP.store = {
     info: {}, setup: null, snap: null, marks: {}, inv: {}, po: {}, pr: {}, change: {},
-    phase: 'starting',          /* starting, first-run, loading, ready, failed (no data at all) */
+    phase: 'starting',          /* starting, first-run, loading, ready, failed (no data at all), lost (no Python) */
     refreshing: false, step: null, error: '', acked: {}
   };
   S.OPEN = ['no_po', 'approval', 'waiting_gr', 'ready', 'to_pay'];
@@ -23,9 +23,11 @@
   /* ---------- loading and refreshing ---------- */
   S.start = function () {
     return AP.api.app_info().then(function (i) {
+      if (AP.isError(i) && i.error.code === 'no_bridge') { S.phase = 'lost'; AP.emit('state'); return null; }
       if (!AP.isError(i)) S.info = i;
       return AP.api.setup_status();
     }).then(function (s) {
+      if (!s) return;
       S.setup = AP.isError(s) ? { ready: false, folder: null, problems: [s.error.message] } : s;
       if (!S.setup.ready) { S.phase = 'first-run'; AP.emit('state'); return; }
       return S.load();

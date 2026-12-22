@@ -51,6 +51,8 @@ def check_page(root: Path) -> None:
     missing = [u for u in [*wanted, *NEEDED] if u and not (root / u).is_file()]
     if missing:
         raise RuntimeError("page files missing: " + ", ".join(missing))
+    if getattr(sys, "frozen", False) and (root / "app" / "mock").exists():
+        raise RuntimeError("the build holds the tests' made-up answers")
 
 
 def check_excel_door() -> str:

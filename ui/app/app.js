@@ -16,6 +16,8 @@
       AP.draw(el, h`<div class="am-finish"><span class="am-mark">${AP.icon('folder')}</span><h2 class="s4-headline-medium">${bad ? 'That Is Not the Folder' : 'Choose Your Accounts Payable Folder'}</h2>
         ${bad ? h`<p class="am-path">${s.folder}</p>${s.problems.map(function (p) { return h`<p class="am-muted">${p}</p>`; })}` : h`<p class="am-muted">It holds the tracker, the SAP exports and the invoice PDFs.<br>AP only reads them. Nothing in it is changed.</p>`}
         <button class="s4-button" data-size="m" type="button" data-choose>Choose Folder</button></div>`);
+    } else if (S.phase === 'lost') {
+      AP.draw(el, h`<div class="am-finish"><span class="am-mark">${AP.icon('warning')}</span><h2 class="s4-headline-medium">AP Did Not Start Properly</h2><p class="am-muted">Close AP and open it again. Nothing was changed.</p></div>`);
     } else if (S.phase === 'failed') {
       AP.draw(el, h`<div class="am-finish"><span class="am-mark">${AP.icon('warning')}</span><h2 class="s4-headline-medium">AP Could Not Read the Folder</h2><p class="am-muted">${S.error}</p><div class="s4-row"><button class="s4-button" type="button" data-cmd-run="refresh">Try Again</button><button class="s4-button" data-variant="tonal" data-color="neutral" type="button" data-choose>Choose Folder</button></div></div>`);
     } else {
@@ -39,6 +41,7 @@
   }
 
   function status() {
+    $('made-up').hidden = !((S.snap && S.snap.run.demo) || S.info.demo);
     if (!S.snap) return;
     var r = S.snap.run;
     AP.draw($('statusbar'), h`
@@ -46,7 +49,6 @@
       <span class="s4-statusbar-item">Tracker saved ${AP.when(r.tracker_saved_at, S.today)}</span>
       <span class="s4-statusbar-item">${r.claude_run_at ? 'Claude ran ' + AP.when(r.claude_run_at, S.today) : 'Claude has not run'}${r.held_suggestions ? ', ' + AP.n(r.held_suggestions, 'suggestion') + ' held back' : ''}</span>
       <span class="s4-statusbar-spacer"></span>
-      ${r.demo || S.info.demo ? h`<span class="s4-statusbar-item">Made-up data</span>` : ''}
       ${S.refreshing ? h`<span class="s4-statusbar-item"><span class="am-busy" style="--am-part: ${S.step ? S.step.step / S.step.steps : 0}"></span></span>` : ''}
       <span class="s4-statusbar-item" role="status">${S.refreshing ? (S.step ? S.step.label : 'Refreshing') : 'Refreshed ' + AP.when(r.refreshed_at, S.today)}</span>`);
   }

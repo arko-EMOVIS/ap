@@ -1,8 +1,9 @@
 /* AP.api: the page's one way to reach Python.
    - AP.api.<method>(...) returns a Promise of the method's JSON result. An error is { error: { code, message } }
      (from Python, or made here when the bridge itself fails), never a thrown exception.
-   - In the AP window calls go to window.pywebview.api. In a plain browser (tests, screenshots) they go to the made-up
-     answers in ui/app/mock/, loaded only then. ?mock in the address forces them.
+   - Calls go to window.pywebview.api. Only ?mock (or ?state=) in the address, for tests and screenshots, sends them to
+     the made-up answers in ui/app/mock/ instead. Never as a fallback: made-up invoices must not pass for real ones.
+     The folder is left out of the installed app.
    - AP.on(name, fn) / AP.emit(name, payload): the event bus. Python calls AP.emit('progress' | 'snapshot' |
      'refresh_failed' | 'window', payload). */
 (function () {
@@ -34,9 +35,9 @@
     if (/(^|[?&])(mock|state)(=|&|$)/.test(location.search.slice(1))) return resolve('mock');
     if (pyReady()) return resolve('python');
     window.addEventListener('pywebviewready', function () { if (pyReady()) resolve('python'); });
-    var tries = 0, poll = setInterval(function () {
-      if (pyReady()) { clearInterval(poll); resolve('python'); }
-      else if (!window.pywebview && document.readyState === 'complete' && ++tries > 4) { clearInterval(poll); resolve('mock'); }
+    var lost = false, started = Date.now(), poll = setInterval(function () {
+      if (pyReady()) { clearInterval(poll); if (lost) location.reload(); else resolve('python'); }
+      else if (!lost && Date.now() - started > 20000) { lost = true; resolve('none'); }   /* keeps looking */
     }, 100);
   }).then(function (b) { return b === 'mock' ? loadMock().then(function () { return b; }) : b; })
     .then(function (b) { AP.backend = b; return b; });
@@ -44,6 +45,7 @@
   function failed(message) { return { error: { code: 'bridge_failed', message: message } }; }
   function call(name, args) {
     return AP.ready.then(function (b) {
+      if (b === 'none') return { error: { code: 'no_bridge', message: 'AP did not start properly. Close it and open it again.' } };
       var api = b === 'python' ? window.pywebview.api : AP.mock;
       if (!api || typeof api[name] !== 'function') return failed('AP cannot do that yet.');
       return Promise.resolve(api[name].apply(api, args)).then(function (r) { return r == null ? {} : r; });
