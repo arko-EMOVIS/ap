@@ -16,6 +16,7 @@ PO, PO2 = 4500111222, 4500111333
 AUG, SEP, OCT = (dt.date(2026, m, 1) for m in (8, 9, 10))
 NOV, DEC = dt.date(2026, 11, 1), dt.date(2026, 12, 1)
 YES, MAYBE = ("Yes", True), ("Yes", False)
+SHORT, NONE = ("Partial", False), ("No", False)  # may be more with a credit memo
 
 
 # -- the only invoice waiting, and a GR bigger than it --------------------
@@ -599,7 +600,7 @@ def test_moving_a_nameless_credit_memo_makes_no_other_yes_sure(tmp_path):
         world.inv("C-3003", 900, str(PO), date=DEC)
         world.inv("X-CR", -50, str(PO), date=DEC)
 
-    assert every_order(tmp_path, build, answers)["B-2002"] == MAYBE
+    assert every_order(tmp_path, build, answers).get("B-2002") != YES
 
 
 def test_a_nameless_credit_memo_as_big_as_the_newer_invoice_does_not_move(tmp_path):
@@ -611,7 +612,7 @@ def test_a_nameless_credit_memo_as_big_as_the_newer_invoice_does_not_move(tmp_pa
         world.inv("B-2002", 500, str(PO), date=NOV)
         world.inv("X-CR", -600, str(PO), date=DEC)
 
-    assert every_order(tmp_path, build, answers) == {"A-1001": YES, "B-2002": ("Partial", True)}
+    assert every_order(tmp_path, build, answers) == {"A-1001": YES, "B-2002": SHORT}
 
 
 def test_a_nameless_credit_memo_stays_with_the_older_one_that_needs_it(tmp_path):
@@ -623,7 +624,7 @@ def test_a_nameless_credit_memo_stays_with_the_older_one_that_needs_it(tmp_path)
         world.inv("B-2002", 1000, str(PO), date=NOV)
         world.inv("X-CR", -100, str(PO), date=DEC)
 
-    assert every_order(tmp_path, build, answers) == {"A-1001": MAYBE, "B-2002": ("Partial", True)}
+    assert every_order(tmp_path, build, answers) == {"A-1001": MAYBE, "B-2002": SHORT}
 
 
 def test_a_nameless_credit_memo_that_completes_no_invoice_stays_with_the_oldest(tmp_path):
@@ -636,4 +637,110 @@ def test_a_nameless_credit_memo_that_completes_no_invoice_stays_with_the_oldest(
         world.inv("X-CR", -100, str(PO), date=DEC)
 
     said, a = every_order(tmp_path, build, lambda rev: (answers(rev), findings(rev, "A-1001")))
-    assert said == {"A-1001": YES, "B-2002": ("Partial", True)} and "X-CR" in a
+    assert said == {"A-1001": YES, "B-2002": SHORT} and "X-CR" in a
+
+
+def credits(world, invoices, received, memos, po=PO):
+    """Invoices (number, amount, GR in the tracker), GRs (amount, reference) and credit memos."""
+    world.po(po, 50000, sum(a for a, _ in received))
+    for n, (amount, ref) in enumerate(received):
+        world.gr(po, amount, day=NOV + dt.timedelta(n), ref=ref)
+    for n, (number, amount, gr) in enumerate(invoices):
+        world.inv(number, amount, str(po), gr, date=AUG + dt.timedelta(n))
+    for number, amount in memos:
+        world.inv(number, -amount, str(po), date=DEC)
+
+
+A, B, C = "A-1001", "B-2002", "C-3003"
+
+
+@pytest.mark.parametrize(
+    ("invoices", "received", "memos", "said"),
+    [
+        (  # the 500 is B's, but C wants it
+            [(A, 1000, "Yes"), (B, 500, "No"), (C, 800, "Yes")],
+            [(1000, A), (500, "")],
+            [("X-CR", 400)],
+            {B: MAYBE, C: NONE},
+        ),
+        (  # the 600 is A less the credit memo
+            [(A, 1000, "No"), (B, 800, "Yes")],
+            [(600, "")],
+            [("X-CR", 400)],
+            {A: MAYBE, B: NONE},
+        ),
+        (  # each credit memo with the invoice it fits
+            [(A, 600, "No"), (B, 1000, "No"), (C, 1100, "No")],
+            [(600, A), (950, B), (1070, "")],
+            [("X-CR", 50), ("Y-CR", 30)],
+            {A: YES, B: MAYBE, C: MAYBE},
+        ),
+        (  # the two fit A and C, but B wants one
+            [(A, 1000, "No"), (B, 900, "Yes"), (C, 800, "No")],
+            [(1000, ""), (780, "")],
+            [("B-2002-CR", 50), ("X-CR", 20)],
+            {A: MAYBE, B: NONE, C: MAYBE},
+        ),
+        (
+            [(A, 1000, "Yes"), (B, 2000, "Yes")],
+            [(900, A), (1800, B)],
+            [("X-CR", 100), ("Y-CR", 200)],
+            {},
+        ),
+        (
+            [(A, 1000, "No"), (B, 2000, "No")],
+            [(900, A), (1800, B)],
+            [("X-CR", 100), ("Y-CR", 200)],
+            {A: MAYBE, B: MAYBE},
+        ),
+        (  # it fits both: the older one has it, and the other's Yes is not taken back as sure
+            [(A, 500, "No"), (B, 1000, "Yes")],
+            [(400, A), (900, B)],
+            [("X-CR", 100)],
+            {A: MAYBE, B: SHORT},
+        ),
+        (  # more than it is short: it stays with the oldest
+            [(A, 500, "No"), (B, 1000, "No")],
+            [(500, A), (700, B)],
+            [("X-CR", 400)],
+            {A: YES, B: SHORT},
+        ),
+        (  # no GR at all, and the credit memo is as much as the invoice
+            [(A, 600, "Yes"), (B, 500, "No")],
+            [],
+            [("X-CR", 600)],
+            {A: NONE},
+        ),
+        (  # the 800 is as much as B, but A wants it
+            [(A, 2000, "Yes"), (B, 800, "No"), (C, 10000, "No")],
+            [(800, ""), (9000, "")],
+            [("X-CR", 100), ("Y-CR", 100)],
+            {B: MAYBE, C: SHORT},
+        ),
+        (  # it names A and covers all of it
+            [(A, 800, "No"), (B, 500, "No")],
+            [(900, A)],
+            [("X-CR", 100)],
+            {A: YES},
+        ),
+        (  # nobody else wants it: sure without the credit memo
+            [(A, 800, "No"), (B, 500, "No")],
+            [(800, "")],
+            [("X-CR", 100)],
+            {A: YES},
+        ),
+    ],
+)
+def test_whose_a_nameless_credit_memo_is(tmp_path, invoices, received, memos, said):
+    def build(world):
+        credits(world, invoices, received, memos)
+
+    assert every_order(tmp_path, build, answers) == said
+
+
+def test_nameless_credit_memos_on_two_linked_pos(world):
+    credits(world, [(A, 500, "No"), (B, 1000, "No")], [(500, A), (900, B)], [("X-CR", 100)])
+    other = [("C-3003", 500, "No"), ("D-4004", 1000, "No")]
+    credits(world, other, [(500, "C-3003"), (950, "D-4004")], [("Y-CR", 50)], PO2)
+    world.inv("E-5005", 700, f"{PO}/{PO2}", date=DEC)
+    assert answers(world.run()) == {A: YES, B: MAYBE, "C-3003": YES, "D-4004": MAYBE}

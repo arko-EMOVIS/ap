@@ -83,6 +83,7 @@ class Item:
     typo_guess: bool = False  # which PO a mistyped number means is not certain
     unsure_gr: bool = False  # the GR may be this invoice's, for a person to check
     unsure_yes: bool = False  # the same, but only when it covers the whole invoice
+    open_credit: bool = False  # a credit memo on its PO names no invoice: only a Yes can be sure
     given_to: int | None = None  # the row of the older invoice that has the GR naming this one
     nameless_credit: float = 0.0  # taken off by credit memos that name no invoice
     twin: int | None = None  # the row of the same invoice, entered before this one
