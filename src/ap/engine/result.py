@@ -75,7 +75,15 @@ def invoice_ids(tracker: Tracker) -> dict[int, str]:
 def analyse(
     inp: EngineInput, exports: Exports, tracker: Tracker, say: Callable[[str], None]
 ) -> Run:
-    ctx = Context(exports, tracker, inp.today, state=inp.state, setup=inp.setup, marks=inp.marks)
+    ctx = Context(
+        exports,
+        tracker,
+        inp.today,
+        state=inp.state,
+        setup=inp.setup,
+        marks=inp.marks,
+        line_rules=inp.line_rules,
+    )
     say("Matching invoices")
     m = match(ctx)
     ledgers = shared_ledgers(ctx, m.items)
@@ -597,6 +605,7 @@ def _shared(run: Run, ev: Evidence) -> list[SharedInvoice]:
                     currency=led.currency,
                     total=money(r.get("Amount")),
                     shares=[],
+                    unassigned=[_line(x) for x in part.unassigned],
                 ),
             )
             inv.shares.append(_share(ctx, ev, led, part, key))
@@ -611,6 +620,16 @@ def _shared(run: Run, ev: Evidence) -> list[SharedInvoice]:
         )
     )
     return out
+
+
+def _line(x: dict) -> ShareLine:
+    return ShareLine(
+        item=x["item"],
+        account=x["account"],
+        amount=x["amount"],
+        page=x["page"] if isinstance(x["page"], int) else None,
+        rule=x.get("rule"),
+    )
 
 
 def _share(ctx: Context, ev: Evidence, led: Ledger, part, key: str) -> Share:
@@ -673,22 +692,13 @@ def _share(ctx: Context, ev: Evidence, led: Ledger, part, key: str) -> Share:
             )
         )
     usable = [po for po in led.pos if po in ctx.po and ctx.room_to_post(ctx.po[po]) > CENT]
-    pages = [x["page"] for x in part.lines]
     return Share(
         key=key,
         person=led.owner,
         group=led.key,
         pos=unique(usable + led.pos),  # the one to post on first
         coding=led.coding,
-        lines=[
-            ShareLine(
-                item=x["item"],
-                account=x["account"],
-                amount=x["amount"],
-                page=p if isinstance(p, int) else None,
-            )
-            for x, p in zip(part.lines, pages, strict=True)
-        ],
+        lines=[_line(x) for x in part.lines],
         billed=part.billed,
         grs=grs,
         existing_gr=part.existing,

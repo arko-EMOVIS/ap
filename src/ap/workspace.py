@@ -28,6 +28,7 @@ from ap.export_check import Counts
 from ap.folders import Folders
 from ap.history import History
 from ap.io.safe import WriteArea, read_steady
+from ap.lines import LineStore
 from ap.marks import LONG_AGO, MarkStore, Typed
 from ap.model import EngineInput, Invoice, Mark, Review, RunInfo, Snapshot
 
@@ -116,6 +117,7 @@ class Workspace:
         self.area = WriteArea(cache, self.folders.data, sleep=sleep)
         backups = cache / "backups"
         self.marks = MarkStore(self.area, self.folders.data, backups, now=now)
+        self.lines = LineStore(self.area, self.folders.data, backups, now=now)
         self.history = History(self.area, self.folders.data, backups, now=now)
         self.copies = sources.Copies(self.area, cache, sleep)
         self.counts = Counts(self.area, cache / "export-counts.json")
@@ -198,7 +200,7 @@ class Workspace:
         if snap is None:
             return None
         marks = self.current_marks()
-        notes = [*self.marks.warnings, *self.history.warnings]
+        notes = [*self.marks.warnings, *self.lines.warnings, *self.history.warnings]
         warnings = list(dict.fromkeys([*notes, *snap.run.warnings]))
         run = snap.run.model_copy(update={"warnings": warnings, "demo": self.demo})
         return snap.model_copy(
@@ -300,6 +302,7 @@ class Workspace:
         run = claude_run.load_run(self.folders, self.sleep, today, self.area, self.cache)
         setup, setup_notes = claude_run.load_setup(self.folders, self.sleep)
         self.marks.absorb()
+        self.lines.absorb()
         marks = self.marks.load(run.marks)
         since = run.state.get("wrong_at")
         since = since if isinstance(since, dict) else {}
@@ -325,6 +328,7 @@ class Workspace:
                 claude_suggestions=run.suggestions,
                 setup=setup,
                 marks=marks,
+                line_rules=self.lines.load(),
                 pdfs=pdfs.files,
                 pdf_folders=pdfs.folders,
             ),
@@ -414,6 +418,7 @@ class Workspace:
         except (APError, OSError):
             exports = []
         others = [seen(p) for p in (self.folders.results, self.folders.workbook)]
+        others.append(seen(self.lines.doc.path))
         return [today.isoformat(), tracker, exports, *others, seen(self.folders.setup)]
 
     def tick(self) -> bool:

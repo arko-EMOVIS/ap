@@ -1,0 +1,197 @@
+"""A person's word on whose a line of a shared invoice is (``ap-lines.json``).
+
+One rule gives one line, whole, to a person and their PO. The ``ap-matching`` skill has the same
+rules (``rule_for`` and ``give_lines`` there), so change both.
+"""
+
+from __future__ import annotations
+
+from ap.model import LineRule
+
+from .context import Context, Item, Note
+from .util import CENT, as_date, cell_text, fmt, is_po, total, unique
+
+NO_RECEPTOR = "No receptor in SAP"
+
+
+def same_text(a, b) -> bool:
+    return "".join(str(a or "").split()).casefold() == "".join(str(b or "").split()).casefold()
+
+
+def rule_for(ctx: Context, item: Item, name: str, account: str = "") -> LineRule | None:
+    """The rule that decides this line: one for this invoice before one from now on, then the
+    newest. An account number in the rule decides, else the line's name."""
+
+    def fits(x: LineRule) -> bool:
+        if x.vendor_id.strip() != cell_text(item.row.get("Vendor ID")):
+            return False
+        if not (same_text(x.account, account) if x.account.strip() else same_text(x.item, name)):
+            return False
+        if x.invoice.strip():
+            return x.invoice.strip() == item.number
+        day = as_date(item.row.get("Invoice Date"))
+        return x.since is None or (day is not None and day >= x.since)
+
+    found = [(bool(x.invoice.strip()), x.at.timestamp(), k, x)
+             for k, x in enumerate(ctx.line_rules) if fits(x)]  # fmt: skip
+    return max(found, key=lambda x: x[:3])[3] if found else None
+
+
+def now_on(ctx: Context, ref: str) -> str:
+    """The PO a PR became, when that is one PO; else the number itself."""
+    q = ctx.pr.get(ref)
+    return q["pos"][0] if q and len(q["pos"]) == 1 and not q["unconverted"] else ref
+
+
+def _name(person: str) -> str:
+    words = person.upper().split()
+    return " ".join(unique([words[0], words[-1]])) if words else ""
+
+
+def _spelled(ctx: Context, person: str, ref: str) -> str:
+    """The name as SAP's PO or the tracker has it, when that is the same person."""
+    known = [ctx.owner_for(ref), *ctx.people]
+    return next((n for n in known if _name(n) == _name(person)), " ".join(person.split()))
+
+
+def group_for(rule: LineRule, ref: str, known: dict[str, tuple[str, str]]) -> str:
+    """The group the line joins: that person's own on the PO, else a new one. ``known``: each
+    group's (PO, owner)."""
+    for key, (po, owner) in known.items():
+        if po == ref and _name(owner) == _name(rule.person):
+            return key
+    return f"{ref} {_name(rule.person)}"
+
+
+def add_group(ctx: Context, groups: dict, key: str, rule: LineRule, ref: str) -> None:
+    groups.setdefault(
+        key,
+        {
+            "owner": _spelled(ctx, rule.person, ref),
+            "pos": [ref],
+            "coding": ctx.coding(ref),
+            "each": {},
+            "given": True,
+        },
+    )
+
+
+def say_given(ctx: Context, item: Item, lines: list[dict]) -> None:
+    """A finding on the invoice, and the POs that more than one person may now be on."""
+    for x in lines:
+        rule = x.get("rule")
+        if not rule:
+            continue
+        ref = now_on(ctx, rule.po)
+        ctx.given_pos.add(ref)
+        item.notes.append(
+            Note(
+                "line_given",
+                f"You gave {x['item']} ({fmt(x['amount'])}) to {rule.person} on "
+                f"{'PO' if is_po(ref) else 'PR'} {ref}.",
+                po=ref if is_po(ref) else "",
+                who=rule.person,
+            )
+        )
+        if not is_po(ref) and ref not in [num for num, _ in item.prs]:
+            item.prs.append((ref, ctx.pr.get(ref)))
+
+
+def problems(ctx: Context, item: Item, ref: str) -> list[str]:
+    """Why the PO or PR a person named may not do, in words. That it is full, waiting for approval
+    or not in the PO list is said for every share."""
+    if not is_po(ref):
+        if ref not in ctx.pr:
+            return [f"PR {ref} is in neither requisition export. Check the number."]
+        return [f"PR {ref} is not a PO yet, so no GR can be posted on it yet."]
+    p = ctx.po.get(ref)
+    if not p:
+        return []
+    out = [n.text for n in ctx.po_checks(ref, item.row)[0]]
+    if ctx.closed(p["wbs"]):
+        out.append(f"PO {ref} is on a closed WBS, so it takes no more invoices.")
+    return out
+
+
+def _lines(ctx: Context, item: Item) -> list[dict]:
+    """The lines of an invoice split by PO, as Shared Invoices names them. What the named lines of
+    a PO leave out of its share is a line too, so that nothing is lost."""
+    known = [x | {"on": now_on(ctx, x.get("ref"))} for x in ctx.items.get(item.number) or []]
+    prs = {num for num, _ in item.prs}
+    out = []
+
+    def add(name, page, amount, on):
+        out.append({"item": name, "account": "", "page": page, "amount": amount, "on": on})
+
+    for po, amount in item.split.shares.items():
+        whole = f"Share on PO {po}"
+        mine = [] if rule_for(ctx, item, whole) else [x for x in known if x["on"] == po]
+        for x in mine:
+            add(x["item"] or f"PO {po}", x["page"], x["amount"], po)
+        rest = round(amount - total(x["amount"] for x in mine), 2)
+        if abs(rest) > CENT:
+            add(f"Rest of PO {po}" if mine else whole, None, rest, po)
+    for x in known:
+        if x["on"] in prs and x["on"] not in item.split.shares:
+            add(x["item"], x["page"], x["amount"], x["on"])
+    return out
+
+
+def give_lines(ctx: Context, item: Item, period: str) -> bool:
+    """Moves the lines of an invoice split by PO (consultants) that a rule gives to someone else.
+    False when no rule is about it, and then nothing changed."""
+    split = item.split
+    if not split or not ctx.line_rules:
+        return False
+    lines = _lines(ctx, item)
+    for x in lines:
+        x["rule"] = rule_for(ctx, item, x["item"])
+    given = [x for x in lines if x["rule"]]
+    if not given:
+        return False
+    shares, no_po = dict(split.shares), split.no_po
+    for x in given:
+        ref = now_on(ctx, x["rule"].po)
+        if x["on"] in split.shares:
+            shares[x["on"]] = round(shares[x["on"]] - x["amount"], 2)
+        else:
+            no_po = round(no_po - x["amount"], 2)
+        if is_po(ref):
+            shares[ref] = round(shares.get(ref, 0.0) + x["amount"], 2)
+        else:
+            no_po = round(no_po + x["amount"], 2)
+    left = {x["on"] for x in lines if not x["rule"]} | {now_on(ctx, x["rule"].po) for x in given}
+    gone = {x["on"] for x in given} - left
+    for num, _ in item.prs:  # part of the PR's amount may have no name on the invoice
+        read = total(a or 0 for ref, a, _ in ctx.splits.get(item.number, []) if ref == num)
+        if abs(read - total(x["amount"] for x in given if x["on"] == num)) > CENT:
+            gone.discard(num)
+    item.prs = [(num, q) for num, q in item.prs if num not in gone]
+    split.shares = {po: a for po, a in shares.items() if po not in gone}
+    split.no_po = no_po
+    now = [ref for x in given if is_po(ref := now_on(ctx, x["rule"].po))]
+    item.pos = unique([po for po in item.pos if po not in gone] + now)
+
+    groups: dict[str, dict] = {}
+    owners = {po: (po, ctx.owner_for(po) or NO_RECEPTOR) for po in split.shares}
+    for x in lines:
+        if x["rule"]:
+            ref = now_on(ctx, x["rule"].po)
+            key = group_for(x["rule"], ref, owners)
+            if key not in owners:
+                add_group(ctx, groups, key, x["rule"], ref)
+        else:
+            key = ref = x["on"]
+        if key in owners:
+            new = {"owner": owners[key][1], "pos": [key], "coding": ctx.coding(key), "each": {}}
+            groups.setdefault(key, new)
+        elif not x["rule"]:
+            continue  # on a PR that is not a PO yet: in no one's share, as before
+        x["group"] = key
+        each = groups[key]["each"]
+        each[ref] = round(each.get(ref, 0.0) + x["amount"], 2)
+    item.multi = {
+        "lines": [x for x in lines if "group" in x], "groups": groups, "period": period,
+    }  # fmt: skip
+    say_given(ctx, item, lines)
+    return True

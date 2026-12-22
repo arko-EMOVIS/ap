@@ -158,6 +158,7 @@ class ShareLine(M):
     account: str = ""
     page: int | None = None
     amount: Money
+    rule: LineRule | None = None  # a person gave this line to who has it here
 
 
 class Share(M):
@@ -185,6 +186,7 @@ class SharedInvoice(M):
     currency: str
     total: Money
     shares: list[Share]
+    unassigned: list[ShareLine] = []  # cloud accounts that no PO is known for
 
 
 # -- invoices ------------------------------------------------------------------------------

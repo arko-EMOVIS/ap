@@ -10,7 +10,7 @@ import re
 from collections import defaultdict
 from dataclasses import dataclass, field
 
-from ap.model import Mark, Setup
+from ap.model import LineRule, Mark, Setup
 
 from .claims import Piece, Taker, open_pieces, use_up
 from .loading import Exports, Tracker
@@ -114,11 +114,14 @@ class Context:
         state: dict | None = None,
         setup: Setup | None = None,
         marks: dict[str, Mark] | None = None,
+        line_rules: list[LineRule] | None = None,
     ):
         state = state or {}
         self.ex, self.tracker, self.today = exports, tracker, today
         self.setup = setup or Setup()
         self.marks = marks or {}
+        self.line_rules = line_rules or []
+        self.given_pos: set[str] = set()  # the PRs and POs that a line was given to
         self.po = {k: dict(v) for k, v in exports.po.items()}  # a run changes a few amounts
         self.pr = exports.pr
         for p in self.po.values():

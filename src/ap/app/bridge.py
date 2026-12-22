@@ -410,6 +410,19 @@ class Api:
         self._need().clear_mark(key)
         return {"cleared": True}
 
+    # -- whose a line of a shared invoice is -------------------------------------------------------
+    @_api
+    def line_rules(self) -> dict[str, Any]:
+        return {"rules": [x.model_dump(mode="json") for x in self._need().lines.load()]}
+
+    @_api
+    def assign_line(self, rule: Any = None) -> dict[str, Any]:
+        return {"rule": self._need().lines.add(rule).model_dump(mode="json")}
+
+    @_api
+    def remove_line_rule(self, rule: Any = None) -> dict[str, Any]:
+        return {"removed": self._need().lines.remove(rule)}
+
     # -- Excel -------------------------------------------------------------------------------------
     @_api
     def go_to_cell(self, invoice_id: Any = None, field: Any = None) -> dict[str, Any]:
