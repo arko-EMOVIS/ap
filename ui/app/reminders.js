@@ -369,8 +369,8 @@
   /* the end: a plain page, from the top */
   function done() {
     var n = of(['sent']).length, left = of(['blocked']).length, aside = of(['skipped']).length, wait = of(['opened']).length;
-    return h`<div class="am-finish am-done"><div><h2 class="s4-headline-medium">${n && !wait ? 'All Reminders Are Sent' : 'Nobody Left to Send To'}</h2>
-      <p>${[n ? AP.n(n, 'person', 'people') + ' reminded today.' : '', wait ? AP.n(wait, 'message') + ' opened in Outlook and not seen as sent yet.' : '', aside ? aside + ' skipped.' : '', left ? AP.n(left, 'person', 'people') + ' without an email address.' : ''].filter(Boolean).join(' ')}</p></div>
+    return h`<div class="am-finish am-done"><div><h2 class="s4-headline-medium">${left ? AP.n(left, 'Person Has', 'People Have') + ' No Email Address' : n && !wait && !aside ? 'All Reminders Are Sent' : 'Nobody Left to Send To'}</h2>
+      <p>${[n ? AP.n(n, 'person', 'people') + ' reminded today.' : '', wait ? AP.n(wait, 'message') + ' opened in Outlook and not seen as sent yet.' : '', aside ? aside + ' skipped.' : '', left ? 'Pick one on the left to add it.' : ''].filter(Boolean).join(' ')}</p></div>
       <div><button class="s4-button" data-variant="tonal" data-color="neutral" type="button" data-list>Back to the List</button></div></div>`;
   }
   /* who comes after: the next one to send, down the list and then from its top */
