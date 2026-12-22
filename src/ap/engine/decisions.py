@@ -7,7 +7,9 @@ import re
 from dataclasses import dataclass, field
 
 from .candidates import PRINTED, Candidate, candidate_search, describe_ref, replacements
+from .claims import NO_MATCH, OTHER
 from .context import Context, Item, Note
+from .references import names_another
 from .util import (
     CENT,
     as_date,
@@ -15,6 +17,8 @@ from .util import (
     desc_overlap,
     fmt,
     fmt_date,
+    money,
+    no_amount,
     person,
     same_person,
     same_vendor_name,
@@ -42,6 +46,9 @@ _WBS_DROPS = {
 }
 
 
+NO_AMOUNT = "Amount missing in the tracker"
+
+
 @dataclass
 class Step:
     """What happens next. ``kind``: ok, update, sap, wait, chase or check."""
@@ -67,6 +74,7 @@ class Decision:
     candidates: list[Candidate] = field(default_factory=list)
     prpo_changed: bool = False
     gr_changed: bool = False
+    gr_unsure: bool = False  # the GR may be another invoice's: a person has to say
     guess: bool = False  # the answer rests on a suggestion that a person has to confirm
     gr_people: list[str] = field(default_factory=list)
     step: Step = field(default_factory=lambda: Step("", "ok"))
@@ -126,6 +134,9 @@ class _Working:
     def say(self, kind: str, text: str, **more) -> None:
         self.notes.append(Note(kind, text, **more))
 
+    def has(self, kind: str) -> bool:
+        return any(n.kind == kind for n in self.notes)
+
     def money(self, x: float) -> str:
         return fmt(x, self.cur)
 
@@ -145,6 +156,11 @@ class _Working:
 
 def decide(ctx: Context, item: Item) -> Decision:
     w = _Working(ctx, item)
+    if no_amount(w.row):  # nothing to match, and not zero either
+        w.say("no_amount", "The tracker has no amount for this invoice, or it is text.")
+        w.flags.append(NO_AMOUNT)
+        now = cell_text(w.row.get("PR/PO")), cell_text(w.row.get("GR"))
+        return w.pack(*now, pos=item.pos)
     if item.credit_mates:
         named = ", ".join(
             f"{cell_text(c.get('Invoice #'))} at {w.money(c['_net'])}" for c in item.credit_mates
@@ -153,6 +169,8 @@ def decide(ctx: Context, item: Item) -> Decision:
             "credit_mates",
             f"Record it together with credit memo {named}. The GR only has to cover the net.",
         )
+    if item.twin:
+        w.flags.append("Entered twice")
     printed = None  # a PO printed on the invoice that can take it
     for ref in item.pdf_refs:
         if ref in item.pos or ref in w.cell.prs:
@@ -160,7 +178,8 @@ def decide(ctx: Context, item: Item) -> Decision:
             continue
         note, use = describe_ref(ctx, ref, w.row)
         w.notes.append(note)
-        printed = printed or use
+        if ctx.feedback.get((item.number, use)) is not False:
+            printed = printed or use
     if w.cell.kind == "na":
         w.notes = [Note("no_po_needed", "No PO is needed (N/A).")]
         return w.pack("N/A", cell_text(w.row.get("GR")) or "N/A")
@@ -170,7 +189,7 @@ def decide(ctx: Context, item: Item) -> Decision:
 
 
 # -- no PR or PO in the tracker --------------------
-def _printed_candidate(ctx: Context, po: str) -> Candidate:
+def _printed_candidate(ctx: Context, po: str, r: dict) -> Candidate:
     p = ctx.po[po]
     return Candidate(
         type="PO",
@@ -179,7 +198,7 @@ def _printed_candidate(ctx: Context, po: str) -> Candidate:
         status=p["status"],
         usable=p["usable"],
         value=p["N"],
-        open_gr=max(ctx.gr_left.get(po, p["open_gr"]), 0),
+        open_gr=max(ctx.free_gr(po, r), 0),
         left=max(ctx.val_left.get(po, p["left"]), 0),
         text=p["texts"],
         vendor=p["vendor"],
@@ -199,7 +218,7 @@ def _without_reference(w: _Working, printed: str | None) -> Decision:
     history = ctx.vendor_history(r)
     w.candidates = candidate_search(ctx, r, net)
     if printed:  # the invoice itself names a PO that can take it: that one first
-        w.candidates = [_printed_candidate(ctx, printed)] + [
+        w.candidates = [_printed_candidate(ctx, printed, r)] + [
             c for c in w.candidates if c.ref != printed
         ]
     for po, _, words in unique_by_po(ctx.used_up.get(w.item.number, [])):
@@ -231,11 +250,12 @@ def _without_reference(w: _Working, printed: str | None) -> Decision:
         )
         if top.type == "PO":
             prpo = top.ref + ("" if top.usable else "-PA")
-            if top.usable and (top.open_gr or 0) + tolerance(net) >= net > 0:
+            free = ctx.free_gr(top.ref, r)
+            if top.usable and free + tolerance(net) >= net > 0:
                 gr = "Yes"
                 w.say(
                     "possible_gr",
-                    f"PO {top.ref} has {w.money(top.open_gr)} of unused GR, enough for the "
+                    f"PO {top.ref} has {w.money(free)} of unused GR, enough for the "
                     "invoice if this is its PO.",
                     po=top.ref,
                 )
@@ -304,9 +324,9 @@ def _with_reference(w: _Working) -> Decision:
     replaced: dict[str, str] = {}
     blocked = used_by_other = False
     covered = short_total = 0.0
-    new_po_needed = w.cell.needs_more
     pool = item.pool
     several = len([po for po in item.pos if po in ctx.po]) > 1 or bool(item.split)
+    new_po_needed = w.cell.needs_more and not _now_enough(w)
     for po in item.pos:
         p = ctx.po.get(po)
         if not p:
@@ -330,6 +350,14 @@ def _with_reference(w: _Working) -> Decision:
         po_parts.append(po + ("" if p["usable"] else "-PA"))
         if ctx.closed(p["wbs"]):
             _replace_closed(w, po, replaced)
+        elif p["closed_lines"]:
+            lines = p["closed_lines"]
+            w.say(
+                "partly_closed",
+                f"Line {', '.join(map(str, lines))} of PO {po} is on a closed WBS, so its GR and "
+                "its room do not count.",
+                po=po,
+            )
         if not p["usable"]:
             w.say(
                 "not_approved",
@@ -393,6 +421,8 @@ def _with_reference(w: _Working) -> Decision:
         tol = tolerance(to_cover)
         if to_cover <= CENT:
             results.append("No")
+        elif a["batch"] and to_cover == need:  # a little short on all of it together
+            results.append("Yes")
         elif has <= CENT or (has <= tol and short > tol):
             results.append("No")
             _why_no_gr(w, p)
@@ -416,10 +446,11 @@ def _with_reference(w: _Working) -> Decision:
         else:
             results.append("Partial")
             short_total += short
+            less = ", which is the invoice less its credit memo" if a["less"] else ""
             w.say(
                 "partial_gr",
-                f"PO {po} has {fmt(has, cur)} of unused GR for {fmt(to_cover, cur)}"
-                f", so {fmt(short, cur)} is missing.",
+                f"{fmt(has, cur)} of unused GR on PO {po} counts for the {fmt(to_cover, cur)} "
+                f"needed{less}, so {fmt(short, cur)} is missing.",
                 po=po,
             )
             w.chase.append(p["receptor"])
@@ -458,6 +489,9 @@ def _with_reference(w: _Working) -> Decision:
         gr = "No"
     if blocked and gr == "Yes":
         gr, w.confidence = "Partial", "Low"
+    if item.split and not _split_adds_up(w, short_total) and gr == "Yes":
+        gr = "Partial"
+    unsure_gr = gr in ("Yes", "Partial") and _unsure_about_gr(w, bool(real_pos(ctx, item)))
     if several and gr == "Partial" and not pool:
         w.say(
             "covered_part",
@@ -467,6 +501,9 @@ def _with_reference(w: _Working) -> Decision:
     variance = -round(short_total, 2) if short_total > CENT and gr in ("Yes", "Partial") else None
     if item.unmatched_gr:
         w.flags.append("Unmatched GR on PO")
+    if any(n.kind == OTHER for n in w.notes):
+        w.flags.append("GR names another invoice")
+    if item.unmatched_gr or unsure_gr:
         if w.confidence == "High":
             w.confidence = "Medium"
     if cell_text(r.get("GR")).strip().upper() == "N/A" and item.pos:
@@ -510,12 +547,87 @@ def _with_reference(w: _Working) -> Decision:
         pos=item.pos,
     )
     d.guess = guess
+    d.gr_unsure = unsure_gr and d.gr in ("Yes", "Partial")
     return d
+
+
+def real_pos(ctx: Context, item: Item) -> list[str]:
+    return [po for po in item.pos if po in ctx.po]
+
+
+def _now_enough(w: _Working) -> bool:
+    """The cell says "PO/ ", but its one PO has the room and the GR for all of it now."""
+    item, a = w.item, w.item.alloc.get(w.item.pos[0]) if len(w.item.pos) == 1 else None
+    return bool(
+        a
+        and not item.split
+        and not item.prs
+        and not a["credit"]
+        and a["need"] <= a["val_before"] + CENT
+        and a["need"] <= a["gr_before"] + tolerance(a["need"])
+    )
+
+
+def _split_adds_up(w: _Working, short: float) -> bool:
+    """The shares, the part with no PO and what is short may miss one tolerance together."""
+    split, net = w.item.split, w.net
+    gap = split.gap(w.row)
+    if abs(gap) > tolerance(net) or not split.ties:
+        added = round(sum(split.shares.values()) + split.no_po + split.credits, 2)
+        if split.ties:
+            text = (
+                f"The amounts per PO add up to {w.money(added)}, but the invoice is "
+                f"{w.money(money(w.row.get('Amount')))}, so GR is at most Partial."
+            )
+        else:
+            text = (
+                "The lines read on the PDF do not add up to its total, so GR is at most Partial. "
+                "Check the PDF."
+            )
+        w.say("split_sum", text)
+        w.flags.append("Split does not add up")
+        return False
+    missing = round(max(gap, 0) + max(split.no_po, 0) + short, 2)
+    if missing > max(tolerance(net), CENT):
+        if short <= CENT or missing > short + CENT or len(split.shares) > 1:
+            w.say(
+                "split_short",
+                f"All together {w.money(missing)} of the invoice has no GR yet, which is more "
+                "than the tolerance.",
+            )
+        return False
+    return True
+
+
+def _unsure_about_gr(w: _Working, on_po: bool) -> bool:
+    """The amounts fit, but something SAP needs is blank or could be another invoice's: then the
+    GR is a suggestion, with the reason."""
+    unsure = w.item.unsure_gr
+    if not on_po:
+        return unsure
+    p = w.ctx.po[real_pos(w.ctx, w.item)[0]]
+    if not cell_text(w.row.get("Currency")).strip():
+        w.say(
+            "unsure_currency",
+            f"The tracker has no currency for this invoice, and PO {p['po']} is in "
+            f"{p['currency']}. Check that the invoice is too.",
+            po=p["po"],
+        )
+        unsure = True
+    if w.has("supplier_name"):
+        w.say(
+            "unsure_vendor",
+            f"The tracker has no vendor ID for this invoice, and PO {p['po']} is for "
+            f"{p['vendor']}. Check that it is this vendor.",
+            po=p["po"],
+        )
+        unsure = True
+    return unsure
 
 
 def _fix_typos(w: _Working) -> bool:
     """A mistyped PO number: the nearest real one stands in. True when that is only a guess."""
-    ctx, item, net = w.ctx, w.item, w.net
+    ctx, item = w.ctx, w.item
     guess = False
     for bad, fixes in item.typos.items():
         w.flags.append("PO number looks wrong")
@@ -525,19 +637,6 @@ def _fix_typos(w: _Working) -> bool:
             continue
         w.say("typo", f"{bad} is not a PO number. It looks like {_or(fixes)}.", po=fixes[0])
         po = fixes[0]
-        if po not in item.pos:
-            item.pos.append(po)
-            has, room = max(ctx.gr_left[po], 0), max(ctx.val_left[po], 0)
-            item.alloc[po] = {
-                "need": net,
-                "gr_before": has,
-                "val_before": room,
-                "gr": round(min(net, has), 2),
-                "credit": False,
-            }
-            ctx.gr_left[po] = round(ctx.gr_left[po] - min(net, has), 2)
-            ctx.val_left[po] = round(ctx.val_left[po] - net, 2)
-            ctx.queue.setdefault(po, []).append((w.row["_row"], net))
         same = str(ctx.po[po]["supplier"]) == cell_text(w.row.get("Vendor ID"))
         w.confidence = "High" if same else "Medium"
         guess |= not same or len(fixes) > 1
@@ -754,11 +853,20 @@ def _why_no_gr(w: _Working, p: dict) -> None:
             po=po,
         )
         w.flags.append("PO Over-Invoiced")
+    elif any(n.kind in (OTHER, NO_MATCH) and n.po == po for n in w.notes):
+        pass  # said already whose it is, or that it is not known
     elif p["open_gr"] > CENT:
+        refs = unique(
+            u.piece.reference
+            for t in w.ctx.takers
+            for u in t.got
+            if u.piece.po == po and names_another(u.piece.reference, w.item.number)
+        )
+        named = f" (reference {', '.join(refs[:3])})" if refs else ""
         w.say(
             "older_first",
             f"PO {po} has {w.money(p['open_gr'])} of unused GR, but it counts for "
-            "other invoices on the PO.",
+            f"other invoices on the PO{named}.",
             po=po,
         )
         w.flags.append("Older invoice first")
@@ -778,7 +886,8 @@ def _pooled(w: _Working, pool: dict) -> tuple[str, float]:
         "split on the invoice.",
     )
     for po, (gr, value) in pool["per_po"].items():
-        w.say("pooled_po", f"PO {po}: {w.money(gr)} of unused GR, {w.money(value)} left.", po=po)
+        text = f"PO {po}: {w.money(gr)} of unused GR for this invoice, {w.money(value)} left."
+        w.say("pooled_po", text, po=po)
     if pool["value"] + tolerance(net) < net:
         w.say(
             "short_po",
@@ -789,7 +898,7 @@ def _pooled(w: _Working, pool: dict) -> tuple[str, float]:
     short = round(max(net - pool["gr"], 0), 2)
     if pool["gr"] <= tolerance(net):
         answer = "No"
-    elif short <= tolerance(net):
+    elif short <= tolerance(net) or pool["batch"]:
         answer = "Yes"
         w.say(
             "covered", f"The POs have {w.money(pool['gr'])} of unused GR together, which covers it."
@@ -873,6 +982,8 @@ def _look_for_rest(w: _Working) -> None:
 def next_step(d: Decision) -> Step:
     f = set(d.flags)
     asked = d.requestor
+    if NO_AMOUNT in f:
+        return Step("Enter the amount in the tracker", "update")
     who = person(d.chase[0]) if d.chase else asked
     if asked and who and asked.split()[-1].lower() == who.split()[-1].lower():
         who = asked  # the same person, spelled another way in SAP
@@ -898,8 +1009,18 @@ def next_step(d: Decision) -> Step:
         return Step("Post the GR on the replacement PO", "chase", asked)
     if "PO number looks wrong" in f or "PR number may be wrong" in f:
         return Step("Correct the PR/PO number in the tracker", "update")
+    if d.gr_unsure and d.gr == "Yes" and d.status != "Ready to Record":
+        if d.item.twin:
+            return Step("Check that it is not entered twice", "check", asked)
+        if d.note("unsure_currency"):
+            return Step("Enter the currency in the tracker", "update")
+        if d.note("unsure_vendor"):
+            return Step("Check the vendor in the tracker", "check", asked)
+        return Step("Check which invoice the GR is for", "check", who)
     if d.gr == "Yes" and "New PO Needed" not in f:
         return Step("Ready to record in SAP", "ok")
+    if "Split does not add up" in f:
+        return Step("Check the amounts per PO on the invoice", "check", asked)
     if d.gr_people:
         what = (
             "Raise a new PR or PO"

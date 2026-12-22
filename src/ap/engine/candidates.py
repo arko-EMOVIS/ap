@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 
 from .context import Context, Note
 from .notation import candidate_notation
+from .references import names_another
 from .util import (
     CENT,
     as_date,
@@ -139,7 +140,7 @@ def _po_candidates(ctx: Context, r: dict, net: float, exclude: set[str]) -> list
             continue
         if said is not True and _belongs_elsewhere(ctx, inv, num, p["N"]):
             continue
-        open_gr = max(ctx.gr_left.get(num, p["open_gr"]), 0)
+        open_gr = max(ctx.free_gr(num, r), 0)
         left = max(ctx.val_left.get(num, p["left"]), 0)
         # the PO's value counts only while the PO is untouched; a used PO must still have the room
         fresh = p["I"] <= CENT and not ctx.queue.get(num)
@@ -341,11 +342,13 @@ def gr_suggestions(
     inv = cell_text(r.get("Invoice #"))
     cur = (cell_text(r.get("Currency")) or "USD").upper()
     tol = tolerance(net)
-    if len(pos) == 1 and pos[0] in ctx.po and "Older invoice first" in flags:
+    refused = ctx.feedback.get((inv, pos[0])) is False if pos else False
+    if len(pos) == 1 and pos[0] in ctx.po and "Older invoice first" in flags and not refused:
         p = ctx.po[pos[0]]
         takers = [n for k, n in ctx.queue.get(pos[0], []) if k != r["_row"]]
         fits_other = any(abs(p["open_gr"] - n) <= tolerance(n) for n in takers)
-        if p["open_gr"] > CENT and abs(p["open_gr"] - net) <= tol and not fits_other:
+        named = any(names_another(x.reference, inv) for x in ctx.unused(pos[0]))
+        if p["open_gr"] > CENT and abs(p["open_gr"] - net) <= tol and not fits_other and not named:
             out.append(
                 Candidate(
                     type="GR",
@@ -371,15 +374,21 @@ def gr_suggestions(
             continue
         if p["company"] != r["_cc"] or p["currency"] != cur or ctx.closed(p["wbs"]):
             continue
-        got = [x for x in ctx.ex.receipts[po] if x.date and x.date >= since]
+        got = [
+            x
+            for x in ctx.ex.receipts[po]
+            if x.date and x.date >= since and not names_another(x.reference, inv)
+        ]
         if not got:
             continue
         if not (str(p["supplier"]) == vid or same_vendor_name(vname, p["vendor"])):
             continue
-        spare = round(max(ctx.gr_left.get(po, p["open_gr"]), 0), 2)
-        if spare <= CENT or po in ctx.rejected or ctx.feedback.get((inv, po)) is False:
+        if p["open_gr"] <= CENT or ctx.feedback.get((inv, po)) is False:
             continue
         if p["last_date"] and (ctx.today - p["last_date"]).days > OLD_PO_DAYS:
+            continue
+        spare = ctx.free_gr(po, r)
+        if spare <= CENT:
             continue
         fit = abs(spare - net) <= tol
         words = desc_overlap(cell_text(r.get("Description")), p["texts"])
@@ -435,7 +444,7 @@ def describe_ref(ctx: Context, ref: str, r: dict) -> tuple[Note, str | None]:
             why = " ".join(n.text for n in probs)
             return Note("pdf", f"{says}, but it does not fit: {why}", po=ref), None
         left = max(ctx.val_left.get(ref, p["left"]), 0)
-        open_gr = max(ctx.gr_left.get(ref, p["open_gr"]), 0)
+        open_gr = max(ctx.free_gr(ref, r), 0)
         if left <= CENT and open_gr <= CENT:
             text = f"{says}, which is fully invoiced. A new PR or PO is needed."
             return Note("pdf", text, po=ref), None

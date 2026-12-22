@@ -91,6 +91,7 @@ class Checked(M):
 class Queued(M):
     invoice_id: str
     amount: Money  # net of GST and QST
+    fits: bool = True  # the PO has room for this one, after the ones before it
 
 
 class PurchaseOrder(M):

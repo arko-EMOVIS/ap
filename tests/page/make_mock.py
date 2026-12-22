@@ -502,6 +502,11 @@ def build() -> Snapshot:  # noqa: PLR0915 - one made-up world, told top to botto
         News(kind="flag", invoice_id=cl2.id, text="PO 4599989910 is now short by $2,075.00."),
     ]
 
+    for p in w.pos.values():  # as the engine says it: is there room for this one, after the ones before it
+        room = p.left
+        for q in p.queue:
+            room = round(room - q.amount, 2)
+            q.fits = room >= -max(0.01, min(q.amount * 0.005, 25.0))
     snap = Snapshot(
         run=RunInfo(today=TODAY, refreshed_at=datetime(2026, 12, 22, 9, 32), tracker_saved_at=datetime(2026, 12, 22, 9, 27),
                     exports_date=TODAY, claude_run_at=datetime(2026, 12, 22, 9, 6), held_suggestions=2),

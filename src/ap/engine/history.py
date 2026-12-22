@@ -97,7 +97,7 @@ def _new_grs(ctx: Context, previous: dict, ledgers: list[Ledger], ids) -> list[N
     since = as_date(str(previous.get("run_date") or "")[:10] or None)
     out = []
     for led in ledgers if since else []:
-        used = {u.piece.receipt.doc: x for x in led.parts for u in x.grs}
+        used = {u.piece.receipt.doc: x for x in led.parts for u in x.grs if u.piece.receipt}
         for po in led.pos:
             for x in ctx.ex.receipts.get(po, []):
                 if x.entered and x.entered >= since and abs(x.amount) > CENT:

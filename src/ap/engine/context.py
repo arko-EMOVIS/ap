@@ -12,8 +12,10 @@ from dataclasses import dataclass, field
 
 from ap.model import Mark, Setup
 
+from .claims import Piece, Taker, open_pieces, use_up
 from .loading import Exports, Tracker
 from .notation import one_digit_away, split_key
+from .references import names, names_another, plain
 from .util import (
     CENT,
     as_date,
@@ -25,6 +27,7 @@ from .util import (
     person,
     same_owner,
     same_vendor_name,
+    total,
     unique,
 )
 
@@ -49,6 +52,14 @@ class Split:
     no_po: float
     source: str  # "pdf", "cloud_pdf" or "sheet"
     label: str = ""
+    credits: float = 0.0  # credit memos already taken off the shares
+    ties: bool = True  # the lines on the PDF add up to its total
+
+    def gap(self, r: dict) -> float:
+        """What the shares leave out of the invoice, or have too much."""
+        added = round(sum(self.shares.values()) + self.no_po + self.credits, 2)
+        gaps = [round(r["_net"] - added, 2), round(money(r.get("Amount")) - added, 2)]
+        return min(gaps, key=abs)
 
 
 @dataclass
@@ -68,6 +79,9 @@ class Item:
     netted_with: dict | None = None  # the invoice row this credit memo is recorded with
     credit_mates: list[dict] = field(default_factory=list)
     unmatched_gr: bool = False
+    typo_guess: bool = False  # which PO a mistyped number means is not certain
+    unsure_gr: bool = False  # the GR may be this invoice's, for a person to check
+    twin: int | None = None  # the row of the same invoice, entered before this one
     pr_swap: dict[str, str] = field(default_factory=dict)
 
     @property
@@ -102,6 +116,12 @@ class Context:
         self.marks = marks or {}
         self.po = {k: dict(v) for k, v in exports.po.items()}  # a run changes a few amounts
         self.pr = exports.pr
+        for p in self.po.values():
+            self._leave_out_closed_lines(p)
+        self.pieces: dict[str, list[Piece]] = {}  # the unused GR of each PO, shared out by the run
+        self.late: dict[str, list[tuple[str, float]]] = {}  # recorded after the exports were made
+        self.late_rows: set[int] = set()
+        self.takers: list[Taker] = []
 
         # read on the PDFs, by invoice number
         self.splits: dict[str, list[tuple[str, float | None, str]]] = {}
@@ -123,7 +143,6 @@ class Context:
             if parts and parts[2] in ("PR/PO", "GR"):
                 for ref in re.findall(r"(?:45|20)\d{8}", parts[3]):
                     self.feedback.setdefault((parts[0], ref), False)
-        self.rejected = {ref for (_, ref), ok in self.feedback.items() if ok is False}
 
         # learned from the tracker's recorded rows
         self.alias: dict[str, set[int]] = defaultdict(set)  # vendor ID -> SAP suppliers used
@@ -154,7 +173,6 @@ class Context:
         self.queue: dict[str, list[tuple[int, float]]] = {}
         self.owned: dict[str, list[tuple[str, float]]] = {}
         self.monthly: dict[str, bool] = {}
-        self.credit_on_po: dict[str, float] = {}
         self.used_up: dict[str, list[tuple[str, str, set[str]]]] = {}
         self.recorded_since: list[str] = []
         self._replacements: dict[str, list[dict]] = {}
@@ -205,6 +223,50 @@ class Context:
         return self.spelled(p["receptor"].split(",")[0]) if p else ""
 
     # -- POs --------------------
+    def _leave_out_closed_lines(self, p: dict) -> None:
+        """GR and room on a line with a closed WBS do not count. When every line is closed, the
+        whole PO is."""
+        closed = [x for x in p["lines"] if self.closed(x["wbs"])]
+        p["closed_lines"] = [x["line"] for x in closed]
+        if not closed or len(closed) == len(p["lines"]):
+            return
+        live = [x for x in p["lines"] if x not in closed]
+        p["lines"] = live
+        p["wbs"], p["cost_center"] = live[0]["wbs"], live[0]["cost_center"]
+        p["open_gr"] = total(max(x["open_gr"], 0) for x in live)
+        p["over_inv"] = total(-x["open_gr"] for x in live if x["open_gr"] < -CENT)
+        p["left"] = total(max(x["left"], 0) for x in live)
+
+    def room_to_post(self, p: dict) -> float:
+        """What can still be received on a PO, without its closed lines."""
+        if len(p["closed_lines"]) in (0, len(p["lines"])):
+            return round(p["N"] - p["D"], 2)
+        return total(max(x["N"] - x["D"], 0) for x in p["lines"])
+
+    def unused(self, po: str) -> list[Piece]:
+        """The GR lines that make up a PO's unused GR, with what is left of each."""
+        if po in self.pieces:
+            return self.pieces[po]
+        p, closed = self.po[po], set()
+        lines = {str(x["line"]): x["open_gr"] for x in p["lines"] if x["open_gr"] > CENT}
+        if not self.closed(p["wbs"]):
+            closed = {str(x) for x in p["closed_lines"]}
+        recorded = [
+            cell_text(r.get("Invoice #"))
+            for r in self.tracker.recorded_on.get(po, [])
+            if r["_row"] not in self.late_rows
+        ]
+        rows = [x for x in self.ex.receipts.get(po, []) if x.line not in closed]
+        self.pieces[po] = open_pieces(po, lines, rows, recorded)
+        for number, amount in self.late.get(po, []):
+            use_up(self.pieces[po], number, amount)
+        return self.pieces[po]
+
+    def free_gr(self, po: str, r: dict) -> float:
+        """The unused GR on a PO that no invoice took and that names no other one."""
+        number = cell_text(r.get("Invoice #"))
+        return total(p.left for p in self.unused(po) if not names_another(p.reference, number))
+
     def closed(self, wbs: str) -> bool:
         return any(str(wbs or "").startswith(p) for p in self.setup.closed_wbs if p)
 
@@ -290,17 +352,14 @@ class Context:
     def grs_elsewhere(self, r: dict, own: set[str]) -> list[dict]:
         """GRs whose reference names this invoice but that sit on another PO, in any company:
         probably posted on the wrong one."""
-        inv = norm_ref(r.get("Invoice #"))
+        number = cell_text(r.get("Invoice #"))
+        inv = norm_ref(number)
         if len(inv) < 5:
             return []
-        exact = re.compile(rf"(?<![0-9A-Z]){re.escape(inv)}(?![0-9A-Z])")
+        core = plain(number)
         by_po = defaultdict(list)
-        for typed, norm, x in self.ex.references:
-            if (
-                x.po not in own
-                and inv in norm
-                and (norm in (inv, "INV" + inv) or exact.search(typed))
-            ):
+        for _, norm, x in self.ex.references:
+            if core in norm and x.po not in own and names(x.reference, number):
                 by_po[x.po].append(x)
         # numbers AP makes up (rent, utilities, expenses) are shared by many vendors
         generic = len(re.sub(r"\D", "", inv)) < 6 or bool(

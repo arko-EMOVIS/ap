@@ -106,16 +106,13 @@
     if (p.lane !== 'short') return 0;
     return S.snap.shared.reduce(function (most, s) { return s.shares.reduce(function (m, x) { return x.to_post > 0 && x.pos.indexOf(p.number) >= 0 ? Math.max(m, x.short) : m; }, most); }, 0);
   };
-  /* is the PO short for this one invoice? Its own check says so, or its place in the line: what a later invoice still needs is
-     not this one's problem. The engine lets a PO be short by 0.5%, up to 25.00 */
+  /* is the PO short for this one invoice? Its own check says so, or the engine's answer for its place in the line:
+     what a later invoice still needs is not this one's problem */
   S.shortFor = function (p, i, c) {
     var room = ((c && c.checks) || []).filter(function (x) { return /^Room on the POs?$/.test(x.label); })[0], s = S.snap.shared.filter(function (x) { return x.invoice_id === i.id; })[0];
     if (room) return room.result !== 'ok';
     if (s) return s.shares.some(function (x) { return x.to_post > 0 && x.short > 0 && x.pos.indexOf(p.number) >= 0; });
-    var left = p.left, at = p.queue.findIndex(function (q) { return q.invoice_id === i.id; });
-    if (at < 0) return false;
-    p.queue.slice(0, at + 1).forEach(function (q) { left -= q.amount; });
-    return left < -Math.max(0.01, Math.min(Math.abs(p.queue[at].amount) * 0.005, 25));
+    return p.queue.some(function (q) { return q.invoice_id === i.id && !q.fits; });
   };
   S.people = function (s) { return S.owing(s).map(function (p) { return p.person; }).filter(function (n, k, a) { return a.indexOf(n) === k; }); };
   /* POs and PRs in one list, in the order they need a person */

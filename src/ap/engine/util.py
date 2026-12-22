@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import calendar
 import datetime as dt
 import difflib
 import re
@@ -46,6 +47,12 @@ def money(x) -> float:
         return 0.0 if blank(x) else round(float(x), 2)
     except (TypeError, ValueError):
         return 0.0
+
+
+def no_amount(r: dict) -> bool:
+    """The Amount cell is blank or holds text: not zero, but not known."""
+    v = r.get("Amount")
+    return isinstance(v, bool | str) or blank(v)
 
 
 def total(values) -> float:
@@ -169,14 +176,42 @@ def norm_ref(v) -> str:
     return re.sub(r"[^A-Z0-9]", "", cell_text(v).upper())
 
 
+_LONG = [
+    "January", "February", "March", "April", "May", "June", "July", "August", "September",
+    "October", "November", "December",
+]  # fmt: skip
 MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"]
 
 
 def usage_month(text) -> int | None:
-    """The month a period is about: 'November 1 - November 30', 'NOV 1 NOV 30 26', '10/23/2026'."""
+    """The month a period is about: 'November 1 - November 30', 'JUN 1 JUN 30 26', '10/23/2026'."""
     s = str(text or "").upper()
     for i, m in enumerate(MONTHS):
         if re.search(rf"(?<![A-Z]){m}", s):
             return i + 1
     hit = re.search(r"\b(\d{1,2})/\d{1,2}/\d{2,4}", s)
     return int(hit.group(1)) if hit else None
+
+
+def month_words(period: str, around: dt.date | None) -> str:
+    """'November 1 - November 30' of an invoice from December 2026 is 'November 2026'. A period
+    that is not one whole month stays as it is written."""
+    text = " ".join(str(period or "").split())
+    one = r"([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:,?\s+(\d{4}|\d{2}))?"
+    m = re.fullmatch(rf"{one}\s*(?:-|–|to|through)?\s*{one}", text, re.I)
+    day = r"(\d{1,2})/(\d{1,2})/(\d{2,4})"
+    d = re.fullmatch(rf"{day}\s*(?:-|–|to)\s*{day}", text)
+    if m:
+        first, last = usage_month(m.group(1)), usage_month(m.group(4))
+        days, year = (int(m.group(2)), int(m.group(5))), m.group(6) or m.group(3)
+    elif d:
+        first, last = int(d.group(1)), int(d.group(4))
+        days, year = (int(d.group(2)), int(d.group(5))), d.group(6)
+    else:
+        return text
+    if not first or first != last or not 1 <= first <= 12 or not (year or around):
+        return text
+    y = int(year) % 100 + 2000 if year else around.year - (first > around.month)
+    if days != (1, calendar.monthrange(y, first)[1]):
+        return text
+    return f"{_LONG[first - 1]} {y}"
