@@ -63,12 +63,24 @@ Numbering carries on from the first app (1 to 55 are in `docs/archive/app_v1/STA
     - The only invoice waiting on a PO, and a GR larger than it: a suggestion, not a sure Yes.
       On a monthly PO it stays sure when the GR is a whole number of months of that amount (Claude's reading, not
       confirmed; it touches no invoice today).
+    - Credit memos that name no invoice (Arko, December 22, 2026): "usually a credit memo isn't associated with
+      anything specific, I'd just say that if it's for like a recurring service we would use the same PO as the usual
+      invoice. it's kind of hard to determine automatically". So for one with no PR or PO in its cell, AP suggests the
+      PO of the vendor's usual invoice when that is a recurring service on one PO. Otherwise it suggests nothing and
+      says that it cannot tell which PO it belongs to. It is never sure.
+      Claude's reading, not confirmed: the usual invoices are the vendor's recorded and pending ones of the last 180
+      days in the same company code; when one of them needs no PO, or has only a PR, there is no one PO. "Recurring"
+      is the engine's own test for a monthly PO. A PO that is fully invoiced can still be suggested, as a credit memo
+      needs no room.
     - A Yes that needs a credit memo which names no invoice: a suggestion. When the GR covers it without the credit, it
       stays sure.
-      Claude's reading, not confirmed: such a credit memo goes with the oldest invoice, unless another one's own GR
-      equals it exactly less that memo (never a part of a bigger GR). While it waits, only a Yes that is clear without
-      it is sure: a GR that names the invoice and covers it, or whole GRs that equal it. A Partial, a Yes taken back,
-      a Yes from a part of a bigger GR, and a Yes on a GR that a Ready to Record invoice needs too are suggestions.
+      Claude's reading, not confirmed: such a credit memo goes with the invoice whose own GR equals it exactly less
+      that memo (never a part of a bigger GR), or with all the invoices on the PO when they are exactly all of the GR
+      less that memo. Without such a match it goes with the oldest invoice on a monthly PO. On another PO it lowers
+      what no invoice needs, and AP says that it does not name its invoice; only the room that it gives back on the PO
+      counts. While it waits, only a Yes that is clear without it is sure: a GR that names the invoice and covers it,
+      or whole GRs that equal it. A Partial, a Yes taken back, a Yes from a part of a bigger GR, and a Yes on a GR
+      that a Ready to Record invoice needs too are suggestions.
     - Monthly PO: the GR goes to the invoice it names. When the amount is the same every month and an older invoice has
       no GR, it is suggested for the oldest one, with a note that names the invoice on the GR.
     - Claude's reading, not confirmed: "the same every month" means every invoice waiting on the PO and every one

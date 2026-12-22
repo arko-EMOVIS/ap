@@ -6,7 +6,15 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-from .candidates import PRINTED, Candidate, candidate_search, describe_ref, replacements
+from .candidates import (
+    PRINTED,
+    Candidate,
+    candidate_search,
+    describe_ref,
+    names_none,
+    replacements,
+    usual_po,
+)
 from .claims import NO_MATCH, OTHER
 from .context import Context, Item, Note
 from .references import names_another
@@ -47,6 +55,7 @@ _WBS_DROPS = {
 
 
 NO_AMOUNT = "Amount missing in the tracker"
+NAMES_NONE = "Credit memo names no invoice"
 
 
 @dataclass
@@ -170,6 +179,12 @@ def decide(ctx: Context, item: Item) -> Decision:
             "credit_mates",
             f"Record it together with credit memo {named}. The GR only has to cover the net.",
         )
+    for c in item.open_memos:
+        w.say(
+            "credit_open",
+            f"Credit memo {cell_text(c.get('Invoice #'))} at {w.money(c['_net'])} is on the same "
+            "PO but does not name its invoice, so it is not taken off this one.",
+        )
     if item.twin:
         w.flags.append("Entered twice")
     printed = None  # a PO printed on the invoice that can take it
@@ -217,11 +232,11 @@ def _without_reference(w: _Working, printed: str | None) -> Decision:
             f"The PR/PO cell says {w.cell.raw.strip()}, which is not a PR or PO number.",
         )
     history = ctx.vendor_history(r)
-    w.candidates = candidate_search(ctx, r, net)
+    w.item.names_none = memo = names_none(ctx, r, net)
+    w.candidates = usual_po(ctx, r) if memo else candidate_search(ctx, r, net)
     if printed:  # the invoice itself names a PO that can take it: that one first
-        w.candidates = [_printed_candidate(ctx, printed, r)] + [
-            c for c in w.candidates if c.ref != printed
-        ]
+        others = [] if memo else [c for c in w.candidates if c.ref != printed]
+        w.candidates = [_printed_candidate(ctx, printed, r), *others]
     for po, _, words in unique_by_po(ctx.used_up.get(w.item.number, [])):
         w.say(
             "used_up_match",
@@ -246,7 +261,8 @@ def _without_reference(w: _Working, printed: str | None) -> Decision:
         gr = "No"
         w.say(
             "possible",
-            f"Possible {top.type} {top.ref}: {top.reason}. Check that it is for this invoice.",
+            f"Possible {top.type} {top.ref}: {top.reason}. Check that it is for this "
+            f"{'credit memo' if memo else 'invoice'}.",
             po=top.ref,
         )
         if top.type == "PO":
@@ -268,7 +284,13 @@ def _without_reference(w: _Working, printed: str | None) -> Decision:
         w.flags.append("PO on invoice" if top.score >= PRINTED else "Possible PR/PO found")
     else:
         prpo, gr = "No", "No"
-        if top:
+        if memo:
+            w.say(
+                "nothing",
+                "This credit memo does not name its invoice, and AP cannot tell which PO it "
+                "belongs to.",
+            )
+        elif top:
             w.confidence = "Medium" if top.confidence != "Low" else "High"
             if top.confidence != "Low":
                 w.say(
@@ -382,6 +404,16 @@ def _with_reference(w: _Working) -> Decision:
             results.append("Same as invoice")
             w.flags.append("Netted with invoice")
             continue
+        if item.names_none:
+            w.say(
+                "credit_open",
+                "This credit memo does not name its invoice, and AP cannot tell which invoice on "
+                f"PO {po} it is for.",
+                po=po,
+            )
+            results.append("Same as invoice")
+            w.flags.append(NAMES_NONE)
+            continue
         a = item.alloc.get(po)
         if not a or pool:
             continue
@@ -395,7 +427,9 @@ def _with_reference(w: _Working) -> Decision:
             results.append("No")
             continue
         need, has, room = a["need"], a["gr_before"], a["val_before"]
-        if room <= tolerance(need) and not several and need > 0:
+        # a credit memo that names no invoice gives room back too, but no invoice's GR needs less
+        too_much = need > room + a["open"] + tolerance(need)
+        if room <= tolerance(need) and not several and need > 0 and (too_much or not a["open"]):
             used_by_other = True
             w.say(
                 "nothing_left",
@@ -408,7 +442,7 @@ def _with_reference(w: _Working) -> Decision:
             results.append("No")
             continue
         to_cover = need
-        if need > room + tolerance(need):
+        if too_much:
             new_po_needed = True
             w.say(
                 "short_po",
@@ -1014,6 +1048,8 @@ def next_step(d: Decision) -> Step:
             if poster and n.strip() and n.split()[-1].lower() == poster.split()[-1].lower():
                 poster = n.strip()
         return Step("Move the GR to the right PO", "sap", poster)
+    if NAMES_NONE in f:
+        return Step("Find out which invoice the credit memo is for", "check", asked)
     if "Netted with invoice" in f:
         note = d.note("netted")
         return Step(
@@ -1066,6 +1102,8 @@ def next_step(d: Decision) -> Step:
         return Step("Raise a new PR or PO", "chase", asked)
     if "PO on invoice" in f or "Possible PR/PO found" in f:
         return Step(f"Confirm {_worded(d.prpo)}", "check", asked)
+    if "No PO" in f and d.item.names_none:
+        return Step("Find out which PO the credit memo is for", "check", asked)
     if "No PO" in f:
         return Step("Get a PR or PO", "chase", asked)
     if "Unmatched GR on PO" in f:
