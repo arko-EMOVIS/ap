@@ -62,7 +62,7 @@ Numbering carries on from the first app (1 to 55 are in `docs/archive/app_v1/STA
     - Real amounts in the older documents (`docs/archive/`): replace them later, not now. The past stays useful during the
       transition.
 
-60. **Who gets a GR that is not clearly for one invoice** (Arko, December 22, 2026; he left the first two to Claude).
+60. **Who gets a GR that is not clearly for one invoice** (Arko, December 22, 2026; they left the first two to Claude).
     - The only invoice waiting on a PO, and a GR larger than it: a suggestion, not a sure Yes.
       On a monthly PO it stays sure when the GR is a whole number of months of that amount (Claude's reading, not
       confirmed; it touches no invoice today).
@@ -98,7 +98,9 @@ Numbering carries on from the first app (1 to 55 are in `docs/archive/app_v1/STA
     - Layout A, side by side, with the PO on every line, the PDF pages, and a note when a new PO is needed.
     - It is complete: Arko pastes it in Outlook and presses Send without typing. The invoice PDF is always attached.
 63. **Reminders come into the app, for all pending invoices** (Arko, December 22, 2026), not only the shared ones. This
-    replaces "later" in 56. The app never sends an email.
+    replaces "later" in 56. The app never sends an email. When SAP is ahead of the tracker, a bar and a question say so
+    first ("there should be a pop up or reminder or something to tell me to update the spreadsheet"), and unticking never
+    moves anyone in the list (Arko, December 22, 2026).
 64. **Marked Wrong** (Arko, December 22, 2026): what was marked Wrong can be looked back at and put back. A Put Back holds
     until the item is marked Wrong again; Done after a Put Back is an ordinary Done. The same in the app and the skill,
     which now keeps when it learned each Wrong (`wrong_at`).
