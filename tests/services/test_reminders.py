@@ -191,6 +191,53 @@ def test_a_credit_memo_is_never_asked_about():
 
 
 # -- shared invoices -----------------------------------------------------------------------------
+def memo(number, amount, *, next_step, flag="Netted with Invoice", **kw) -> Invoice:
+    more = {"flags": [flag], "next_step": next_step, "row": 4}
+    return inv(number, amount=amount, net=amount, **(more | kw))
+
+
+NAMED = "Record it with invoice INV-1"
+
+
+@pytest.mark.parametrize(
+    ("memos", "asked"),
+    [
+        ([memo("INV-1-CR", -20, next_step=NAMED)], 80),
+        ([memo("INV-1-CR", -20, next_step=NAMED), memo("INV-1-CM", -5, next_step=NAMED)], 75),
+        (  # a guess: nobody knows whose it is
+            [
+                memo(
+                    "CM 88", -20, flag="Credit Memo Names No Invoice",
+                    next_step="Check that the credit memo is for invoice INV-1",
+                )
+            ],
+            100,
+        ),
+        ([memo("INV-9-CR", -20, next_step="Record it with invoice INV-9")], 100),
+        ([memo("INV-1-CR", -20, next_step=NAMED, vendor_id="900002")], 100),
+        ([memo("INV-1-CR", -20, next_step=NAMED, prpo="4599000002")], 100),
+    ],
+)  # fmt: skip
+def test_a_gr_is_asked_for_less_the_credit_memo_that_names_it(memos, asked):
+    built = listed(snap(inv(), *memos))
+    row = next(r for p in built.people for r in p.rows if r.id == ROW)
+    assert (row.amount, row.on) == (asked, True)
+    assert ("INV-1-CR" in row.warning) == (asked < 100)
+
+
+def test_a_credit_memo_as_big_as_the_invoice_needs_no_gr():
+    whole = memo("INV-1-CR", -100, next_step=NAMED)
+    built = listed(snap(inv(), whole))
+    row = next(r for p in built.people for r in p.rows if r.id == ROW)
+    assert not row.on and "as much as the invoice" in row.warning
+
+
+def test_a_missing_po_is_asked_for_in_full():
+    named = memo("INV-1-CR", -20, next_step=NAMED)
+    built = listed(snap(inv(prpo="No"), named))
+    assert next(r for p in built.people for r in p.rows if r.id == ROW).amount == 100
+
+
 def test_each_person_is_asked_for_their_part():
     got = listed(
         shared(

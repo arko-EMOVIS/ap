@@ -86,7 +86,9 @@ class Item:
     open_credit: bool = False  # a credit memo on its PO names no invoice: only a Yes can be sure
     given_to: int | None = None  # the row of the older invoice that has the GR naming this one
     nameless_credit: float = 0.0  # taken off by credit memos that name no invoice
+    guessed: bool = False  # a credit memo that names no invoice: netted_with is AP's guess
     names_none: bool = False  # a credit memo that names no invoice, and AP cannot tell which
+    guess_mates: list[dict] = field(default_factory=list)  # credit mates that name no invoice
     open_memos: list[dict] = field(default_factory=list)  # those on its PO, taken off no invoice
     twin: int | None = None  # the row of the same invoice, entered before this one
     waits_on: list[str] = field(default_factory=list)  # the POs whose GR and room it may use
@@ -198,6 +200,7 @@ class Context:
         self.monthly: dict[str, bool] = {}
         self.used_up: dict[str, list[tuple[str, str, set[str]]]] = {}
         self.recorded_since: list[str] = []
+        self.memo_room: dict[str, float] = {}  # PO -> what its nameless credit memos give back
         self._replacements: dict[str, list[dict]] = {}
 
     def names_invoice(self, r: dict) -> bool:

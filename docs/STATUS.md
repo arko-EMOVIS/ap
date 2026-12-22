@@ -79,11 +79,17 @@ Numbering carries on from the first app (1 to 55 are in `docs/archive/app_v1/STA
       stays sure.
       Claude's reading, not confirmed: such a credit memo goes with the invoice whose own GR equals it exactly less
       that memo (never a part of a bigger GR), or with all the invoices on the PO when they are exactly all of the GR
-      less that memo. Without such a match it goes with the oldest invoice on a monthly PO. On another PO it lowers
-      what no invoice needs, and AP says that it does not name its invoice; only the room that it gives back on the PO
-      counts. While it waits, only a Yes that is clear without it is sure: a GR that names the invoice and covers it,
-      or whole GRs that equal it. A Partial, a Yes taken back, a Yes from a part of a bigger GR, and a Yes on a GR
-      that a Ready to Record invoice needs too are suggestions.
+      less that memo. An invoice that has its own GR for all of it keeps that GR, so the memo goes with the one that
+      the other GR fits. Without such a match it goes with the oldest invoice on a monthly PO. On another PO it lowers
+      what no invoice needs, and AP says that it does not name its invoice. While it waits, only a Yes that is clear
+      without it is sure: a GR that names the invoice and covers it, or whole GRs that equal it. A Partial, a Yes taken
+      back, a Yes from a part of a bigger GR, and a Yes on a GR that a Ready to Record invoice needs too are
+      suggestions.
+      The same, after a second review (December 22, 2026). A Yes is sure only when it holds whichever invoice the memo
+      is for, except when one GR equals the whole invoice: that one stays sure. A GR that fits one invoice
+      exactly makes no other invoice sure. The memo gives its room back to the PO once, for every invoice on it. When
+      AP picks an invoice for it, both rows say that it is AP's best guess and to check it. Reminders ask for the GR
+      less the memo only when the memo names the invoice, and for the full amount when it is a guess.
     - Monthly PO: the GR goes to the invoice it names. When the amount is the same every month and an older invoice has
       no GR, it is suggested for the oldest one, with a note that names the invoice on the GR.
     - Claude's reading, not confirmed: "the same every month" means every invoice waiting on the PO and every one

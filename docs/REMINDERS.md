@@ -12,7 +12,8 @@ tracker's Notes; untick what to skip; then go through the people one by one and 
      GR of Partial.
   2. PR/PO is N/A, or GR is Yes, N/A or Partial: nothing. The GR column wins over a PR or -PA.
   3. PR/PO has "PR" or "-PA": `PA`, pending approval. Left out unless its switch is on; never needs a PDF.
-  4. Otherwise `GR`.
+  4. Otherwise `GR`: the invoice's amount, less the credit memos that name it (the row says so). A credit memo whose
+     invoice is only AP's guess takes nothing off. One as big as the invoice: no GR is needed, so the row starts unticked.
 - **Who:** the Requestor. On a shared invoice each person who still has a GR to post, with their part. No requestor,
   several requestors, a credit memo, or a waiting invoice whose cells ask for nothing (a GR of Partial): `check`, never in
   an email. No pending invoice is ever left out silently. These go to `check` too:

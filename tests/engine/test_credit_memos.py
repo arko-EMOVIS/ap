@@ -7,8 +7,8 @@ import datetime as dt
 import pytest
 
 from .test_sure_yes import grs
-from .test_who_gets_the_gr import MAYBE, NAMELESS, SHORT, YES, answers, findings
-from .world import ORCHARD, change, invoice
+from .test_who_gets_the_gr import MAYBE, NAMELESS, SHORT, YES, answers, every_order, findings
+from .world import HALDEN, ORCHARD, change, invoice
 
 PO, PO2 = 4500111222, 4500111333
 JAN, AUG, OCT, NOV, DEC = (dt.date(2026, m, 1) for m in (1, 8, 10, 11, 12))
@@ -179,7 +179,7 @@ def test_without_an_exact_fit_only_a_monthly_po_has_it_go_to_the_oldest(world, t
     assert answers(rev) == {"A-1001": SHORT}
     if text == "Monthly lease":
         assert "$500.00" in " ".join(a.findings)
-        assert memo.next_step == "Record it with invoice A-1001"
+        assert memo.next_step == "Check that the credit memo is for invoice A-1001"
         return
     assert "$600.00" in " ".join(a.findings)
     assert "Record it together" not in " ".join(a.findings + b.findings)
@@ -232,3 +232,175 @@ def test_the_credit_memo_gives_room_back(world, text, value, enough):
     assert grs(rev)[row] == SHORT
     asked = [c.to for c in rev.changes if c.field == "PR/PO"]
     assert asked == ([] if enough else [f"{PO}/ "])
+
+
+# -- the room it gives back, once, for every invoice on the PO --------------------
+A, B, C, MEMO = "A-1001", "B-2002", "C-3003", "X-CR"
+TEXTS = ["Fiber parts", "Monthly lease"]
+
+
+def on_one_po(world, value, *amounts, memo=100, text="Fiber parts", cells=()):
+    world.po(PO, value, text=text)
+    for n, (number, amount) in enumerate(zip((A, B, C), amounts, strict=False)):
+        cell = cells[n] if n < len(cells) else str(PO)
+        world.inv(number, amount, cell, date=dt.date(2026, 8 + n, 1))
+    world.inv(MEMO, -memo, str(PO), date=DEC)
+
+
+def asks_for_a_po(rev):
+    return {i.number for i in rev.invoices if "New PO Needed" in i.flags}
+
+
+def received(world, *grs):
+    for amount, ref in grs:
+        world.gr(PO, amount, ref=ref, day=NOV + dt.timedelta(len(world.grs)))
+    po, total = world.pos[0], sum(a for a, _ in grs)
+    po |= {"Delivered amount": total, "Amount to deliver": po["Net Order Value"] - total}
+
+
+@pytest.mark.parametrize("text", TEXTS)
+@pytest.mark.parametrize("posted", [False, True])
+def test_the_room_counts_once(world, text, posted):
+    """900 + 300 + 150 less 200 is 150 more than the 1,000 that is left."""
+    on_one_po(world, 1000, 900, 300, 150, memo=200, text=text)
+    if posted:
+        received(world, (900, A), (300, B), (150, C))
+    rev = world.run()
+    assert asks_for_a_po(rev) == {C}
+    assert [c.to for c in rev.changes if c.field == "PR/PO"] == [f"{PO}/ "]
+
+
+@pytest.mark.parametrize("text", TEXTS)
+@pytest.mark.parametrize("kind", ["split", "blank vendor", "pooled"])
+def test_the_room_is_for_every_invoice_on_the_po(world, kind, text):
+    on_one_po(world, 1000, 700, memo=200, text=text)
+    if kind == "blank vendor":
+        world.inv(B, 400, str(PO), date=OCT, vendor=None, name="Halden Fiber")
+    else:
+        world.po(PO2, 5000 if kind == "split" else 100, text=text)
+        world.inv(B, 900 if kind == "split" else 600, f"{PO}/{PO2}", date=OCT)
+    if kind == "split":
+        refs = [[str(PO), 400, str(HALDEN)], [str(PO2), 500, str(HALDEN)]]
+        world.state["invoice_refs"] = {B: refs}
+    rev = world.run()
+    assert asks_for_a_po(rev) == set()
+    assert not [c for c in rev.changes if c.field == "PR/PO"]
+
+
+def test_the_only_invoice_waits_on_two_pos(world):
+    """No invoice waits on this PO alone, and the credit memo gives its room back all the same."""
+    world.po(PO, 500)
+    world.po(PO2, 300)
+    world.inv(A, 1000, f"{PO}/{PO2}", date=OCT)
+    world.inv(MEMO, -200, str(PO), date=DEC)
+    assert asks_for_a_po(world.run()) == set()
+
+
+@pytest.mark.parametrize("text", TEXTS)
+def test_the_slash_comes_off_when_the_credit_memo_makes_the_room(world, text):
+    on_one_po(world, 1650, 1000, 700, text=text, cells=[str(PO), f"{PO}/ "])
+    received(world, (1000, A), (700, B))
+    rev = world.run()
+    row = invoice(rev, B).row
+    assert (change(rev, "PR/PO", row).to, change(rev, "PR/PO", row).sure) == (str(PO), True)
+    assert answers(rev) == {A: YES, B: YES}
+
+
+@pytest.mark.parametrize("text", TEXTS)
+def test_what_is_missing_and_its_proof_count_the_credit_memo(world, text):
+    on_one_po(world, 500, 700, text=text)
+    received(world, (500, ""))
+    rev = world.run()
+    said = findings(rev, A)
+    assert "$100.00 needs another PR or PO" in said and "$200.00 needs" not in said
+    room = next(x for x in change(rev, "GR").checks if x.label == "Room on the PO")
+    assert (room.result, room.note) == ("wrong", "$100.00 short.")
+
+
+def test_an_invoice_that_its_own_credit_memo_pays_asks_for_no_room(world):
+    """The first one is over the PO. That is its own to ask for, not the one that needs nothing."""
+    world.po(PO, 900, text="Fiber parts")
+    world.inv(A, 1000, str(PO), date=dt.date(2026, 8, 1))
+    world.inv(B, 500, str(PO), date=dt.date(2026, 9, 1))
+    world.inv(f"{B}-CR", -500, str(PO), date=DEC)
+    assert asks_for_a_po(world.run()) == {A}
+
+
+def test_one_that_a_guess_pays_still_asks_for_what_is_missing(world):
+    """1,000 and 500 less 500 are 100 more than the 900: somebody has to ask for it."""
+    on_one_po(world, 900, 1000, 500, memo=500, text="Monthly lease")
+    received(world, (1000, A))
+    rev = world.run()
+    assert asks_for_a_po(rev) == {B}
+    assert "$400.00 left" in findings(rev, B) and "$100.00 needs" in findings(rev, B)
+
+
+# -- one GR is not proof for two invoices --------------------
+@pytest.mark.parametrize("text", TEXTS)
+def test_a_gr_that_fits_one_less_the_credit_memo_makes_no_other_sure(tmp_path, text):
+    def build(world):
+        on_one_po(world, 50000, 1000, 1000, memo=500, text=text)
+        received(world, (500, ""), (500, B))
+
+    assert every_order(tmp_path, build, answers).get(B) in (MAYBE, SHORT)
+
+
+def test_a_sum_of_grs_that_another_may_need(world):
+    """300 + 500 is B, but the 500 is also A less the credit memo."""
+    on_one_po(world, 50000, 700, 800, memo=200)
+    received(world, (300, ""), (500, ""))
+    assert answers(world.run()).get(B) != YES
+
+
+@pytest.mark.parametrize("ref", ["", B])
+def test_one_gr_for_all_of_it_stays_sure(world, ref):
+    on_one_po(world, 50000, 1000, 800, memo=200)
+    received(world, (800, ref))
+    assert answers(world.run())[B] == YES
+
+
+def test_the_order_of_two_credit_memos_changes_nothing(tmp_path):
+    def build(world):
+        on_one_po(world, 50000, 1000, 1000, memo=500)
+        world.inv("Y-CR", -100, str(PO), date=DEC)
+        received(world, (900, ""), (100, ""), (500, ""), (500, ""))
+
+    every_order(tmp_path, build, lambda rev: (answers(rev), findings(rev, A), findings(rev, B)))
+
+
+@pytest.mark.parametrize("text", TEXTS)
+@pytest.mark.parametrize("amounts", [(1000, 800), (800, 1000)])
+def test_it_goes_with_the_newer_one_when_the_older_has_its_own_gr(world, text, amounts):
+    on_one_po(world, 50000, 1000, 1000, memo=200, text=text)
+    received(world, *((a, "") for a in amounts))
+    rev = world.run()
+    assert answers(rev)[A][0] == "Yes" and answers(rev)[B] == MAYBE
+    assert f"invoice {B}" in findings(rev, MEMO)
+
+
+# -- a guess is told as one --------------------
+GUESS = "AP's best guess"
+
+
+@pytest.mark.parametrize("posted", [False, True])
+def test_whose_it_is_on_a_monthly_po_is_told_as_a_guess(world, posted):
+    on_one_po(world, 50000, 1000, memo=200, text="Monthly lease")
+    if posted:
+        received(world, (800, ""))
+    rev = world.run()
+    memo = invoice(rev, MEMO)
+    assert GUESS in findings(rev, MEMO) and GUESS in findings(rev, A)
+    assert "is recorded together" not in findings(rev, MEMO)
+    assert memo.next_step == f"Check that the credit memo is for invoice {A}"
+    assert memo.stage != "ready" and "Netted with Invoice" not in memo.flags
+    assert not [c for c in rev.changes if c.row == memo.row and c.sure]
+
+
+def test_one_that_names_its_invoice_is_no_guess(world):
+    world.po(PO, 50000)
+    world.inv(A, 1000, str(PO), date=OCT)
+    world.inv(f"{A}-CR", -200, str(PO), date=DEC)
+    rev = world.run()
+    assert GUESS not in findings(rev, A) + findings(rev, f"{A}-CR")
+    assert invoice(rev, f"{A}-CR").next_step == f"Record it with invoice {A}"
+    assert "Netted with Invoice" in invoice(rev, f"{A}-CR").flags

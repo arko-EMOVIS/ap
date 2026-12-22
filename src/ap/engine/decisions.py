@@ -171,10 +171,15 @@ def decide(ctx: Context, item: Item) -> Decision:
         w.flags.append(NO_AMOUNT)
         now = cell_text(w.row.get("PR/PO")), cell_text(w.row.get("GR"))
         return w.pack(*now, pos=item.pos)
-    if item.credit_mates:
-        named = ", ".join(
-            f"{cell_text(c.get('Invoice #'))} at {w.money(c['_net'])}" for c in item.credit_mates
+    for c in item.guess_mates:
+        w.say(
+            "credit_guess",
+            f"AP's best guess is that credit memo {cell_text(c.get('Invoice #'))} at "
+            f"{w.money(c['_net'])} is for this invoice, and then the GR only has to cover the net. "
+            "The credit memo does not name its invoice: check it.",
         )
+    if mates := [c for c in item.credit_mates if not any(c is g for g in item.guess_mates)]:
+        named = ", ".join(f"{cell_text(c.get('Invoice #'))} at {w.money(c['_net'])}" for c in mates)
         w.say(
             "credit_mates",
             f"Record it together with credit memo {named}. The GR only has to cover the net.",
@@ -394,6 +399,18 @@ def _with_reference(w: _Working) -> Decision:
         if item.netted_with:
             mate = item.netted_with
             number = cell_text(mate.get("Invoice #"))
+            if item.guessed:
+                w.say(
+                    "credit_guess",
+                    f"AP's best guess is that this credit memo is for invoice {number}: "
+                    f"{w.money(round(mate['_net'] + net, 2))} net. It does not name its invoice: "
+                    "check it.",
+                    po=po,
+                    ref=number,
+                )
+                results.append("Same as invoice")
+                w.flags.append(NAMES_NONE)
+                continue
             w.say(
                 "netted",
                 f"This credit memo is recorded together with invoice {number}: "
@@ -426,10 +443,8 @@ def _with_reference(w: _Working) -> Decision:
         if not p["usable"]:
             results.append("No")
             continue
-        need, has, room = a["need"], a["gr_before"], a["val_before"]
-        # a credit memo that names no invoice gives room back too, but no invoice's GR needs less
-        too_much = need > room + a["open"] + tolerance(need)
-        if room <= tolerance(need) and not several and need > 0 and (too_much or not a["open"]):
+        need, has, room, takes = a["need"], a["gr_before"], a["val_before"], a["takes"]
+        if room <= tolerance(takes) and not several and takes > 0:
             used_by_other = True
             w.say(
                 "nothing_left",
@@ -442,17 +457,19 @@ def _with_reference(w: _Working) -> Decision:
             results.append("No")
             continue
         to_cover = need
-        if too_much:
+        if takes > room + tolerance(takes):
             new_po_needed = True
+            room = max(room, 0)  # what the ones before took too much is theirs to ask for
+            memo = ", with what its credit memo gives back," if po in ctx.memo_room else ""
             w.say(
                 "short_po",
-                f"PO {po} has only {fmt(room, cur)} left for {fmt(need, cur)}, so "
-                f"{fmt(round(need - room, 2), cur)} needs another PR or PO.",
+                f"PO {po} has only {fmt(room, cur)} left{memo} for {fmt(takes, cur)}, so "
+                f"{fmt(round(takes - room, 2), cur)} needs another PR or PO.",
                 po=po,
             )
             w.flags.append("New PO Needed")
             w.chase.append(w.requestor)
-            to_cover = max(room, 0)
+            to_cover = max(round(room - (takes - need), 2), 0)
         covered += min(has, to_cover)
         short = round(max(to_cover - has, 0), 2)
         tol = tolerance(to_cover)
@@ -597,7 +614,7 @@ def _with_reference(w: _Working) -> Decision:
         pos=item.pos,
     )
     d.guess = guess
-    d.gr_unsure = unsure_gr and not closed
+    d.gr_unsure = (unsure_gr or item.guessed) and not closed
     return d
 
 
@@ -613,7 +630,7 @@ def _now_enough(w: _Working) -> bool:
         and not item.split
         and not item.prs
         and not a["credit"]
-        and a["need"] <= a["val_before"] + CENT
+        and a["takes"] <= a["val_before"] + CENT
         and a["need"] <= a["gr_before"] + tolerance(a["need"])
     )
 
@@ -1048,6 +1065,8 @@ def next_step(d: Decision) -> Step:
             if poster and n.strip() and n.split()[-1].lower() == poster.split()[-1].lower():
                 poster = n.strip()
         return Step("Move the GR to the right PO", "sap", poster)
+    if NAMES_NONE in f and (note := d.note("credit_guess")):
+        return Step(f"Check that the credit memo is for invoice {note.ref}", "check", asked)
     if NAMES_NONE in f:
         return Step("Find out which invoice the credit memo is for", "check", asked)
     if "Netted with invoice" in f:
