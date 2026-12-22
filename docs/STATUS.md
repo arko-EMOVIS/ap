@@ -85,8 +85,8 @@ Numbering carries on from the first app (1 to 55 are in `docs/archive/app_v1/STA
     list with checkboxes and notes, by person, then one person at a time. Classic Outlook opens the finished message. The
     days between reminders only warn. A CC Manager click per person, with managers in the directory. Pending approval is
     left out unless switched on. The three screens "look good"; no email preview, only its information in the app's own
-    look. Details: `docs/REMINDERS.md`.
+    look. The follow-up count is no longer tracked, so AP does not show or copy it. Details: `docs/REMINDERS.md`.
 
 ## Open questions for Arko
 
-How the follow-up count gets back into the tracker. Claude's pick: a button that copies the new counts to paste.
+None.
