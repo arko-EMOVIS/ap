@@ -84,7 +84,9 @@ def _numbered(rows: list, key) -> dict[tuple[str, str, int], object]:
 
 
 def _says(prpo: str, gr: str) -> str:
-    return f"{prpo.strip() or 'no PR or PO'}, GR {gr.strip() or 'blank'}"
+    prpo, gr = prpo.strip(), gr.strip()
+    order = "no PR or PO" if prpo.lower() in ("", "no") else prpo
+    return f"{order}, {'no GR' if gr.lower() in ('', 'no') else f'GR {gr}'}"
 
 
 def sap_facts(ctx: Context, before: dict, d: Decision, since: dt.date | None) -> list[str]:

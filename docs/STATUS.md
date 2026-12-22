@@ -7,10 +7,10 @@ Start here. Older history: `docs/archive/`.
 The helper app is built and joined on `claude/zen-meitner-b4a709` (PR 102, a draft): engine, services, six screens, the
 made-up company and the Windows installer. The Windows build is green.
 
-- **Done:** the GR rule fixes from the first engine review, in the app and in the `ap-matching` skill; the screen fixes
-  from the first test pass.
-- **Under way:** a second independent review of the GR fixes, and a second full test pass.
-- **Next:** their fixes, then the installer and the updated skill for Arko.
+- **Done:** the faults from two independent engine reviews, in the app and in the `ap-matching` skill; the faults from
+  two full test passes.
+- **Under way:** the reviewer's recheck of the last GR fixes.
+- **Next:** merge, then the installer and the updated skill for Arko (install both together).
 - **Not proven yet:** Go to Cell with real Excel, the window on Arko's computer, OneDrive files, folder dialogs.
 
 ## Decisions
@@ -43,6 +43,11 @@ Numbering carries on from the first app (1 to 55 are in `docs/archive/app_v1/STA
       no other invoice.
     - Two equal invoices and one GR that names neither, not a monthly service: a suggestion for the older one.
     - A blank currency, or a blank vendor ID with another vendor name in SAP: a suggestion, never a sure Yes.
+    - How the engine reads it: Yes is sure only when an open GR names the invoice, or equals it and no other way of
+      giving the GRs to the waiting invoices leaves it without one. Two readings means a suggestion that says why.
+    - Claude's reading, not confirmed: the same vendor and invoice number entered again (also with another amount or
+      PO, or already recorded) gets a GR only as a suggestion. A credit memo that names an invoice is taken off that
+      invoice only.
     - Facts update on Refresh; a new suggestion waits for Claude's next run. This settles decision 57.
     - The updated `ap-matching` skill is installed before the app is used, so both follow the same rules.
     - Real amounts in the older documents (`docs/archive/`): replace them later, not now. The past stays useful during the
@@ -52,5 +57,9 @@ Numbering carries on from the first app (1 to 55 are in `docs/archive/app_v1/STA
 
 None block the build.
 
-1. On a monthly PO, a GR that names a newer invoice's number: does it go to that invoice, or still to the oldest one?
+1. One invoice waits on a PO and the GR is much larger than it: a sure Yes with a "check" note (as now, the skill's
+   rule), or a suggestion? Claude's pick: a suggestion.
+2. A credit memo that names no invoice is taken off the oldest waiting invoice and can make a sure Yes (as now), or a
+   suggestion? Claude's pick: a suggestion.
+3. On a monthly PO, a GR that names a newer invoice's number: does it go to that invoice, or still to the oldest one?
    Claude's reading, not confirmed: to the invoice it names.
