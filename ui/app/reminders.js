@@ -395,9 +395,11 @@
     ask(call).then(function (r) { busy = false; if (AP.isError(r)) return AP.say(r.error.message); if (then) then(r); });
   }
   function sent(name, to) {
-    act(AP.api.mark_sent(name, to), function () {
-      delete copied[name]; delete told[name]; if (!to) return;
-      AP.say(name + ' marked as sent', 'Undo', function () { sent(name, false); });
+    var p = person(name), mine = to && copied[name] && !(p && p.opened);     /* sent by hand: AP opened nothing */
+    act(mine ? AP.api.mark_sent(name, true, true, copies(p)) : AP.api.mark_sent(name, to), function () {
+      if (!to) return;
+      delete copied[name]; delete told[name];
+      AP.say(name + ' marked as sent', 'Undo', function () { if (mine) copied[name] = true; sent(name, false); });
       if (open === name) next();
     });
   }

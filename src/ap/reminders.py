@@ -126,7 +126,7 @@ def _today_says(invoice: Invoice, missing: Missing, changes: list[Change]) -> tu
     after = _after(invoice.prpo, invoice.gr, sure)
     if after != missing:
         if after == "PO":
-            return "The PO is not enough. Update the tracker first, then ask for a PO.", True
+            return "The PO is not enough. Update the tracker first, then ask.", True
         if after == "PA" and missing == "GR":
             return "The PO is not approved yet. Update the tracker first.", True
         what = {"PO": "The PO is in SAP.", "PA": "The PO is approved.", "GR": "The GR is in SAP."}
@@ -154,7 +154,8 @@ class Sent(BaseModel):
     invoices: int = 0
     opened: datetime | None = None
     sent: datetime | None = None
-    how: str = ""  # "outlook": AP's mark in Sent Items; "person": somebody said so; "workbook"
+    how: str = ""  # "outlook": AP's mark in Sent Items; "person": somebody said so; "copy":
+    # pasted into an email by hand; "workbook"
     probably: datetime | None = None  # seen by address and subject only: not certain
     not_it: bool = False  # a person said that one is another email
     at: datetime
@@ -745,6 +746,21 @@ class ReminderStore:
         self._update(change)
         return entry.id
 
+    def log_copied(self, message: Message, name: str, rows: list[ReminderRow]) -> None:
+        """A person copied the message, pasted it into an email of their own and sent that."""
+        now, ids = self.now(), list(dict.fromkeys(r.invoice_id for r in rows))
+        entry = Sent(
+            id=new_tag(), name=name, to=message.to, cc=message.cc, subject=message.subject,
+            row_ids=[r.id for r in rows], invoice_ids=ids, invoices=len(ids), sent=now, how="copy",
+            at=now,
+        )  # fmt: skip
+
+        def change(raw: dict[str, Any]) -> bool:
+            raw["log"].append(entry.model_dump(mode="json"))
+            return True
+
+        self._update(change)
+
     def _set(self, entry_id: str, **new: Any) -> None:
         def change(raw: dict[str, Any]) -> bool:
             entry = _log_ids(raw).get(entry_id)
@@ -777,17 +793,19 @@ class ReminderStore:
         ]
 
     def mark_sent(self, name: str, sent: bool) -> None:
-        """The person says the last message AP opened for ``name`` was sent, or was not. Only that
-        one is meant, never an older one: saying the same twice changes nothing."""
+        """The person says the last message for ``name`` was sent, or was not. Only that one is
+        meant, never an older one: saying the same twice changes nothing."""
         now = self.now()
         mine = [
             e
             for e in self.load().log
-            if name_key(e.name) == name_key(name) and e.opened and now - _when(e.opened) <= WATCHED
+            if name_key(e.name) == name_key(name)
+            and (at := e.opened or (e.sent if e.how == "copy" else None))
+            and now - _when(at) <= WATCHED
         ]
         if not mine:
             raise APError("not_found", "AP opened no message for this person lately.")
-        last = max(mine, key=lambda e: _when(e.opened))
+        last = max(mine, key=lambda e: _when(e.opened or e.sent))
         if sent and not last.sent:
             self.log_sent(last.id, last.probably or now, "person")
         elif not sent and (last.sent or last.probably):

@@ -79,6 +79,7 @@ class _NameIn(BaseModel):
     name: Text
     cc_manager: StrictBool | None = None
     sent: StrictBool = True
+    copied: StrictBool = False
 
 
 class _TicksIn(BaseModel):
@@ -666,10 +667,20 @@ class Api:
         return {**answer, **self._reminders(ws)}
 
     @_api
-    def mark_sent(self, name: Any = None, sent: Any = True) -> dict[str, Any]:
-        data = _NameIn(name=name, sent=sent)
+    def mark_sent(
+        self, name: Any = None, sent: Any = True, copied: Any = False, cc_manager: Any = None
+    ) -> dict[str, Any]:
+        """``copied``: it was not opened by AP, but copied and pasted into an email by hand."""
+        data = _NameIn(name=name, sent=sent, copied=copied, cc_manager=cc_manager)
         ws = self._need()
-        ws.reminder_store.mark_sent(data.name, data.sent)
+        if data.sent and data.copied:
+            ready = make_message(ws, data.name, data.cc_manager)
+            rows = [r for r in ready.person.rows if r.id in ready.message.row_ids]
+            if not rows:
+                return error("nothing_ticked", "No invoice is ticked.")
+            ws.reminder_store.log_copied(ready.message, ready.person.person.name, rows)
+        else:
+            ws.reminder_store.mark_sent(data.name, data.sent)
         return self._reminders(ws)
 
     @_api

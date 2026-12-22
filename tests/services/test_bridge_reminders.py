@@ -99,6 +99,16 @@ def test_an_email_without_the_mark_is_only_probably_the_one(api, world):  # noqa
     assert priya(api.mark_sent("Priya Nair"))["recent"]
 
 
+def test_a_message_sent_by_hand_after_copy_counts(api, world):  # noqa: F811
+    api.save_person(person())
+    assert failed(api.mark_sent("Priya Nair")) == "not_found"  # nothing opened, nothing copied
+    answer = api.mark_sent("Priya Nair", True, True)
+    assert priya(answer)["last_sent"] and priya(answer)["recent"] and not priya(answer)["opened"]
+    answer = api.mark_sent("Priya Nair", False)
+    assert priya(answer)["last_sent"] is None and not priya(answer)["opened"]
+    assert failed(api.mark_sent("Priya Nair")) == "not_found"
+
+
 def test_a_mailbox_that_cannot_be_read_is_said(api, world):  # noqa: F811
     api.set_reminder_settings({"sender": "payables@example.com"})
     api.save_person(person())

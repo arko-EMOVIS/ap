@@ -137,7 +137,7 @@
     },
     open_reminder: function (name, copy) { if (demo) return wait({ error: { code: 'demo', message: 'The demo\'s people are made up, so AP does not open Outlook here.' } }); if (q.get('outlook') === 'closed') return wait({ error: { code: 'outlook', message: 'Outlook could not be opened. Use Copy instead.' } }); return save('open_reminder', [name, copy], function () { opened[name] = '2026-12-22T09:50:00'; return { ok: true, warnings: [] }; }); },
     check_sent: function (background) { log.push(['check_sent', background]); return wait(clone({ found: 0, probably: 0, complete: true, problems: [], reminders: reminderList() })); },
-    mark_sent: function (name, sent) { return save('mark_sent', [name, sent], function () { if (sent) { mail[name] = '2026-12-22T09:52:00'; delete opened[name]; } else if (!probably[name]) delete mail[name]; delete probably[name]; }); },
+    mark_sent: function (name, sent, copied) { return save('mark_sent', copied ? [name, sent, true] : [name, sent], function () { if (sent) { mail[name] = '2026-12-22T09:52:00'; delete opened[name]; } else if (!probably[name]) delete mail[name]; delete probably[name]; }); },
     import_reminders: function () { return save('import_reminders', [], function () { if (!directory.some(function (d) { return d.name === 'Ines Okoro'; })) directory.push(who('Ines Okoro', 1, 'Rosa Lindgren')); return { people: 1, filled: 2, sent: 42, settings: 0, warnings: ['Elena Voss: an email address is not valid.'] }; }); }
   };
 })();
