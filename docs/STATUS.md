@@ -9,11 +9,12 @@ merge). Arko did a dry run with the real files; the app and the `ap-matching` sk
 
 - **Done since:** Shared Invoices as one tracking table, the Marked Wrong list with Put Back, window faults, and the
   faults from two more testers (screens; marks, files and refresh).
-- **On the branch `claude/zen-meitner-b4a709`, not on `main` yet:** Reminders (list, one person, directory, Outlook, import
-  from the reminder workbook), line reassignment, issue 107, and small faults (an unreadable amount is named; a full
-  disk or odd results file is said plainly; Next Step stays in a narrow window). Each of the three
-  had its independent review, and the faults it found are being fixed. The credit memo change and line reassignment get a
-  second look at the fixes alone (a wrong GR = Yes was possible). Then a full round on the joined app, and the PR.
+- **Then came:** Reminders (list, one person, directory, Outlook, import from the reminder workbook), line reassignment,
+  the credit memo rule (issue 107), and small faults (an unreadable amount is named; a full disk or odd results file is
+  said plainly; Next Step stays in a narrow window; Undo works while a mark is being saved). Each had its independent
+  review, and the fixes for a possible wrong GR = Yes had a second look.
+- **For Arko to confirm, nothing waits on it:** the credit memo rule (60) and the line reassignment rules listed as not
+  confirmed in `docs/REMINDERS.md`.
 - **Not proven yet:** on real Windows, the title bar double-click and buttons, pasting into Outlook, the Excel export,
   and OneDrive files that are only in the cloud. Go to Cell works (Arko tried it, also with filters and sorting).
   Opening an email in Outlook, and finding it again in Sent Items, needs Arko's computer too.
