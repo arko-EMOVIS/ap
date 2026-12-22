@@ -4,16 +4,23 @@ from __future__ import annotations
 
 import datetime as dt
 import re
+from collections import Counter
 
 from ap.model import Checked, News
 
 from .audit import KINDS, Audit
 from .context import Context
 from .decisions import Decision
-from .notation import norm_cell, split_key
+from .notation import candidate_notation, norm_cell, parse_prpo, split_key
 from .shared import Ledger
 from .util import CENT, as_date, cell_text, fmt, fmt_date, same_owner
 
+FEW = 3  # more invoices than this with the same news are told in one line
+# flags that only repeat our answer: it also moves with marks, suggestions and tracker edits
+OURS = {
+    "No PO", "No GR", "Partial GR", "Ready to Record", "Possible PR/PO found", "PO on invoice",
+    "Older invoice first", "GR on wrong PO", "Unmatched GR on PO",
+}  # fmt: skip
 DONE_DAYS = 7  # how long a Done mark is still checked once nothing asks for it any more
 _WORDS = {"YES": "Yes", "NO": "No", "PARTIAL": "Partial", "N/A": "N/A", "": "blank"}
 
@@ -27,36 +34,52 @@ def previous_run(state: dict, today: dt.date) -> dict:
     return state
 
 
-def compare(previous: dict, decisions: list[Decision]) -> list[tuple]:
-    """(kind, vendor, invoice, row, before, now, decision) for every open invoice that moved."""
+def compare(
+    ctx: Context, previous: dict, decisions: list[Decision], shared: set[int]
+) -> list[tuple]:
+    """(kind, vendor, invoice, row, before, now, decision) for every open invoice that moved. When
+    only our answer to an invoice moved, that is no news: a rule, a mark or a suggestion did it.
+    ``shared``: the rows whose GRs are told by the person who posted them."""
     if not previous.get("rows"):
         return []
-    old = {(x["vendor"], x["invoice"]): x for x in previous["rows"]}
-    new = {(d.vendor, d.invoice): d for d in decisions}
+    since = as_date(str(previous.get("run_date") or "")[:10] or None)
+    old = _numbered(previous["rows"], lambda x: (x["vendor"], x["invoice"], x["row"]))
+    new = _numbered(decisions, lambda d: (d.vendor, d.invoice, d.row))
     out = []
-    for k, d in new.items():
-        o = old.get(k)
+    for (vendor, inv, n), d in new.items():
+        k, o = (vendor, inv), old.get((vendor, inv, n))
         if d.status != "Pending" and (not o or o["status"] != "Pending"):
             continue
         if not o or o["status"] != "Pending":
-            out.append(("New pending", *k, d.row, "", _says(d.prpo or d.now_prpo, d.gr), d))
+            out.append(("New pending", *k, d.row, "", _says(d.now_prpo, d.now_gr), d))
             continue
         if d.status != "Pending":
             out.append((f"Now {d.status}", *k, d.row, "Pending", d.status, d))
             continue
-        was, now = (o["cur_prpo"] or "", o["cur_gr"] or ""), (d.now_prpo, d.now_gr)
-        sap_was, sap_now = (o["sap_prpo"] or "", o["sap_gr"] or ""), (d.prpo or "", d.gr or "")
+        was, now = _says(o["cur_prpo"] or "", o["cur_gr"] or ""), _says(d.now_prpo, d.now_gr)
         if was != now:
-            out.append(("Tracker updated", *k, d.row, _says(*was), _says(*now), d))
-        elif sap_was != sap_now:
-            out.append(("SAP changed", *k, d.row, _says(*sap_was), _says(*sap_now), d))
-        elif added := [f for f in d.flags if f not in (o.get("flags") or [])]:
-            out.append(("New flag", *k, d.row, "", ", ".join(added), d))
-    for k, o in old.items():
-        if o["status"] == "Pending" and k not in new:
-            out.append(("Gone from tracker", *k, o["row"], "Pending", "", None))
+            out.append(("Tracker updated", *k, d.row, was, now, d))
+        else:
+            if facts := sap_facts(ctx, o, d, None if d.row in shared else since):
+                out.append(("SAP changed", *k, d.row, "", " ".join(facts[:FEW]), d))
+            if added := [f for f in d.flags if f not in (o.get("flags") or []) and f not in OURS]:
+                out.append(("New flag", *k, d.row, "", added, d))
+    for (vendor, inv, n), o in old.items():
+        if o["status"] == "Pending" and (vendor, inv, n) not in new:
+            out.append(("Gone from tracker", vendor, inv, o["row"], "Pending", "", None))
     order = {"New pending": 0, "SAP changed": 1, "New flag": 2, "Tracker updated": 3}
     out.sort(key=lambda x: (order.get(x[0], 4), x[3]))
+    return out
+
+
+def _numbered(rows: list, key) -> dict[tuple[str, str, int], object]:
+    """By vendor, invoice and which of the rows with that number it is."""
+    out: dict = {}
+    count: dict[tuple, int] = {}
+    for x in sorted(rows, key=lambda x: key(x)[2] or 0):
+        k = key(x)[:2]
+        count[k] = count.get(k, 0) + 1
+        out[(*k, count[k])] = x
     return out
 
 
@@ -64,20 +87,58 @@ def _says(prpo: str, gr: str) -> str:
     return f"{prpo.strip() or 'no PR or PO'}, GR {gr.strip() or 'blank'}"
 
 
+def sap_facts(ctx: Context, before: dict, d: Decision, since: dt.date | None) -> list[str]:
+    """What changed in SAP behind the invoice, read from the exports and what the last run saved:
+    only about the numbers in its PR/PO cell, and nothing when the saved answer cannot tell."""
+    was, cell = parse_prpo(before.get("sap_prpo") or ""), d.item.row["_cell"]
+    out = []
+    for pr in cell.prs:
+        q = ctx.pr.get(pr)
+        if q and q["pos"] and pr in was.prs and not set(q["pos"]) & set(was.pos):
+            out.append(f"PR {pr} became PO {', '.join(q['pos'])} in SAP.")
+    for po in cell.pos:
+        if po not in was.pos or po not in ctx.po:
+            continue
+        waits = candidate_notation("PO", po, ctx.po[po]["status"]) != po
+        if po in was.pa and ctx.po[po]["usable"]:
+            out.append(f"PO {po} was approved in SAP.")
+        elif po not in was.pa and waits:
+            out.append(f"PO {po} is waiting for approval in SAP again.")
+    if since and (before.get("sap_gr") or "No") != (d.gr or "No"):
+        for po in cell.pos:
+            for x in ctx.ex.receipts.get(po, []):
+                if x.entered and x.entered >= since and abs(x.amount) > CENT:
+                    did = "posted a GR of" if x.amount > 0 else "reversed a GR of"
+                    out.append(
+                        f"{ctx.spelled(x.user) or 'Someone'} {did} "
+                        f"{fmt(abs(x.amount), x.currency)} on PO {po} on {fmt_date(x.date)}."
+                    )
+    return out
+
+
 def news(ctx: Context, previous: dict, decisions, ledgers: list[Ledger], ids) -> list[News]:
     out = []
+    shared = {x.item.row["_row"] for led in ledgers for x in led.parts}
     rows = {
         (cell_text(r.get("Vendor Name")), cell_text(r.get("Invoice #"))): r
         for r in ctx.tracker.rows
     }
-    for what, vendor, inv, row, before, now, _ in compare(previous, decisions):
+    moved = compare(ctx, previous, decisions, shared)
+    many = Counter(f for what, *_, added, _ in moved if what == "New flag" for f in added)
+    for flag, n in many.items():
+        if n > FEW:
+            out.append(News(kind="flag", text=f"{n} invoices are now flagged {flag}."))
+    for what, vendor, inv, row, before, now, _ in moved:
         name = f"{vendor} {inv}".strip()
         if what == "New pending":
             kind, text = "new_invoice", f"{name} is new: {now}."
         elif what == "SAP changed":
-            kind, text = "sap", f"{name}: SAP went from {before} to {now}."
+            kind, text = "sap", f"{name}: {now}"
         elif what == "New flag":
-            kind, text = "flag", f"{name}: {now}."
+            now = [f for f in now if many[f] <= FEW]
+            if not now:
+                continue
+            kind, text = "flag", f"{name}: {', '.join(now)}."
         elif what == "Tracker updated":
             kind, text = "tracker", f"{name}: the tracker went from {before} to {now}."
         elif what.startswith("Now "):

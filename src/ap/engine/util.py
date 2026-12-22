@@ -102,6 +102,14 @@ def company_code(val) -> int | None:
     return int(m.group(1)) if m else None
 
 
+def dup_key_parts(key: str) -> tuple[str, str, int] | None:
+    """(number, vendor, rows) of a duplicate's mark."""
+    parts = key.split("|")
+    if len(parts) == 4 and parts[2] == "DUP" and parts[3].isdigit():
+        return parts[0], parts[1], int(parts[3])
+    return None
+
+
 def digits10(prefix: str, text: str) -> bool:
     return bool(re.fullmatch(prefix + r"\d{8}", str(text)))
 

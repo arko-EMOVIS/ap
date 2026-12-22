@@ -11,37 +11,20 @@ from __future__ import annotations
 import re
 from collections import defaultdict
 
+from ap.engine.references import is_placeholder
 from ap.metrics import OPEN_STAGES
 from ap.model import Duplicate, Invoice, Mark
-
-# What people type where an invoice has no number of its own: the word alone, or with the month it
-# is for ("LEASE-01-2020", "ELEC JUN 26"). A word with any other number is a real one ("INS-44210").
-_WORDS = (
-    r"(RENT|ELEC|ELECTRIC|ELECTRICITY|EXPENSES?|UTIL|UTILITY|UTILITIES|WATER|INTERNET|INS"
-    r"|INSURANCE)"
-)
-_MONTH = r"(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)[A-Z]*"
-_DAY = r"(0?[1-9]|[12]\d|3[01])"
-_NUMBER = r"(0?[1-9]|1[0-2])"
-_YEAR = r"(20)?[1-3]\d"
-_DATE = (
-    rf"({_NUMBER}(\W*{_DAY})?\W*{_YEAR}|{_YEAR}\W*{_NUMBER}|{_YEAR}|{_NUMBER}"
-    rf"|{_MONTH}(\W*{_DAY})?(\W*{_YEAR})?)"
-)
-GENERIC = re.compile(
-    rf"\W*(({_WORDS}\W*)+({_DATE})?|{_DATE}\W*({_WORDS}\W*)+)\W*(CR)?\W*", re.I | re.ASCII
-)
 
 
 def plain_number(number: str) -> str:
     """The number without what people write differently; empty when it is not a real number."""
-    if GENERIC.fullmatch(number.replace("_", "-")) or not re.search(r"[1-9]", number):
+    if is_placeholder(number):
         return ""  # also blanks, "N/A", "TBD", "Expense"
     return re.sub(r"[\s\-\u2010-\u2015\u2212_]", "", number).casefold().lstrip("0")
 
 
-def _vendor(i: Invoice) -> str:
-    return i.vendor_id.strip() or " ".join(i.vendor.split()).casefold()
+def _name(i: Invoice) -> str:
+    return " ".join(i.vendor.split()).casefold()
 
 
 def _money(amount: float, currency: str) -> str:
@@ -78,10 +61,12 @@ def _sentence(rows: list[Invoice], paid: int, is_open: bool) -> str:
 def find_duplicates(invoices: list[Invoice]) -> list[Duplicate]:
     """Open ones first, then the ones that may have been paid twice, in tracker order."""
     groups: dict[tuple[str, str], list[Invoice]] = defaultdict(list)
+    ids = {_name(i): i.vendor_id.strip() for i in reversed(invoices) if i.vendor_id.strip()}
     for i in invoices:
         number = plain_number(i.number)
-        if number and _vendor(i):
-            groups[_vendor(i), number].append(i)
+        vendor = i.vendor_id.strip() or ids.get(_name(i)) or _name(i)  # a blank ID is no other one
+        if number and vendor:
+            groups[vendor, number].append(i)
     out = []
     for (vendor, _), found in groups.items():
         invoiced = [i for i in found if i.amount >= 0]

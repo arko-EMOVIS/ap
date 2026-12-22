@@ -453,5 +453,9 @@ def _reference(number: str, rows: list[Receipt]) -> Check:
 
 def _reversals(rows: list[Receipt]) -> dict[int, tuple[str, str]]:
     """Each reversal and the receipt it cancels."""
-    back, gone = reversals(rows)
-    return dict.fromkeys(back, ("", "Reversal")) | dict.fromkeys(gone, ("", "Reversed"))
+    back, gone, maybe = reversals(rows)
+    return (
+        dict.fromkeys(back, ("", "Reversal"))
+        | dict.fromkeys(gone, ("", "Reversed"))
+        | dict.fromkeys(maybe, ("", "May be the reversed one"))
+    )

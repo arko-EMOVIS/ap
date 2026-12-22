@@ -49,11 +49,15 @@ def test_another_vendor_is_another_invoice():
     assert len(find_duplicates(one)) == 1
     two = rows(("77", 10, blank), ("77", 10, {**blank, "vendor": "Tessera Print"}))
     assert find_duplicates(two) == []
+    # one row without its ID is the same vendor by name
+    one = rows(("77", 10), ("77", 10, blank))
+    assert len(find_duplicates(one)) == 1
 
 
 @pytest.mark.parametrize(
     "number", ["", "N/A", "n/a", "-", "0", "TBD", "Expense", "RENT-01-2020", "Internet 12/2026",
-               "ELEC-3", "Expenses 12-2026", "UTIL-1", "water-9", "INS-2026"],
+               "ELEC-3", "Expenses 12-2026", "UTIL-1", "water-9", "INS-2026",
+               "LEASE-01-2020", "Lease"],
 )  # fmt: skip
 def test_no_number_of_its_own(number):
     assert find_duplicates(rows((number, 10), (number, 10))) == []

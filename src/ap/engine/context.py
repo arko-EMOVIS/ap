@@ -20,6 +20,7 @@ from .util import (
     CENT,
     as_date,
     cell_text,
+    dup_key_parts,
     fmt,
     fmt_date,
     money,
@@ -82,6 +83,7 @@ class Item:
     typo_guess: bool = False  # which PO a mistyped number means is not certain
     unsure_gr: bool = False  # the GR may be this invoice's, for a person to check
     twin: int | None = None  # the row of the same invoice, entered before this one
+    waits_on: list[str] = field(default_factory=list)  # the POs whose GR and room it may use
     pr_swap: dict[str, str] = field(default_factory=dict)
 
     @property
@@ -129,6 +131,9 @@ class Context:
             self.splits[inv] = [
                 (str(r[0]), None if r[1] is None else money(r[1]), str(r[2] or "")) for r in refs
             ]
+        self.not_duplicates = [
+            x for k, m in self.marks.items() if m.status == "wrong" and (x := dup_key_parts(k))
+        ]
         self.keywords = {k: _clean_words(v) for k, v in (state.get("keywords") or {}).items()}
         self.items: dict[str, list[dict]] = dict(state.get("invoice_items") or {})
         self.cloud_docs: dict[str, dict] = dict(state.get("aws_docs") or {})
@@ -252,7 +257,7 @@ class Context:
         if not self.closed(p["wbs"]):
             closed = {str(x) for x in p["closed_lines"]}
         recorded = [
-            cell_text(r.get("Invoice #"))
+            (cell_text(r.get("Invoice #")), r["_net"] if r["_cell"].pos == [po] else 0.0)
             for r in self.tracker.recorded_on.get(po, [])
             if r["_row"] not in self.late_rows
         ]
@@ -266,6 +271,10 @@ class Context:
         """The unused GR on a PO that no invoice took and that names no other one."""
         number = cell_text(r.get("Invoice #"))
         return total(p.left for p in self.unused(po) if not names_another(p.reference, number))
+
+    def fits(self, po: str, r: dict) -> bool:
+        """The PO can be this invoice's: the same company, vendor and currency."""
+        return not self.po_checks(po, r)[0]
 
     def closed(self, wbs: str) -> bool:
         return any(str(wbs or "").startswith(p) for p in self.setup.closed_wbs if p)
