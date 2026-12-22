@@ -42,7 +42,7 @@ class GrDoc(M):
     posted_by: str = ""
     text: str = ""
     counts_for: str = ""  # invoice id, when it is known which invoice the GR is for
-    counts_label: str = ""  # "77120, this invoice waits", "77031, recorded", "Not used yet", "Reversed"
+    counts_label: str = ""  # "77120, waiting", "77031, recorded", "Not used yet", "Reversed"
 
 
 class Check(M):
@@ -342,8 +342,10 @@ class EngineInput(M):
     tracker: str  # a private copy; never the live file
     exports: str  # the "SAP Exports" folder, a dated folder, or a folder with the four files
     today: date
-    state: dict = {}  # what earlier runs learned: refs and keywords read on PDFs, feedback, last rows
-    claude_suggestions: list[str] | None = None  # keys Claude's run offered; None: no run to compare
+    # what earlier runs learned: refs and keywords read on PDFs, feedback, last rows
+    state: dict = {}
+    # the keys Claude's run offered; None: no run to compare with
+    claude_suggestions: list[str] | None = None
     setup: Setup = Field(default_factory=Setup)
     marks: dict[str, Mark] = {}
     pdfs: list[PdfFile] = []
