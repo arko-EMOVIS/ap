@@ -4,13 +4,13 @@ Start here. Older history: `docs/archive/`.
 
 ## Now (December 22, 2026)
 
-The helper app is built and joined on `claude/zen-meitner-b4a709` (PR 102, a draft): engine, services, six screens, the
+The helper app is built and joined on `claude/zen-meitner-b4a709` (PR 102): engine, services, six screens, the
 made-up company and the Windows installer. The Windows build is green.
 
-- **Done:** the faults from two independent engine reviews, in the app and in the `ap-matching` skill; the faults from
+- **Done:** the faults from two independent engine reviews and a recheck, in the app and in the `ap-matching` skill; the faults from
   two full test passes.
-- **Under way:** the reviewer's recheck of the last GR fixes.
-- **Next:** merge, then the installer and the updated skill for Arko (install both together).
+- **Next:** Arko installs the app, the updated skill and the updated text of the scheduled run together, and we try Go to
+  Cell with the tracker open.
 - **Not proven yet:** Go to Cell with real Excel, the window on Arko's computer, OneDrive files, folder dialogs.
 
 ## Decisions
