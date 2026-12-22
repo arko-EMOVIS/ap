@@ -306,6 +306,10 @@ def why(number):
     return look
 
 
+def findings(rev, number):
+    return " ".join(invoice(rev, number).findings)
+
+
 def docs(rev):
     """The amounts of the GRs that count for each invoice."""
     number = {i.row: i.number for i in rev.invoices}
@@ -504,3 +508,132 @@ def test_a_bigger_gr_on_a_monthly_po(world, amounts, ref, answer):
         world.gr(PO, a, ref=ref)
     world.inv("A-1001", 1000, str(PO))
     assert answers(world.run()) == {"A-1001": answer}
+
+
+def test_a_yes_that_is_short_without_the_nameless_credit_memo(tmp_path):
+    """Without the credit, A gets the rest from a GR that is as much as B."""
+
+    def build(world):
+        world.po(PO, 50000, 1900, text="Monthly lease")
+        world.gr(PO, 900, day=NOV, ref="A-1001")
+        world.gr(PO, 1000, day=DEC)
+        world.inv("A-1001", 1000, str(PO), date=OCT)
+        world.inv("B-2002", 1000, str(PO), date=NOV)
+        world.inv("X-CR", -100, str(PO), date=DEC)
+
+    said, text = every_order(tmp_path, build, lambda rev: (answers(rev), why("A-1001")(rev)))
+    assert said == {"A-1001": MAYBE, "B-2002": MAYBE} and NAMELESS in text
+
+
+@pytest.mark.parametrize("ref", ["B-2002", ""])
+@pytest.mark.parametrize("text", ["Fiber parts", "Monthly lease"])
+def test_a_nameless_credit_memo_goes_to_the_invoice_that_needs_it(tmp_path, ref, text):
+    def build(world):
+        world.po(PO, 50000, 1400, text=text)
+        world.gr(PO, 500, day=NOV, ref="A-1001")
+        world.gr(PO, 900, day=DEC, ref=ref)
+        world.inv("A-1001", 500, str(PO), date=OCT)
+        world.inv("B-2002", 1000, str(PO), date=NOV)
+        world.inv("X-CR", -100, str(PO), date=DEC)
+
+    said, a, b, cr = every_order(
+        tmp_path,
+        build,
+        lambda rev: (
+            answers(rev),
+            findings(rev, "A-1001"),
+            why("B-2002")(rev) + findings(rev, "B-2002"),
+            findings(rev, "X-CR"),
+        ),
+    )
+    assert said == {"A-1001": YES, "B-2002": MAYBE}
+    assert NAMELESS in b and "X-CR" in b and "X-CR" not in a
+    assert "B-2002" in cr
+
+
+@pytest.mark.parametrize("first", ["Yes", "No"])
+def test_a_yes_in_the_tracker_that_needs_the_nameless_credit_memo_stays(world, first):
+    world.po(PO, 50000, 1400)
+    world.gr(PO, 500, day=NOV, ref="A-1001")
+    world.gr(PO, 900, day=DEC, ref="B-2002")
+    world.inv("A-1001", 500, str(PO), first, date=OCT)
+    world.inv("B-2002", 1000, str(PO), "Yes", date=NOV)
+    world.inv("X-CR", -100, str(PO), date=DEC)
+    assert answers(world.run()) == ({} if first == "Yes" else {"A-1001": YES})
+
+
+def test_a_gr_smaller_than_an_invoice_that_its_own_credit_memo_cancels(tmp_path):
+    """Another credit memo that names no invoice does not make the GR of 400 enough for 500."""
+
+    def build(world):
+        world.po(PO, 50000, 400)
+        world.gr(PO, 400, day=NOV, ref="A-1001")
+        world.inv("A-1001", 500, str(PO), date=OCT)
+        world.inv("A-1001-CR", -500, str(PO), date=DEC)
+        world.inv("X-CR", -500, str(PO), date=DEC)
+
+    assert every_order(tmp_path, build, answers) == {}
+
+
+def test_a_gr_for_the_invoice_less_its_own_credit_memo_stays_sure(tmp_path):
+    def build(world):
+        world.po(PO, 50000, 500)
+        world.gr(PO, 500, day=NOV, ref="A-1001")
+        world.inv("A-1001", 1000, str(PO), date=OCT)
+        world.inv("A-1001-CR", -500, str(PO), date=DEC)
+        world.inv("X-CR", -500, str(PO), date=DEC)
+
+    assert every_order(tmp_path, build, answers) == {"A-1001": YES}
+
+
+def test_moving_a_nameless_credit_memo_makes_no_other_yes_sure(tmp_path):
+    """B equals what A leaves of the 1,100 only when the credit is not A's."""
+
+    def build(world):
+        world.po(PO, 50000, 3700)
+        world.gr(PO, 1800, day=OCT, ref="A-1001")
+        world.gr(PO, 1100, day=NOV)
+        world.gr(PO, 800, day=DEC)
+        world.inv("A-1001", 1900, str(PO), "Yes", date=OCT)
+        world.inv("B-2002", 1000, str(PO), date=NOV)
+        world.inv("C-3003", 900, str(PO), date=DEC)
+        world.inv("X-CR", -50, str(PO), date=DEC)
+
+    assert every_order(tmp_path, build, answers)["B-2002"] == MAYBE
+
+
+def test_a_nameless_credit_memo_as_big_as_the_newer_invoice_does_not_move(tmp_path):
+    def build(world):
+        world.po(PO, 50000, 1300)
+        world.gr(PO, 900, day=NOV, ref="A-1001")
+        world.gr(PO, 400, day=DEC, ref="B-2002")
+        world.inv("A-1001", 900, str(PO), date=OCT)
+        world.inv("B-2002", 500, str(PO), date=NOV)
+        world.inv("X-CR", -600, str(PO), date=DEC)
+
+    assert every_order(tmp_path, build, answers) == {"A-1001": YES, "B-2002": ("Partial", True)}
+
+
+def test_a_nameless_credit_memo_stays_with_the_older_one_that_needs_it(tmp_path):
+    def build(world):
+        world.po(PO, 50000, 1300)
+        world.gr(PO, 400, day=NOV, ref="A-1001")
+        world.gr(PO, 900, day=DEC, ref="B-2002")
+        world.inv("A-1001", 500, str(PO), date=OCT)
+        world.inv("B-2002", 1000, str(PO), date=NOV)
+        world.inv("X-CR", -100, str(PO), date=DEC)
+
+    assert every_order(tmp_path, build, answers) == {"A-1001": MAYBE, "B-2002": ("Partial", True)}
+
+
+def test_a_nameless_credit_memo_that_completes_no_invoice_stays_with_the_oldest(tmp_path):
+    def build(world):
+        world.po(PO, 50000, 1000)
+        world.gr(PO, 500, day=NOV, ref="A-1001")
+        world.gr(PO, 500, day=DEC, ref="B-2002")
+        world.inv("A-1001", 500, str(PO), date=OCT)
+        world.inv("B-2002", 1000, str(PO), date=NOV)
+        world.inv("X-CR", -100, str(PO), date=DEC)
+
+    said, a = every_order(tmp_path, build, lambda rev: (answers(rev), findings(rev, "A-1001")))
+    assert said == {"A-1001": YES, "B-2002": ("Partial", True)} and "X-CR" in a
