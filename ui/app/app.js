@@ -38,9 +38,10 @@
       rest = r.warnings.slice();
       function own(re) { var k = rest.findIndex(function (w) { return re.test(w); }); return k < 0 ? '' : rest.splice(k, 1)[0]; }
       if (!r.exports_fresh) own(/^The (newest )?SAP exports are/);                  /* the line says it already */
-      if (!b && !r.claude_run_at) b = ['info', own(/Claude.s (daily run|results)/) || 'Claude has not run yet, so there are no suggestions. Everything here comes from the tracker and SAP.'];
+      /* never ran and could not be read are different news; why it could not be read is the next line */
+      if (!r.claude_run_at) { own(/^No results from Claude/); if (!b) b = ['info', (r.claude_results === 'unreadable' ? 'Claude’s results could not be read' : 'Claude has not run yet') + ', so every suggestion comes from the rules alone.']; }
       if (!b && rest.length) b = ['info', rest.shift()];
-      if (b && !mark && r.exports_fresh && r.claude_run_at) mark = [AP.n(rest.length + 1, 'note') + ' on Today', 'warning'];
+      if (b && !mark && (rest.length || (r.exports_fresh && r.claude_run_at))) mark = [AP.n(rest.length + 1, 'note') + ' on Today', 'warning'];
     }
     el.hidden = !b;
     if (b) AP.draw(el, h`<div class="s4-banner" role="status" data-tone="${b[4] || ''}">${AP.icon(b[0])}<div class="s4-banner-text"><p>${b[1]}</p>${more ? rest.map(function (t) { return h`<p>${t}</p>`; }) : ''}</div>${rest.length ? h`<button class="s4-button" data-size="xs" data-variant="text" type="button" id="banner-more" aria-expanded="${more}">${more ? 'Show Less' : rest.length + ' More'}</button>` : ''}${b[2] ? h`<div class="s4-banner-actions"><button class="s4-button" data-size="xs" data-variant="text" type="button" data-cmd-run="${b[2]}">${b[3]}</button></div>` : ''}</div>`);
@@ -53,7 +54,7 @@
     AP.draw($('statusbar'), h`
       <span class="s4-statusbar-item"><span class="s4-statusbar-dot" data-tone="${r.exports_fresh ? 'success' : 'warning'}"></span>SAP exports ${r.exports_date ? 'from ' + (r.exports_date === S.today ? 'today' : AP.monthDay(r.exports_date)) : 'missing'}</span>
       <span class="s4-statusbar-item">Tracker saved ${AP.when(r.tracker_saved_at, S.today)}</span>
-      <span class="s4-statusbar-item">${r.claude_run_at ? 'Claude ran ' + AP.when(r.claude_run_at, S.today) : 'No results from Claude'}${r.held_suggestions ? ', ' + AP.n(r.held_suggestions, 'suggestion') + ' held back' : ''}</span>
+      <span class="s4-statusbar-item">${r.claude_run_at ? 'Claude ran ' + AP.when(r.claude_run_at, S.today) : r.claude_results === 'unreadable' ? 'Claude’s results could not be read' : 'Claude has not run yet'}${r.held_suggestions ? ', ' + AP.n(r.held_suggestions, 'suggestion') + ' held back' : ''}</span>
       ${mark ? h`<button class="s4-statusbar-item am-link am-note-mark" type="button" data-go="today"><span class="s4-statusbar-dot" data-tone="${mark[1]}"></span>${mark[0]}</button>` : ''}
       <span class="s4-statusbar-spacer"></span>
       ${S.refreshing ? h`<span class="s4-statusbar-item"><span class="am-busy" style="--am-part: ${S.step ? S.step.step / S.step.steps : 0}"></span></span>` : ''}

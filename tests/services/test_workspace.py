@@ -18,6 +18,7 @@ from .conftest import (
     TODAY,
     fake_engine,
     pdf,
+    save_export,
     save_tracker,
     save_workbook,
     tree,
@@ -127,6 +128,42 @@ def test_a_failure_keeps_the_last_result(make_ws, root):
     ws.wait(20)
     assert seen[-1][0] == "refresh_failed" and "secret" not in seen[-1][1]["message"]
     assert len(ws.snapshot().invoices) == 4
+
+
+def test_an_empty_purchase_order_list_changes_nothing(make_ws, root):
+    ws, seen = events_of(make_ws)
+    ws.refresh_now()
+    before = ws.snapshot_json()
+    path = root / "SAP Exports" / "12 22 2026" / "Purchase Order list.xlsx"
+    save_export(path, rows=0)
+
+    def never(inp, progress):
+        raise AssertionError("the engine saw it")
+
+    ws.engine = never
+    ws.refresh()
+    ws.wait(20)
+    message = seen[-1][1]["message"]
+    assert seen[-1][0] == "refresh_failed"
+    assert "“Purchase Order list” has headings but no rows" in message
+    assert ws.snapshot_json() == before
+    # downloaded again
+    save_export(path)
+    ws.engine = fake_engine
+    ws.refresh_now()
+    # at the very first start there is nothing to keep, and the reason is said
+    save_export(path, rows=0)
+    with pytest.raises(APError, match="no rows"):
+        make_ws(cache=root.parents[4] / "fresh").refresh_now()
+
+
+def test_the_snapshot_says_how_claudes_results_are(make_ws, root):
+    ws = make_ws()
+    ws.refresh_now()
+    assert ws.snapshot().run.claude_results == "none"
+    (root / "AP Matching Data" / "ap-results.json").write_bytes(b"{")
+    ws.refresh_now()
+    assert ws.snapshot().run.claude_results == "unreadable"
 
 
 def test_one_refresh_at_a_time_and_marks_meanwhile(make_ws):

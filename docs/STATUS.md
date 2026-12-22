@@ -4,8 +4,13 @@ Start here. Older history: `docs/archive/`.
 
 ## Now (December 22, 2026)
 
-Arko approved the mockup and said to build everything. The old app is removed; the new one is being built from
-`docs/PLAN.md` on `src/ap/model.py`.
+The helper app is built and joined on `claude/zen-meitner-b4a709` (PR 102, a draft): engine, services, six screens, the
+made-up company and the Windows installer. The Windows build is green.
+
+- **Under way:** GR rule fixes from the engine review, in the app and in the `ap-matching` skill; screen polish.
+- **Next:** a second independent review of the GR fixes alone, a second full test pass, then the installer and the
+  updated skill for Arko.
+- **Not proven yet:** Go to Cell with real Excel, the window on Arko's computer, OneDrive files, folder dialogs.
 
 ## Decisions
 
@@ -18,7 +23,7 @@ Numbering carries on from the first app (1 to 55 are in `docs/archive/app_v1/STA
     - Kept: Metrics, PDF viewer, Windows installer, search, Export to Excel.
     - Refresh rechecks facts; new suggestions come from Claude's run.
     - The finished app must be polished and tested.
-57. **Claude's reading, not confirmed:** the app runs the same matching engine as the daily run, so Refresh and the
+57. **Confirmed in 59:** the app runs the same matching engine as the daily run, so Refresh and the
     daily run cannot disagree on the rules; suggestions only the rules found are held and counted, not shown.
 
 58. **Answers during the build** (Arko, December 22, 2026).
@@ -28,7 +33,19 @@ Numbering carries on from the first app (1 to 55 are in `docs/archive/app_v1/STA
     - No spreadsheet look: a "tracker row" strip on Today was rejected ("pretty ugly"). The change is a two-tone bar,
       old value on light, new value on dark (version C): "That's the type of design I like. Creative, nice!"
     - Liked: the invoice, PO and GR match line, the PO bar, the PDF beside the proof.
+    - The joined two-tone shape is only for one value becoming another (the change card, from/to on Files). Used as
+      decoration on Nothing to Change it "just looks weird", "went too far": that screen is plain.
     - Any new visual piece is shown to Arko before it is settled.
+
+59. **GR rules confirmed** (Arko, December 22, 2026).
+    - One GR marks a whole batch Yes only when it equals the batch's total, with or without its credit memos, and names
+      no other invoice.
+    - Two equal invoices and one GR that names neither, not a monthly service: a suggestion for the older one.
+    - A blank currency, or a blank vendor ID with another vendor name in SAP: a suggestion, never a sure Yes.
+    - Facts update on Refresh; a new suggestion waits for Claude's next run. This settles decision 57.
+    - The updated `ap-matching` skill is installed before the app is used, so both follow the same rules.
+    - Real amounts in the older documents (`docs/archive/`): replace them later, not now. The past stays useful during the
+      transition.
 
 ## Open questions for Arko
 

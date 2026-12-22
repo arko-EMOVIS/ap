@@ -292,6 +292,9 @@ class RunInfo(M):
     exports_date: date | None = None
     exports_fresh: bool = True
     claude_run_at: datetime | None = None  # None: no results from Claude's daily run found
+    # ok; kept: the newest file cannot be read, so earlier ones are used (``claude_run_at`` says
+    # from when); unreadable: there is a file but nothing to fall back on; none: never ran
+    claude_results: Literal["ok", "kept", "unreadable", "none"] = "ok"
     held_suggestions: int = 0  # new ones only the rules found: they wait for Claude's next run
     warnings: list[str] = []  # plain sentences
     demo: bool = False

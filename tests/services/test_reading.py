@@ -12,6 +12,7 @@ import pytest
 
 from ap import claude_run, folders, listing, sources
 from ap.errors import APError, FileBroken
+from ap.export_check import Counts
 from ap.folders import Folders, Settings
 from ap.io.safe import WriteArea
 
@@ -23,6 +24,7 @@ from .conftest import (
     TODAY,
     VENDOR_FILES,
     pdf,
+    save_export,
     save_exports,
     save_tracker,
     save_workbook,
@@ -260,9 +262,70 @@ def test_a_paid_pdf_is_found_on_request(root):
     assert listing.find_paid_pdf(f, "9999", "Nimbus Cloud", "4", "") is None
 
 
+# -- the exports' content -------------------------------------------------------------------------
+
+
+def files_in(folder):
+    return {n: folder / f"{n}.xlsx" for n in sources.EXPORTS.values()}
+
+
+@pytest.mark.parametrize("name", list(sources.EXPORTS.values()))
+@pytest.mark.parametrize(
+    ("made", "why"),
+    [
+        ({"rows": 0}, "has headings but no rows"),
+        ({"company": 1500, "plant": 9999}, "no rows for our companies"),
+        ({"without": ("Company Code", "Plant")}, "has no column"),
+    ],
+)
+def test_an_export_that_says_nothing_is_refused(root, tmp_path, name, made, why):
+    folder = root / "SAP Exports" / "12 22 2026"
+    save_export(folder / f"{name}.xlsx", **made)
+    counts = Counts(WriteArea(tmp_path / "L"), tmp_path / "L" / "c.json")
+    for strict in (True, False):
+        with pytest.raises(APError) as e:
+            counts.check(folder, files_in(folder), strict)
+        assert name in e.value.message and why in e.value.message
+        assert "12 22 2026" in e.value.message and e.value.message.count("“") >= 2
+
+
+@pytest.mark.parametrize("name", list(sources.EXPORTS.values()))
+def test_an_export_under_half_of_the_last_one(root, tmp_path, name):
+    folder = root / "SAP Exports" / "12 21 2026"
+    for path in files_in(folder).values():
+        save_export(path, rows=20)
+    area, path = WriteArea(tmp_path / "L"), tmp_path / "L" / "c.json"
+    counts = Counts(area, path)
+    assert counts.check(folder, files_in(folder), True) == []
+    counts.keep()
+    new = root / "SAP Exports" / "12 22 2026"
+    for p in files_in(new).values():
+        save_export(p, rows=10)  # half is fine
+    save_export(new / f"{name}.xlsx", rows=9)
+    counts = Counts(area, path)
+    said = f"“{name}” has 9 rows for our companies, the one before had 20"
+    if name in ("Purchase Order list", "Material Documents"):
+        with pytest.raises(APError, match=said):
+            counts.check(new, files_in(new), True)
+        with pytest.raises(APError, match=said):  # the same file again is no better
+            counts.check(new, files_in(new), True)
+    for strict in (False,) if name in ("Purchase Order list", "Material Documents") else (True,):
+        (note,) = counts.check(new, files_in(new), strict)
+        assert note.startswith(said)
+        counts.keep()
+        # said for as long as this file is used, also by a refresh with an earlier result
+        assert Counts(area, path).check(new, files_in(new), True) == [note]
+
+
 # -- Claude's run ---------------------------------------------------------------------------------
 
 STATE = {"run_date": "2026-12-21", "keywords": {"77120": "matter 12"}, "rows": []}
+
+
+def load(root):
+    """As a refresh does, with the cache beside the made-up home."""
+    cache = root.parents[4] / "cache"
+    return claude_run.load_run(Folders(root), quiet, TODAY, WriteArea(cache), cache)
 
 
 def test_the_workbook_is_read(root):
@@ -276,7 +339,7 @@ def test_the_workbook_is_read(root):
             ("7|8|GR|YES", "", ""),
         ],
     )
-    run = claude_run.load_run(Folders(root), quiet, TODAY)
+    run = load(root)
     assert run.state == STATE and run.last_run == date(2026, 12, 21)
     assert run.suggestions == ["1|2|GR|YES", KEY, "5|6|PR/PO|PR2099000001", "7|8|GR|YES"]
     assert {k: (m.mark.status, m.mark.note) for k, m in run.marks.items()} == {
@@ -298,7 +361,7 @@ def test_the_results_file_wins_and_the_workbooks_marks_still_count(root):
         "review": {},
     }
     (data / "ap-results.json").write_text(json.dumps(results), encoding="utf-8")
-    run = claude_run.load_run(Folders(root), quiet, TODAY)
+    run = load(root)
     assert run.suggestions == ["9|9|GR|YES"] and run.state["run_date"] == "2026-12-22"
     assert run.run_at.isoformat() == "2026-12-22T07:05:00-05:00" and KEY in run.marks
 
@@ -308,8 +371,9 @@ def test_broken_results_fall_back_to_the_workbook(root, junk):
     save_workbook(root / "AP Matching.xlsx", state=STATE)
     (root / "AP Matching Data").mkdir()
     (root / "AP Matching Data" / "ap-results.json").write_bytes(junk)
-    run = claude_run.load_run(Folders(root), quiet, TODAY)
-    assert run.state == STATE and "workbook instead" in run.warnings[0]
+    run = load(root)
+    assert run.state == STATE and run.status == "kept"
+    assert "results file" in run.warnings[0] and "Monday, December 21" in run.warnings[1]
 
 
 def results_of(root, day, hour=7):
@@ -323,15 +387,49 @@ def results_of(root, day, hour=7):
 def test_the_later_of_the_results_file_and_the_workbook(root):
     save_workbook(root / "AP Matching.xlsx", state={"run_date": "2026-12-22", "new": 1})
     results_of(root, 20)
-    run = claude_run.load_run(Folders(root), quiet, TODAY)
+    run = load(root)
     assert run.state.get("new") == 1 and run.source.suffix == ".xlsx" and run.warnings == []
     results_of(root, 22)
-    assert claude_run.load_run(Folders(root), quiet, TODAY).source.suffix == ".json"
+    assert load(root).source.suffix == ".json"
+
+
+def test_a_half_synced_results_file_does_not_undo_claudes_run(root):
+    results_of(root, 22)
+    good = load(root)
+    assert good.status == "ok" and good.warnings == []
+    path = root / "AP Matching Data" / "ap-results.json"
+    whole = path.read_bytes()
+    path.write_bytes(whole[: len(whole) // 2])
+    run = load(root)
+    assert (run.state, run.suggestions, run.run_at) == (good.state, good.suggestions, good.run_at)
+    assert run.status == "kept"
+    assert "results file is not complete" in run.warnings[0]
+    assert "Tuesday, December 22, 07:00" in run.warnings[1]
+    path.unlink()
+    assert load(root).status == "kept" and "is missing" in load(root).warnings[0]
+    path.write_bytes(whole)
+    assert load(root).status == "ok"
+
+
+def test_a_half_synced_workbook_keeps_its_marks(root):
+    path = root / "AP Matching.xlsx"
+    save_workbook(path, state={"run_date": "2026-12-22"}, marks=[(KEY, "Done", "")])
+    assert KEY in load(root).marks
+    path.write_bytes(path.read_bytes()[:300])
+    run = load(root)
+    assert KEY in run.marks and run.status == "kept" and "workbook" in run.warnings[0]
+
+
+def test_unreadable_is_not_never_ran(root):
+    (root / "AP Matching Data").mkdir()
+    (root / "AP Matching Data" / "ap-results.json").write_bytes(b"{")
+    run = load(root)
+    assert run.status == "unreadable" and run.run_at is None and "not complete" in run.warnings[0]
 
 
 def test_a_run_that_is_not_from_today_is_said(root):
     results_of(root, 21)
-    run = claude_run.load_run(Folders(root), quiet, TODAY)
+    run = load(root)
     assert run.source and "Monday, December 21, not today" in run.warnings[0]
 
 
@@ -341,7 +439,7 @@ def test_when_a_workbook_mark_can_have_been_typed(root):
     save_workbook(root / "AP Matching.xlsx", state=state, marks=marks)
     at = datetime(2026, 12, 21, 16)
     os.utime(root / "AP Matching.xlsx", (at.timestamp(), at.timestamp()))
-    run = claude_run.load_run(Folders(root), quiet, TODAY)
+    run = load(root)
     new, kept = run.marks[KEY], run.marks["7|8|GRREQ|x"]
     assert new.mark.at == at.astimezone() and new.since == datetime(2026, 12, 21).astimezone()
     assert kept.carried and not new.carried
@@ -350,8 +448,9 @@ def test_when_a_workbook_mark_can_have_been_typed(root):
 
 
 def test_no_run_at_all(root):
-    run = claude_run.load_run(Folders(root), quiet, TODAY)
+    run = load(root)
     assert run.suggestions is None and run.run_at is None and len(run.warnings) == 1
+    assert run.status == "none"
 
 
 def test_setup(root):

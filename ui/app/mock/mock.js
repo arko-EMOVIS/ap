@@ -14,11 +14,12 @@
   if (state === 'big') {
     var pay = snap.invoices.filter(function (i) { return i.stage === 'to_pay'; });
     for (var k = 1; k < 12; k++) pay.forEach(function (i) { snap.invoices.push(Object.assign({}, i, { id: i.id + '|' + k, number: i.number + '-' + k })); });
+    snap.metrics.people.forEach(function (p) { if (p.name === 'You') p.count += pay.length * 11; });
     snap.metrics.stages.forEach(function (s) { if (s.stage === 'to_pay') { s.count = pay.length * 12; s.amounts.forEach(function (a) { a.amount *= 12; }); } });
   }
-  if (state === 'unreadable') { snap.run.claude_run_at = null; snap.run.warnings = ['Claude’s results file could not be read. Suggestions here come only from the rules.', 'The SAP Exports folder could not be read in full.']; }
+  if (state === 'unreadable') { snap.run.claude_run_at = null; snap.run.claude_results = 'unreadable'; snap.run.warnings = ['“ap-results.json” is not complete.', 'No results from Claude\'s daily run could be used, so every suggestion comes from the rules alone.', 'The SAP Exports folder could not be read in full.']; }
   if (state === 'stale') { snap.run.exports_date = '2026-12-18'; snap.run.exports_fresh = false; snap.run.warnings = ['The SAP exports are from Friday, December 18. Today’s files still have to be saved.', 'Claude’s daily run is from Friday, December 18, not today.', '1 invoice was recorded after the SAP exports were saved, so its GR still shows as unused: 40466.']; }
-  if (state === 'no-run') { snap.run.claude_run_at = null; snap.changes = snap.changes.filter(function (c) { return c.sure; }); snap.run.held_suggestions = 6; }
+  if (state === 'no-run') { snap.run.claude_run_at = null; snap.run.claude_results = 'none'; snap.run.warnings = ['No results from Claude\'s daily run could be used, so every suggestion comes from the rules alone.']; snap.changes = snap.changes.filter(function (c) { return c.sure; }); snap.run.held_suggestions = 6; }
 
   function run() {
     if (busy) return false;

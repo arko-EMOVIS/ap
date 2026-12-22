@@ -13,7 +13,7 @@
     var open = st.reduce(function (a, s) { return a + s.count; }, 0), by = {};
     st.forEach(function (s) { s.amounts.forEach(function (a) { by[a.currency] = (by[a.currency] || 0) + a.amount; }); });
     var cur = Object.keys(by).sort(function (a, b) { return by[b] - by[a]; });
-    var mine = st.filter(function (s) { return s.stage === 'ready' || s.stage === 'to_pay'; }).reduce(function (a, s) { return a + s.count; }, 0);
+    var you = M.people.filter(function (p) { return p.name === 'You'; })[0], mine = you ? you.count : 0; /* as in Waiting On, the list and the export */
     var lastM = mo[mo.length - 1] || {}, firstM = mo.filter(function (x) { return x.days_to_record != null; })[0] || {}, old = M.aging[M.aging.length - 1], deep = M.aging.filter(function (a) { return a.count; }).pop();
     var hist = M.history, dh = hist.length > 1 ? hist[hist.length - 1].open - hist[0].open : 0;
     var others = M.people.filter(function (p) { return p.name && p.name !== 'You'; }).slice(0, 6), rec = mo.reduce(function (a, x) { return a + x.recorded - x.received; }, 0);
@@ -21,7 +21,7 @@
 
     if (AP.draw(el, h`
       <section class="s4-pane am-lead" aria-label="Key numbers"><div class="s4-stat-row" data-many="${cur.length > 2}">
-        <div class="s4-stat" data-size="hero"><span class="s4-stat-label">Open Invoices</span><span class="s4-stat-value">${open}</span><span class="s4-stat-meta">${mine} are ready for you</span></div>
+        <div class="s4-stat" data-size="hero"><span class="s4-stat-label">Open Invoices</span><span class="s4-stat-value">${open}</span><span class="s4-stat-meta">${mine} ${mine === 1 ? 'waits' : 'wait'} for you</span></div>
         ${cur.map(function (c) { return h`<div class="s4-stat"><span class="s4-stat-label">Open in ${c}</span><span class="s4-stat-value">${AP.short(by[c], c)}</span><span class="s4-stat-meta">${AP.n(S.snap.invoices.filter(function (i) { return S.OPEN.indexOf(i.stage) >= 0 && i.currency === c; }).length, 'invoice')}</span></div>`; })}
         ${lastM.days_to_record != null ? h`<div class="s4-stat"><span class="s4-stat-label">Days to Record</span><span class="s4-stat-value">${lastM.days_to_record}</span><span class="s4-stat-meta">${faster > 0 ? AP.n(faster, 'day') + ' faster than in ' + AP.month(firstM.month) : faster < 0 ? AP.n(-faster, 'day') + ' slower than in ' + AP.month(firstM.month) : 'Median, ' + AP.month(lastM.month)}</span></div>` : ''}
         ${old ? h`<div class="s4-stat"><span class="s4-stat-label">${old.name}</span><span class="s4-stat-value">${old.count}</span><span class="s4-stat-meta">${old.oldest_days ? 'The oldest is ' + old.oldest_days + ' days' : 'Nothing that old'}</span></div>` : ''}

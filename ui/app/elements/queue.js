@@ -77,7 +77,9 @@
         return;
       }
       var act = o.keys && o.keys[key]; if (!act || e.repeat) return;
-      if (key === 'Enter' && t.closest('button, a, summary, table, .s4-nav-rail')) return;      /* Enter on a control is that control's */
+      /* Enter on a control is that control's; but the menu link of the screen already open leads nowhere, so after a click on it Enter
+         does what the button says */
+      if (key === 'Enter' && t.closest('button, a, summary, table, .s4-nav-rail') && !t.closest('.s4-nav-rail [aria-current]')) return;
       e.preventDefault(); e.stopPropagation(); act();
     }, true);
     return q;
