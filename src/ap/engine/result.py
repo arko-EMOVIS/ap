@@ -24,14 +24,25 @@ from .audit import KINDS, Audit, audit_pdfs
 from .candidates import _cancelled, replacements
 from .changes import Asked, ChangeMaker
 from .context import Context
-from .decisions import Decision, Step, next_step
+from .decisions import NO_AMOUNT, Decision, Step, next_step
 from .evidence import Evidence, status_words
 from .history import check_done, news, previous_run
 from .loading import EXPORTS, Exports, Tracker, load_exports, load_tracker
 from .matching import Match, match
 from .notation import gr_request_key, parse_prpo, update_key
 from .shared import Ledger, shared_ledgers
-from .util import CENT, as_date, cell_text, fmt, fmt_date, money, tolerance, total, unique
+from .util import (
+    CENT,
+    as_date,
+    cell_text,
+    fmt,
+    fmt_date,
+    money,
+    month_words,
+    tolerance,
+    total,
+    unique,
+)
 
 WAITING = ("Pending", "Ready to Record")
 
@@ -117,7 +128,7 @@ def review(inp: EngineInput, progress: Callable[[str], None] | None = None) -> R
 def build(inp: EngineInput, run: Run, say: Callable[[str], None] = lambda _: None) -> Review:
     say("Putting it together")
     ctx, m = run.ctx, run.match
-    ev = Evidence(m, run.ledgers, run.ids)
+    ev = Evidence(m, run.ids)
     maker = ChangeMaker(ctx, ev, ctx.tracker.letters, run.ids, inp.claude_suggestions)
     asked = maker.all(m.decisions, m.gr_sugs)
     for d in m.decisions:
@@ -152,6 +163,10 @@ def _hide_held(d: Decision, asked: Asked) -> None:
     refs = asked.held_refs.get(d.row)
     if not refs:
         return
+    if d.gr_unsure and d.gr_changed:  # only the GR was a suggestion: the tracker's answer stays
+        d.gr, d.gr_unsure, d.gr_changed = d.now_gr.strip() or "No", False, False
+        d.flags = [f for f in d.flags if f != "Ready to Record"]
+        d.step = Step("Check which invoice the GR is for", "check", d.requestor)
     d.notes = [
         n
         for n in d.notes
@@ -172,7 +187,9 @@ def _hide_held(d: Decision, asked: Asked) -> None:
 
 
 def _not_yet_ready(d: Decision) -> None:
-    """An answer that rests on a suggested PO makes nothing ready until a person accepts it."""
+    """An answer that rests on a suggestion makes nothing ready until a person accepts it."""
+    if d.gr_unsure and d.gr_changed and "Ready to Record" in d.flags:
+        d.flags.remove("Ready to Record")
     if d.guess and d.step.kind == "ok" and d.prpo_changed:
         number = d.prpo if d.prpo.startswith("PR") else f"PO {d.prpo}"
         d.step = Step(f"Confirm {number}", "check", d.requestor)
@@ -217,6 +234,8 @@ def _stage(d: Decision, by_row: dict[int, Decision], deep: int = 0) -> str:
         return _stage(by_row[mate["_row"]], by_row, deep + 1)
     if d.step.kind == "ok":
         return "ready"
+    if NO_AMOUNT in d.flags:
+        return "waiting_gr"
     if d.status == "Ready to Record" and not d.gr_changed and not d.prpo_changed:
         return "ready"  # the tracker is the record, and SAP does not say otherwise
     f = set(d.flags)
@@ -227,7 +246,7 @@ def _stage(d: Decision, by_row: dict[int, Decision], deep: int = 0) -> str:
 
 def _title_flag(f: str) -> str:
     return " ".join(
-        w[0].upper() + w[1:] if w not in ("on", "a", "with", "in") else w for w in f.split()
+        w[0].upper() + w[1:] if w not in ("on", "a", "with", "in", "the") else w for w in f.split()
     )
 
 
@@ -320,17 +339,27 @@ def _purchase_orders(
 
     # what the invoices on each PO found out about its room
     short, low, over = set(), {}, {}
+    no_room = set()
     for d in run.match.decisions:
         if d.status not in WAITING:
             continue
         for n in d.notes:
             if n.kind in ("short_po", "nothing_left"):
-                short |= {n.po} if n.po else set(d.pos)
+                mine = {n.po} if n.po else set(d.pos)
+                short |= mine
+                no_room |= {(d.row, x) for x in mine}
             elif n.kind in ("running_low", "used_up"):
                 low[n.po] = n.kind
             elif n.kind == "over_invoiced":
                 over[n.po] = n.text
     ledgers = {po: led for led in run.ledgers for po in led.pos}
+    # a group's shortage is one amount, on the PO that is short: the usable one with least room
+    group_short = {}
+    for led in run.ledgers:
+        able = [x for x in led.pos if x in ctx.po and ctx.po[x]["usable"]]
+        if led.short and able:
+            on = min(able, key=lambda x: max(ctx.room_to_post(ctx.po[x]), 0))
+            group_short[on] = led
     groups = {g.po: g for g in ctx.setup.cloud_groups}
     out = []
     for po in sorted(wanted):
@@ -343,6 +372,7 @@ def _purchase_orders(
         led, group = ledgers.get(po), groups.get(po)
         note, lane = "", "ok"
         largest = max((n for _, n in queue), default=0)
+        used_up = bool(queue) and abs(left_after) <= CENT
         if ctx.closed(p["wbs"]):
             lane, note = "closed_wbs", _closed_note(ctx, p)
         elif not p["usable"]:
@@ -355,21 +385,24 @@ def _purchase_orders(
                 if left_after < -CENT
                 else "Not enough left for an invoice waiting on it."
             )
-        elif led and led.short:
+        elif po in group_short:
             lane = "short"
             note = f"{fmt(led.short, cur)} short for the GRs still to post."
             if led.coming:
                 note += f" On the way: {'; '.join(led.coming)}."
         elif po in over:
             lane, note = "short", over[po]
-        elif po in low or (led and led.low):
+        elif po in low or used_up or (led and led.low):
             lane = "low"
-            if low.get(po) == "used_up":
+            if used_up or low.get(po) == "used_up":
                 note = "Nothing is left after the waiting invoices."
             else:
                 note = _room_note(left_after, largest) or "Little is left for the next invoice."
         elif queue:
             note = _room_note(left_after, largest)
+        if p["closed_lines"] and lane != "closed_wbs":
+            which = ", ".join(map(str, p["closed_lines"]))
+            note = f"{note} Partly closed: line {which} is on a closed WBS and does not count."
         out.append(
             PurchaseOrder(
                 number=po,
@@ -392,9 +425,12 @@ def _purchase_orders(
                 left=p["left"],
                 left_after=left_after,
                 lane=lane,
-                note=note,
+                note=note.strip(),
                 grs=ev.grs(po).docs,
-                queue=[Queued(invoice_id=run.ids[k], amount=n) for k, n in queue],
+                queue=[
+                    Queued(invoice_id=run.ids[k], amount=n, fits=(k, po) not in no_room)
+                    for k, n in queue
+                ],
             )
         )
     out.sort(key=lambda x: (_LANES.index(x.lane), x.vendor.lower(), x.number))
@@ -528,7 +564,7 @@ def _shared(run: Run, ev: Evidence) -> list[SharedInvoice]:
                 r["_row"],
                 SharedInvoice(
                     invoice_id=run.ids[r["_row"]],
-                    period=" ".join(str(part.period).split()),
+                    period=month_words(part.period, as_date(r.get("Invoice Date"))),
                     currency=led.currency,
                     total=money(r.get("Amount")),
                     shares=[],
@@ -575,6 +611,7 @@ def _share(ctx: Context, ev: Evidence, led: Ledger, part, key: str) -> Share:
         notes.append(f"PO {', '.join(led.missing)} is not in today's PO list.")
     if part.over > CENT:
         notes.append(f"The existing GR is {fmt(part.over, cur)} over the bill.")
+    notes += part.notes
     for g in led.misposted:
         if g["row"] == part.item.row["_row"]:
             notes.append(
@@ -582,9 +619,15 @@ def _share(ctx: Context, ev: Evidence, led: Ledger, part, key: str) -> Share:
                 f"{fmt_date(g['date'])} for this invoice."
             )
     grs = []
-    how = {"reference": "names this invoice", "amount": "equals the bill"}
+    how = {
+        "reference": "names this invoice",
+        "month": "names this month",
+        "amount": "equals the bill",
+        "batch": "one GR for several invoices",
+        "only one": "the only invoice waiting",
+    }
     for u in part.grs:
-        if u.amount <= CENT:
+        if u.amount <= CENT or not u.piece.receipt:
             continue
         x = u.piece.receipt
         grs.append(
@@ -600,7 +643,7 @@ def _share(ctx: Context, ev: Evidence, led: Ledger, part, key: str) -> Share:
                 counts_label=f"{part.item.number}, {how.get(u.how, 'oldest invoice first')}",
             )
         )
-    usable = [po for po in led.pos if po in ctx.po and ctx.po[po]["N"] - ctx.po[po]["D"] > CENT]
+    usable = [po for po in led.pos if po in ctx.po and ctx.room_to_post(ctx.po[po]) > CENT]
     pages = [x["page"] for x in part.lines]
     return Share(
         key=key,

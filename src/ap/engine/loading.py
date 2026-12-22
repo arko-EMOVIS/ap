@@ -286,6 +286,8 @@ def _index_pos(df: pd.DataFrame, receipts: dict[str, list[Receipt]]) -> dict[str
                     "left": round(min(n - i, to_invoice), 2),
                     "receptor": cell_text(r["Receptor"]),
                     "status": cell_text(r["Status of document"]),
+                    "wbs": cell_text(r.get("WBS Element")),
+                    "cost_center": cell_text(r.get("Cost Center")),
                 }
             )
         lines.sort(key=lambda x: x["line"])
@@ -313,6 +315,7 @@ def _index_pos(df: pd.DataFrame, receipts: dict[str, list[Receipt]]) -> dict[str
             "texts": "; ".join(unique(x["text"] for x in lines if x["text"]))[:120],
             "last_gr": last_gr,
             "receipts": got,  # oldest first
+            "lines": lines,
             "wbs": cell_text(first.get("WBS Element")),
             "cost_center": cell_text(first.get("Cost Center")),
             "gl": ", ".join(x for x in gls if x),

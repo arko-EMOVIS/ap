@@ -2,19 +2,18 @@
 
 A cloud invoice is split by linked account (read on its PDF, or in the tracker's side sheet); any
 other one by the amount per PO printed on it. Each person's share is set against the unused GR on
-their POs. A GR counts for the invoice its reference names (or whose month it names), then for the
-invoice it equals, then for the oldest invoice.
+their POs, as ``claims`` shares it out.
 """
 
 from __future__ import annotations
 
 import datetime as dt
-import re
 from collections import defaultdict
 from dataclasses import dataclass, field
 
+from .claims import UNSURE, Used
 from .context import Context, Item, Note, Split
-from .loading import Receipt
+from .references import names
 from .util import (
     CENT,
     as_date,
@@ -22,17 +21,12 @@ from .util import (
     fmt,
     is_po,
     money,
-    norm_ref,
     same_owner,
     tolerance,
     total,
     unique,
-    usage_month,
 )
 
-# What is left of a GR after its invoice carries over to the next one only when it is at least a
-# tenth of that one; a smaller rest is a round amount posted a little over the bill.
-CARRY = 0.10
 UNMAPPED = "UNMAPPED"
 
 
@@ -66,13 +60,13 @@ def split_cloud_invoices(ctx: Context, items: dict[int, Item]) -> None:
     docs = ctx.cloud_docs
     groups = ctx.setup.cloud_groups
     cloud_ids = set(ctx.setup.cloud_vendor_ids)
-    by_number = {
-        i.number: i for i in items.values() if cell_text(i.row.get("Vendor ID")) in cloud_ids
-    }
-    if not docs or not by_number:
+    cloud = [i for i in items.values() if cell_text(i.row.get("Vendor ID")) in cloud_ids]
+    by_number = {i.number: i for i in reversed(cloud)}  # the first row, when there are two
+    if not docs or not cloud:
         return
     group_of = {a: g.key for g in groups for a in g.accounts}
-    for number, item in by_number.items():
+    for item in cloud:
+        number = item.number
         doc = docs.get(number)
         if not doc or doc.get("credit"):
             continue
@@ -95,7 +89,7 @@ def split_cloud_invoices(ctx: Context, items: dict[int, Item]) -> None:
                     billed[key] = round(billed[key] + x["amount"], 2)
                 else:
                     unknown.append(account)
-        naming = [x for _, norm, x in ctx.ex.references if x.company and number in norm]
+        naming = [x for _, _, x in ctx.ex.references if x.company and names(x.reference, number)]
         shares: dict[str, float] = defaultdict(float)
         found = {}
         for g in groups:
@@ -145,14 +139,6 @@ def split_cloud_invoices(ctx: Context, items: dict[int, Item]) -> None:
                     "then add it to the setup.",
                 )
             )
-        if not doc.get("ties"):
-            item.notes.append(
-                Note(
-                    "cloud_sum",
-                    "The linked accounts on the PDF do not add up to "
-                    "the invoice total. Check the PDF.",
-                )
-            )
         if credits:
             named = ", ".join(f"{c['number']} ({fmt(c['total'])})" for c in credits)
             item.notes.append(
@@ -167,67 +153,18 @@ def split_cloud_invoices(ctx: Context, items: dict[int, Item]) -> None:
         order += [po for po in shares if po not in order]
         item.pos = order
         item.split = Split({po: shares[po] for po in order}, no_po, "cloud_pdf")
+        item.split.credits = total(-c["total"] for c in credits)
+        item.split.ties = bool(doc.get("ties"))
         item.multi = {"lines": lines, "groups": found, "period": doc.get("period") or ""}
-    for number, item in by_number.items():
-        doc = docs.get(number)
+    for item in cloud:
+        doc = docs.get(item.number)
         mate = by_number.get(doc.get("original")) if doc and doc.get("credit") else None
         if mate:
             item.netted_with = mate.row
             mate.credit_mates.append(item.row)
 
 
-# -- which GR documents are still unused --------------------------------------------------------
-@dataclass
-class Piece:
-    """What is still unused of one GR line."""
-
-    receipt: Receipt
-    amount: float
-    full: float
-
-
-def open_pieces(ctx: Context, po: str, skip: set[int] = frozenset()) -> list[Piece]:
-    """The GRs that make up what a PO has received and not invoiced: the newest ones, because SAP
-    invoices use up the oldest first. A reversal cancels the receipts before it. ``skip`` holds
-    the ids of lines already known to cancel each other."""
-    p = ctx.po.get(po)
-    need = round(max(p["D"] - p["I"], 0), 2) if p else 0.0
-    out, reversed_ = [], 0.0
-    if need <= CENT:
-        return out
-    for x in newest_first(ctx.ex.receipts.get(po, [])):
-        if id(x) in skip:
-            continue
-        if x.amount < 0:
-            reversed_ -= x.amount
-            continue
-        cancel = min(reversed_, x.amount)
-        reversed_ -= cancel
-        amount = x.amount - cancel
-        if amount <= CENT:
-            continue
-        take = round(min(amount, need), 2)
-        out.append(Piece(x, take, round(amount, 2)))
-        need = round(need - take, 2)
-        if need <= CENT:
-            break
-    return out
-
-
-def newest_first(rows: list[Receipt]) -> list[Receipt]:
-    return sorted(rows, key=lambda x: (x.date or dt.date.min, x.doc), reverse=True)
-
-
 # -- who owes what --------------------
-@dataclass
-class Used:
-    """A GR, or a part of one, that counts for an invoice."""
-
-    piece: Piece
-    amount: float
-    how: str  # "reference", "amount" or "oldest first"
-
-
 NO_RECEPTOR = "No receptor in SAP"
 
 
@@ -238,8 +175,8 @@ class Part:
     item: Item
     billed: float
     lines: list[dict]
-    month: int | None
     period: str
+    notes: list[str] = field(default_factory=list)  # why a GR may not be this one's
     existing: float = 0.0
     over: float = 0.0
     to_post: float = 0.0
@@ -280,6 +217,14 @@ class Ledger:
         return total(x.to_post for x in self.parts)
 
 
+def shared_period(item: Item) -> str:
+    """The usage period, as the PDF or the tracker writes it."""
+    if item.multi:
+        return item.multi["period"]
+    r = item.row
+    return cell_text(r.get("Service Period")) or cell_text(r.get("Description"))
+
+
 def _parts_of(ctx: Context, item: Item):
     """(lines, groups, period) of an invoice that several POs share, or None."""
     split = item.split
@@ -310,80 +255,33 @@ def _parts_of(ctx: Context, item: Item):
                         "group": po,
                     }
                 )
-        r = item.row
-        period = cell_text(r.get("Service Period")) or cell_text(r.get("Description"))
+        period = shared_period(item)
     if len(groups) < 2 and len({g["owner"] for g in groups.values()}) < 2:
         return None
     return lines, groups, period
 
 
 def _apply_grs(ctx: Context, ledger: Ledger) -> None:
-    rest = []
-    for piece in [x for po in ledger.pos for x in open_pieces(ctx, po)]:
-        ref = norm_ref(piece.receipt.reference)
-        target = next(
-            (x for x in ledger.parts if len(inv := norm_ref(x.item.number)) >= 5 and inv in ref),
-            None,
-        )
-        if target is None and ref and not re.search(r"\d{6,}", ref):
-            month = usage_month(piece.receipt.reference)
-            hits = [x for x in ledger.parts if month and x.month == month]
-            target = hits[0] if len(hits) == 1 else None
-        if target is None:
-            rest.append(piece)
-            continue
-        target.existing = round(target.existing + piece.amount, 2)
-        target.grs.append(Used(piece, piece.amount, "reference"))
-    pool = []
-    for piece in rest:
-        same = next(
-            (x for x in ledger.parts if abs(x.billed - piece.amount) <= CENT and x.existing < CENT),
-            None,
-        )
-        if same:
-            same.existing = round(same.existing + piece.amount, 2)
-            same.grs.append(Used(piece, piece.amount, "amount"))
-        else:
-            pool.append(piece)
-    for piece in sorted(pool, key=lambda x: x.receipt.date or dt.date.min):
-        amount = piece.amount
-        for i, x in enumerate(ledger.parts):
-            if x.short <= tolerance(x.billed):
-                continue
-            take = round(min(amount, x.short), 2)
-            x.existing = round(x.existing + take, 2)
-            x.grs.append(Used(piece, take, "oldest first"))
-            amount = round(amount - take, 2)
-            if amount <= CENT:
-                break
-            later = next(
-                (y for y in ledger.parts[i + 1 :] if y.billed - y.existing > tolerance(y.billed)),
-                None,
-            )
-            if not later or amount < CARRY * (later.billed - later.existing):
-                x.over = round(x.over + amount, 2)
-                break
+    """The GR each part has, from the same ledger as the invoices' own answers."""
     for x in ledger.parts:
-        if x.existing > x.billed + tolerance(x.billed):
+        row = x.item.row["_row"]
+        for t in ctx.takers:
+            if t.row != row or not t.shared or t.pos[0] not in ledger.pos:
+                continue
+            x.grs += t.got
+            x.over = round(x.over + t.over, 2)
+            if t.unsure:
+                x.notes += [text for kind, text, _ in t.notes if kind == UNSURE]
+        x.existing = total(u.amount for u in x.grs)
+        if x.existing > x.billed:
             x.over = round(x.over + x.existing - x.billed, 2)
-            _trim(x, x.existing - x.billed)
             x.existing = x.billed
         x.to_post = x.short if x.short > tolerance(x.billed) else 0.0
 
 
-def _trim(part: Part, extra: float) -> None:
-    """Takes what is over the bill off the last GRs, so the ones shown add up to the bill."""
-    for used in reversed(part.grs):
-        cut = min(used.amount, extra)
-        used.amount = round(used.amount - cut, 2)
-        extra = round(extra - cut, 2)
-        if extra <= CENT:
-            break
-
-
 def _room(ctx: Context, ledger: Ledger) -> None:
     known = [ctx.po[po] for po in ledger.pos if po in ctx.po]
-    ledger.room = total(max(p["N"] - p["D"], 0) for p in known if p["usable"])
+    ledger.room = total(max(ctx.room_to_post(p), 0) for p in known if p["usable"])
     ledger.blocked = [p["po"] for p in known if not p["usable"]]
     ledger.missing = [po for po in ledger.pos if po not in ctx.po]
     gap = ledger.owed - ledger.room
@@ -412,6 +310,8 @@ def shared_ledgers(ctx: Context, items: dict[int, Item]) -> list[Ledger]:
         r = item.row
         if r["_net"] <= 0 or item.netted_with or r["_status"] not in ("Pending", "Ready to Record"):
             continue
+        if item.twin:  # an invoice entered twice asks for its GR once
+            continue
         found = _parts_of(ctx, item)
         if not found:
             continue
@@ -432,7 +332,7 @@ def shared_ledgers(ctx: Context, items: dict[int, Item]) -> list[Ledger]:
             ledger.pos += [po for po in g["pos"] if po not in ledger.pos]
             mine = [x for x in lines if x["group"] == key]
             ledger.parts.append(
-                Part(item, total(x["amount"] for x in mine), mine, usage_month(period), period)
+                Part(item, total(x["amount"] for x in mine), mine, period)
             )
     for ledger in ledgers.values():
         ledger.parts.sort(key=lambda x: (x.date or dt.date.max, x.item.number))

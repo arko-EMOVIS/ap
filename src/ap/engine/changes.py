@@ -55,15 +55,27 @@ class ChangeMaker:
         out = Asked()
         sure, maybe, seen = [], [], set()
         for d in sorted(decisions, key=lambda d: d.row):
+            refused = False  # the suggested PO is not shown, so its GR is not either
             for change, ref in self._one(d, gr_sugs.get(d.row, [])):
                 at = (change.key, d.row)
+                stands_on_it = d.guess and change.field == "GR" and change.to == d.gr
+                if refused and stands_on_it:
+                    continue
+                key = change.key
+                if change.title == "GR on Another PO":  # it comes, and goes, with its GR
+                    key = update_key(d.invoice, d.vendor_id, "GR", f"Yes (GR on {ref})")
+                    if key in self.ctx.wrong:
+                        continue
+                hidden = self.offered is not None and key not in self.offered
+                if d.guess and change.field == "PR/PO" and change.to == d.prpo:
+                    refused = change.key in self.ctx.wrong or hidden
                 if change.key in self.ctx.wrong or at in seen:
                     continue
                 seen.add(at)
                 if change.sure:
                     sure.append(change)
-                elif self.offered is not None and change.key not in self.offered:
-                    out.held.append(change.key)
+                elif hidden:
+                    out.held.append(key)
                     out.held_refs.setdefault(d.row, set()).add(ref)
                 else:
                     maybe.append(change)
@@ -83,6 +95,8 @@ class ChangeMaker:
             if c.confidence != "Low" and not c.used_up and norm_cell(to) != norm_cell(d.prpo):
                 yield self._prpo_suggestion(d, c, to), c.ref
         for c in gr_sugs:
+            if c.ref not in d.pos:
+                yield self._other_po(d, c), c.ref
             yield self._gr_suggestion(d, c), c.ref
 
     def _change(self, d: Decision, field_: str, value: str, **more) -> Change:
@@ -121,6 +135,8 @@ class ChangeMaker:
                 checks += self.ev.ref_checks(d, ref, words, suggested=d.guess and bool(top))
         top = next((c for c in d.candidates if c.ref in new), None) if d.guess else None
         why = note.text if note else (d.notes[0].text if d.notes else "SAP says otherwise.")
+        # the GR a suggested PO stands on, so its proof is there too
+        got = self._unused(top.ref) if top and top.type == "PO" and d.gr == "Yes" else []
         return self._change(
             d,
             "PR/PO",
@@ -132,7 +148,8 @@ class ChangeMaker:
             sure=not d.guess,
             confidence=d.confidence,
             checks=checks,
-            po_numbers=unique(now + was),
+            po_numbers=now or was,
+            gr_docs=unique(x.doc for x in got),
             printed=self._printed(d, new, (top.pdf_words or top.words) if top else set()),
         )
 
@@ -188,7 +205,7 @@ class ChangeMaker:
             title=title,
             why=why,
             next=self.after(d),
-            sure=not d.guess,
+            sure=not d.guess and not d.gr_unsure,
             confidence=d.confidence,
             checks=checks,
             po_numbers=unique(d.pos + _refs(d.prpo)),
@@ -223,13 +240,18 @@ class ChangeMaker:
     def _gr_title(self, d: Decision, got) -> tuple[str, str]:
         f = set(d.flags)
         posted = self._posted(got)
-        said = d.note("claim_no_match", "claim_only_one", "claim_batch")
+        said = d.note(
+            "unsure_currency", "unsure_vendor", "claim_unsure", "split_sum", "claim_only_one",
+            "claim_batch", "claim_no_match", "claim_other",
+        )  # fmt: skip
         if d.gr == "Yes":
             title = "GR Completed" if d.now_gr.strip().lower() == "partial" else "GR Posted"
             if d.guess:
                 po = (d.pos or [c.ref for c in d.candidates] or [""])[0]
                 covers = f"The unused GR on PO {po} covers the invoice, if this is its PO."
                 return "GR May Belong Here", covers
+            if d.gr_unsure:
+                return "GR May Belong Here", f"{posted} {said.text}".strip()
             if d.item.row["_net"] < 0:
                 note = d.note("credit_ok")
                 return "GR Reversed", note.text if note else ""
@@ -240,10 +262,13 @@ class ChangeMaker:
         if d.gr == "N/A":
             return "No GR Needed", "The invoice has no PO, so no GR is posted for it."
         if d.gr == "Partial":
+            if said and said.kind in ("claim_batch", "claim_only_one") and "New PO Needed" in f:
+                said = None
             missing = said or d.note(
                 "recent_gr",
                 "short_po",
                 "partial_gr",
+                "split_short",
                 "covered_part",
                 "credit_part",
                 "po_missing",
@@ -252,7 +277,8 @@ class ChangeMaker:
                 "wrong_currency",
             )
             text = missing.text if missing else "The GR covers only a part of the invoice."
-            return "GR Covers Part", f"{posted} {text}".strip() if len(got) == 1 else text
+            title = "GR May Belong Here" if d.gr_unsure else "GR Covers Part"
+            return title, f"{posted} {text}".strip() if len(got) == 1 else text
         if "PO on closed WBS" in f:
             return "GR Does Not Count", d.note("closed").text + " Its GR does not count."
         note = said or d.note(
@@ -297,8 +323,25 @@ class ChangeMaker:
             sure=False,
             confidence=c.confidence,
             checks=self.ev.ref_checks(d, c.ref, c.words, suggested=True),
-            po_numbers=unique([c.ref, *_refs(d.now_prpo)]),
+            po_numbers=unique(_refs(to)),
             printed=self._printed(d, [c.ref], c.pdf_words),
+        )
+
+    def _other_po(self, d: Decision, c: Candidate) -> Change:
+        """The GR sits on another PO: the PR/PO cell changes with the GR cell."""
+        return self._change(
+            d,
+            "PR/PO",
+            c.notation,
+            to=c.notation,
+            title="GR on Another PO",
+            why=_sentence(c),
+            next="Then its GR covers the invoice: change the GR to Yes too.",
+            sure=False,
+            confidence=c.confidence,
+            checks=self._suggested_gr_checks(d, c, self._unused(c.ref)),
+            po_numbers=[c.ref],
+            gr_docs=unique(x.doc for x in self._unused(c.ref)),
         )
 
     def _gr_suggestion(self, d: Decision, c: Candidate) -> Change:
@@ -307,7 +350,7 @@ class ChangeMaker:
             got = [x for x in got if abs(x.amount - c.value) < 0.005][-1:]
         then = "Then it is ready to record."
         if c.ref not in d.pos:
-            then = f"If it is right, change the PR/PO to {c.ref} too. " + then
+            then = f"With the PR/PO changed to {c.ref}, it is ready to record."
         return self._change(
             d,
             "GR",
@@ -319,7 +362,7 @@ class ChangeMaker:
             sure=False,
             confidence=c.confidence,
             checks=self._suggested_gr_checks(d, c, got),
-            po_numbers=unique([c.ref, *d.pos]),
+            po_numbers=[c.ref],
             gr_docs=unique(x.doc for x in got),
         )
 

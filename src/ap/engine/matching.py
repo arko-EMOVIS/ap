@@ -7,11 +7,24 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 
 from .candidates import Candidate, gr_suggestions
-from .claims import NO_MATCH, gr_claims, is_monthly
+from .claims import Taker, is_monthly, share_out
 from .context import Context, Item, Note, Split
 from .decisions import Decision, decide
-from .shared import split_cloud_invoices, split_from_sheet
-from .util import CENT, as_date, cell_text, fmt, is_po, is_pr, money, tolerance, unique
+from .references import is_credit_for, plain
+from .shared import shared_period, split_cloud_invoices, split_from_sheet
+from .util import (
+    CENT,
+    as_date,
+    cell_text,
+    fmt,
+    is_po,
+    is_pr,
+    money,
+    no_amount,
+    total,
+    unique,
+    usage_month,
+)
 
 WAITING = ("Pending", "Ready to Record")
 
@@ -62,15 +75,6 @@ def _use_pdf_split(ctx: Context, item: Item, lines: list[tuple[str, float, str]]
         if fewer:
             said.append(f"The tracker names PO {', '.join(fewer)}, the invoice does not.")
         item.notes.append(Note("split_differs", " ".join(said)))
-    added = round(sum(a for _, a, _ in lines), 2)
-    amount = money(item.row.get("Amount"))
-    if abs(added - amount) > CENT and abs(added - item.row["_net"]) > CENT:
-        item.notes.append(
-            Note(
-                "split_sum",
-                f"The amounts per PO add up to {fmt(added)}, but the invoice is {fmt(amount)}.",
-            )
-        )
     item.pos = pos
     item.split = Split(dict(shares), no_po, "pdf")
 
@@ -83,7 +87,14 @@ def _resolve(ctx: Context, r: dict) -> Item:
         q = ctx.pr.get(num)
         item.prs.append((num, q))
         item.pos += [po for po in (q["pos"] if q else []) if po not in item.pos]
-    item.typos = {bad: ctx.near_po_numbers(bad, r) for bad in cell.malformed}
+    for bad in cell.malformed:
+        near = ctx.near_po_numbers(bad, r)
+        item.typos[bad] = [x for x in near if ctx.feedback.get((item.number, x)) is not False]
+    for fixes in item.typos.values():  # the nearest real PO stands in, in the queue like any other
+        if fixes and fixes[0] not in item.pos:
+            item.pos.append(fixes[0])
+            same = str(ctx.po[fixes[0]]["supplier"]) == cell_text(r.get("Vendor ID"))
+            item.typo_guess |= not same or len(fixes) > 1
     lines = ctx.splits.get(item.number, [])
     if lines and not any(not v or v == cell_text(r.get("Vendor ID")) for _, _, v in lines):
         lines = []  # read for another vendor's invoice with the same number
@@ -120,17 +131,19 @@ def _take_recorded_since(ctx: Context, item: Item) -> None:
             p["I"] = round(p["I"] + amount, 2)
             p["open_gr"] = round(max(p["open_gr"] - amount, 0), 2)
             p["left"] = round(p["left"] - amount, 2)
+            if amount > 0:
+                ctx.late.setdefault(po, []).append((item.number, amount))
     ctx.recorded_since.append(f"{cell_text(item.row.get('Vendor Name'))} {item.number}".strip())
 
 
-def _net_credits(items: dict[int, Item]) -> tuple[dict[str, float], dict[str, float]]:
-    """A credit memo on a PO that also has the vendor's invoices is recorded with them: the GR
-    only has to cover the net. Returns the credit and the invoices' total, by PO."""
-    credit: dict[str, float] = defaultdict(float)
-    gross: dict[str, float] = {}
+def _net_credits(items: dict[int, Item]) -> dict[int, float]:
+    """A credit memo on a PO that also has the vendor's invoices is recorded with one of them, and
+    that one's GR only has to cover the net: the invoice whose number it carries, or else the
+    oldest. Returns the credit by row."""
+    credit: dict[int, float] = defaultdict(float)
     for number, item in items.items():
         r = item.row
-        if r["_net"] >= 0 or len(item.pos) != 1:
+        if r["_net"] >= 0 or len(item.pos) != 1 or item.netted_with:
             continue
         vid = cell_text(r.get("Vendor ID"))
         mates = [
@@ -139,67 +152,142 @@ def _net_credits(items: dict[int, Item]) -> tuple[dict[str, float], dict[str, fl
             if k != number
             and v.row["_net"] > 0
             and v.pos == item.pos
+            and not v.twin
             and cell_text(v.row.get("Vendor ID")) == vid
         ]
-        if mates:
-            oldest = min(mates, key=lambda v: as_date(v.row.get("Invoice Date")) or dt.date.max)
-            item.netted_with = oldest.row
-            for m in mates:
-                m.credit_mates.append(r)
-            po = item.pos[0]
-            credit[po] += -r["_net"]
-            gross[po] = round(sum(m.row["_net"] for m in mates), 2)
-    return dict(credit), gross
+        if not mates:
+            continue
+        mates.sort(key=lambda v: as_date(v.row.get("Invoice Date")) or dt.date.max)
+        mates.sort(key=lambda v: not is_credit_for(item.number, v.number))
+        item.netted_with = mates[0].row
+        rest = -r["_net"]
+        for m in mates:  # what is more than the invoice comes off the next one
+            take = round(min(rest, m.row["_net"] - credit[m.row["_row"]]), 2)
+            if take <= CENT:
+                continue
+            credit[m.row["_row"]] = round(credit[m.row["_row"]] + take, 2)
+            m.credit_mates.append(r)
+            rest = round(rest - take, 2)
+            if rest <= CENT:
+                break
+    return dict(credit)
 
 
 def _order(item: Item):
-    """Ready to Record first (a person already matched it), then the oldest invoice."""
+    """Ready to Record first (a person already matched it), then the oldest invoice. One whose PO
+    is only a guess, or that is entered a second time, never goes before the others."""
     r = item.row
     return (
         r["_status"] != "Ready to Record",
+        item.twin is not None,
+        item.typo_guess,
         as_date(r.get("Invoice Date")) or dt.date.max,
         as_date(r.get("Date Received")) or dt.date.max,
         cell_text(r.get("Invoice #")),
     )
 
 
+def _find_twins(items: dict[int, Item]) -> None:
+    """The same vendor, invoice number and amount on the same PO again: maybe entered twice."""
+    first: dict[tuple, int] = {}
+    for row, item in items.items():
+        number = plain(item.number)
+        if not number or not item.pos or not item.row["_net"]:
+            continue
+        vendor = _vendor(item.row)
+        key = (vendor, number, item.row["_net"], tuple(sorted(item.pos)))
+        if key in first:
+            item.twin = first[key]
+        else:
+            first[key] = row
+
+
+def _vendor(r: dict) -> str:
+    return cell_text(r.get("Vendor ID")) or cell_text(r.get("Vendor Name")).strip().lower()
+
+
+def _takers(ctx: Context, items: list[Item], credit: dict[int, float]) -> list[Taker]:
+    """Every invoice that waits for GR, one entry per PO when its split is known."""
+    out = []
+    for item in items:
+        r, row = item.row, item.row["_row"]
+        known = [po for po in item.pos if po in ctx.po]
+        if not known or item.netted_with or r["_net"] <= 0:
+            continue
+        base = {
+            "row": row,
+            "number": item.number,
+            "ready": r["_status"] == "Ready to Record",
+            "twin": item.twin,
+        }
+        if item.split:
+            month = usage_month(shared_period(item))
+            for po, need in item.split.shares.items():
+                if po in ctx.po and need > CENT:
+                    share = {"need": round(need, 2), "shared": True, "month": month}
+                    out.append(Taker(pos=[po], **share, **base))
+        else:
+            less = credit.get(row, 0.0)
+            need = round(r["_net"] - less, 2)
+            out.append(Taker(pos=known, need=need, credit=less, **base))
+    return out
+
+
+def _linked(ctx: Context, takers: list[Taker]) -> list[list[str]]:
+    """POs whose GR has to be shared out together, because an invoice waits on several."""
+    group: dict[str, list[str]] = {}
+    for t in takers:
+        mine = unique(po for x in t.pos for po in group.get(x, [x]))
+        for po in mine:
+            group[po] = mine
+    return [list(g) for g in {tuple(g) for g in group.values()}]
+
+
 def _share_out(ctx: Context, items: dict[int, Item]) -> None:
     """Gives each invoice its GR and value, PO by PO."""
-    credit, gross = _net_credits(items)
-    ctx.credit_on_po = credit
-
+    _find_twins(items)
+    credit = _net_credits(items)
+    queue_order = sorted(items.values(), key=_order)
+    takers = _takers(ctx, queue_order, credit)
+    unknown = {po for i in items.values() if no_amount(i.row) for po in i.pos}
     on_po: dict[str, list[dict]] = defaultdict(list)
-    for item in items.values():
-        if len(item.pos) == 1 and item.pos[0] in ctx.po and item.row["_net"] > 0 and not item.split:
-            on_po[item.pos[0]].append(item.row)
-    claims: dict[tuple[int, str], float] = {}
-    notes: dict[tuple[int, str], tuple[str, str]] = {}
+    cloud: set[str] = set()
+    for t in takers:
+        for po in t.pos:
+            on_po[po].append(items[t.row].row)
+        if t.shared and items[t.row].split.source != "pdf":
+            cloud |= set(t.pos)
     for po, rows in on_po.items():
-        ctx.monthly[po] = is_monthly(ctx, po, rows)
-        if not ctx.monthly[po]:
-            ready = [r for r in rows if r["_status"] == "Ready to Record"]
-            waiting = [r for r in rows if r["_status"] != "Ready to Record"]
-            got, said = gr_claims(ctx, po, ready, waiting)
-            claims |= {(k, po): v for k, v in got.items()}
-            notes |= {(k, po): v for k, v in said.items()}
+        recorded = ctx.tracker.recorded_on.get(po, [])
+        ctx.monthly[po] = po in cloud or is_monthly(ctx.po[po]["texts"], rows, recorded)
+    for pos in sorted(_linked(ctx, takers)):
+        mine = [t for t in takers if t.pos[0] in pos]
+        pieces = [p for po in pos for p in ctx.unused(po)]
+        cur = ctx.po[pos[0]]["currency"]
+        share_out(
+            mine,
+            pieces,
+            all(ctx.monthly[po] for po in pos),
+            bool(unknown & set(pos)),
+            lambda x, cur=cur: fmt(x, cur),
+        )
+    ctx.takers = takers
+    by_row: dict[int, list[Taker]] = defaultdict(list)
+    for t in takers:
+        by_row[t.row].append(t)
+        item = items[t.row]
+        item.notes += [Note(kind, text, po=po) for kind, text, po in t.notes]
+        item.unmatched_gr |= t.unmatched
+        item.unsure_gr |= t.unsure
 
-    gr_left = {k: p["open_gr"] for k, p in ctx.po.items()}
     val_left = {k: p["left"] for k, p in ctx.po.items()}
     over_left = {k: p["over_inv"] for k, p in ctx.po.items()}
-    for po, amount in credit.items():
-        if po not in gr_left:
-            continue
-        tol = tolerance(max(gross[po] - amount, 0))  # one tolerance for the whole batch
-        val_left[po] = round(val_left[po] + amount + tol, 2)
-        if gr_left[po] > tolerance(amount):  # only when something was received
-            gr_left[po] = round(gr_left[po] + amount + tol, 2)
-
     queue: dict[str, list[tuple[int, float]]] = defaultdict(list)
-    for item in sorted(items.values(), key=_order):
+    for item in queue_order:
         r, net = item.row, item.row["_net"]
         row = r["_row"]
         known = [po for po in item.pos if po in ctx.po]
-        if not known or item.netted_with:
+        if not known or item.netted_with or no_amount(r):
             continue
         if net < 0:  # a credit memo needs a GR reversal: SAP invoiced more than was received
             po = known[0]
@@ -208,48 +296,47 @@ def _share_out(ctx: Context, items: dict[int, Item]) -> None:
             item.alloc[po] = {"need": -net, "room": round(take, 2), "credit": True}
             queue[po].append((row, net))
             continue
-        if item.split:
-            shares = item.split.shares
-        elif len(known) == 1:
-            shares = {known[0]: net}
-        else:  # no split known: judge on what the POs have together, in the order listed
+        got: dict[str, float] = defaultdict(float)
+        for t in by_row[row]:
+            for u in t.got:
+                got[u.piece.po] = round(got[u.piece.po] + u.amount, 2)
+        if not item.split and len(known) > 1:  # no split: what the POs have together, in order
+            t = by_row[row][0] if by_row[row] else None
             item.pool = {
-                "gr": round(sum(max(gr_left[po], 0) for po in known), 2),
+                "gr": t.has if t else 0.0,
                 "value": round(sum(max(val_left[po], 0) for po in known), 2),
-                "per_po": {po: (max(gr_left[po], 0), max(val_left[po], 0)) for po in known},
+                "per_po": {po: (got[po], max(val_left[po], 0)) for po in known},
+                "batch": bool(t and t.short_in_batch),
             }
-            gr_need = val_need = net
+            val_need = net
             for po in known:
-                g = min(gr_need, max(gr_left[po], 0))
                 v = min(val_need, max(val_left[po], 0))
-                gr_left[po], val_left[po] = round(gr_left[po] - g, 2), round(val_left[po] - v, 2)
-                gr_need, val_need = round(gr_need - g, 2), round(val_need - v, 2)
-                item.alloc[po] = {"need": round(v, 2), "gr": round(g, 2), "credit": False}
+                val_left[po] = round(val_left[po] - v, 2)
+                val_need = round(val_need - v, 2)
+                item.alloc[po] = {"need": round(v, 2), "gr": got[po], "credit": False}
                 queue[po].append((row, round(v, 2)))
             if val_need > CENT:
                 val_left[known[-1]] = round(val_left[known[-1]] - val_need, 2)
             continue
-        for po, need in shares.items():
+        shares = item.split.shares if item.split else {known[0]: net}
+        for po, amount in shares.items():
             if po not in ctx.po:
                 continue
-            gr_here, val_here = max(gr_left[po], 0), max(val_left[po], 0)
-            if (row, po) in claims and r["_status"] != "Ready to Record":
-                gr_here = min(claims[(row, po)], gr_here)
-            if (row, po) in notes:
-                kind, text = notes[(row, po)]
-                item.notes.append(Note(kind, text, po=po))
-                item.unmatched_gr |= kind == NO_MATCH
+            less = 0.0 if item.split else credit.get(row, 0.0)
+            need = round(amount - less, 2)
             item.alloc[po] = {
-                "need": round(need, 2),
-                "gr_before": gr_here,
-                "val_before": val_here,
-                "gr": round(min(need, gr_here), 2),
+                "need": need,
+                "gr_before": got[po],
+                "val_before": max(val_left[po], 0),
+                "gr": got[po],
                 "credit": False,
+                "less": less,
+                "batch": any(t.short_in_batch for t in by_row[row] if po in t.pos),
             }
-            gr_left[po] = round(gr_left[po] - min(need, gr_here), 2)
             val_left[po] = round(val_left[po] - need, 2)
-            queue[po].append((row, need))
-    ctx.gr_left, ctx.val_left, ctx.queue = gr_left, val_left, dict(queue)
+            queue[po].append((row, amount))
+    ctx.gr_left = {po: total(p.left for p in ps) for po, ps in ctx.pieces.items()}
+    ctx.val_left, ctx.queue = val_left, dict(queue)
 
 
 def match(ctx: Context) -> Match:
@@ -266,9 +353,12 @@ def match(ctx: Context) -> Match:
             items[r["_row"]] = _resolve(ctx, r)
             if is_late:
                 late.add(r["_row"])
+    ctx.late_rows = late
     split_cloud_invoices(ctx, items)
     for row in sorted(late):
-        _take_recorded_since(ctx, items.pop(row))
+        item = items.pop(row)
+        if not no_amount(item.row):
+            _take_recorded_since(ctx, item)
 
     _share_out(ctx, items)
     owned: dict[str, list[tuple[str, float]]] = defaultdict(list)
@@ -281,6 +371,6 @@ def match(ctx: Context) -> Match:
     decisions = [decide(ctx, item) for item in items.values()]
     sugs = {}
     for d in decisions:
-        if d.status == "Pending" and d.gr != "Yes" and d.net > 0:
+        if d.status == "Pending" and d.gr != "Yes" and d.net > 0 and not no_amount(d.item.row):
             sugs[d.row] = gr_suggestions(ctx, d.item.row, d.pos, d.net, d.flags)
     return Match(ctx, items, decisions, sugs)

@@ -8,12 +8,12 @@ from dataclasses import dataclass, field
 
 from ap.model import Check, GrDoc
 
-from .claims import BATCH
+from .claims import newest_first, reversals
 from .context import Item
 from .decisions import Decision
 from .loading import Receipt
 from .matching import Match
-from .shared import Ledger, newest_first, open_pieces
+from .references import names, names_another
 from .util import (
     CENT,
     as_date,
@@ -21,7 +21,6 @@ from .util import (
     fmt,
     is_po,
     money,
-    norm_ref,
     person,
     same_owner,
     same_vendor_name,
@@ -32,6 +31,7 @@ from .util import (
 UNKNOWN = "Not known"
 UNUSED = "Not used yet"
 INVOICED = "Already invoiced"
+CLOSED = "Does not count, closed WBS"
 _STATUS = {
     "approved": "Approved",
     "without release strategy": "Without Release Strategy",
@@ -54,16 +54,8 @@ class PoGrs:
 
 
 class Evidence:
-    def __init__(self, m: Match, ledgers: list[Ledger], ids: dict[int, str]):
+    def __init__(self, m: Match, ids: dict[int, str]):
         self.m, self.ctx, self.ids = m, m.ctx, ids
-        self.shared: dict[str, list[tuple[Receipt, float, Item]]] = defaultdict(list)
-        for led in ledgers:
-            for part in led.parts:
-                for u in part.grs:
-                    if u.amount > CENT:
-                        x = u.piece.receipt
-                        self.shared[x.po].append((x, u.amount, part.item))
-        self.shared_pos = {po for led in ledgers for po in led.pos}
         self._pos: dict[str, PoGrs] = {}
         self._by_vendor: dict[str, list[dict]] = defaultdict(list)
         for r in self.ctx.tracker.rows:
@@ -80,7 +72,7 @@ class Evidence:
         rows = newest_first(self.ctx.ex.receipts.get(po, []))
         said: dict[int, tuple[str, str]] = _reversals(rows)
         by_row: dict[int, list[tuple[Receipt, float]]] = defaultdict(list)
-        used, unused, unsure = self._open(po, said)
+        used, unused = self._open(po)
         for x, amount, item in used:
             by_row[item.row["_row"]].append((x, amount))
         for x in rows:
@@ -96,10 +88,13 @@ class Evidence:
                 continue
             elif id(x) in unused:
                 said[id(x)] = ("", UNUSED)
-            elif id(x) in unsure:
-                said[id(x)] = ("", UNKNOWN)
-        self._recorded(po, [x for x in rows if id(x) not in said], said)
         p = self.ctx.po.get(po)
+        if p and p["closed_lines"] and not self.ctx.closed(p["wbs"]):
+            closed = {str(x) for x in p["closed_lines"]}
+            for x in rows:
+                if x.line in closed:
+                    said.setdefault(id(x), ("", CLOSED))
+        self._recorded(po, [x for x in rows if id(x) not in said], said)
         if p and p["open_gr"] <= CENT:  # SAP has invoiced all of it, for which invoice is not known
             for x in rows:
                 said.setdefault(id(x), ("", INVOICED))
@@ -131,72 +126,19 @@ class Evidence:
         ready = item.row["_status"] == "Ready to Record"
         return f"{item.number}, {'ready to record' if ready else 'waiting'}"
 
-    def _open(self, po: str, said: dict[int, tuple[str, str]]):
-        """(counted receipts, unused ones, ones that cannot be told) of a PO's unused GR."""
-        ctx = self.ctx
-        if po in self.shared_pos:
-            used = self.shared.get(po, [])
-            taken: dict[int, float] = defaultdict(float)
-            for x, a, _ in used:
-                taken[id(x)] += a
-            pieces = open_pieces(ctx, po)  # the same reading as the shared invoices use
-            free = {id(p.receipt) for p in pieces if p.amount - taken[id(p.receipt)] > CENT}
-            return used, free - set(taken), set()
-        takers = [
-            [item, a["gr"]]
-            for k, _ in ctx.queue.get(po, [])
-            if (item := self.m.items.get(k))
-            and (a := item.alloc.get(po))
-            and not a["credit"]
-            and a["gr"] > CENT
-        ]
-        # a reversal with no receipt of its amount still cancels the ones before it
-        paired = {k for k, v in said.items() if v[1] == "Reversed"}
-        if len(paired) == sum(v[1] == "Reversal" for v in said.values()):
-            paired = set(said)
-        else:
-            paired = set()
-        rest = [[p.receipt, p.amount] for p in open_pieces(ctx, po, paired)]
-        used = []
-
-        def give(piece, taker) -> None:
-            take = round(min(piece[1], taker[1]), 2)
-            if take > CENT:
-                used.append((piece[0], take, taker[0]))
-                piece[1], taker[1] = round(piece[1] - take, 2), round(taker[1] - take, 2)
-
-        for piece in rest:  # the reference names the invoice
-            ref = norm_ref(piece[0].reference)
-            for t in takers:
-                inv = norm_ref(t[0].number)
-                if len(inv) >= 4 and inv in ref:
-                    give(piece, t)
-        for piece in rest:  # it equals one invoice, and only one
-            same = [t for t in takers if t[1] > CENT and abs(t[1] - piece[1]) <= CENT]
-            if len(same) == 1:
-                give(piece, same[0])
-        open_takers = [t for t in takers if t[1] > CENT]
-        batch = any(n.kind == BATCH for t in open_takers for n in t[0].notes)
-        if len(open_takers) == 1 or ctx.monthly.get(po) or batch:
-            for piece in sorted(rest, key=lambda x: x[0].date or as_date("1900-01-01")):
-                for t in open_takers:
-                    give(piece, t)
-        given = {id(x) for x, _, _ in used}
-        loose = {id(x) for x, a in rest if a > CENT} - given
-        p = ctx.po.get(po)
-        spare = (
-            p["open_gr"]
-            - sum(
-                a["gr"]
-                for k, _ in ctx.queue.get(po, [])
-                if (i := self.m.items.get(k)) and (a := i.alloc.get(po)) and not a["credit"]
-            )
-            if p
-            else 0
-        )
-        if any(t[1] > CENT for t in takers) or spare <= CENT:
-            return used, set(), loose  # SAP closed the line, or it is not clear whose it is
-        return used, loose, set()
+    def _open(self, po: str) -> tuple[list[tuple[Receipt, float, Item]], set[int]]:
+        """(counted receipts, unused ones) of a PO's unused GR, as the run shared it out."""
+        used: dict[tuple[int, int], list] = {}
+        for t in self.ctx.takers:
+            for u in t.got:
+                if u.piece.po == po and u.piece.receipt:
+                    k = (id(u.piece.receipt), t.row)
+                    was = used.setdefault(k, [u.piece.receipt, 0.0, self.m.items[t.row]])
+                    was[1] = round(was[1] + u.amount, 2)
+        taken = {k[0] for k in used}
+        pieces = self.ctx.unused(po) if po in self.ctx.po else []
+        free = {id(p.receipt) for p in pieces if p.receipt and p.left > CENT}
+        return [tuple(x) for x in used.values()], free - taken
 
     def _recorded(self, po: str, rows: list[Receipt], said: dict) -> None:
         """GRs that are already invoiced: for the recorded invoice the reference names, or the
@@ -206,8 +148,7 @@ class Evidence:
         near = on_po + (self._by_vendor.get(str(p["supplier"]), []) if p else [])
         left = []
         for x in rows:
-            ref = norm_ref(x.reference)
-            hit = [r for r in near if len(n := norm_ref(r.get("Invoice #"))) >= 4 and n in ref]
+            hit = [r for r in near if x.reference and names(x.reference, r.get("Invoice #"))]
             if hit and x.amount > 0:
                 said[id(x)] = self._done(max(hit, key=lambda r: len(cell_text(r["Invoice #"]))))
             else:
@@ -307,6 +248,14 @@ class Evidence:
             note="" if ok else f"{fmt(need - max(room, 0), cur)} short.",
         )
 
+    @staticmethod
+    def _low(d: Decision, room: Check) -> None:
+        """What this invoice leaves on the PO, when that is little."""
+        note = d.note("running_low", "used_up")
+        if note and room.result == "ok":
+            flag = "PO Running Low" if note.kind == "running_low" else "PO Used Up"
+            room.note = f"{flag}. {note.text}"
+
     def ref_checks(self, d: Decision, ref: str, words: set[str], *, suggested: bool) -> list[Check]:
         """A PR or PO against the invoice."""
         r, ctx, cur, net = d.item.row, self.ctx, d.currency, d.net
@@ -319,6 +268,8 @@ class Evidence:
                 a = d.item.alloc.get(ref)
                 if a and "val_before" in a:
                     out.append(self._room("Room on the PO", a["need"], a["val_before"], cur))
+                    if len(d.pos) == 1:
+                        self._low(d, out[-1])
                 elif net > 0 and (suggested or ref not in d.pos):
                     room = ctx.val_left.get(ref, p["left"])
                     out.append(self._room("Room on the PO", net, room, cur))
@@ -388,14 +339,23 @@ class Evidence:
                 a = item.alloc.get(po)
                 has = a["gr_before"] if a and "gr_before" in a else 0.0
                 out.append(self._gr_amount(f"PO {po}", need, min(has, need), cur))
+            if item.split.no_po > CENT:
+                out.append(
+                    Check(
+                        label="No PO Yet",
+                        invoice=fmt(item.split.no_po, cur),
+                        sap="No PO",
+                        result="ok" if d.gr == "Yes" else "check",
+                    )
+                )
         elif item.pool:
             for po, (gr, _) in item.pool["per_po"].items():
                 out.append(
                     Check(
                         label=f"PO {po}",
                         invoice="Share not known",
-                        sap=f"{fmt(gr, cur)} of GR",
-                        result="check",
+                        sap=f"{fmt(gr, cur)} of GR" if gr > CENT else "No unused GR",
+                        result="ok" if d.gr == "Yes" else "check",
                     )
                 )
         elif d.pos:
@@ -418,24 +378,51 @@ class Evidence:
                     )
                 )
             return out
+        less = [(cell_text(c.get("Invoice #")), -c["_net"]) for c in item.credit_mates]
+        unseen = round((item.split.credits if item.split else 0) - sum(a for _, a in less), 2)
+        if unseen > CENT:
+            less.append(("On the PDF", unseen))
+        line = room = None
         if a and "gr_before" in a:
-            has = a["gr_before"]
+            line = self._gr_amount(self.amount_label(r), net, a["gr_before"], cur, a["less"])
             amounts = [x for _, x in got]
-            line = self._gr_amount(self.amount_label(r), net, has, cur)
-            if 1 < len(amounts) <= 3 and abs(sum(amounts) - has) <= CENT:
+            if 1 < len(amounts) <= 3 and abs(sum(amounts) - a["gr_before"]) <= CENT:
                 line.sap = " + ".join(fmt(x, cur) for x in amounts)
-            out += [line, self._room("Room on the PO", net, a["val_before"], cur)]
+            room = self._room("Room on the PO", net, a["val_before"] + a["less"], cur)
+            room.sap = f"{fmt(a['val_before'], cur)} left"
+            if a["less"] and room.result == "ok":
+                room.note = "Enough for the invoice less its credit memo."
+            self._low(d, room)
         elif len(known) != 1 and d.open_gr is not None:
-            out.append(self._gr_amount(self.amount_label(r), net, d.open_gr, cur))
-        return out
+            off = item.split.credits if item.split else 0.0
+            line = self._gr_amount(self.amount_label(r), net, d.open_gr, cur, off)
+        if line and d.gr == "Yes" and line.result != "ok":  # short, but within the tolerance
+            line.result = "ok"
+            line.note = "The invoices are covered together, within the tolerance."
+        elif line and d.gr != "Yes" and all(c.result == "ok" for c in [*out, line, room] if c):
+            line.result = "check"
+        out += [line] if line else []
+        for number, amount in less if line else []:
+            out.append(
+                Check(
+                    label="Credit Memo",
+                    invoice=f"{number}, {fmt(-amount, cur)}",
+                    sap="Recorded together",
+                    result="ok",
+                )
+            )
+        return out + ([room] if room else [])
 
     @staticmethod
-    def _gr_amount(label: str, need: float, has: float, cur: str) -> Check:
-        short = round(need - has, 2)
+    def _gr_amount(label: str, need: float, has: float, cur: str, less: float = 0.0) -> Check:
+        """``less``: credit memos recorded with the invoice, which the GR does not have to cover."""
+        short = round(need - less - has, 2)
         if short <= CENT:
-            note = "The PO has more unused GR than this." if -short > CENT else ""
+            note = "The PO has more unused GR than this." if -short > CENT and not less else ""
+            if less:
+                note = "The GR covers the invoice less its credit memo."
             result = "ok"
-        elif short <= tolerance(need) and has > CENT:
+        elif short <= tolerance(need - less) and has > CENT:
             result, note = "ok", f"{fmt(short, cur)} short, within the tolerance."
         else:
             result, note = ("check" if has > CENT else "wrong"), f"{fmt(short, cur)} missing."
@@ -448,9 +435,8 @@ def _amount(r: dict) -> float:
 
 
 def _reference(number: str, rows: list[Receipt]) -> Check:
-    inv = norm_ref(number)
     refs = unique(x.reference for x in rows)
-    named = [x for x in refs if inv and inv in norm_ref(x)]
+    named = [x for x in refs if names(x, number)]
     shown = ", ".join(x or "Blank" for x in refs[:3]) + (" and more" if len(refs) > 3 else "")
     if len(named) == len(refs):
         return Check(label="Reference", invoice=number, sap=shown, result="ok")
@@ -458,24 +444,14 @@ def _reference(number: str, rows: list[Receipt]) -> Check:
         note = "The GR does not name an invoice."
     elif named:
         note = "Not every GR names this invoice."
+    elif any(names_another(x, number) for x in refs):
+        note = "The GR names another invoice."
     else:
         note = "The GR's reference is not this invoice number."
     return Check(label="Reference", invoice=number, sap=shown, result="check", note=note)
 
 
 def _reversals(rows: list[Receipt]) -> dict[int, tuple[str, str]]:
-    """Each reversal and the receipt it cancels: the same line and amount, posted before it."""
-    said = {}
-    for i, x in enumerate(rows):  # newest first
-        if x.amount >= 0:
-            continue
-        said[id(x)] = ("", "Reversal")
-        same = [
-            y
-            for y in rows[i + 1 :] + [z for z in rows[:i] if z.date == x.date]
-            if y.line == x.line and abs(y.amount + x.amount) < CENT and id(y) not in said
-        ]
-        if same:
-            best = next((y for y in same if y.reference == x.reference), same[0])
-            said[id(best)] = ("", "Reversed")
-    return said
+    """Each reversal and the receipt it cancels."""
+    back, gone = reversals(rows)
+    return dict.fromkeys(back, ("", "Reversal")) | dict.fromkeys(gone, ("", "Reversed"))
