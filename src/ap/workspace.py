@@ -7,6 +7,7 @@ and the person is told why. The result is kept in the cache, so the next start s
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import logging
@@ -263,11 +264,22 @@ class Workspace:
         """The plain sentence of an error AP raised on purpose; empty for anything else."""
         if isinstance(exc, APError):
             return exc.message
+        full = getattr(exc, "winerror", 0) == 112 or getattr(exc, "errno", 0) == errno.ENOSPC
+        if isinstance(exc, OSError) and full:
+            return "This PC's disk is full, so AP kept its last result. Free some space first."
         try:
             from ap.engine import EngineError
         except ImportError:
             return ""
         return str(exc) if isinstance(exc, EngineError) else ""
+
+    def _works_without_state(self, inp: EngineInput) -> bool:
+        """Whether Claude's memory is what the engine cannot work with."""
+        try:
+            self.engine(inp.model_copy(update={"state": {}}), lambda label: None)
+        except Exception:
+            return False
+        return True
 
     def _step(self, n: int, label: str = "") -> None:
         self.emit(
@@ -319,20 +331,27 @@ class Workspace:
         pdfs = listing.list_pdfs(self.folders, paid)
 
         self._step(5)
-        review = self.engine(
-            EngineInput(
-                tracker=str(tracker),
-                exports=str(exports_copy),
-                today=today,
-                state=state,
-                claude_suggestions=run.suggestions,
-                setup=setup,
-                marks=marks,
-                pdfs=pdfs.files,
-                pdf_folders=pdfs.folders,
-            ),
-            lambda label: self._step(5, str(label)),
+        inp = EngineInput(
+            tracker=str(tracker),
+            exports=str(exports_copy),
+            today=today,
+            state=state,
+            claude_suggestions=run.suggestions,
+            setup=setup,
+            marks=marks,
+            pdfs=pdfs.files,
+            pdf_folders=pdfs.folders,
         )
+        try:
+            review = self.engine(inp, lambda label: self._step(5, str(label)))
+        except Exception as exc:
+            if self._reason(exc) or not state or not self._works_without_state(inp):
+                raise
+            raise APError(
+                "bad_results",
+                "Something in Claude's results is not as AP expects, so AP kept its last result. "
+                "Run AP Matching again to make a new file.",
+            ) from exc
 
         with self._lock:
             before = self._snapshot

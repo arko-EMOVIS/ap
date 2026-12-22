@@ -19,6 +19,8 @@ tracker's Notes; untick what to skip; then go through the people one by one and 
 - **A tick is remembered** until it is changed (`ap-reminders.json`), so a skipped invoice stays skipped tomorrow.
 - **Days between reminders (2) is a warning, never a block.** Arko may remind once a day.
 - **CC manager:** a click per person; the directory holds the manager and whether to always copy.
+- **No email preview** (Arko): one person's screen shows the same information in the app's own look. The email itself is
+  seen in Outlook.
 - **Sending:** Open in Outlook (classic, COM) shows a finished message with the PDFs attached. A person presses Send.
   AP never sends. It counts as sent when it is found in Sent Items, or when the person says so.
 - **One message per person**, all their pending invoices: Missing PO, Pending Approval, Missing GR, then a table for
