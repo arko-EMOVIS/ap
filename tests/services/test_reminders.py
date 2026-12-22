@@ -1,0 +1,529 @@
+from __future__ import annotations
+
+import json
+from datetime import datetime, timedelta
+from pathlib import Path
+
+import pytest
+
+from ap.errors import APError
+from ap.io.safe import WriteArea
+from ap.model import (
+    Change,
+    Invoice,
+    Mark,
+    Person,
+    PurchaseOrder,
+    ReminderSettings,
+    RunInfo,
+    Share,
+    SharedInvoice,
+    Snapshot,
+)
+from ap.reminders import NAME, ReminderStore, Saved, Sent, build_list, missing_for
+
+from .conftest import NOW, TODAY
+
+PRIYA = Person(name="Priya Nair", email="priya@example.com")
+SHARE = "INV-1|900001|GRREQ|"
+ROW = "INV-1|900001"
+
+
+# -- what is missing -----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("prpo", "gr", "want"),
+    [
+        ("", "No", ("PO", False)),
+        ("No", "No", ("PO", False)),
+        ("no ", "", ("PO", False)),
+        ("4599000001/ ", "No", ("PO", True)),
+        ("4599000001/", "Partial", ("PO", True)),  # "/" beats Partial
+        ("N/A", "No", (None, False)),
+        ("4599000001", "Yes", (None, False)),
+        ("4599000001", "N/A", (None, False)),
+        ("4599000001", "Partial", (None, False)),
+        ("PR 2099000001", "Yes", (None, False)),  # GR wins over a PR
+        ("4599000001-PA", "yes", (None, False)),
+        ("PR 2099000001", "No", ("PA", False)),
+        ("Minor PR 2099000001", "", ("PA", False)),
+        ("4599000001-PA", "No", ("PA", False)),
+        ("4599000001/PR 2099000001", "No", ("PA", False)),
+        ("4599000001", "No", ("GR", False)),
+        ("4599000001, 4599000002", "", ("GR", False)),
+    ],
+)
+def test_what_is_missing(prpo, gr, want):
+    assert missing_for(prpo, gr) == want
+
+
+# -- the list ------------------------------------------------------------------------------------
+def inv(number="INV-1", **kw) -> Invoice:
+    base = dict(
+        id=f"{number}|900001", row=3, company="1391", vendor_id="900001", vendor="Halden Fiber",
+        number=number, invoice_date=None, received=None, currency="USD", amount=100, net=100,
+        requestor="Priya Nair", description="", prpo="4599000001", gr="No", stage="waiting_gr",
+        days=5,
+    )  # fmt: skip
+    return Invoice(**{**base, **kw})
+
+
+def change(field="GR", to="Yes", sure=True) -> Change:
+    return Change(
+        key=f"{ROW}|{field}|{to.upper()}", invoice_id=ROW, field=field, column="K", row=3,
+        now="No", to=to, title="", why="", next="", sure=sure, confidence="High",
+    )  # fmt: skip
+
+
+def order(number, lane="ok") -> PurchaseOrder:
+    return PurchaseOrder(
+        number=number, company="1391", vendor="", vendor_id="", status="", usable=lane == "ok",
+        currency="USD", text="", owner="", value=0, received=0, invoiced=0, open_gr=0, left=0,
+        left_after=0, lane=lane,
+    )  # fmt: skip
+
+
+def share(person, group, to_post, pos=("4599000001",), room=1000.0, short=0.0) -> Share:
+    return Share(
+        key=SHARE + group, person=person, group=group, pos=list(pos), lines=[], billed=to_post,
+        grs=[], existing_gr=0, to_post=to_post, room=room, short=short,
+    )  # fmt: skip
+
+
+def snap(*invoices, **kw) -> Snapshot:
+    return Snapshot(run=RunInfo(today=TODAY, refreshed_at=NOW), invoices=list(invoices), **kw)
+
+
+def listed(snapshot, **saved):
+    return build_list(snapshot, Saved(**saved), TODAY, NOW)
+
+
+def shared(*shares, **kw) -> Snapshot:
+    invoice = inv(shared=True, **{"requestor": "Priya Nair, Marcus Hale", **kw})
+    whole = SharedInvoice(invoice_id=invoice.id, currency="USD", total=100, shares=list(shares))
+    return snap(invoice, shared=[whole], pos=[order("4599000001"), order("4599000002", "approval")])
+
+
+def test_people_and_their_rows_in_order():
+    got = listed(
+        snap(
+            inv("A", days=3),
+            inv("B", days=9, requestor="priya  NAIR", notes="Asked twice"),
+            inv("C", days=1, prpo="No", stage="no_po"),
+            inv("D", days=4, prpo="PR 2099000001", stage="approval"),
+            inv("E", days=40, requestor="Marcus Hale"),
+            inv("F", days=90, stage="to_pay"),
+        ),
+        people=[PRIYA],
+        settings=ReminderSettings(pending_approval=True),
+    )
+    marcus, priya = got.people
+    assert marcus.person == Person(name="Marcus Hale") and marcus.problem == "No email address."
+    assert priya.person == PRIYA and priya.problem == ""
+    assert [(r.missing, r.id[0]) for r in priya.rows] == [
+        ("PO", "C"), ("PA", "D"), ("GR", "B"), ("GR", "A"),
+    ]  # fmt: skip
+    assert priya.rows[2].notes == "Asked twice"
+    assert priya.rows[3].pos == ["4599000001"] and priya.rows[0].pos == []
+
+
+def test_a_pending_invoice_that_asks_for_nothing_is_still_shown():
+    got = listed(snap(inv(prpo="4599000001/PR 2099000001", gr="Partial", stage="no_po")))
+    assert not got.people and [(r.id, r.on) for r in got.check] == [(ROW, False)]
+    assert got.check[0].warning == "The tracker's GR says Partial. Check it first."
+
+
+def test_people_with_nothing_ticked_come_last():
+    s = snap(inv("A", days=90), inv("B", days=1, requestor="Marcus Hale"))
+    got = listed(s, ticks={"A|900001": False})
+    assert [p.person.name for p in got.people] == ["Marcus Hale", "Priya Nair"]
+
+
+def test_pending_approval_has_a_switch():
+    s = snap(inv(prpo="4599000001-PA", stage="approval"))
+    got = listed(s)
+    assert got.people == [] and got.left_out == 1
+    got = listed(s, settings=ReminderSettings(pending_approval=True))
+    assert got.people[0].rows[0].missing == "PA" and got.left_out == 0
+
+
+@pytest.mark.parametrize(
+    ("who", "words"),
+    [
+        ("", "Nobody"),
+        ("N/A", "Nobody"),
+        ("Priya Nair, Marcus Hale", "Several people"),
+        ("Priya Nair / Marcus Hale", "Several people"),
+        ("Priya and Marcus", "Several people"),
+    ],
+)
+def test_who_is_not_clear_goes_to_check(who, words):
+    got = listed(snap(inv(requestor=who)), ticks={ROW: True})
+    assert got.people == [] and words in got.check[0].warning and not got.check[0].on
+
+
+def test_one_person_written_last_name_first():
+    assert listed(snap(inv(requestor="Nair, Priya"))).check == []
+
+
+def test_a_credit_memo_is_never_asked_about():
+    got = listed(snap(inv(amount=-20)))
+    assert got.people == [] and "credit memo" in got.check[0].warning
+
+
+# -- shared invoices -----------------------------------------------------------------------------
+def test_each_person_is_asked_for_their_part():
+    got = listed(
+        shared(
+            share("Priya Nair", "WEB", 60.5), share("Marcus Hale", "DATA", 39.5),
+            share("Elena Voss", "DONE", 0), gr="Partial",
+        )
+    )  # fmt: skip
+    rows = {p.person.name: p.rows for p in got.people}
+    assert set(rows) == {"Priya Nair", "Marcus Hale"} and got.check == []
+    (row,) = rows["Priya Nair"]
+    assert (row.id, row.invoice_id, row.amount) == (SHARE + "WEB", ROW, 60.5)
+    assert row.missing == "GR" and row.pos == ["4599000001"] and row.on
+
+
+def test_a_part_whose_po_cannot_take_it():
+    s = shared(
+        share("A One", "1", 1, pos=()),
+        share("B Two", "2", 1, room=0, short=1),
+        share("C Three", "3", 1, room=5, short=1),
+        share("D Four", "4", 1, pos=["4599000002"], room=0, short=1),
+        share("E Five", "5", 1, pos=["4599000009"], room=0, short=1),
+        share("No receptor in SAP", "6", 1),
+    )
+    got = listed(s, settings=ReminderSettings(pending_approval=True))
+    rows = {p.person.name: p.rows[0] for p in got.people}
+    assert {n[0]: (r.missing, r.partly) for n, r in rows.items()} == {
+        "A": ("PO", False), "B": ("GR", True), "C": ("GR", True), "D": ("PA", False),
+        "E": ("GR", False),
+    }  # fmt: skip
+    assert "new PO" in rows["B Two"].warning
+    assert "not in the SAP exports" in rows["E Five"].warning
+    assert [r.id for r in got.check] == [SHARE + "6"]
+
+
+def test_a_missing_po_on_a_shared_invoice_is_not_lost():
+    one = share("Marcus Hale", "DATA", 5)
+    got = listed(shared(one, prpo="4599000001/ ", requestor="Priya Nair", stage="no_po"))
+    assert {(p.person.name, p.rows[0].missing) for p in got.people} == {
+        ("Priya Nair", "PO"), ("Marcus Hale", "GR"),
+    }  # fmt: skip
+    short = share("Marcus Hale", "DATA", 5, room=0, short=5)  # he is the one asked for it
+    got = listed(shared(short, prpo="4599000001/ ", requestor="Priya Nair", stage="no_po"))
+    assert [p.person.name for p in got.people] == ["Marcus Hale"]
+
+
+def test_nothing_is_asked_when_every_part_is_posted():
+    got = listed(shared(share("Priya Nair", "WEB", 0)))
+    assert got.people == [] and got.check == []
+
+
+def test_a_gr_request_marked_wrong_starts_unticked():
+    s = shared(share("Priya Nair", "WEB", 5))
+    s.marks[SHARE + "WEB"] = Mark(status="wrong", at=NOW)
+    row = listed(s).people[0].rows[0]
+    assert not row.on and "Wrong" in row.warning
+
+
+# -- what Today knows ----------------------------------------------------------------------------
+def test_a_sure_change_starts_unticked_and_a_suggestion_only_warns():
+    row = listed(snap(inv(stage="ready"), changes=[change()])).people[0].rows[0]
+    assert not row.on and row.warning == "The GR is in SAP. Update the tracker first."
+    row = listed(snap(inv(), changes=[change(sure=False)])).people[0].rows[0]
+    assert row.on and "suggestion" in row.warning
+    s = snap(inv(prpo="No", stage="no_po"), changes=[change("PR/PO", "4599000001")])
+    row = listed(s).people[0].rows[0]
+    assert not row.on and row.warning.startswith("The PO is in SAP.")
+
+
+def test_a_gr_does_not_settle_a_missing_po():
+    row = listed(snap(inv(prpo="No"), changes=[change()])).people[0].rows[0]
+    assert row.on and row.warning == ""
+
+
+def test_a_change_marked_wrong_settles_nothing():
+    c = change()
+    s = snap(inv(stage="ready"), changes=[c], marks={c.key: Mark(status="wrong", at=NOW)})
+    row = listed(s).people[0].rows[0]
+    assert row.on and row.warning == ""
+
+
+def test_a_remembered_tick_wins():
+    s = snap(inv(), changes=[change()])
+    row = listed(s, ticks={ROW: True}).people[0].rows[0]
+    assert row.on and row.warning
+    assert not listed(snap(inv()), ticks={ROW: False}).people[0].rows[0].on
+
+
+# -- sent ----------------------------------------------------------------------------------------
+def sent(days_ago=0, **kw) -> Sent:
+    at = NOW - timedelta(days=days_ago)
+    base = dict(id="x", name="priya nair", row_ids=[ROW], opened=at, sent=at, at=at)
+    return Sent(**{**base, **kw})
+
+
+def test_a_recent_reminder_warns_and_blocks_nothing():
+    for ago, recent in ((0, True), (1, True), (2, False)):
+        p = listed(snap(inv(), inv("B")), log=[sent(ago), sent(8, id="y")], people=[PRIYA])
+        p = p.people[0]
+        assert p.recent is recent and p.last_sent == NOW - timedelta(days=ago)
+        assert {r.id[0]: r.last_sent for r in p.rows} == {"I": p.last_sent, "B": None}
+        assert p.problem == "" and all(r.on for r in p.rows)
+
+
+def test_opened_until_it_is_sent():
+    assert listed(snap(inv()), log=[sent(1, sent=None)]).people[0].opened
+    assert not listed(snap(inv()), log=[sent(1, sent=None), sent(0, id="y")]).people[0].opened
+    assert not listed(snap(inv()), log=[sent(60, sent=None)]).people[0].opened
+
+
+def test_probably_sent_is_not_sent():
+    p = listed(snap(inv()), log=[sent(0, sent=None, probably=NOW)]).people[0]
+    assert p.probably_sent == NOW and p.opened and not p.recent
+    assert p.last_sent is None and p.rows[0].last_sent is None
+
+
+def test_a_send_dated_in_the_future_is_not_recent():
+    assert listed(snap(inv()), log=[sent(-300)]).people[0].last_sent is None
+
+
+# -- the file ------------------------------------------------------------------------------------
+@pytest.fixture
+def folder(tmp_path: Path) -> Path:
+    (tmp_path / "AP").mkdir()
+    return tmp_path / "AP" / "AP Matching Data"
+
+
+def make(folder: Path, cache: Path, now=lambda: NOW) -> ReminderStore:
+    return ReminderStore(
+        WriteArea(cache, folder, sleep=lambda s: None), folder, cache / "backups", now=now
+    )
+
+
+@pytest.fixture
+def store(folder, tmp_path):
+    return make(folder, tmp_path / "cache")
+
+
+def raw(folder: Path) -> dict:
+    return json.loads((folder / NAME).read_text(encoding="utf-8"))
+
+
+def opened(store, name="Priya Nair") -> str:
+    return store.log_opened(name, "priya@example.com", "", [ROW], [ROW], NOW)
+
+
+def test_reading_makes_no_folder(store, folder):
+    assert store.load() == Saved() and store.warnings == [] and not folder.exists()
+
+
+def test_the_directory(store):
+    store.save_person(PRIYA)
+    store.save_person(PRIYA.model_copy(update={"cc_manager": True}), "Priya Nair")
+    assert store.load().people[0].cc_manager
+    with pytest.raises(APError, match="already"):
+        store.save_person(PRIYA)
+    store.save_person(PRIYA.model_copy(update={"name": "Priya N. Nair"}), "Priya Nair")
+    assert [p.name for p in store.load().people] == ["Priya N. Nair"]
+    store.save_person(Person(name="Marcus Hale"))
+    with pytest.raises(APError, match="already"):
+        store.save_person(PRIYA.model_copy(update={"name": "marcus  hale"}), "Priya N. Nair")
+    store.remove_person("priya n. nair")
+    assert [p.name for p in store.load().people] == ["Marcus Hale"]
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "a@example.com\r\nBcc: b@example.com", "a@example.com\n", "a@example.com;b@example.com",
+        "a@example.com, b@example.com", "Priya <a@example.com>", "a b@example.com", "a@example",
+        "a@@example.com", "example.com", "a@example.com\u2028", "a@example.com\x00",
+    ],
+)  # fmt: skip
+def test_one_address_cannot_add_a_line_or_a_person(store, folder, bad):
+    for field in ("email", "manager_email"):
+        with pytest.raises(APError):
+            store.save_person(Person(name="Priya Nair", **{field: bad}))
+    with pytest.raises(APError):
+        store.set_settings({"sender": bad})
+    if ";" not in bad:
+        with pytest.raises(APError):
+            store.set_settings({"cc": f"ok@example.com; {bad}"})
+    with pytest.raises(APError):
+        store.save_person(Person(name="Priya\r\nBcc: x"))
+    assert not (folder / NAME).exists()
+
+
+def test_settings(store):
+    store.set_settings({"cc": "a@example.com;b@example.com;", "days_between": 1})
+    got = store.set_settings({"signature": "Accounts Payable\r\nHalden"})
+    assert (got.cc, got.days_between) == ("a@example.com; b@example.com", 1)
+    assert store.load().settings == got and got.signature == "Accounts Payable\nHalden"
+    bad = [{"days_between": -1}, {"gr_deadline_day": 32}, {"contacts": [PRIYA.model_dump()] * 3}]
+    for value in bad:
+        with pytest.raises(APError):
+            store.set_settings(value)
+    assert store.load().settings == got
+
+
+def test_ticks_survive_and_old_ones_of_finished_invoices_go(folder, tmp_path):
+    ids = ["A|1", "B|1", "B|1|GRREQ|WEB", "C|1"]
+    make(folder, tmp_path / "c", now=lambda: NOW - timedelta(days=100)).set_ticks(ids, False)
+    store = make(folder, tmp_path / "c")
+    assert store.load().ticks == dict.fromkeys(ids, False)
+    store.set_ticks(["C|1"], True, finished=["B|1", "C|1"])
+    assert store.load().ticks == {"A|1": False, "C|1": True}
+
+
+def test_opened_sent_and_taken_back(store):
+    first = opened(store)
+    assert [e.id for e in store.waiting()] == [first]
+    store.log_sent(first, NOW)
+    entry = store.load().log[0]
+    assert store.waiting() == [] and entry.sent == NOW and entry.how == "outlook"
+    store.undo_sent(first)
+    assert store.load().log[0].sent is None
+    store.mark_sent("priya nair", True)
+    assert store.load().log[0].how == "person"
+    store.mark_sent("Priya Nair", False)
+    for name, value in (("Priya Nair", False), ("Marcus Hale", True)):
+        with pytest.raises(APError):
+            store.mark_sent(name, value)
+    with pytest.raises(APError):
+        store.log_sent("nobody knows", NOW)
+
+
+def test_a_person_settles_what_was_probably_sent(store):
+    first, at = opened(store), NOW + timedelta(minutes=3)
+    store.log_probably(first, at)
+    assert store.load().log[0].sent is None and len(store.waiting()) == 1
+    store.mark_sent("Priya Nair", True)
+    assert store.load().log[0].sent == at  # the time of the email, not of the click
+    store.undo_sent(first)
+    store.log_probably(first, at)
+    store.mark_sent("Priya Nair", False)
+    entry = store.load().log[0]
+    assert entry.probably is None and entry.not_it
+
+
+def test_what_ap_does_not_know_stays_in_the_file(store, folder):
+    folder.mkdir()
+    odd = {
+        "people": {"x": 5, "priya nair": {"name": "Priya Nair", "phone": "1"}}, "new": [1],
+        "ticks": {"A|1": "yes"}, "log": [7], "settings": {"days_between": "often", "cc": ""},
+    }  # fmt: skip
+    (folder / NAME).write_text(json.dumps(odd), encoding="utf-8")
+    assert store.load().people == [Person(name="Priya Nair")]
+    assert store.load().settings == ReminderSettings() and "4 entries" in store.warnings[0]
+    store.save_person(PRIYA, "Priya Nair")
+    now = raw(folder)
+    assert now["people"]["x"] == 5 and now["people"]["priya nair"]["phone"] == "1"
+    assert now["new"] == [1] and now["log"] == [7] and now["ticks"] == {"A|1": "yes"}
+
+
+@pytest.mark.parametrize("junk", ['{"people": {', "[]", '{"people": {}, "log": {}}', '{"log": []}'])
+def test_an_unreadable_file_is_set_aside_never_emptied(store, folder, junk):
+    store.save_person(PRIYA)
+    (folder / NAME).write_text(junk, encoding="utf-8")
+    assert store.load().people == [PRIYA] and store.warnings
+    store.set_ticks(["A|1"], False)
+    kept = list(folder.glob("ap-reminders unreadable *.json"))
+    assert len(kept) == 1 and kept[0].read_text(encoding="utf-8") == junk
+    assert store.load().people == [PRIYA] and store.load().ticks == {"A|1": False}
+
+
+def test_a_file_from_a_newer_ap_is_never_written(store, folder):
+    folder.mkdir()
+    text = json.dumps({"version": 2, "people": {}, "ticks": []})
+    (folder / NAME).write_text(text, encoding="utf-8")
+    assert store.load() == Saved()
+    with pytest.raises(APError, match="newer"):
+        store.set_ticks(["A|1"], True)
+    assert (folder / NAME).read_text(encoding="utf-8") == text
+
+
+def test_two_aps_on_one_file(folder, tmp_path):
+    a, b = make(folder, tmp_path / "a"), make(folder, tmp_path / "b")
+    a.save_person(PRIYA)
+    b.save_person(Person(name="Marcus Hale"))
+    a.set_ticks(["A|1"], False)
+    b.set_ticks(["B|1"], False)
+    opened(b)
+    opened(a, "Marcus Hale")
+    got = a.load()
+    assert len(got.people) == len(got.ticks) == len(got.log) == 2
+
+
+def test_onedrives_conflict_copy_is_merged(folder, tmp_path):
+    clock = [NOW]
+    store = make(folder, tmp_path / "a", now=lambda: clock[0])
+    other = make(tmp_path / "AP" / "other", tmp_path / "b", now=lambda: clock[0])
+    for s in (store, other):
+        s.save_person(PRIYA)
+        s.save_person(Person(name="Marcus Hale"))
+        s.set_ticks(["A|1", "B|1"], True)
+        s.set_settings({"days_between": 5})
+    entry = opened(store)
+    clock[0] = NOW + timedelta(minutes=5)
+    other.remove_person("Marcus Hale")
+    other.set_ticks(["A|1"], False)
+    other.set_settings({"days_between": 1})
+    opened(other, "Marcus Hale")
+    clock[0] = NOW + timedelta(minutes=9)
+    store.save_person(PRIYA.model_copy(update={"manager": "Dana Whitlock"}), "Priya Nair")
+    store.set_ticks(["B|1"], False)
+    store.log_sent(entry, clock[0])
+    copy = folder / "ap-reminders-DESK2.json"
+    copy.write_bytes((tmp_path / "AP" / "other" / NAME).read_bytes())
+
+    def right(got: Saved):
+        assert [(p.name, p.manager) for p in got.people] == [("Priya Nair", "Dana Whitlock")]
+        assert got.ticks == {"A|1": False, "B|1": False} and got.settings.days_between == 1
+        assert len(got.log) == 2 and got.log[0].sent
+
+    right(store.load())
+    store.absorb()
+    copy.unlink()
+    right(store.load())
+
+
+# -- the old workbook ----------------------------------------------------------------------------
+def test_an_import_adds_and_never_overwrites(store):
+    store.save_person(Person(name="Priya Nair", email="typed@example.com"))
+    store.set_settings({"days_between": 1})
+    people = [
+        Person(name="PRIYA NAIR", email="old@example.com", manager="Dana Whitlock",
+               manager_email="dana@example.com"),
+        Person(name="Marcus Hale", email="not an address"),
+    ]  # fmt: skip
+    at = datetime(2026, 12, 20, 9, 0).astimezone()
+    log = [{"at": at, "name": "Priya Nair", "to": "old@example.com", "invoices": 3}]
+    settings = ReminderSettings(days_between=4, cc="team@example.com")
+    got = store.merge_import(people, log, settings)
+    assert (got["people"], got["filled"], got["sent"]) == (1, 1, 1) and len(got["warnings"]) == 1
+    saved = store.load()
+    priya, marcus = saved.people
+    assert priya.email == "typed@example.com" and priya.manager_email == "dana@example.com"
+    assert marcus.email == "" and saved.log[0].invoices == 3 and saved.log[0].how == "workbook"
+    assert saved.settings.days_between == 1 and saved.settings.cc == "team@example.com"
+    again = store.merge_import(people, log, settings)
+    assert (again["people"], again["filled"], again["sent"]) == (0, 0, 0)
+    assert len(store.load().log) == 1
+    assert build_list(snap(inv()), saved, TODAY, NOW).people[0].last_sent == at
+
+
+def test_a_setting_put_back_to_the_usual_one_is_still_the_persons(store):
+    store.set_settings({"days_between": 5})
+    store.set_settings({"days_between": 2})
+    store.merge_import([], [], ReminderSettings(days_between=7))
+    assert store.load().settings.days_between == 2
+
+
+def test_an_import_does_not_pair_a_manager_with_another_address(store):
+    store.save_person(Person(name="Priya Nair", manager="Elena Voss"))
+    new = Person(name="Priya Nair", manager="Dana Whitlock", manager_email="dana@example.com")
+    store.merge_import([new], [])
+    assert store.load().people[0].manager_email == ""

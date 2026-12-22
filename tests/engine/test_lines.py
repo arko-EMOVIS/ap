@@ -4,6 +4,7 @@ import datetime as dt
 
 import pytest
 
+from ap.engine.lines import line_name
 from ap.model import LineRule
 
 from .world import HALDEN, NIMBUS, ORCHARD, change, invoice
@@ -258,3 +259,48 @@ def test_giving_a_line_to_who_has_it_changes_no_amount(world):
         assert (x.key, x.billed, x.existing_gr, x.to_post, x.room, x.short) == (
             y.key, y.billed, y.existing_gr, y.to_post, y.room, y.short
         )  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["(80 h)", "(7.5 hrs)", "(72h30)", "(12 days)", "(12 d)", "(3 jours)  (24 h)", "(qty 4)",
+     "(x2)", "(10/2026)",
+     "(2026-11-30)", "(Nov 2026)", "(November 1 - 30, 2026)", "(72 h at $95.00)", "[80 heures]",
+     "(9 days, 72 h)", "(11/01/2026 to 11/30/2026)", "", "( 100 H )"],
+)  # fmt: skip
+def test_what_changes_every_month_is_not_part_of_the_name(text):
+    assert line_name(f"José  Koch {text}") == line_name("jose koch (100 h)")
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["(Boston)", "(101)", "(1/2)", "(Phase 2)", "(May)", "(40 h, Boston)", "Jr", "(3D)",
+     "(40 h) late"],
+)  # fmt: skip
+def test_what_tells_two_lines_apart_stays_in_the_name(text):
+    assert line_name(f"Jose Koch {text}") != line_name("Jose Koch")
+    assert line_name(f"Jose Koch {text} (100 h)") == line_name(f"Jose Koch {text}")
+
+
+def named(world, *names):
+    consultants(world)
+    for x, name in zip(world.state["invoice_items"]["BC-1"], names, strict=True):
+        x["item"] = name
+
+
+def test_other_hours_next_month_are_the_same_consultant(world):
+    named(world, "Noor (10 h)", "Felix (20 h)", "Inès  Koch (80 h)")
+    by, _ = shares(world, rule("Ines Koch (100 h)", DANA, C, vendor=ORCHARD), number="BC-1")
+    assert {n: x.billed for n, x in by.items()} == {PRIYA: 400, THEO: 250.5, DANA: 349.5}
+
+
+def test_two_towns_stay_apart(world):
+    named(world, "Noor", "Koch (Boston)", "Koch (Quebec)")
+    by, _ = shares(world, rule("Koch (Quebec)", DANA, C, vendor=ORCHARD), number="BC-1")
+    assert {n: x.billed for n, x in by.items()} == {PRIYA: 400, THEO: 250.5, DANA: 349.5}
+
+
+def test_two_lines_that_match_one_rule_both_move(world):
+    named(world, "Koch (10 h)", "Felix", "Koch (30 h)")
+    by, _ = shares(world, rule("Koch (99 h)", DANA, C, vendor=ORCHARD), number="BC-1")
+    assert {n: x.billed for n, x in by.items()} == {THEO: 250.5, DANA: 749.5}

@@ -9,12 +9,14 @@ merge). Arko did a dry run with the real files; the app and the `ap-matching` sk
 
 - **Done since:** Shared Invoices as one tracking table, the Marked Wrong list with Put Back, window faults, and the
   faults from two more testers (screens; marks, files and refresh).
-- **Next, in this order:** a mockup of Reminders for all pending invoices (Arko sees it before it is built), line
-  reassignment, the message per person (61 to 63).
+- **On the branch `claude/zen-meitner-b4a709`, not on `main` yet:** Reminders (list, one person, directory, Outlook, import
+  from the reminder workbook), line reassignment, issue 107, and small faults (an unreadable amount is named; a full
+  disk or odd results file is said plainly; Next Step stays in a narrow window). Reminders had its independent review;
+  its faults are being fixed. Next: the review of the credit memo change and of line reassignment, a full round on the
+  joined app, then the PR.
 - **Not proven yet:** on real Windows, the title bar double-click and buttons, pasting into Outlook, the Excel export,
   and OneDrive files that are only in the cloud. Go to Cell works (Arko tried it, also with filters and sorting).
-- **Known and open:** issue 107 (two rare credit memo cases, app and skill alike); an amount that cannot be read shows
-  as 0.00 without a word.
+  Opening an email in Outlook, and finding it again in Sent Items, needs Arko's computer too.
 
 ## Decisions
 
@@ -62,6 +64,9 @@ Numbering carries on from the first app (1 to 55 are in `docs/archive/app_v1/STA
       confirmed; it touches no invoice today).
     - A Yes that needs a credit memo which names no invoice: a suggestion. When the GR covers it without the credit, it
       stays sure.
+      Claude's reading, not confirmed: such a credit memo goes with the oldest invoice, unless another one gets a
+      complete GR only with it and nobody loses theirs. A Yes with less GR than the invoice before that credit is
+      never sure.
     - Monthly PO: the GR goes to the invoice it names. When the amount is the same every month and an older invoice has
       no GR, it is suggested for the oldest one, with a note that names the invoice on the GR.
     - Claude's reading, not confirmed: "the same every month" means every invoice waiting on the PO and every one
@@ -84,8 +89,9 @@ Numbering carries on from the first app (1 to 55 are in `docs/archive/app_v1/STA
 65. **How Reminders works** (Arko, December 22, 2026): "pretty much in the same way as the macro workbook". The full
     list with checkboxes and notes, by person, then one person at a time. Classic Outlook opens the finished message. The
     days between reminders only warn. A CC Manager click per person, with managers in the directory. Pending approval is
-    left out unless switched on. Details: `docs/REMINDERS.md`.
+    left out unless switched on. The three screens "look good"; no email preview, only its information in the app's own
+    look. The follow-up count is no longer tracked, so AP does not show or copy it. Details: `docs/REMINDERS.md`.
 
 ## Open questions for Arko
 
-None on Reminders except the look of its three screens, shown on December 22, 2026.
+None.

@@ -130,7 +130,7 @@
     return { top: [['Vendor', i.vendor], ['Invoice', i.number + (s.period ? ', ' + s.period : '')], ['PO', p.pos.join(', ')]].concat(p.coding ? [['Coding', p.coding]] : []),
       head: ['Item'].concat(acc ? ['Account'] : [], page ? ['Page'] : [], ['Amount']),
       lines: p.lines.map(function (l) { return [l.item].concat(acc ? [l.account] : [], page ? [l.page || ''] : [], [m(l.amount)]); }),
-      foot: [pad('Total', m(p.billed))].concat(p.existing_gr ? [pad('Existing GR', '-' + m(p.existing_gr))] : [], [pad('GR to Post', m(p.to_post))]) };
+      foot: [pad('Total', m(p.billed))].concat(p.existing_gr ? [pad('Existing GR', '-' + m(p.existing_gr))] : [], p.to_post > 0 ? [pad('GR to Post', m(p.to_post))] : [pad('Everything is posted.', ''), pad('GR to Post', 'None')]) };
   }
   function mail(s, p) {
     var r = rows(s, p), n = r.head.length;

@@ -146,6 +146,11 @@ def test_the_self_test_reads_a_date_from_com():
     assert "a date from COM reads as" in said if sys.platform == "win32" else "not checked" in said
 
 
+def test_the_self_test_tries_late_bound_com():
+    said = selftest.check_outlook_door()
+    assert "COM works" in said if sys.platform == "win32" else "not checked" in said
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="the stand-in for other systems")
 def test_elsewhere_every_start_is_the_first():
     assert SingleInstance("AP").first()

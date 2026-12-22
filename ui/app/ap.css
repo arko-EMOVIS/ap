@@ -350,6 +350,12 @@ p.am-next { color: var(--md-sys-color-on-surface-variant); }
 .am-owner > :last-child { border-start-end-radius: var(--md-sys-shape-corner-medium); border-end-end-radius: var(--md-sys-shape-corner-medium); }
 .am-part > td:first-child { padding-inline-start: var(--s4-space-8); }
 .am-part, .am-split-table tbody[data-owes="false"] .am-owner > .s4-num { color: var(--md-sys-color-on-surface-variant); }
+/* the headings stay while the table is on screen. The pane scrolls, so the table itself may not (it would hold them) */
+@container am-detail (width >= 600px) {
+  .am-split-table { overflow: visible; }
+  .am-split-table tbody :is(button, input) { scroll-margin-block-start: var(--s4-space-12); }  /* not under them */
+  .am-split-table thead th { position: sticky; inset-block-start: 0; z-index: 2; background: var(--md-sys-color-surface-container-low); }
+}
 .am-po { display: block; }
 .am-post { display: inline-block; padding: var(--s4-space-1) var(--s4-space-3); border-radius: var(--md-sys-shape-corner-full); background: var(--md-sys-color-inverse-surface); color: var(--md-sys-color-inverse-on-surface); }
 .am-posted { display: inline-flex; vertical-align: middle; align-items: center; gap: var(--s4-space-1); color: var(--s4-color-success); --s4-icon-size: var(--s4-size-icon-small); }

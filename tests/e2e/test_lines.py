@@ -98,3 +98,31 @@ def test_an_account_nobody_has_with_the_keyboard_only_this_invoice(shared, home)
     page.locator(".s4-snackbar button", has_text="Undo").last.click()
     band(page, "Nobody Yet").wait_for(timeout=30_000)
     assert rules(home) == []
+
+
+def test_the_headings_stay_while_the_table_scrolls(shared):
+    page = shared
+    page.set_viewport_size({"width": 1100, "height": 700})
+    page.wait_for_timeout(300)
+    where = """e => { const pane = e.closest('.am-detail');
+        return e.getBoundingClientRect().top - pane.getBoundingClientRect().top; }"""
+    head = page.locator("#shared-work .am-split-table thead th").first
+    assert head.evaluate(where) > 50
+    scrolled = head.evaluate(
+        "e => { const p = e.closest('.am-detail'); p.scrollTop = 260; return p.scrollTop; }")
+    assert scrolled > 200
+    assert abs(head.evaluate(where)) <= 1
+
+
+def test_the_copied_table_of_someone_who_posted_everything(shared, app):
+    page = shared
+    mail = """id => { const s = AP.store.snap.shared.find(x => x.shares.some(p => p.key === id));
+        return AP.sharedView.mail(s, s.shares.find(p => p.key === id)); }"""
+    shares = [p for s in app.api.snapshot()["snapshot"]["shared"] for p in s["shares"]]
+    done = page.evaluate(mail, next(p["key"] for p in shares if p["to_post"] == 0))
+    last = [line.split("\t") for line in done["text"].split("\n")[-2:]]
+    assert (last[0][0], last[1][0], last[1][-1]) == ("Everything is posted.", "GR to Post", "None")
+    assert "$0.00" not in done["text"] and "None" in done["html"]
+    owes = next(p for p in shares if p["to_post"] > 0)
+    text = page.evaluate(mail, owes["key"])["text"]
+    assert text.endswith(f"${owes['to_post']:,.2f}") and "Everything" not in text

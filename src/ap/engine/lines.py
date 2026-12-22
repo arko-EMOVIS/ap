@@ -6,12 +6,54 @@ rules (``rule_for`` and ``give_lines`` there), so change both.
 
 from __future__ import annotations
 
+import re
+import unicodedata
+
 from ap.model import LineRule
 
 from .context import Context, Item, Note
 from .util import CENT, as_date, cell_text, fmt, is_po, total, unique
 
 NO_RECEPTOR = "No receptor in SAP"
+
+_MONTH = (
+    r"(?:jan(?:uary|vier)?|feb(?:ruary)?|fev(?:rier)?|mar(?:ch|s)?|apr(?:il)?|avr(?:il)?|may|mai"
+    r"|june?|juin|july?|juil(?:let)?|aug(?:ust)?|aout|sept?(?:ember|embre)?|oct(?:ober|obre)?"
+    r"|nov(?:ember|embre)?|dec(?:ember|embre)?)\b\.?"
+)
+_NUMBER = r"\d[\d.,]*"
+_HOUR = r"(?:hours?|hrs?|h|heures?)"
+_UNIT = (
+    rf"(?:{_HOUR}|days?|(?<=\s)d|jours?|j|weeks?|wks?|semaines?|months?|mois"
+    r"|units?|unites?|pcs?|pieces?)"
+)
+# hours, days, a quantity or a date; a number alone can be a site, so it is none of them
+_MEASURE = re.compile(
+    rf"{_NUMBER}\s*h\s*\d\d\b|{_NUMBER}\s*{_UNIT}\b"
+    rf"|\b(?:qty|quantity|qte|x)[\s.:]*{_NUMBER}|{_NUMBER}\s*x\b"
+    r"|\b20\d\d[-/.]\d{1,2}(?:[-/.]\d{1,2})?\b|\b\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}\b"
+    r"|\b\d{1,2}[-/.]20\d\d\b|\b20\d\d\b"
+    rf"|\b{_MONTH}\s*\d+|\b\d+\s*{_MONTH}"
+)
+_AROUND = re.compile(
+    rf"{_MONTH}|{_NUMBER}|\b(?:at|to|and|of|per|a|au|du|et|usd|cad|{_HOUR})\b"
+    r"|[\s.,:;/@*&+$–—-]"
+)
+
+
+def line_name(name) -> str:
+    """The line's name to compare: without case, accents, spaces, and what changes every month,
+    the hours, days, quantity or date in brackets. "(Boston)" stays: it tells two lines apart."""
+    text = unicodedata.normalize("NFKD", str(name or ""))
+    text = "".join(c for c in text if not unicodedata.combining(c)).casefold()
+
+    def bracket(m: re.Match) -> str:
+        left, found = _MEASURE.subn(" ", m[1])
+        return " " if found and not _AROUND.sub("", left) else m[0]
+
+    end = r"(?=\s*(?:[(\[][^()\[\]]*[)\]]\s*)*$)"  # only what the name ends with
+    short = "".join(re.sub(r"[(\[]([^()\[\]]*)[)\]]" + end, bracket, text).split())
+    return short or "".join(text.split())
 
 
 def same_text(a, b) -> bool:
@@ -20,12 +62,15 @@ def same_text(a, b) -> bool:
 
 def rule_for(ctx: Context, item: Item, name: str, account: str = "") -> LineRule | None:
     """The rule that decides this line: one for this invoice before one from now on, then the
-    newest. An account number in the rule decides, else the line's name."""
+    newest. An account number in the rule decides, else the line's name (``line_name``)."""
 
     def fits(x: LineRule) -> bool:
         if x.vendor_id.strip() != cell_text(item.row.get("Vendor ID")):
             return False
-        if not (same_text(x.account, account) if x.account.strip() else same_text(x.item, name)):
+        if x.account.strip():
+            if not same_text(x.account, account):
+                return False
+        elif line_name(x.item) != line_name(name):
             return False
         if x.invoice.strip():
             return x.invoice.strip() == item.number
