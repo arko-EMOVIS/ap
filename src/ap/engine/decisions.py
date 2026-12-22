@@ -388,6 +388,8 @@ def _with_reference(w: _Working) -> Decision:
             covered += a["room"]
             results.append(_credit_memo(w, p, a))
             continue
+        if several and abs(a["need"]) <= CENT:
+            continue  # nothing of the invoice is on this PO, so it has no say
         if not p["usable"]:
             results.append("No")
             continue

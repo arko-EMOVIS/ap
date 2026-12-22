@@ -59,6 +59,30 @@ def fill(w: World, seed: int, monkeypatch) -> None:
     w.state = {"invoice_refs": refs}
 
 
+def test_an_invoiced_past_does_not_change_a_clear_case(world, monkeypatch):
+    """A new GR that equals the only invoice is sure, whatever was received and invoiced before."""
+    rng, rows = random.Random(7), []
+    for case in range(CASES):
+        vendor, po = 520000 + case, 4500400000 + case
+        monkeypatch.setitem(made_up.NAMES, vendor, _name(case))
+        past = [round(rng.uniform(100, 9000), 2) for _ in range(rng.randint(0, 12))]
+        new = round(rng.uniform(100, 9000), 2)
+        for k, a in enumerate(past):
+            day = START - dt.timedelta(rng.randint(1, 200))
+            ref = rng.choice(["", "", f"R-{case + 100}{k}"])
+            world.gr(po, a, day=day, ref=ref)
+            if rng.random() < 0.7:  # else its invoice is in no tracker
+                off = rng.choice([0, 0, 0.01, -0.3])
+                number = f"R-{case + 100}{k}"
+                world.inv(number, a + off, str(po), "Yes", vendor=vendor, date=day, recorded=START)
+        world.gr(po, new, day=START + dt.timedelta(60))
+        world.po(po, 200000, round(sum(past) + new, 2), round(sum(past), 2), vendor=vendor)
+        rows.append(world.inv(f"A-{case + 100}", new, str(po), vendor=vendor, date=START))
+        world.inv(f"B-{case + 100}", new + 50, str(po), vendor=vendor, date=START)
+    said = {c.row: (c.to, c.sure) for c in answers(world)[1].changes if c.field == "GR"}
+    assert {r: said.get(r) for r in rows if said.get(r) != ("Yes", True)} == {}
+
+
 def answers(w: World):
     inp = w.input()
     run = analyse(inp, load_exports(inp.exports), load_tracker(inp.tracker), lambda _: None)

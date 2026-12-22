@@ -86,7 +86,7 @@ def test_pr_waiting_for_approval_is_listed_but_not_to_convert(world):
 
 def test_news_since_the_last_run(world):
     world.po(4500111222, 5000, received=3960)
-    world.gr(4500111222, 3960, day=dt.date(2026, 12, 17))
+    world.gr(4500111222, 3960, day=TODAY)
     world.inv("77120", 3960, "4500111222")
     world.inv("77121", 10, "No")
     old = {

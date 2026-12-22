@@ -262,10 +262,21 @@ class Context:
             if r["_row"] not in self.late_rows
         ]
         rows = [x for x in self.ex.receipts.get(po, []) if x.line not in closed]
-        self.pieces[po] = open_pieces(po, lines, rows, recorded)
+        self.pieces[po] = open_pieces(
+            po, lines, rows, recorded, self.waiting_for(po, p["supplier"])
+        )
         for number, amount in self.late.get(po, []):
             use_up(self.pieces[po], number, amount)
         return self.pieces[po]
+
+    def waiting_for(self, po: str, supplier) -> list[str]:
+        """The numbers of the vendor's open invoices, and of any other on the PO."""
+        return [
+            cell_text(r.get("Invoice #"))
+            for r in self.tracker.rows
+            if r["_status"] in ("Pending", "Ready to Record")
+            and (po in r["_cell"].pos or cell_text(r.get("Vendor ID")) == str(supplier))
+        ]
 
     def free_gr(self, po: str, r: dict) -> float:
         """The unused GR on a PO that no invoice took and that names no other one."""

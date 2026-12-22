@@ -110,14 +110,28 @@ def test_an_open_gr_that_names_another_invoice_is_not_hidden(world):
 
 
 def test_which_gr_is_open_is_not_clear(world):
-    world.po(PO, 50000, 1700, 700)  # 700 is invoiced, maybe by the 700 or by a part of others
-    for amount, day in ((700, OCT), (400, NOV), (600, DEC)):
+    # 1,000 is open: 600 and 400, or 700 and 300
+    world.po(PO, 50000, 2000, 1000)
+    for amount, day in ((700, OCT), (300, OCT), (400, NOV), (600, DEC)):
         world.gr(PO, amount, day=day)
     row = world.inv("A-7001", 600, str(PO), date=NOV)
     world.inv("B-7002", 5000, str(PO), date=DEC)
     assert grs(world.run())[row] == MAYBE
     world.inv("R-9000", 700, str(PO), "Yes", date=OCT, recorded=NOV)
     assert grs(world.run())[row] == YES
+
+
+@pytest.mark.parametrize("recorded", [None, (2400, 2600), (2399.5, 2600.5)])
+def test_older_grs_that_are_invoiced_raise_no_doubt(world, recorded):
+    world.po(PO, 50000, 6600, 5000)
+    for amount, day in ((2400, dt.date(2026, 5, 1)), (2600, dt.date(2026, 7, 1))):
+        world.gr(PO, amount, day=day)
+    world.gr(PO, 700, day=NOV)
+    world.gr(PO, 900, day=DEC)
+    rows = [world.inv(n, a, str(PO)) for n, a in (("A-7001", 700), ("B-8002", 900))]
+    for k, amount in enumerate(recorded or ()):
+        world.inv(f"R-900{k}", amount, str(PO), "Yes", date=OCT, recorded=OCT)
+    assert grs(world.run()) == dict.fromkeys(rows, YES)
 
 
 # -- 4: references --------------------
@@ -149,6 +163,18 @@ def test_one_reading_of_a_reference():
     assert is_credit_for("48213-CR", "48213") and not is_credit_for("CM-1180", "48213")
 
 
+@pytest.mark.parametrize(
+    "number",
+    ["SO-1234", "PR-2201", "JOB-55012", "DN-2211", "PO-88123", "480213.01", "10-12-26"],
+)
+def test_a_reference_that_is_the_number_names_it(world, number):
+    world.po(PO, 50000, 1000)
+    world.gr(PO, 1000, ref=number)
+    row = world.inv(number, 1000, str(PO), date=NOV)
+    world.inv("Z-5555", 1000, str(PO), date=OCT)
+    assert grs(world.run()) == {row: YES}
+
+
 @pytest.mark.parametrize("reference", ["48213 2", "NOT 48213", "DN 48213"])
 def test_an_unclear_reference_is_a_suggestion(world, reference):
     world.po(PO, 50000, 1000)
@@ -166,6 +192,17 @@ def test_order_does_not_decide_what_is_sure(world, days):
     world.inv("A-1001", 300, str(PO), date=days[0])
     world.inv("B-1002", 500, str(PO), date=days[1])
     assert not any(sure for _, sure in grs(world.run()).values())
+
+
+def test_grs_of_different_days_may_be_one_invoice(world):
+    world.po(PO, 50000, 1900)
+    for amount, day in ((400, NOV), (600, dt.date(2026, 11, 9)), (900, DEC)):
+        world.gr(PO, amount, day=day)
+    a = world.inv("A-7001", 400, str(PO), date=OCT)
+    world.inv("B-8002", 1000, str(PO), date=NOV)
+    c = world.inv("C-9003", 900, str(PO), date=DEC)
+    found = grs(world.run())
+    assert (found[a], found[c]) == (MAYBE, YES)
 
 
 def test_rivals_on_all_the_pos_count(world):
@@ -279,6 +316,26 @@ def test_a_gr_counts_for_one_group_only(world):
     assert sorted((s.existing_gr, s.to_post) for s in shares) == [(0, 3000), (3000, 0)]
 
 
+def test_a_share_of_nothing_has_no_say(world):
+    world.share(("Theo Lindqvist", PO, ["111"]), ("Priya Nair", PO2, ["222"]))
+    for po, received, owner in (
+        (PO, 0, "THEO LINDQVIST"),
+        (PO3, 3000, "THEO LINDQVIST"),
+        (PO2, 2000, "PRIYA NAIR"),
+    ):
+        world.po(po, 50000, received, vendor=NIMBUS, owner=owner)
+    world.gr(PO3, 3000, ref="2900000001")
+    world.gr(PO2, 2000, ref="2900000001")
+    lines = {k: {"id": k, "page": 1, "amount": v} for k, v in (("111", 3000), ("222", 2000))}
+    doc = {"number": "2900000001", "credit": False, "original": None, "total": 5000.0}
+    doc |= {"ties": True, "period": "November 1 - November 30", "lines": lines}
+    world.state = {"aws_docs": {"2900000001": doc}}
+    row = world.inv("2900000001", 5000, f"{PO}/{PO2}", vendor=NIMBUS)
+    rev = world.run()
+    assert grs(rev) == {row: YES}
+    assert sum(s.to_post for s in rev.shared[0].shares) == 0
+
+
 # -- 14: news --------------------
 def before(w, **kw):
     row = {"row": 2, "status": "Pending", "vendor": "Halden Fiber", "invoice": "77120"}
@@ -297,9 +354,37 @@ def test_news_says_what_changed_in_sap(world):
     world.inv("77120", 1000, str(PO))
     before(world, sap_prpo=f"{PO}-PA", cur_prpo=str(PO))
     assert sap_news(world) == [
-        f"Halden Fiber 77120: PO {PO} was approved in SAP. Marcus Hale posted a GR of $1,000.00 "
-        f"on PO {PO} on 12/18/2026."
+        f"Halden Fiber 77120: PO {PO} was approved in SAP.",
+        f"Halden Fiber 77120: Marcus Hale posted a GR of $1,000.00 on PO {PO} on 12/18/2026.",
     ]
+
+
+def test_only_grs_the_last_run_did_not_have_are_news(world):
+    world.po(PO, 50000, 3000)
+    seen = world.gr(PO, 1000, day=TODAY)
+    world.inv("77120", 1000, str(PO))
+    before(world)
+    world.state["run_date"] = TODAY.isoformat()
+    assert sap_news(world) == []  # an older run did not save them: the same day is not surely new
+    world.state["gr_docs"] = {str(PO): [seen]}
+    world.mark(f"77120|{HALDEN}|GR|YES", "wrong")
+    assert sap_news(world) == []
+    world.gr(PO, 500, day=dt.date(2026, 12, 11))  # entered late, but new
+    world.gr(PO, 2000, day=dt.date(2026, 9, 1))  # older than what a run saves
+    assert len(sap_news(world)) == 1 and "$500.00" in sap_news(world)[0]
+    world.inv("77121", 700, str(PO))  # now it may be for either one: told once, without a guess
+    (text,) = sap_news(world)
+    assert "7712" not in text
+
+
+def test_flags_that_tracker_rows_cause_are_no_news(world):
+    world.po(PO, 2000, 1000)
+    world.gr(PO, 1000, day=OCT)
+    world.inv("77120", 1000, str(PO))
+    before(world, sap_gr="Yes", flags=["Ready to Record"])
+    for number in ("77121", "77120"):
+        world.inv(number, 1000, str(PO), date=OCT)
+    assert {n.kind for n in world.run().news} == {"new_invoice"}
 
 
 def test_our_own_answer_is_no_news(world):

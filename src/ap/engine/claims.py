@@ -14,6 +14,7 @@ import datetime as dt
 import re
 from collections import defaultdict
 from dataclasses import dataclass, field
+from itertools import combinations
 
 from .references import names, names_another, numbers, unclear
 from .util import CENT, cell_text, fmt_date, money, tolerance, unique, usage_month
@@ -181,29 +182,74 @@ def _invoiced(free: list[list], recorded: list[tuple[str, float]]) -> set[int]:
         used |= {id(f[0]) for f in named}
         if not named and net > CENT:
             rest.append((number, net))
-    for number, net in rest:
-        mine = [
-            f for f in free if id(f[0]) not in used and not names_another(f[0].reference, number)
-        ]
-        mine.sort(key=lambda f: (f[0].date or dt.date.min, f[0].doc))
-        days: dict = defaultdict(list)
-        for f in mine:
-            days[f[0].date].append(f)
-        for group in [[f] for f in mine] + list(days.values()):
-            if abs(sum(f[1] for f in group) - net) <= CENT:
-                used |= {id(f[0]) for f in group}
-                break
+    for allowed in (lambda net: CENT, tolerance):  # the ones to the cent first
+        for number, net in list(rest):
+            mine = [
+                f
+                for f in free
+                if id(f[0]) not in used and not names_another(f[0].reference, number)
+            ]
+            mine.sort(key=lambda f: (f[0].date or dt.date.min, f[0].doc))
+            days: dict = defaultdict(list)
+            for f in mine:
+                days[f[0].date].append(f)
+            for group in [[f] for f in mine] + list(days.values()):
+                if abs(sum(f[1] for f in group) - net) <= allowed(net):
+                    used |= {id(f[0]) for f in group}
+                    rest.remove((number, net))
+                    break
     return used
 
 
+def _sums(amounts: list[float], most: int) -> dict[int, list[tuple]]:
+    """What up to ``most`` of the amounts add up to, in cents, with the ones that do."""
+    out: dict[int, list[tuple]] = defaultdict(list)
+    cents = [round(a * 100) for a in amounts]
+    for n in range(1, most + 1):
+        for some in combinations(cents, n):
+            out[sum(some)].append(some)
+    return out
+
+
+def _replaceable(drawn: list[Piece], left: list[float]) -> list[Piece]:
+    """The pieces that may not be the open ones: some of the drawn lines and some of the others
+    add up to the same. A line of the same amount is no other reading. Up to three lines on
+    each side are tried. ``left``: the amounts of the lines that were not drawn."""
+    whole = [p for p in drawn if p.amount > p.full - CENT]
+    cut = next((p for p in drawn if p.amount <= p.full - CENT), None)
+    out = []
+    ways = [(0, _sums(left[:LINES], 3))]
+    if cut:  # without the part of a line that was drawn, that line may be open as a whole
+        ways.append((round(cut.amount * 100), _sums([cut.full, *left][:LINES], 3)))
+        if ways[1][0] in ways[1][1]:
+            out.append(cut)
+    for p in whole:
+        mine = round(p.amount * 100)
+        others = [round(x.amount * 100) for x in whole if x is not p][:LINES]
+        more = [0, *others, *(sum(x) for x in combinations(others, 2))]
+        if any(
+            mine not in some
+            for less, sums in ways
+            for x in more
+            for some in sums.get(less + mine + x, ())
+        ):
+            out.append(p)
+    return out
+
+
 def open_pieces(
-    po: str, lines: dict[str, float], receipts: list, recorded: list[tuple[str, float]]
+    po: str,
+    lines: dict[str, float],
+    receipts: list,
+    recorded: list[tuple[str, float]],
+    waiting: list[str],
 ) -> list[Piece]:
     """The GR lines that make up what each PO line has received and not invoiced (``lines``).
 
-    First the ones that name an invoice, then the newest, because SAP invoices use up the oldest
-    first, and last the ones that name or equal an invoice already recorded (``recorded``: number
-    and net amount). A reversal cancels the receipt of its amount, or else the ones before it."""
+    First the ones that name an invoice that waits (``waiting``: their numbers), then the newest,
+    because SAP invoices use up the oldest first, and last the ones that name or equal an invoice
+    already recorded (``recorded``: number and net amount). A reversal cancels the receipt of its
+    amount, or else the ones before it."""
     rows = newest_first(receipts)
     back, gone, maybe = reversals(rows)
     free: list[list] = []
@@ -227,7 +273,9 @@ def open_pieces(
     used = _invoiced(free, recorded)
 
     def tier(x) -> int:
-        return 2 if id(x) in used else 0 if numbers(x.reference) else 1
+        if id(x) in used:
+            return 2
+        return 0 if x.reference and any(names(x.reference, n) for n in waiting) else 1
 
     free.sort(key=lambda f: tier(f[0]))
     out: list[Piece] = []
@@ -248,13 +296,10 @@ def open_pieces(
                 out.append(piece)
                 f[1], need = round(f[1] - take, 2), round(need - take, 2)
         drawn = [p for p in out if p.receipt and any(p.receipt is f[0] for f in mine)]
-        for p in drawn:  # another GR of the same kind may be the open one instead
-            others = [
-                f
-                for f in mine
-                if f[1] > CENT and f[0] is not p.receipt and tier(f[0]) == tier(p.receipt)
-            ]
-            if any(abs(f[1] - p.amount) > CENT for f in others):
+        taken = {id(p.receipt) for p in drawn}
+        for level in {tier(p.receipt) for p in drawn}:
+            left = [f[1] for f in mine if id(f[0]) not in taken and tier(f[0]) == level]
+            for p in _replaceable([p for p in drawn if tier(p.receipt) == level], left):
                 p.doubt = (
                     f"PO {po} has more GRs than are open, and SAP does not say which ones are. "
                     "Check that this one is not invoiced yet."
@@ -297,6 +342,9 @@ def use_up(pieces: list[Piece], number: str, amount: float) -> None:
 # why another invoice on the PO is not in line for its GR
 UNKNOWN = "has no amount in the tracker"
 MISFIT = "is from another vendor, company or currency"
+
+
+LINES = 25  # how many lines are tried together, so that long lists stay quick
 
 
 # -- sharing out --------------------
@@ -544,10 +592,24 @@ def _matches(left: list[Taker], pieces: list[Piece]) -> dict[int, list[_Match]]:
     return out
 
 
-def _other_reading(me: int, matches: dict[int, list[_Match]]) -> list[_Match] | None:
+def _several(t: Taker, pieces: list[Piece]) -> list[_Match]:
+    """Two or three GR lines of different days that equal the invoice together. That is no match,
+    but it makes the others' matches unsure."""
+    mine = _free(t, pieces)[:LINES]
+    return [
+        _Match(t, list(g), "several")
+        for n in (2, 3)
+        for g in combinations(mine, n)
+        if _equals(t, list(g)) is not None
+    ]
+
+
+def _other_reading(
+    me: int, own: list[_Match], matches: dict[int, list[_Match]]
+) -> list[_Match] | None:
     """A way to give the GR to the other invoices that leaves none for this one. It is searched
     for whatever the order of the invoices, so a sure answer does not depend on it."""
-    mine = [m.ids for m in matches[me]]
+    mine = [m.ids for m in own]
     apart: list[frozenset] = []  # this many matches of others are needed, at least
     for g in sorted(mine, key=len):
         if not any(g & x for x in apart):
@@ -586,7 +648,10 @@ def _other_reading(me: int, matches: dict[int, list[_Match]]) -> list[_Match] | 
 def _equal_amounts(left: list[Taker], pieces: list[Piece], unsettled: bool, money_text) -> bool:
     """All the unused GR, one day's or one line equals an invoice. True when one was found."""
     matches = _matches(left, pieces)
-    ways = {n: _other_reading(n, matches) for n in matches}
+    maybe = matches | {
+        n: found for n, t in enumerate(left) if n not in matches and (found := _several(t, pieces))
+    }
+    ways = {n: _other_reading(n, matches[n], maybe) for n in matches}
     for n, found in matches.items():
         t = found[0].taker
         m = next((m for m in found if all(p.left > CENT for p in m.group)), None)

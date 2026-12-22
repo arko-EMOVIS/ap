@@ -80,12 +80,24 @@ def plain(number: str) -> str:
     return _plain(_bare(_text(number)) or _text(number))
 
 
+def _is(reference: str, number: str) -> bool:
+    """The whole reference is the invoice number: "SO-1234", also when it reads like another
+    number or a date. "10/12/26" is not invoice 101226."""
+    ref, mine = _text(reference).strip(), _text(number).strip()
+    if re.fullmatch(_DATE, ref):
+        return ref == mine
+    ref, mine = (re.sub(r"(?<=\d)\s+(?=\d)", "|", x) for x in (ref, mine))  # "10 21" is not 1021
+    return re.sub(r"[^A-Z0-9|]", "", ref) == re.sub(r"[^A-Z0-9|]", "", mine)
+
+
 @lru_cache(maxsize=200_000)
 def names(reference: str, number: str) -> bool:
     """The reference holds this invoice number as a whole."""
     want = plain(number)
     if len(norm_ref(number)) < 4 or len(want) < 3 or not re.search(r"\d", want):
         return False
+    if _is(reference, number):
+        return True
     ref = _read(reference)
     if re.fullmatch(r"20\d\d", want) and _MONTH_WORD.search(ref):
         return False  # "AUG 2026" is a month, not invoice 2026

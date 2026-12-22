@@ -12,15 +12,18 @@ from .audit import KINDS, Audit
 from .context import Context
 from .decisions import Decision
 from .notation import candidate_notation, norm_cell, parse_prpo, split_key
+from .references import names
 from .shared import Ledger
-from .util import CENT, as_date, cell_text, fmt, fmt_date, same_owner
+from .util import CENT, as_date, cell_text, fmt, fmt_date, unique
 
 FEW = 3  # more invoices than this with the same news are told in one line
 # flags that only repeat our answer: it also moves with marks, suggestions and tracker edits
 OURS = {
     "No PO", "No GR", "Partial GR", "Ready to Record", "Possible PR/PO found", "PO on invoice",
-    "Older invoice first", "GR on wrong PO", "Unmatched GR on PO",
+    "Older invoice first", "GR on wrong PO", "Unmatched GR on PO", "GR names another invoice",
+    "Entered twice", "Netted with invoice", "PO Used Up", "PO Running Low", "New PO Needed",
 }  # fmt: skip
+GR_DAYS = 60  # how far back a run saves the GR documents it saw
 DONE_DAYS = 7  # how long a Done mark is still checked once nothing asks for it any more
 _WORDS = {"YES": "Yes", "NO": "No", "PARTIAL": "Partial", "N/A": "N/A", "": "blank"}
 
@@ -34,15 +37,12 @@ def previous_run(state: dict, today: dt.date) -> dict:
     return state
 
 
-def compare(
-    ctx: Context, previous: dict, decisions: list[Decision], shared: set[int]
-) -> list[tuple]:
-    """(kind, vendor, invoice, row, before, now, decision) for every open invoice that moved. When
-    only our answer to an invoice moved, that is no news: a rule, a mark or a suggestion did it.
-    ``shared``: the rows whose GRs are told by the person who posted them."""
+def compare(ctx: Context, previous: dict, decisions: list[Decision]) -> list[tuple]:
+    """(kind, vendor, invoice, row, before, now, decision) for every open invoice that moved, and
+    for every new GR. When only our answer to an invoice moved, that is no news: a rule, a mark or
+    a suggestion did it."""
     if not previous.get("rows"):
         return []
-    since = as_date(str(previous.get("run_date") or "")[:10] or None)
     old = _numbered(previous["rows"], lambda x: (x["vendor"], x["invoice"], x["row"]))
     new = _numbered(decisions, lambda d: (d.vendor, d.invoice, d.row))
     out = []
@@ -60,13 +60,14 @@ def compare(
         if was != now:
             out.append(("Tracker updated", *k, d.row, was, now, d))
         else:
-            if facts := sap_facts(ctx, o, d, None if d.row in shared else since):
-                out.append(("SAP changed", *k, d.row, "", " ".join(facts[:FEW]), d))
+            if facts := sap_facts(ctx, o, d):
+                out.append(("SAP changed", *k, d.row, "", " ".join(facts), d))
             if added := [f for f in d.flags if f not in (o.get("flags") or []) and f not in OURS]:
                 out.append(("New flag", *k, d.row, "", added, d))
     for (vendor, inv, n), o in old.items():
         if o["status"] == "Pending" and (vendor, inv, n) not in new:
             out.append(("Gone from tracker", vendor, inv, o["row"], "Pending", "", None))
+    out += _gr_news(ctx, previous, decisions)
     order = {"New pending": 0, "SAP changed": 1, "New flag": 2, "Tracker updated": 3}
     out.sort(key=lambda x: (order.get(x[0], 4), x[3]))
     return out
@@ -89,9 +90,9 @@ def _says(prpo: str, gr: str) -> str:
     return f"{order}, {'no GR' if gr.lower() in ('', 'no') else f'GR {gr}'}"
 
 
-def sap_facts(ctx: Context, before: dict, d: Decision, since: dt.date | None) -> list[str]:
-    """What changed in SAP behind the invoice, read from the exports and what the last run saved:
-    only about the numbers in its PR/PO cell, and nothing when the saved answer cannot tell."""
+def sap_facts(ctx: Context, before: dict, d: Decision) -> list[str]:
+    """What changed for the PR and POs in the invoice's cell, from the exports and what the last
+    run saved. Nothing when the saved answer cannot tell."""
     was, cell = parse_prpo(before.get("sap_prpo") or ""), d.item.row["_cell"]
     out = []
     for pr in cell.prs:
@@ -106,26 +107,55 @@ def sap_facts(ctx: Context, before: dict, d: Decision, since: dt.date | None) ->
             out.append(f"PO {po} was approved in SAP.")
         elif po not in was.pa and waits:
             out.append(f"PO {po} is waiting for approval in SAP again.")
-    if since and (before.get("sap_gr") or "No") != (d.gr or "No"):
-        for po in cell.pos:
-            for x in ctx.ex.receipts.get(po, []):
-                if x.entered and x.entered >= since and abs(x.amount) > CENT:
-                    did = "posted a GR of" if x.amount > 0 else "reversed a GR of"
-                    out.append(
-                        f"{ctx.spelled(x.user) or 'Someone'} {did} "
-                        f"{fmt(abs(x.amount), x.currency)} on PO {po} on {fmt_date(x.date)}."
-                    )
     return out
 
 
-def news(ctx: Context, previous: dict, decisions, ledgers: list[Ledger], ids) -> list[News]:
+def new_receipts(ctx: Context, previous: dict, pos: list[str]) -> list:
+    """The GRs and reversals on these POs that the last run did not have. It saves the documents
+    it saw (``gr_docs``, by PO); an older run did not, and then only a later day is surely new."""
+    since = as_date(str(previous.get("run_date") or "")[:10] or None)
+    if not since:
+        return []
+    first, saved = since - dt.timedelta(days=GR_DAYS), previous.get("gr_docs") or {}
     out = []
-    shared = {x.item.row["_row"] for led in ledgers for x in led.parts}
+    for po in pos:
+        for x in ctx.ex.receipts.get(po, []):
+            if x.entered and abs(x.amount) > CENT:
+                new = x.entered >= first and x.doc not in saved[po] if po in saved else False
+                if new or (po not in saved and x.entered > since):
+                    out.append(x)
+    return out
+
+
+def _gr_news(ctx: Context, previous: dict, decisions: list[Decision]) -> list[tuple]:
+    """Each new GR once, with the invoice it names, or the only one waiting on its PO."""
+    waiting: dict[str, list[Decision]] = {}
+    for d in decisions:
+        if d.status in ("Pending", "Ready to Record"):
+            mine = d.item.row["_cell"].pos + list(d.item.split.shares if d.item.split else [])
+            for po in unique(mine):
+                waiting.setdefault(po, []).append(d)
+    out = []
+    for x in new_receipts(ctx, previous, list(waiting)):
+        on = waiting[x.po]
+        named = [d for d in on if names(x.reference, d.invoice)]
+        d = (named or (on if len(on) == 1 else []) or [None])[0]
+        text = (
+            f"{ctx.spelled(x.user) or 'Someone'} {'posted' if x.amount > 0 else 'reversed'} a GR "
+            f"of {fmt(abs(x.amount), x.currency)} on PO {x.po} on {fmt_date(x.date)}."
+        )
+        who = (d.vendor, d.invoice, d.row) if d else (on[0].vendor, "", 0)
+        out.append(("SAP changed", *who, "", text, d))
+    return out
+
+
+def news(ctx: Context, previous: dict, decisions, ids) -> list[News]:
+    out = []
     rows = {
         (cell_text(r.get("Vendor Name")), cell_text(r.get("Invoice #"))): r
         for r in ctx.tracker.rows
     }
-    moved = compare(ctx, previous, decisions, shared)
+    moved = compare(ctx, previous, decisions)
     many = Counter(f for what, *_, added, _ in moved if what == "New flag" for f in added)
     for flag, n in many.items():
         if n > FEW:
@@ -135,7 +165,7 @@ def news(ctx: Context, previous: dict, decisions, ledgers: list[Ledger], ids) ->
         if what == "New pending":
             kind, text = "new_invoice", f"{name} is new: {now}."
         elif what == "SAP changed":
-            kind, text = "sap", f"{name}: {now}"
+            kind, text = "sap", f"{name}: {now}" if name else now
         elif what == "New flag":
             now = [f for f in now if many[f] <= FEW]
             if not now:
@@ -152,30 +182,6 @@ def news(ctx: Context, previous: dict, decisions, ledgers: list[Ledger], ids) ->
             done = r and r["_status"] == "Recorded"
             text = f"{name} was recorded." if done else f"{name} is no longer open in the tracker."
         out.append(News(kind=kind, invoice_id=ids.get(row, ""), text=text))
-    return out + _new_grs(ctx, previous, ledgers, ids)
-
-
-def _new_grs(ctx: Context, previous: dict, ledgers: list[Ledger], ids) -> list[News]:
-    """GRs posted since the last run on the POs of shared invoices."""
-    since = as_date(str(previous.get("run_date") or "")[:10] or None)
-    out = []
-    for led in ledgers if since else []:
-        used = {u.piece.receipt.doc: x for x in led.parts for u in x.grs if u.piece.receipt}
-        for po in led.pos:
-            for x in ctx.ex.receipts.get(po, []):
-                if x.entered and x.entered >= since and abs(x.amount) > CENT:
-                    part = used.get(x.doc)
-                    who = led.owner if same_owner(x.user, led.owner) else ctx.spelled(x.user)
-                    did = "posted a GR of" if x.amount > 0 else "reversed a GR of"
-                    then = f", for invoice {part.item.number}" if part else ""
-                    out.append(
-                        News(
-                            kind="sap",
-                            invoice_id=ids.get(part.item.row["_row"], "") if part else "",
-                            text=f"{who or 'Someone'} {did} {fmt(abs(x.amount), x.currency)} on PO "
-                            f"{po} on {fmt_date(x.date)}{then}.",
-                        )
-                    )
     return out
 
 

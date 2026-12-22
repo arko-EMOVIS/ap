@@ -152,7 +152,7 @@ def build(inp: EngineInput, run: Run, say: Callable[[str], None] = lambda _: Non
         files=_files(run),
         shared=_shared(run, ev),
         invoices=invoices,
-        news=news(ctx, run.previous, m.decisions, run.ledgers, run.ids),
+        news=news(ctx, run.previous, m.decisions, run.ids),
         held=unique(asked.held),
         warnings=run.warnings,
     )
