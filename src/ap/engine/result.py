@@ -320,7 +320,7 @@ def _invoices(run: Run, asked: Asked) -> list[Invoice]:
         elif d:
             stage = _stage(d, by_row)
             step, who = d.step.what, d.step.who
-            if stage == "ready" and d.step.kind != "ok":
+            if stage == "ready" and d.step.kind != "ok" and not d.note("needs_memo", "room_unsure"):
                 step, who = "Ready to record in SAP", ""
             if stage == "ready" or not who:
                 who = "You"

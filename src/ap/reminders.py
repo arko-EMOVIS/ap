@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, Any
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from ap.duplicates import not_dismissed
-from ap.engine.util import fmt, tolerance
+from ap.engine.util import fmt, same_vendor_name, tolerance
 from ap.errors import APError, NotSaved
 from ap.io.jsondoc import JsonDoc
 from ap.io.safe import WriteArea, open_shared
@@ -315,6 +315,13 @@ def _nobody_asked(i: Invoice, shares: list[Share], wrong: set[str]) -> ReminderR
     return _check_row(i, f"{warning} Check Shared Invoices.", id=f"{i.id}|CHECK", amount=gap)
 
 
+def _same_vendor(a: Invoice, b: Invoice) -> bool:
+    """The same vendor ID, or the same name when one of them has no ID."""
+    if a.vendor_id and b.vendor_id:
+        return a.vendor_id == b.vendor_id
+    return same_vendor_name(a.vendor, b.vendor)
+
+
 def _named_memos(i: Invoice, snapshot: Snapshot) -> list[Invoice]:
     """The credit memos that name this invoice and are recorded with it. The GR only has to cover
     what is left. Not one whose invoice is only AP's guess: that one takes nothing off."""
@@ -324,7 +331,8 @@ def _named_memos(i: Invoice, snapshot: Snapshot) -> list[Invoice]:
         if m.amount < 0
         and "Netted with Invoice" in m.flags
         and m.next_step == f"Record it with invoice {i.number}"
-        and (m.vendor_id, m.currency) == (i.vendor_id, i.currency)
+        and m.currency == i.currency
+        and _same_vendor(m, i)
         and _numbers(m.prpo) == _numbers(i.prpo)
     ]
 

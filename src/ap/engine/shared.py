@@ -82,7 +82,11 @@ def split_cloud_invoices(ctx: Context, items: dict[int, Item]) -> None:
         doc = docs.get(number)
         if not doc or doc.get("credit"):
             continue
-        credits = [c for c in docs.values() if c.get("credit") and c.get("original") == number]
+        credits = [
+            c
+            for c in docs.values()
+            if c.get("credit") and c.get("original") == number and c["number"] not in ctx.in_sap
+        ]
         lines, billed, unknown = [], defaultdict(float), []
         owners = {g.key: (g.po, ctx.owner_for(g.po, g.owner)) for g in groups}
         for d in [doc, *credits]:
@@ -196,7 +200,8 @@ def split_cloud_invoices(ctx: Context, items: dict[int, Item]) -> None:
     for item in cloud:
         doc = docs.get(item.number)
         mate = by_number.get(doc.get("original")) if doc and doc.get("credit") else None
-        if mate:
+        if mate and item.number not in ctx.in_sap:
+            item.in_cloud = True
             item.netted_with = mate.row
             mate.credit_mates.append(item.row)
 

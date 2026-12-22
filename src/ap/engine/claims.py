@@ -41,7 +41,8 @@ REFERENCE, EQUAL, BATCH, ONLY_ONE, NO_MATCH, UNSURE, OTHER, GIVEN = (
     "claim_given",
 )
 
-READINGS = 200  # the most ways of giving out nameless credit memos that are all looked at
+READINGS = 200  # the most ways of reading the credit memos on a PO that are all looked at
+UNREVERSED = 40  # and of what the recorded ones left, each with all of those
 
 # What is left of a GR after a shared invoice carries over to the next one only when it is at
 # least a tenth of that one; a smaller rest is a round amount posted a little over the bill.
@@ -372,6 +373,137 @@ def use_up(pieces: list[Piece], number: str, amount: float) -> None:
             break
 
 
+def unreversed(receipts: list, memos: list[tuple[str, float, dt.date | None]]) -> list[float]:
+    """The amounts of the recorded credit memos (``memos``: number, amount and date) whose GR was
+    not reversed, as far as the GR lines show. SAP then has more received than invoiced, and that
+    GR is no other invoice's. A reversal of the same amount is the memo's own when it names it,
+    when it was posted since the memo's date, or when it cancels no receipt of that amount."""
+    rows = newest_first(receipts)
+    _, gone, _ = reversals(rows)
+    cancelled = [(x.line, x.amount) for x in rows if id(x) in gone]
+    back = [x for x in rows if x.amount < 0]
+    out = []
+    for number, amount, day in memos:
+        mine = [
+            x
+            for x in back
+            if abs(x.amount + amount) <= CENT
+            and (
+                names(x.reference, number)
+                or (day and x.date and x.date >= day)
+                or not any(n == x.line and abs(a - amount) <= CENT for n, a in cancelled)
+            )
+        ]
+        if mine:
+            back.remove(mine[0])
+        else:
+            out.append(amount)
+    rest = sum(-x.amount for x in back if (x.line, -x.amount) not in cancelled)
+    return [] if out and abs(rest - sum(out)) <= CENT else out
+
+
+def posted_net(
+    receipts: list,
+    memos: list[tuple[str, float, dt.date | None]],
+    recorded: list[tuple[str, float, dt.date | None]],
+    waiting: list[tuple[str, dt.date | None]],
+) -> list[tuple[str, float, dt.date | None]]:
+    """The recorded credit memos of a monthly service whose GR was posted less the credit: the GR of
+    a recorded invoice's own month is as much as that invoice less the memo, no other GRs are as
+    much as the memo, and no invoice of that month or before it still waits. Nothing is left to
+    reverse for these."""
+
+    def month(day):
+        return (day.year, day.month)
+
+    out, used = [], set()
+    if any(day is None for _, day in waiting):
+        return out
+    oldest = min((month(day) for _, day in waiting), default=(9999, 1))
+    sums = _whole_sums(receipts)
+    for memo in memos:
+        if sums is None or any(y > CENT and _near(y, memo[1]) for y in sums):
+            continue
+        for x in receipts:
+            if id(x) in used or not x.date or month(x.date) >= oldest:
+                continue
+            if any(
+                amount > memo[1] + CENT
+                and day
+                and month(day) == month(x.date)
+                and abs(amount - memo[1] - x.amount) <= CENT
+                for _, amount, day in recorded
+            ):
+                used.add(id(x))
+                out.append(memo)
+                break
+    return out
+
+
+def without_reversal(
+    lines: dict[str, float], pieces: list[Piece], receipts: list, memos: list[float], waiting
+) -> list[dict[str, float]] | None:
+    """The other readings of a PO's unused GR (``lines``), each without what one or more of the
+    recorded credit memos (``memos``) left there: what each line then has. A GR that names a waiting
+    invoice is not theirs. When the unused GR is whole GRs, what remains has to be whole GRs too,
+    or that reading is not possible: so an old memo that was settled does not count for ever.
+    None: there are too many to look at."""
+    theirs: dict[str, float] = {}
+    for line, has in lines.items():
+        named = sum(
+            p.left
+            for p in pieces
+            if p.receipt
+            and str(p.receipt.line) == line
+            and p.reference
+            and any(names(p.reference, n) for n, _ in waiting)
+        )
+        theirs[line] = round(max(has - named, 0), 2)
+    other = sum(  # on a line that the PO list numbers another way
+        p.left
+        for p in pieces
+        if p.reference
+        and str(p.receipt.line) not in lines
+        and any(names(p.reference, n) for n, _ in waiting)
+    )
+    most = round(max(sum(theirs.values()) - other, 0), 2)
+    if not memos or most <= CENT:
+        return []
+    sums = {0.0}
+    for amount in memos:
+        sums |= {round(min(x + amount, most), 2) for x in sums}
+        if len(sums) > READINGS:
+            return None
+    if all(p.receipt and p.full - p.amount <= max(tolerance(p.full), CENT) for p in pieces):
+        whole = _whole_sums(receipts)
+        has = sum(lines.values())
+        if whole is not None:
+            sums = {x for x in sums if any(_near(w, round(has - x, 2)) for w in whole)}
+    out: list[dict[str, float]] = []
+    for x in sorted(sums - {0.0}):
+        for first in lines:
+            left, rest = dict(lines), x
+            for line in sorted(lines, key=lambda n: (n != first, -theirs[n])):
+                take = min(rest, theirs[line])
+                left[line], rest = round(left[line] - take, 2), round(rest - take, 2)
+            if left not in out:
+                out.append(left)
+            if len(out) > UNREVERSED:
+                return None
+    return out
+
+
+def _whole_sums(receipts: list) -> set[float] | None:
+    """What some of the GR lines add up to, or None when there are too many. With and without each
+    reversal: which GR one is for is only known when it says so."""
+    out = {0.0}
+    for x in receipts:
+        out |= {round(y + x.amount, 2) for y in out}
+        if len(out) > 5000:
+            return None
+    return out
+
+
 # why another invoice on the PO is not in line for its GR
 UNKNOWN = "has no amount in the tracker"
 MISFIT = "is from another vendor, company or currency"
@@ -390,6 +522,8 @@ def share_out(
     money_text,
     paid: list[float],
     unshown: float,
+    others: list[list[Piece]] | None = (),
+    why: str = "",
 ) -> dict[int, int]:
     """Gives the GR of POs that belong together to the invoices waiting on them. ``takers`` are in
     their order: Ready to Record first, then the oldest. ``unknown``: what is wrong with
@@ -404,7 +538,11 @@ def share_out(
     suggestion. It goes with the invoice whose GR matches exactly with it. Those are returned: the
     row of the memo, and of the invoice. Without such a match it goes with the oldest on a monthly
     PO, and with none on another PO. While it is not known whose it is, only a Yes that is clear
-    without it is sure."""
+    without it is sure.
+
+    ``others``: the GR of these POs without what a recorded credit memo left there, in every way
+    that may be, or None when there are too many. An answer that does not hold in all of them is a
+    suggestion, for the reason ``why``."""
     # a third invoice changes nothing for the others, so this looks at all of them
     same = not unknown and _alike([_full(t) for t in takers] + paid)
     args = (monthly, unknown, money_text, paid, unshown, same)
@@ -414,7 +552,26 @@ def share_out(
         _give_credits(takers, to)
     _with_credits(takers, pieces, args)
     _in_every_reading(takers, start, args)
+    _without_what_is_left(takers, start[0], others, args, why)
     return to
+
+
+def _without_what_is_left(takers: list[Taker], start: list[Taker], others, args, why: str) -> None:
+    """A credit memo that is recorded while its GR is not reversed leaves GR on the PO that is no
+    invoice's. An answer that needs that GR is a suggestion, also a Partial."""
+    if others is None:
+        for t in takers:
+            if any(u.how != "reference" for u in t.got):
+                t.doubt(why)
+    for pieces in others or ():
+        trial, copies = _copies(start, pieces)
+        share_out(trial, copies, *args[:-1])
+        for t, u in zip(takers, trial, strict=True):
+            if not t.got or t.unsure:
+                continue
+            less = u.waits or u.unsure_yes if not t.waits else u.has < t.has - CENT
+            if u.unsure or less:
+                t.doubt(why)
 
 
 def _copies(takers: list[Taker], pieces: list[Piece]) -> tuple[list[Taker], list[Piece]]:

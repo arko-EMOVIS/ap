@@ -90,6 +90,19 @@ Numbering carries on from the first app (1 to 55 are in `docs/archive/app_v1/STA
       exactly makes no other invoice sure. The memo gives its room back to the PO once, for every invoice on it. When
       AP picks an invoice for it, both rows say that it is AP's best guess and to check it. Reminders ask for the GR
       less the memo only when the memo names the invoice, and for the full amount when it is a guess.
+      Recorded credit memos, after a third review (December 22, 2026). Claude's reading, not confirmed:
+      - One with a Date Recorded counts as recorded, whatever its GR cell says. SAP's list has the ones from before the
+        exports, so they give no room back and lower no invoice. The ones since the exports give their room back once.
+        On the day of the exports itself nobody knows, so an answer that only fits with that room is a suggestion.
+        When its GR is not Yes, its own row says so and asks to check it; AP changes nothing in it.
+      - While its GR is not reversed, the GR that it left on the PO is no proof for another invoice: a Yes or a Partial
+        that needs it is a suggestion. This does not count when SAP shows the reversal, or on a monthly PO when that
+        month's GR was posted less the credit. Whole GRs that cannot be what the memo left stay sure.
+      - The room of a waiting memo is the same in Today, Shared Invoices and Reminders. Also a memo that names an invoice
+        gives room: what does not lower that invoice belongs to the PO. A blank Vendor ID counts as the same vendor when
+        the names match. What SAP has invoiced above the PO's value comes off the room first.
+      - A GR cell that already says Yes, while the GR is only enough with a memo that names no invoice, stays Yes. The next
+        step is to check that memo, and not "Ready to record in SAP".
     - Monthly PO: the GR goes to the invoice it names. When the amount is the same every month and an older invoice has
       no GR, it is suggested for the oldest one, with a note that names the invoice on the GR.
     - Claude's reading, not confirmed: "the same every month" means every invoice waiting on the PO and every one
