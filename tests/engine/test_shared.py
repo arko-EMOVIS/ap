@@ -77,3 +77,12 @@ def test_wrong_hides_the_share(world):
     key = next(x.key for x in world.run().shared[0].shares if x.person == "Theo Lindqvist")
     world.mark(key, "wrong")
     assert [x.person for x in world.run().shared[0].shares] == ["Priya Nair"]
+
+
+def test_only_the_person_whose_po_is_short_is_asked_for_a_new_one(world):
+    cloud(world, got_a=0, room_b=500)
+    i = invoice(world.run(), "C-9001")
+    assert i.next_step == (
+        "New PR or PO for Theo Lindqvist, GR from Priya Nair, see Shared Invoices"
+    )
+    assert set(i.waiting_on.split(", ")) == {"Priya Nair", "Theo Lindqvist"}
