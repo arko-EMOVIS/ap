@@ -8,7 +8,12 @@
 *.csv
 *.zip
 *.bat
-_Moves log.txt
+# the data folder's files hold real names and numbers
+AP Matching Data/
+ap-results.json
+ap-marks.json
+ap-history.json
+ap-setup.json
 # Synthetic test fixtures are the one exception
 !tests/fixtures/**
 
@@ -16,11 +21,6 @@ _Moves log.txt
 config/local.toml
 .env
 .env.*
-rules/email_directory.*
-
-# Agent run state, if a run is ever pointed at the repo by mistake
-_agent/
-Scoring/
 
 # Written by the build workflow (which build this is)
 src/ap/_build.py
@@ -42,7 +42,7 @@ Thumbs.db
 desktop.ini
 ~$*
 
-# AP app databases and backups (real data, never in git)
+# Databases (real data, never in git)
 *.sqlite
 *.sqlite3
 *.db

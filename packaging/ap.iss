@@ -1,6 +1,6 @@
 ; Inno Setup script for AP: a per-user installer (no administrator rights needed).
 ; Built by .github/workflows/windows-installer.yml:
-;   iscc /DAppVersion=0.0.1 /DSourceDir=dist\AP packaging\ap.iss
+;   iscc /DAppVersion=1.0.0 /DSourceDir=dist\AP packaging\ap.iss
 ; Installs into %LOCALAPPDATA%\Programs\AP, adds a Start menu entry (and an optional
 ; desktop icon), and an uninstaller. It installs program files only: it never
 ; touches the AP data folders.
@@ -32,6 +32,8 @@ ArchitecturesInstallIn64BitMode=x64compatible
 UninstallDisplayIcon={app}\AP.exe
 SetupIconFile=ap.ico
 CloseApplications=yes
+; AP holds these while it runs, so setup asks to close it before replacing files
+AppMutex=AP,AP-demo
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop icon"; GroupDescription: "Additional icons:"; Flags: unchecked
