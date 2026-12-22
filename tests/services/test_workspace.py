@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from ap.errors import APError
-from ap.model import Review, Snapshot
+from ap.model import PurchaseRequest, Review, Snapshot
 from ap.workspace import LATER, STEPS
 
 from .conftest import (
@@ -408,3 +408,20 @@ def test_results_from_a_newer_version_are_said(make_ws, root):
     path.parent.mkdir(exist_ok=True)
     path.write_text(json.dumps(raw), encoding="utf-8")
     assert any("newer version" in w for w in make_ws().refresh_now().run.warnings)
+
+
+def test_a_line_does_not_go_to_a_pr_that_became_two_pos(make_ws):
+    ws = make_ws()
+    ws.refresh()
+    ws.wait(20)
+    pr = PurchaseRequest(
+        number="2000000777", company="1391", vendor="", status="Approved", approved=True,
+        to_convert=False, currency="USD", text="", owner="", value=0,
+        po="4599000001, 4599000002",
+    )  # fmt: skip
+    ws._snapshot = ws._snapshot.model_copy(update={"prs": [pr]})
+    line = {"vendor_id": "900001", "item": "Web", "person": "Dana Whitlock", "since": "2026-12-01"}
+    with pytest.raises(APError, match="became POs 4599000001 and 4599000002. Choose one."):
+        ws.give_line(line | {"po": pr.number})
+    assert ws.lines.load() == []
+    assert ws.give_line(line | {"po": "4599000002"}).po == "4599000002"

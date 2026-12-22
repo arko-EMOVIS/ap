@@ -13,6 +13,16 @@ from dataclasses import dataclass, field
 
 from .claims import ONLY_ONE, UNSURE, Used
 from .context import Context, Item, Note, Split
+from .lines import (
+    NO_RECEPTOR,
+    add_group,
+    first_last,
+    group_for,
+    now_on,
+    problems,
+    rule_for,
+    say_given,
+)
 from .references import names
 from .util import (
     CENT,
@@ -72,9 +82,13 @@ def split_cloud_invoices(ctx: Context, items: dict[int, Item]) -> None:
             continue
         credits = [c for c in docs.values() if c.get("credit") and c.get("original") == number]
         lines, billed, unknown = [], defaultdict(float), []
+        owners = {g.key: (g.po, ctx.owner_for(g.po, g.owner)) for g in groups}
         for d in [doc, *credits]:
             for account, x in d["lines"].items():
-                key = group_of.get(account)
+                was = key = group_of.get(account)
+                rule = rule_for(ctx, item, account, str(x["id"] or ""))
+                if rule:
+                    key = group_for(rule, now_on(ctx, rule.po), owners)
                 label = account if d is doc else f"{account}, credit memo {d['number']}"
                 lines.append(
                     {
@@ -83,12 +97,16 @@ def split_cloud_invoices(ctx: Context, items: dict[int, Item]) -> None:
                         "page": x["page"],
                         "amount": x["amount"],
                         "group": key or UNMAPPED,
+                        "rule": rule,
+                        "was": was,
                     }
                 )
                 if key:
                     billed[key] = round(billed[key] + x["amount"], 2)
                 else:
                     unknown.append(account)
+        given = {x["group"]: x["rule"] for x in lines if x["rule"] and x["group"] not in owners}
+        not_extra = {x.po for x in groups} | {now_on(ctx, x.po) for x in given.values()}
         naming = [x for _, _, x in ctx.ex.references if x.company and names(x.reference, number)]
         shares: dict[str, float] = defaultdict(float)
         found, taken = {}, defaultdict(float)
@@ -101,7 +119,7 @@ def split_cloud_invoices(ctx: Context, items: dict[int, Item]) -> None:
             # the owner may post part of it on another cloud PO of theirs: that PO belongs too
             for other in unique(x.po for x in naming):
                 q = ctx.po.get(other)
-                if not p or not q or other in {x.po for x in groups}:
+                if not p or not q or other in not_extra:
                     continue
                 if str(q["supplier"]) in cloud_ids and same_owner(
                     q["receptor"].split(",")[0], p["receptor"].split(",")[0]
@@ -133,6 +151,16 @@ def split_cloud_invoices(ctx: Context, items: dict[int, Item]) -> None:
                     )
                 )
         no_po = total(x["amount"] for x in lines if x["group"] == UNMAPPED)
+        on_pr = 0.0
+        for key, rule in given.items():
+            ref = now_on(ctx, rule.po)
+            add_group(ctx, found, key, rule, ref)
+            found[key]["each"] = {ref: billed[key]}
+            if is_po(ref):
+                shares[ref] = round(shares[ref] + billed[key], 2)
+            else:
+                on_pr = round(on_pr + billed[key], 2)
+        say_given(ctx, item, lines)
         unknown = sorted(set(unknown))
         if unknown:
             item.notes.append(
@@ -156,7 +184,7 @@ def split_cloud_invoices(ctx: Context, items: dict[int, Item]) -> None:
         order = [po for po in item.pos if po in shares]
         order += [po for po in shares if po not in order]
         item.pos = order
-        item.split = Split({po: shares[po] for po in order}, no_po, "cloud_pdf")
+        item.split = Split({po: shares[po] for po in order}, round(no_po + on_pr, 2), "cloud_pdf")
         item.split.credits = total(-c["total"] for c in credits)
         item.split.ties = bool(doc.get("ties"))
         item.multi = {"lines": lines, "groups": found, "period": doc.get("period") or ""}
@@ -169,9 +197,6 @@ def split_cloud_invoices(ctx: Context, items: dict[int, Item]) -> None:
 
 
 # -- who owes what --------------------
-NO_RECEPTOR = "No receptor in SAP"
-
-
 @dataclass
 class Part:
     """One person's part of one invoice."""
@@ -182,6 +207,8 @@ class Part:
     period: str
     each: dict[str, float] = field(default_factory=dict)  # what it has on each PO
     notes: list[str] = field(default_factory=list)  # why a GR may not be this one's
+    unassigned: list[dict] = field(default_factory=list)  # the invoice's lines with no PO
+    changed: dt.datetime | None = None  # when a rule last changed what is billed here
     existing: float = 0.0
     over: float = 0.0
     to_post: float = 0.0
@@ -216,6 +243,7 @@ class Ledger:
     coming: list[str] = field(default_factory=list)  # PRs and POs on the way, in words
     coming_refs: list[str] = field(default_factory=list)
     misposted: list[dict] = field(default_factory=list)
+    given: bool = False  # only a person's rule put them on this PO
 
     @property
     def owed(self) -> float:
@@ -261,30 +289,53 @@ def _parts_of(ctx: Context, item: Item):
                     }
                 )
         period = shared_period(item)
-    if len(groups) < 2 and len({g["owner"] for g in groups.values()}) < 2:
+    if len(groups) < 2 and not any(x.get("rule") for x in lines):
         return None
     return lines, groups, period
 
 
-def _apply_grs(ctx: Context, ledger: Ledger, left: dict[int, list[Used]]) -> None:
+def _posted_by(user: str, owner: str, owners: list[str]) -> bool:
+    """This owner posted it: the same first and last name, or the same last name when no one on
+    the PO fits better."""
+    best = [n for n in owners if first_last(n) == first_last(user)]
+    return first_last(owner) == first_last(user) if best else same_owner(user, owner)
+
+
+def _take_grs(
+    ctx: Context, ledger: Ledger, left: dict[int, list[Used]], owners: dict[str, list] | None
+) -> None:
     """The GR each part has, from the same ledger as the invoices' own answers. ``left``: what a
-    PO's GR still has for the other groups on it."""
+    PO's GR still has for the other groups on it. ``owners`` (by PO): only what the person posted,
+    on a PO that a line was given to, so it does not count for someone else there."""
+    own = owners is not None
     for x in ledger.parts:
         row = x.item.row["_row"]
         for t in ctx.takers:
             if t.row != row or not t.shared or t.pos[0] not in ledger.pos:
                 continue
-            mine = min(x.each.get(t.pos[0], t.need), t.need)
+            if own and t.pos[0] not in ctx.given_pos:
+                continue
+            mine = min(x.each.get(t.pos[0], 0.0) if x.each else t.need, t.need)
             whole = mine > t.need - CENT
+            mine = round(mine - total(u.amount for u in x.grs if u.piece.po == t.pos[0]), 2)
             for u in left.setdefault(id(t), [Used(u.piece, u.amount, u.how) for u in t.got]):
-                amount = u.amount if whole else round(min(u.amount, mine), 2)
+                if own and not (
+                    u.piece.receipt
+                    and _posted_by(u.piece.receipt.user, ledger.owner, owners[t.pos[0]])
+                ):
+                    continue
+                amount = u.amount if whole and not own else round(min(u.amount, mine), 2)
                 if amount > CENT:
                     x.grs.append(Used(u.piece, amount, u.how))
                     u.amount, mine = round(u.amount - amount, 2), round(mine - amount, 2)
+            if own:
+                continue
             if whole:
                 x.over = round(x.over + t.over, 2)
             if t.unsure or t.unsure_yes:
                 x.notes += [text for kind, text, _ in t.notes if kind in (UNSURE, ONLY_ONE)]
+        if own:
+            continue
         x.existing = total(u.amount for u in x.grs)
         if x.existing > x.billed:
             x.over = round(x.over + x.existing - x.billed, 2)
@@ -292,12 +343,19 @@ def _apply_grs(ctx: Context, ledger: Ledger, left: dict[int, list[Used]]) -> Non
         x.to_post = x.short if x.short > tolerance(x.billed) else 0.0
 
 
-def _room(ctx: Context, ledger: Ledger) -> None:
+def _room(ctx: Context, ledger: Ledger, used: dict[str, float]) -> None:
+    """``used``: what others will post on a PO that a line was given to. It has its room once."""
     known = [ctx.po[po] for po in ledger.pos if po in ctx.po]
-    ledger.room = total(max(ctx.room_to_post(p), 0) for p in known if p["usable"])
+    room = {p["po"]: max(ctx.room_to_post(p) - used[p["po"]], 0) for p in known if p["usable"]}
+    ledger.room = total(room.values())
+    # what they can post on POs of their own does not need the ones they share
+    owed = max(ledger.owed - total(v for po, v in room.items() if po not in ctx.given_pos), 0)
+    for po in [x for x in room if x in ctx.given_pos]:
+        take = round(min(owed, room[po]), 2)
+        used[po], owed = round(used[po] + take, 2), round(owed - take, 2)
     ledger.blocked = [p["po"] for p in known if not p["usable"]]
-    ledger.missing = [po for po in ledger.pos if po not in ctx.po]
-    gap = ledger.owed - ledger.room
+    ledger.missing = [po for po in ledger.pos if is_po(po) and po not in ctx.po]
+    gap = ledger.owed - ledger.room if any(map(is_po, ledger.pos)) else 0.0  # a PR has no room yet
     ledger.short = round(gap, 2) if gap > CENT else 0.0
     last = ledger.parts[-1].billed
     ledger.low = not ledger.short and last > 0 and ledger.room - ledger.owed < last
@@ -340,18 +398,30 @@ def shared_ledgers(ctx: Context, items: dict[int, Item]) -> list[Ledger]:
                     g["owner"],
                     g["coding"],
                     (cell_text(r.get("Currency")) or "USD").upper(),
+                    given=bool(g.get("given")),
                 ),
             )
             ledger.pos += [po for po in g["pos"] if po not in ledger.pos]
             mine = [x for x in lines if x["group"] == key]
-            ledger.parts.append(
-                Part(item, total(x["amount"] for x in mine), mine, period, g.get("each") or {})
-            )
+            part = Part(item, total(x["amount"] for x in mine), mine, period, g.get("each") or {})
+            part.unassigned = [x for x in lines if x["group"] == UNMAPPED]
+            for ref in unique(now_on(ctx, x["rule"].po) for x in mine if x.get("rule")):
+                part.notes += problems(ctx, item, ref)
+            moved = [x["rule"].at for x in lines
+                     if x.get("rule") and (x["group"] == key) != (x["was"] == key)]  # fmt: skip
+            part.changed = max(moved, key=lambda at: at.timestamp(), default=None)
+            ledger.parts.append(part)
     left: dict[int, list[Used]] = {}
-    for ledger in ledgers.values():
+    used: dict[str, float] = defaultdict(float)
+    order = sorted(ledgers.values(), key=lambda x: x.given)  # who had the PO first goes first
+    owners = {po: [x.owner for x in order if po in x.pos] for x in order for po in x.pos}
+    for ledger in order:
         ledger.parts.sort(key=lambda x: (x.date or dt.date.max, x.item.number))
-        _apply_grs(ctx, ledger, left)
-        _room(ctx, ledger)
+        if ctx.given_pos:
+            _take_grs(ctx, ledger, left, owners)
+    for ledger in order:
+        _take_grs(ctx, ledger, left, None)
+        _room(ctx, ledger, used)
         for x in ledger.parts:
             for g in ctx.grs_elsewhere(x.item.row, set(ledger.pos) | set(x.item.pos)):
                 if same_owner(g["by"], ledger.owner):

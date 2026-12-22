@@ -10,6 +10,7 @@ from .candidates import Candidate, gr_suggestions
 from .claims import MISFIT, UNKNOWN, Taker, is_monthly, share_out
 from .context import Context, Item, Note, Split
 from .decisions import Decision, decide
+from .lines import give_lines
 from .notation import update_key
 from .references import credit_names, is_credit_for, is_placeholder, plain
 from .shared import shared_period, split_cloud_invoices, split_from_sheet
@@ -68,17 +69,18 @@ def _use_pdf_split(ctx: Context, item: Item, lines: list[tuple[str, float, str]]
                         f"The invoice line for {ref} ({fmt(amount)}) is not on a PR or PO number.",
                     )
                 )
-    pos = unique(pos)
-    from_prs = {po for _, q in item.prs if q for po in q["pos"]}
-    more = [x for x in pos if x not in item.pos]
-    fewer = [x for x in item.pos if x not in pos and x not in from_prs]
-    if more or fewer:
-        said = [f"The invoice names PO {', '.join(more)}, the tracker does not."] if more else []
-        if fewer:
-            said.append(f"The tracker names PO {', '.join(fewer)}, the invoice does not.")
-        item.notes.append(Note("split_differs", " ".join(said)))
-    item.pos = pos
+    before, item.pos = item.pos, unique(pos)
     item.split = Split(dict(shares), no_po, "pdf")
+    given = give_lines(ctx, item, shared_period(item))
+    pos, by = item.pos, "invoice, with the lines you gave away," if given else "invoice"
+    from_prs = {po for _, q in item.prs if q for po in q["pos"]}
+    more = [x for x in pos if x not in before]
+    fewer = [x for x in before if x not in pos and x not in from_prs]
+    if more or fewer:
+        said = [f"The {by} names PO {', '.join(more)}, the tracker does not."] if more else []
+        if fewer:
+            said.append(f"The tracker names PO {', '.join(fewer)}, the {by} does not.")
+        item.notes.append(Note("split_differs", " ".join(said)))
 
 
 def _resolve(ctx: Context, r: dict) -> Item:
@@ -108,6 +110,8 @@ def _resolve(ctx: Context, r: dict) -> Item:
         item.split = split_from_sheet(
             ctx.tracker.cloud, cell_text(r.get("Invoice #")), money(r.get("Amount"))
         )
+        if item.number not in ctx.cloud_docs:  # else its own accounts say whose each part is
+            give_lines(ctx, item, shared_period(item))
     return item
 
 

@@ -180,6 +180,8 @@ class ChangeMaker:
                 return "PR Became a PO", became
         if differs := d.note("split_differs", "cloud_extra_po"):
             return "Other POs on the Invoice", differs
+        if given := d.note("line_given"):
+            return "Line Given to Another PO", given
         if d.prpo.rstrip().endswith("/"):
             return "PO Not Enough", d.note("nothing_left", "short_po", "possible")
         cell = d.item.row["_cell"]

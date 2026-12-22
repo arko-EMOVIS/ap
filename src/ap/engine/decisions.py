@@ -671,6 +671,8 @@ def _check_prs(w: _Working) -> list[str]:
             w.say(
                 "pr_became", f"PR {num} became PO {', '.join(q['pos'])}.", po=q["pos"][0], ref=num
             )
+            if any(num in g["pos"] for g in (item.multi or {"groups": {}})["groups"].values()):
+                parts.append(f"PR {num}")  # a line was given to it, and which PO is not known
             continue
         if q["pos"]:
             n = len(q["unconverted"])
