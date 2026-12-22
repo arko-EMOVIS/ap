@@ -20,18 +20,19 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from ap import claude_run, listing, metrics, sources
+from ap import claude_run, excel, folders, listing, metrics, sources
+from ap.duplicates import find_duplicates, not_dismissed
 from ap.errors import APError
 from ap.folders import Folders
 from ap.history import History
 from ap.io.safe import WriteArea, read_steady
-from ap.marks import MarkStore
+from ap.marks import MarkStore, Typed
 from ap.model import EngineInput, Invoice, Mark, Review, RunInfo, Snapshot
 
 log = logging.getLogger(__name__)
 
 Engine = Callable[[EngineInput, Callable[[str], None]], Review]
-CACHE_VERSION = 1
+CACHE_VERSION = 2
 STEPS = (
     "Reading the tracker",
     "Reading the SAP exports",
@@ -98,8 +99,7 @@ class Workspace:
         self._snapshot: Snapshot | None = None
         self._paths: dict[str, str] = {}
         self._found: dict[str, Path] = {}  # paid invoices' PDFs already looked for
-        self._workbook_marks: dict[str, Mark] = {}
-        self._workbook_day: date | None = None
+        self._workbook_marks: dict[str, Typed] = {}
         self._signature: Any = None  # of the files the snapshot was made from
         self._tried: Any = None
         self._waiting: Any = None
@@ -119,10 +119,9 @@ class Workspace:
             self._snapshot = Snapshot.model_validate(raw["snapshot"])
             self._paths = {str(k): str(v) for k, v in raw["paths"].items()}
             self._workbook_marks = {
-                k: Mark.model_validate(v) for k, v in raw["workbook_marks"].items()
+                k: Typed(Mark.model_validate(v), datetime.fromisoformat(since), bool(again))
+                for k, (v, since, again) in raw["workbook_marks"].items()
             }
-            day = raw["workbook_day"]
-            self._workbook_day = date.fromisoformat(day) if day else None
             self._signature = raw["signature"]
         except FileNotFoundError:
             pass
@@ -142,9 +141,9 @@ class Workspace:
                     "snapshot": self._snapshot.model_dump(mode="json"),
                     "paths": self._paths,
                     "workbook_marks": {
-                        k: m.model_dump(mode="json") for k, m in self._workbook_marks.items()
+                        k: [t.mark.model_dump(mode="json"), t.since.isoformat(), t.carried]
+                        for k, t in self._workbook_marks.items()
                     },
-                    "workbook_day": self._workbook_day.isoformat() if self._workbook_day else None,
                     "signature": self._signature,
                 },
             )
@@ -153,8 +152,13 @@ class Workspace:
 
     def current_marks(self) -> dict[str, Mark]:
         with self._lock:
-            workbook, day = self._workbook_marks, self._workbook_day
-        return self.marks.load(workbook, day)
+            workbook = self._workbook_marks
+        return self.marks.load(workbook)
+
+    def clear_mark(self, key: str) -> None:
+        with self._lock:
+            typed = self._workbook_marks.get(key) if isinstance(key, str) else None
+        self.marks.clear(key, typed.mark if typed else None)
 
     def snapshot(self) -> Snapshot | None:
         """The last result with the marks as they are now."""
@@ -166,7 +170,13 @@ class Workspace:
         notes = [*self.marks.warnings, *self.history.warnings]
         warnings = list(dict.fromkeys([*notes, *snap.run.warnings]))
         run = snap.run.model_copy(update={"warnings": warnings, "demo": self.demo})
-        return snap.model_copy(update={"marks": marks, "run": run})
+        return snap.model_copy(
+            update={
+                "marks": marks,
+                "run": run,
+                "duplicates": not_dismissed(snap.duplicates, marks),
+            }
+        )
 
     def snapshot_json(self) -> dict[str, Any] | None:
         snap = self.snapshot()
@@ -241,6 +251,8 @@ class Workspace:
         self._step(1)
         source = self.folders.tracker(today)
         if source is None:
+            if not self.folders.root.is_dir():
+                raise APError("no_folder", folders.gone(self.folders.root))
             raise APError("no_tracker", "The AP tracker was not found in its folder.")
         self.area.make_folder(self.cache)
         tracker, tracker_st = self.copies.tracker(source)
@@ -250,9 +262,10 @@ class Workspace:
         exports_copy = self.copies.exports(exports)
 
         self._step(3)
-        run = claude_run.load_run(self.folders, self.sleep)
+        run = claude_run.load_run(self.folders, self.sleep, today)
         setup, setup_notes = claude_run.load_setup(self.folders, self.sleep)
-        marks = self.marks.load(run.marks, run.marks_day)
+        self.marks.absorb()
+        marks = self.marks.load(run.marks)
 
         self._step(4)
         paid = self.copies.paid_rows(tracker, today, run.last_run, run.state)
@@ -276,7 +289,14 @@ class Workspace:
 
         self._step(6)
         raw, bad = _replace_bad_numbers(review.model_dump(mode="json"))
-        notes = [*exports.warnings, *run.warnings, *setup_notes, *pdfs.warnings, *review.warnings]
+        notes = [
+            *exports.warnings,
+            *self.copies.older_tracker(self.folders.root, source, today),
+            *run.warnings,
+            *setup_notes,
+            *pdfs.warnings,
+            *review.warnings,
+        ]
         if bad:
             review = Review.model_validate(raw)
             notes.append(f"{bad} amounts could not be read and show as 0. Check them in Excel.")
@@ -296,13 +316,14 @@ class Workspace:
             ),
             **{name: getattr(review, name) for name in _FROM_REVIEW},
             invoices=invoices,
+            duplicates=find_duplicates(invoices),
             metrics=metrics.make_metrics(invoices, today, days),
         )
         with self._lock:
             self._snapshot = snap
             self._paths = {p.id: str(Path(p.folder) / p.rel) for p in pdfs.files}
             self._found = {}
-            self._workbook_marks, self._workbook_day = run.marks, run.marks_day
+            self._workbook_marks = run.marks
             self._signature = signature
             self._save_cache()
         return snap
@@ -384,12 +405,28 @@ class Workspace:
             for share in s.shares:
                 if share.key == key:
                     return f"{name(s.invoice_id)}: GR to post, {share.person}".strip(": ")
+        for d in snap.duplicates:
+            if d.key == key:
+                return f"{d.vendor} {d.number}: in the tracker {len(d.invoice_ids)} times"
         for c in snap.checked:
             if c.key == key:
                 return c.label
         return ""
 
     # -- files -----------------------------------------------------------------------------------
+    def invoice_and_twins(self, invoice_id: str) -> tuple[Invoice, list[Invoice]]:
+        """The invoice, and every tracker row with its number and vendor in tracker order."""
+        invoice = self.invoice(invoice_id)
+        with self._lock:
+            snap = self._snapshot
+        assert snap is not None
+
+        def who(i: Invoice) -> tuple[str, ...]:
+            return tuple(excel.plain(v) for v in (i.number, i.vendor_id, i.vendor))
+
+        twins = [i for i in snap.invoices if who(i) == who(invoice)]
+        return invoice, sorted(twins, key=lambda i: i.row)
+
     def invoice(self, invoice_id: str) -> Invoice:
         with self._lock:
             snap = self._snapshot

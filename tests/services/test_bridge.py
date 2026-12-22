@@ -17,7 +17,8 @@ from ap.app.bridge import Api
 from ap.app.bridge_base import BRIDGE_MARK
 from ap.model import Snapshot
 
-from .conftest import KEY, NOW, TODAY, fake_engine, save_exports, save_tracker, tree
+from .conftest import HEADERS, KEY, NOW, TODAY, fake_engine, save_exports, save_tracker, tree
+from .conftest import ROWS as WORLD
 from .test_excel import ROWS, WEB, Book, Door
 
 PUBLIC = {
@@ -157,6 +158,58 @@ def test_choosing_the_folder(make_api, tmp_path, root, home):
     assert not wrong["ready"] and "not the 1391" in wrong["problems"][0]
     assert api.choose_folder()["folder"] == str(root)
     assert make_api(home=tmp_path / "local").setup_status()["folder"] == str(root)
+
+
+def test_a_missing_folder_is_said_and_never_swapped_for_another(make_api, tmp_path, root, home):
+    assert make_api().setup_status()["ready"]
+    # OneDrive is off, and another folder that looks right is there
+    away = root.parent.parent.parent / "away"
+    general = root.parent.parent
+    general.rename(away)
+    other = home / "Backup" / "Finance NA - General" / "1391 - US, Inc" / "Accounts Payable"
+    shutil.copytree(away / "1391 - US, Inc" / "Accounts Payable", other)
+    api = make_api()
+    status = api.setup_status()
+    assert not status["ready"] and status["folder"] == str(root)
+    assert "OneDrive" in status["problems"][0] and "choose the folder" in status["problems"][0]
+    assert failed(api.set_mark(KEY, "done", "")) and not general.exists()
+    settings = json.loads((tmp_path / "local" / "settings.json").read_text(encoding="utf-8"))
+    assert settings["folder"] == str(root)
+    # Try Again, once OneDrive runs
+    away.rename(general)
+    assert api.setup_status()["ready"] and refreshed(api)["invoices"]
+
+
+def test_settings_that_cannot_be_read_do_not_start_a_search(make_api, tmp_path):
+    (tmp_path / "local").mkdir()
+    (tmp_path / "local" / "settings.json").write_text("{half")
+    status = make_api().setup_status()
+    assert not status["ready"] and status["folder"] is None and "Choose" in status["problems"][0]
+
+
+def test_go_to_one_row_of_a_duplicate(make_api, root):
+    first = WORLD[0]
+    second = [*first[:7], 99.0, *first[8:]]
+    save_tracker(root / "2026 Accounts Payable.xlsx", rows=[first, second])
+
+    def engine(inp, progress):
+        review = fake_engine(inp, progress)
+        review.invoices[1] = review.invoices[1].model_copy(update={"id": "77120|900001|2"})
+        return review
+
+    book = Book(full=WEB, rows=[second, first], head=list(HEADERS))  # sorted since
+    api = make_api(door=lambda: Door(book), engine=engine)
+    snap = refreshed(api)
+    assert snap["duplicates"][0]["invoice_ids"] == ["77120|900001", "77120|900001|2"]
+    assert api.go_to_cell("77120|900001|2", "GR")["cell"] == "K3"
+    assert api.go_to_cell("77120|900001", "GR")["cell"] == "K4"
+    # not a duplicate, a person said: gone until another row comes; Undo brings it back
+    key = snap["duplicates"][0]["key"]
+    assert key == "77120|900001|DUP|2"
+    assert "2 times" in api.set_mark(key, "wrong", "")["mark"]["label"]
+    assert api.snapshot()["snapshot"]["duplicates"] == []
+    api.clear_mark(key)
+    assert len(api.snapshot()["snapshot"]["duplicates"]) == 1
 
 
 def test_a_company_folder_that_is_not_synced(make_api, root):

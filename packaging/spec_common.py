@@ -20,6 +20,7 @@ PYWIN32 = [
     "win32con",
     "win32gui",
     "win32process",
+    "win32timezone",  # imported from C as soon as a cell holds a date
     "win32com",
     "win32com.client",
 ]

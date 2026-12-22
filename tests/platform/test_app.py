@@ -1,6 +1,7 @@
 import logging
 import sys
 import threading
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -112,6 +113,37 @@ def test_a_second_start_brings_the_first_forward():
     second.ask_to_show()
     assert shown.wait(5)
     assert windows.calls == [("allow", -1), ("show", 77, 9), ("front", 77)]
+
+
+@pytest.mark.parametrize("demo", [True, False])
+def test_the_demo_and_the_real_ap_are_one_program(monkeypatch, demo):
+    """The demo can switch to the real data, so the two must never run side by side."""
+    from ap.app import instance, window
+
+    asked = []
+
+    class One:
+        def __init__(self, name):
+            asked.append(name)
+
+        def first(self):
+            return False
+
+        def ask_to_show(self):
+            pass
+
+    monkeypatch.setattr(instance, "SingleInstance", One)
+    assert window._open(framed=False, debug=False, demo=demo) == 0 and asked == ["AP"]
+
+
+def test_the_build_has_what_pywin32_imports_by_itself():
+    text = (Path(__file__).parents[2] / "packaging" / "spec_common.py").read_text(encoding="utf-8")
+    assert '"win32timezone"' in text
+
+
+def test_the_self_test_reads_a_date_from_com():
+    said = selftest.check_excel_door()
+    assert "a date from COM reads as" in said if sys.platform == "win32" else "not checked" in said
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the stand-in for other systems")

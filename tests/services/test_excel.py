@@ -219,11 +219,18 @@ def test_not_open():
     assert got[0] == "tracker_not_open" and "A copy" in got[1] and copy.selected == []
 
 
-def test_the_writable_one_of_two():
-    ours, theirs = Book(), Book(read_only=True)
-    go(Door(theirs, ours))
-    assert ours.selected and not theirs.selected
-    assert go(Door(theirs))["ok"]
+def test_two_open_trackers_select_nothing():
+    ours, theirs = Book(), Book(full=str(TRACKER))
+    got = code(Door(theirs, ours))
+    assert got[0] == "tracker_not_open" and "more than once" in got[1]
+    assert str(TRACKER) in got[1] and "Accounts Payable/2026 Accounts Payable.xlsx" in got[1]
+    assert ours.selected == theirs.selected == []
+
+
+def test_a_read_only_tracker_is_said():
+    got = go(Door(Book(read_only=True)))
+    assert got["ok"] and "read-only" in got["message"]
+    assert "read-only" not in go(Door(Book()))["message"]
 
 
 def test_a_tracker_without_the_tab_or_columns():
@@ -246,6 +253,15 @@ def test_which_workbook_is_the_tracker():
     assert not is_tracker(WEB.replace("1391%20-", "1279%20-"), here)
     assert not is_tracker(WEB.replace("Accounts%20Payable/2026", "Old/2026"), here)
     assert not is_tracker(WEB.replace("2026%20Acc", "2025%20Acc"), here)
+    # a copy under another company folder, or none, and one in somebody's own OneDrive
+    assert not is_tracker(WEB.replace("1391%20-%20US,%20Inc", "1391%20-%20Backup"), here)
+    assert not is_tracker(WEB.replace("1391%20-%20US,%20Inc", "Backup"), here)
+    mine = "https://madeup-my.sharepoint.com/personal/x/Documents/Copy/1391%20-%20US,%20Inc/"
+    mine += "Accounts%20Payable/2026%20Accounts%20Payable.xlsx"
+    assert not is_tracker(mine, here)
+    own = Path("/home/x/OneDrive - Made Up/Copy/1391 - US, Inc/Accounts Payable")
+    assert is_tracker(mine, Target(own / TRACKER.name))
+    assert not is_tracker(mine.replace("/Copy", "/Old"), Target(own / TRACKER.name))
     assert not is_tracker("", here) and not is_tracker("Book1", here)
     assert not is_tracker(WEB, Target(TRACKER, demo=True))
     assert is_tracker(str(TRACKER), Target(TRACKER, demo=True))
@@ -257,6 +273,105 @@ def test_cell_text():
         "77120", "7.5", "", "a", "2026-11-01 00:00:00", "2026-01-02", "3",
     ]  # fmt: skip
     assert [excel.column_letter(n) for n in (1, 26, 27, 52, 703)] == ["A", "Z", "AA", "AZ", "AAA"]
+
+
+# -- the same invoice twice ------------------------------------------------------------------------
+
+HEAD2 = ["Date Received", "Vendor ID", "Vendor Name", "Invoice #", "PR/PO", "GR", "File Name",
+         "Invoice Date", "Amount"]  # fmt: skip
+D1, D2 = datetime(2026, 12, 1), datetime(2026, 12, 5)
+
+
+def twin(n, amount=10, day=D1, prpo="N/A", file="f"):
+    return invoice().model_copy(update={
+        "id": "77120|900001" + (f"|{n}" if n > 1 else ""), "row": 2 + n, "amount": amount,
+        "invoice_date": day.date(), "received": D2.date(), "prpo": prpo, "file_name": file,
+    })  # fmt: skip
+
+
+def line(amount=10, day=D1, prpo="N/A", file="f"):
+    return [D2, 900001.0, "Halden Fiber", 77120.0, prpo, "No", file, day, amount]
+
+
+def go_twin(lines, twins, which):
+    book = Book(head=HEAD2, rows=lines)
+    got = go_to_cell(Door(book), Target(TRACKER), twins[which], "GR", twins, sleep=lambda s: None)
+    return got["cell"], book
+
+
+def refused(lines, twins, which):
+    book = Book(head=HEAD2, rows=lines)
+    with pytest.raises(APError) as e:
+        go_to_cell(Door(book), Target(TRACKER), twins[which], "GR", twins, sleep=lambda s: None)
+    assert book.selected == []
+    return e.value.code, e.value.message
+
+
+def test_twins_are_told_apart_by_amount_and_dates_wherever_they_are():
+    twins = [twin(1, 10), twin(2, 12.5), twin(3, 10, D2)]
+    lines = [line(10, D2), line(12.5), line(10)]
+    assert [go_twin(lines, twins, n)[0] for n in range(3)] == ["F5", "F4", "F3"]
+
+
+def test_twins_with_the_same_amount_by_what_else_differs_then_by_order():
+    twins = [twin(1, prpo="4599000001"), twin(2, prpo="4599000002")]
+    lines = [line(prpo=4599000002.0), line(prpo=4599000001.0)]
+    assert [go_twin(lines, twins, n)[0] for n in (0, 1)] == ["F4", "F3"]
+    twins, lines = [twin(1), twin(2)], [line(), line()]
+    assert [go_twin(lines, twins, n)[0] for n in (0, 1)] == ["F3", "F4"]
+
+
+def test_twins_that_cannot_be_told_apart_select_nothing():
+    alike = [twin(1), twin(2)]
+    # one more row was added; one was changed since AP read them; one is gone
+    got = refused([line(), line(), line()], alike, 1)
+    assert got[0] == "not_unique" and "rows 3, 4, 5" in got[1]
+    assert refused([line(), line(prpo="4599000009")], alike, 0)[0] == "not_unique"
+    assert refused([line(), line(99)], alike, 0)[0] == "not_unique"
+    got = refused([line()], alike, 1)
+    assert got[0] == "row_not_found" and "row 3" in got[1]
+
+
+# -- letting go of Excel ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("problem", ["busy", "not found", "broken"])
+def test_excels_objects_are_gone_when_com_closes(problem):
+    """An error keeps the variables of the calls it went through; Excel's objects must not
+    outlive the session."""
+    import gc
+    import weakref
+
+    alive = []
+
+    class Holder:
+        FullName, ReadOnly = WEB, False
+
+        @property
+        def Worksheets(self):  # noqa: N802
+            if problem == "busy":
+                raise ExcelBusy
+            if problem == "not found":
+                raise APError("row_not_found", "No.")
+            raise RuntimeError("COM")
+
+    class Fresh(Door):
+        @contextmanager
+        def session(self):
+            try:
+                yield
+            finally:
+                gc.collect()
+                alive.append(self.ref() is not None)
+
+        def workbooks(self):
+            book = Holder()
+            self.ref = weakref.ref(book)
+            return [book]
+
+    want = {"busy": "excel_busy", "not found": "row_not_found", "broken": "not_available"}
+    assert code(Fresh())[0] == want[problem]
+    assert alive == [False]
 
 
 # -- the guard around the real Excel ---------------------------------------------------------------

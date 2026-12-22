@@ -209,13 +209,14 @@ class Api:
         return self._real
 
     def _find_real(self) -> Workspace | None:
-        """The person's AP folder: the one remembered, else the one found under their home."""
+        """The person's AP folder: the one they use, also while it is not there (OneDrive may be
+        off; another folder must not take its place). AP looks for one only at the very start."""
         with self._lock:
             if self._real is not None:
                 return self._real
             root = self._settings.folder
-            if root is None or not root.is_dir():
-                if self._searched:
+            if root is None:
+                if self._searched or self._settings.broken:
                     return None
                 self._searched = True
                 root = folders.search(self._home, self._today())
@@ -315,10 +316,12 @@ class Api:
     # -- the folder ------------------------------------------------------------------------------
     def _status(self, ws: Workspace | None) -> dict[str, Any]:
         if ws is None:
+            lost = "AP cannot read which folder you chose. Choose the AP folder again."
+            none = "AP did not find the AP folder on this PC. Choose it to start."
             return {
                 "ready": False,
                 "folder": None,
-                "problems": ["AP did not find the AP folder on this PC. Choose it to start."],
+                "problems": [lost if self._settings.broken else none],
                 "tracker": None,
                 "exports": None,
                 "results": None,
@@ -327,7 +330,7 @@ class Api:
         problems = []
         tracker = f.tracker(self._today())
         if not f.root.is_dir():
-            problems.append("The AP folder is not there any more. Is OneDrive running?")
+            problems.append(folders.gone(f.root))
         elif tracker is None:
             problems.append("The AP tracker is not in this folder.")
         elif not f.exports.is_dir():
@@ -404,7 +407,7 @@ class Api:
 
     @_api
     def clear_mark(self, key: Any = None) -> dict[str, Any]:
-        self._need().marks.clear(key)
+        self._need().clear_mark(key)
         return {"cleared": True}
 
     # -- Excel -------------------------------------------------------------------------------------
@@ -412,7 +415,7 @@ class Api:
     def go_to_cell(self, invoice_id: Any = None, field: Any = None) -> dict[str, Any]:
         data = _CellIn(invoice=invoice_id, column=field)
         ws = self._need()
-        invoice = ws.invoice(data.invoice)
+        invoice, twins = ws.invoice_and_twins(data.invoice)
         tracker = ws.folders.tracker(self._today())
         if tracker is None:
             return error("tracker_not_open", "The AP tracker was not found in its folder.")
@@ -420,7 +423,9 @@ class Api:
             return error("excel_busy", excel.BUSY)
         try:
             target = excel.Target(tracker, demo=ws.demo)
-            return excel.go_to_cell(self._door(), target, invoice, data.column, sleep=self._sleep)
+            return excel.go_to_cell(
+                self._door(), target, invoice, data.column, twins, sleep=self._sleep
+            )
         finally:
             self._excel_lock.release()
 
