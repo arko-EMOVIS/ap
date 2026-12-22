@@ -23,7 +23,7 @@
     var fitted = false, box = cols.wrap;
     function room() {
       var kept = cols.cols.filter(function (c) { return !c.hidden && !c.prio; }), over = kept.reduce(function (n, c) { return n + c.width; }, 0) - box.clientWidth;
-      [['number', 180], ['waiting', 160], ['vendor', 200]].forEach(function (x) {
+      [['number', 160], ['waiting', 160], ['step', 200], ['vendor', 180]].forEach(function (x) {
         var c = cols.col(x[0]), cut = c && !c.hidden ? Math.min(over, c.width - x[1]) : 0;
         if (cut > 0) { cols.width(x[0], c.width - cut, true); over -= cut; }
       });
