@@ -2,25 +2,24 @@
    person presses Send. The Directory is the page with everyone's address and manager. The shapes are in src/ap/model.py. */
 (function () {
   var AP = window.AP, h = AP.h, S = AP.store, $ = AP.$;
-  var data = null, error = '', mode = 'list', open = null, edit = null, drafts = {}, saving = {}, cc = {}, skipped = {}, copied = {}, last = null, busy = false, q;
+  var data = null, error = '', mode = 'list', open = null, edit = null, drafts = {}, saving = {}, cc = {}, skipped = {}, copied = {}, told = {}, trouble = [], last = null, busy = false, q;
   var find = $('rem-find'), wrap = $('rem-wrap'), table = $('rem-table');
   var MISSING = { PO: 'PO', PA: 'Approval', GR: 'GR' };
 
   /* ---------- loading: with every snapshot, and after everything saved ---------- */
-  var asked = 0, again = null;
-  function load() {
+  var asked = 0, taken = 0;
+  /* every answer brings the whole list. An older one that arrives late is not used */
+  function ask(call) {
     var mine = ++asked;
-    return AP.api.reminders().then(function (r) {
-      if (mine !== asked) return;
-      if (AP.isError(r)) { error = r.error.message; if (!data) render(); return; }
-      error = ''; data = r;
-      /* a tick on its way to the file is not in this answer yet: what the person just did stays */
-      rows().forEach(function (x) { if (saving[x.id]) x.on = saving[x.id].on; });
-      render(); renderDirectory();
-    });
+    return call.then(function (r) { if (!AP.isError(r) && r.reminders && mine > taken) { taken = mine; take(r.reminders); } return r; });
   }
-  /* several saves in a row need one new list */
-  function reload() { clearTimeout(again); again = setTimeout(load, 250); }
+  function take(list) {
+    error = ''; data = list;
+    /* a tick on its way to the file is not in this answer yet: what the person just did stays */
+    rows().forEach(function (x) { if (saving[x.id]) x.on = saving[x.id].on; });
+    render(); renderDirectory(); settings();
+  }
+  function load() { return ask(AP.api.reminders()).then(function (r) { if (AP.isError(r) && !data) { error = r.error.message; render(); } }); }
   function rows() { return data ? [].concat.apply([], data.people.map(function (p) { return p.rows; })) : []; }
   function person(name) { return data && data.people.filter(function (p) { return p.person.name === name; })[0]; }
   function on(p) { return p.rows.filter(function (r) { return r.on; }); }
@@ -82,6 +81,9 @@
   function addManager(p, k) { return h`<button class="s4-button" data-size="xs" data-variant="text" data-color="neutral" type="button" data-k="${k}:${p.person.name}" data-fix="manager" data-name="${p.person.name}" aria-expanded="${editing(p, 'manager')}">Add Manager</button>`; }
   function warn(t) { return h`<p class="am-warn">${AP.icon('warning')}<span>${t}</span></p>`; }
 
+  /* an email like it is in Sent Items, without AP's own mark: only a person knows whether it is the one */
+  function maybe(p) { return h`<button class="s4-button" data-size="xs" data-variant="tonal" data-color="neutral" type="button" data-k="y:${p.person.name}" data-was="yes" data-name="${p.person.name}">Yes, Sent</button><button class="s4-button" data-size="xs" data-variant="text" data-color="neutral" type="button" data-k="n:${p.person.name}" data-was="no" data-name="${p.person.name}">Not This One</button>`; }
+
   /* ---------- the list ---------- */
   function many(p) { var k = on(p).length; return k === p.rows.length ? AP.n(k, 'invoice') : k + ' of ' + AP.n(p.rows.length, 'invoice'); }
   function band(p, seen) {
@@ -89,7 +91,7 @@
     return h`<tr class="am-rem-person"><th colspan="9" scope="rowgroup"><div class="am-rem-band">
       <label class="s4-checkbox"><input type="checkbox" data-k="p:${n}" data-all="${n}" ${seen.every(function (x) { return x.on; }) ? h`checked` : ''} aria-label="Every invoice of ${n}"><span class="s4-checkbox-box"></span></label>
       <b class="am-cut">${n}</b><span class="am-muted" data-many>${many(p)}</span>
-      ${p.opened ? AP.status('Opened, Not Seen as Sent Yet', 'info') : r ? AP.status(r, p.recent ? 'warning' : '') : ''}
+      ${p.probably_sent ? h`${AP.status('Probably Sent', 'info')}${maybe(p)}` : p.opened ? AP.status('Opened, Not Seen as Sent Yet', 'info') : r ? AP.status(r, p.recent ? 'warning' : '') : ''}
       ${p.problem ? h`${AP.status(label(p.problem), 'warning')}${noAddress(p) ? h`<button class="s4-button" data-size="xs" data-variant="tonal" data-color="neutral" type="button" data-k="e:${n}" data-fix="email" data-name="${n}" aria-expanded="${editing(p, 'email')}">Add Email</button>` : ''}` : ''}
       <span class="am-grow"></span>${manager(p) ? chip(p, 'c') : addManager(p, 'm')}
       <button class="s4-icon-button" type="button" data-k="g:${n}" data-to="${n}" ${on(p).length || p.opened || today(p) ? '' : h`disabled`} aria-label="Go to the message for ${n}" data-tooltip="Go to the Message">${AP.icon('forward')}</button></div>
@@ -167,8 +169,8 @@
     var none = $('rem-none'), empty = !data || !(data.people.length || data.check.length);
     $('rem-list').hidden = mode !== 'list'; $('rem-send').hidden = mode !== 'send';
     if (data) { options(); drawList(); counts(); }
-    $('rem-warnings').hidden = !(data && data.warnings.length);
-    AP.draw($('rem-warnings'), h`${data ? data.warnings.map(warn) : ''}`);
+    var tell = (data ? data.warnings : []).concat(trouble);
+    $('rem-warnings').hidden = !tell.length; AP.draw($('rem-warnings'), h`${tell.map(warn)}`);
     wrap.hidden = !shown.length; none.hidden = !wrap.hidden;
     AP.draw(none, !data ? error ? AP.empty('warning', 'Reminders Could Not Be Read', error, h`<button class="s4-button" data-variant="tonal" data-color="neutral" type="button" id="rem-again">Try Again</button>`) : h``
       : empty ? AP.empty('check', 'Nobody to Remind', 'No pending invoice is missing a PO or a GR.') : AP.empty('search', 'Nothing Found', 'Try another word.'));
@@ -186,7 +188,7 @@
     }); });
     var moved = Object.keys(was); ticked(names);
     if (!moved.length) return;
-    AP.api.set_ticks(moved, to).then(function (r) {
+    ask(AP.api.set_ticks(moved, to)).then(function (r) {
       var bad = AP.isError(r), back = moved.filter(function (id) { if (saving[id] !== mine) return false; delete saving[id]; return bad; });
       if (!bad) return;
       rows().forEach(function (x) { if (back.indexOf(x.id) >= 0) x.on = was[x.id]; });
@@ -225,8 +227,8 @@
 
   function setting(change) {
     var before = data.settings; data.settings = Object.assign({}, before, change); options();
-    return AP.api.set_reminder_settings(data.settings).then(function (r) {
-      if (!AP.isError(r)) return load();
+    return ask(AP.api.set_reminder_settings(change)).then(function (r) {
+      if (!AP.isError(r)) return true;
       data.settings = before; $('rem-options')._apHtml = null; options(); AP.say(r.error.message);
     });
   }
@@ -242,12 +244,13 @@
   find.addEventListener('input', render);
 
   /* ---------- an address or a manager, added where it is missing ---------- */
-  function address(v) { return v.split(/\s*;\s*/).filter(Boolean).every(function (x) { return /^[^\s@;]+@[^\s@;]+\.[^\s@;]+$/.test(x); }); }
-  function good(input, need) {
-    var v = input.value.trim(), ok = v ? address(v) : !need, box = input.closest('.s4-text-field');
+  function address(v, several) { return !v || (several ? v.split(/\s*;\s*/).filter(Boolean) : [v]).every(function (x) { return /^[^\s@;,]+@[^\s@;,]+\.[^\s@;,]+$/.test(x); }); }
+  function good(input, need, several) {
+    var v = input.value.trim(), ok = v ? address(v, several) : !need, box = input.closest('.s4-text-field');
     if (ok) box.removeAttribute('data-error'); else box.dataset.error = v ? 'This does not look like an email address.' : 'Enter an email address.';
     return ok;
   }
+  function said(r) { if (AP.isError(r)) AP.say(r.error.message); }
   function drawPeople() { if (mode === 'send') q.render(); else drawList(); }
   function openForm(name, kind) {
     edit = edit && edit.name === name && edit.what === kind ? null : { name: name, what: kind }; drawPeople();
@@ -266,13 +269,14 @@
     Array.prototype.forEach.call(f.querySelectorAll('input'), function (i) { next[i.name] = i.value.trim(); });
     go.disabled = true;
     /* the name the tracker writes is the key: a person without a line in the directory gets one */
-    var known = data.directory.some(function (d) { return d.name === name; });
-    AP.api.save_person(next, known ? name : '').then(function (r) {
-      if (AP.isError(r)) { go.disabled = false; return AP.say(r.error.message); }
-      delete drafts[f.dataset.draft]; edit = null;
-      if (kind === 'manager') cc[name] = true;                    /* a manager added from here is wanted on this message */
-      load().then(function () { var b = at(mode === 'send' ? $('rem-head') : table, mode === 'send' ? 'o:' + name : (kind === 'manager' ? 'c:' : 'g:') + name); if (b) b.focus({ preventScroll: true }); });
-      AP.say(name + ' saved', 'Undo', function () { delete cc[name]; (known ? AP.api.save_person(was, name) : AP.api.remove_person(name)).then(function (r) { if (AP.isError(r)) AP.say(r.error.message); load(); }); });
+    var known = data.directory.some(function (d) { return d.name.toLowerCase() === name.toLowerCase(); });
+    var before = cc[name]; if (kind === 'manager') cc[name] = true;                    /* a manager added from here is wanted on this message */
+    var shut = edit; edit = null;
+    ask(AP.api.save_person(next, known ? name : '')).then(function (r) {
+      if (AP.isError(r)) { cc[name] = before; if (before == null) delete cc[name]; edit = shut; go.disabled = false; return AP.say(r.error.message); }
+      delete drafts[f.dataset.draft];
+      var b = at(mode === 'send' ? $('rem-head') : table, mode === 'send' ? 'o:' + name : (kind === 'manager' ? 'c:' : 'g:') + name); if (b) b.focus({ preventScroll: true });
+      AP.say(name + ' saved', 'Undo', function () { delete cc[name]; ask(known ? AP.api.save_person(was, name) : AP.api.remove_person(name)).then(said); });
     });
   });
 
@@ -286,7 +290,7 @@
   function item(p) {
     var old = Math.max.apply(null, on(p).map(function (r) { return r.days || 0; }).concat(0)), w = place(p);
     return { id: p.person.name, title: p.person.name, text: asks(p), amount: w === 'sent' || !old ? '' : AP.n(old, 'day'), tone: w === 'blocked' || (w === 'send' && p.recent) ? 'warning' : '',
-      note: w === 'sent' ? clock(p) : w === 'blocked' ? label(p.problem) : w === 'opened' ? 'Opened ' + AP.time(p.opened) : reminded(p) || 'Never Reminded' };
+      note: w === 'sent' ? clock(p) : w === 'blocked' ? label(p.problem) : p.probably_sent ? 'Probably Sent' : w === 'opened' ? 'Opened ' + AP.when(p.opened, S.today) : reminded(p) || 'Never Reminded' };
   }
   function sections() {
     if (mode !== 'send' || !data) return [];
@@ -345,15 +349,16 @@
     var w = place(p), next = after(name), k = on(p).length, off = k ? '' : h`disabled`;
     function b(id, text, icon, main, dead) { return h`<button class="s4-button" ${main ? h`data-main` : h`data-variant="tonal" data-color="neutral"`} type="button" id="${id}" data-k="${main ? 'o:' + name : id}" ${dead || ''}>${icon ? AP.icon(icon) : ''}${text}</button>`; }
     function plain(id, text) { return h`<button class="s4-button" data-variant="text" data-color="neutral" type="button" id="${id}" data-k="${id}">${text}</button>`; }
-    var said = w === 'opened' ? ['Opened in Outlook. Press Send there.', 'mail'] : w === 'sent' ? ['Sent ' + (clock(p) === 'Today' ? 'today' : 'at ' + clock(p)) + '.', 'check'] : copied[name] ? ['Copied. Paste it into a new message and send it there.', 'copy'] : null;
+    var note = p.probably_sent ? ['An email like this one is in Sent Items, from ' + AP.when(p.probably_sent, S.today) + '. Is it this reminder?', 'help'] : w === 'opened' ? ['Opened in Outlook. Press Send there.', 'mail'] : w === 'sent' ? ['Sent ' + (clock(p) === 'Today' ? 'today' : 'at ' + clock(p)) + '.', 'check'] : copied[name] ? ['Copied. Paste it into a new message and send it there.', 'copy'] : null;
     keeping($('rem-head'), function () {
       AP.draw($('rem-head'), h`<header class="am-head am-rem-top"><div class="am-rem-who"><h2 class="s4-headline-small">${name}</h2>${envelope(p)}</div>
         <div class="am-rem-acts">${manager(p) ? chip(p, 's') : addManager(p, 'm')}
           ${w === 'blocked' ? b('rem-next', next ? 'Next Person' : 'Finish', '', false) : h`
           ${w === 'send' || w === 'none' ? plain('rem-skip', 'Skip') : w === 'skipped' ? plain('rem-unskip', 'Put Back') : ''}
           ${b('rem-copy', 'Copy', 'copy', false, off)}
-          ${w === 'opened' || w === 'sent' ? h`${b('rem-open', 'Open Again', '', false, off)}${w === 'sent' || next ? b('rem-next', next ? 'Next Person' : 'Finish', next ? 'forward' : 'check', true) : b('rem-sent', 'Mark as Sent', 'check', true)}` : b('rem-open', 'Open in Outlook', 'mail', true, off)}`}</div></header>
-        ${said ? h`<div class="am-rem-said" role="status" data-tone="${w === 'sent' ? 'success' : 'info'}">${AP.icon(said[1])}<span class="am-grow">${said[0]}</span>${w === 'sent' ? h`<button class="s4-button" data-size="xs" data-variant="text" data-color="neutral" type="button" id="rem-unsent">Not Sent</button>` : w === 'opened' && !next ? '' : h`<button class="s4-button" data-size="xs" data-variant="tonal" data-color="neutral" type="button" id="rem-sent">Mark as Sent</button>`}</div>` : ''}
+          ${w === 'opened' || w === 'sent' ? h`${b('rem-open', 'Open Again', '', false, off)}${w === 'sent' || next ? b('rem-next', next ? 'Next Person' : 'Finish', next ? 'forward' : 'check', true) : p.probably_sent ? '' : b('rem-sent', 'Mark as Sent', 'check', true)}` : b('rem-open', 'Open in Outlook', 'mail', true, off)}`}</div></header>
+        ${note ? h`<div class="am-rem-said" role="status" data-tone="${w === 'sent' ? 'success' : 'info'}">${AP.icon(note[1])}<span class="am-grow">${note[0]}</span>${p.probably_sent ? maybe(p) : w === 'sent' ? h`<button class="s4-button" data-size="xs" data-variant="text" data-color="neutral" type="button" id="rem-unsent">Not Sent</button>` : w === 'opened' && !next ? '' : h`<button class="s4-button" data-size="xs" data-variant="tonal" data-color="neutral" type="button" id="rem-sent">Mark as Sent</button>`}</div>` : ''}
+        ${(told[name] || []).map(warn)}
         ${p.recent && /send|skipped/.test(w) && !copied[name] ? h`<div class="am-rem-said" data-tone="warning">${AP.icon('warning')}<span>${reminded(p)}. You can still send this one.</span></div>` : ''}
         ${w === 'blocked' ? h`<section class="s4-pane am-rem-sec" aria-label="What is missing">${warn(p.problem + ' The message can be opened once this is solved.')}${edit && edit.name === name ? form(p, edit.what) : noAddress(p) ? form(p, 'email') : ''}</section>` : edit && edit.name === name ? h`<section class="s4-pane am-rem-sec">${form(p, edit.what)}</section>` : ''}`);
     });
@@ -387,11 +392,11 @@
   }
   function act(call, then) {
     if (busy) return; busy = true;
-    call.then(function (r) { busy = false; if (AP.isError(r)) return AP.say(r.error.message); return load().then(function () { if (then) then(r); }); });
+    ask(call).then(function (r) { busy = false; if (AP.isError(r)) return AP.say(r.error.message); if (then) then(r); });
   }
   function sent(name, to) {
     act(AP.api.mark_sent(name, to), function () {
-      delete copied[name]; if (!to) return;
+      delete copied[name]; delete told[name]; if (!to) return;
       AP.say(name + ' marked as sent', 'Undo', function () { sent(name, false); });
       if (open === name) next();
     });
@@ -403,6 +408,7 @@
     if (!data) return;
     var p = open && person(open), name = open;
     if (b.dataset.cc) { cc[b.dataset.cc] = !copies(person(b.dataset.cc)); drawPeople(); }
+    else if (b.dataset.was) sent(b.dataset.name, b.dataset.was === 'yes');
     else if (b.dataset.fix) openForm(b.dataset.name, b.dataset.fix);
     else if ('formClose' in b.dataset) closeForm();
     else if (b.dataset.to) review(b.dataset.to);
@@ -415,18 +421,24 @@
     else if (b.id === 'rem-unsent') sent(name, false);
     else if (b.id === 'rem-copy') AP.api.reminder_message(name, copies(p)).then(function (m) {
       if (AP.isError(m)) return AP.say(m.error.message);
-      return S4.copy.write(m.text, { html: m.html }).then(function () { copied[name] = true; AP.say('Message for ' + name + ' copied'); if (open === name) show(name); });
+      m = m.message; return S4.copy.write(m.text, { html: m.html }).then(function () { copied[name] = true; AP.say('Message for ' + name + ' copied'); if (open === name) show(name); });
     });
-    else if (b.id === 'rem-open') act(AP.api.open_reminder(name, copies(p)), function () { delete copied[name]; delete skipped[name]; });
+    else if (b.id === 'rem-open') act(AP.api.open_reminder(name, copies(p)), function (r) { delete copied[name]; delete skipped[name]; told[name] = r.warnings || []; q.render(); });
   });
   /* Alt+Left goes back here too: one person is one step inside the list */
   document.addEventListener('keydown', function (e) { if (e.altKey && e.key === 'ArrowLeft' && !e.ctrlKey && q.visible()) { e.preventDefault(); list(); } });
-  /* back from Outlook: was it sent? */
+  /* was it sent? Asked quietly when the screen opens and on the way back from Outlook, at most every 30 seconds */
   var looked = 0;
-  window.addEventListener('focus', function () {
-    if (!data || !of(['opened']).length || Date.now() - looked < 3000) return; looked = Date.now();
-    AP.api.check_sent().then(function (r) { if (AP.isError(r) || !r.found) return; load(); AP.say(AP.n(r.found, 'message') + ' sent'); });
-  });
+  function look() {
+    if (!data || document.querySelector('.s4-view[data-view="reminders"]').hidden || Date.now() - looked < 30000) return; looked = Date.now();
+    ask(AP.api.check_sent(true)).then(function (r) {
+      if (AP.isError(r)) return;
+      trouble = r.problems || []; render();
+      if (r.found) AP.say(AP.n(r.found, 'message') + ' found in Sent Items');
+    });
+  }
+  window.addEventListener('focus', function () { if (of(['opened']).length) look(); });
+  document.addEventListener('s4-change', function (e) { if (e.detail && e.detail.view === 'reminders') setTimeout(look, 0); });
 
   q = AP.queue({ list: 'rem-people', sections: sections, open: show, keys: { Enter: function () { var b = $('rem-head').querySelector('[data-main]'); if (b && !$('rem-head').hidden) b.click(); } } });
   var front = q.visible; q.visible = function () { return mode === 'send' && front(); };
@@ -468,13 +480,13 @@
     if (/email/.test(k) && !address(v)) return back('This does not look like an email address, so it was not saved.');
     var before = Object.assign({}, d), next = Object.assign({}, d); next[k] = v; if (!next.manager && !next.manager_email) next.cc_manager = false;
     function put(x) { var from = d.name; Object.assign(d, x); order[order.indexOf(from)] = tr.dataset.name = d.name; var a = tr.querySelector('[data-always]'); a.disabled = !(d.manager || d.manager_email); a.checked = d.cc_manager; f.closest('td').dataset.empty = k === 'email' && !d.email; }
-    put(next);
-    AP.api.save_person(next, old).then(function (r) { if (AP.isError(r)) { put(before); return back(r.error.message); } keep(); reload(); });
+    put(next); keep();
+    ask(AP.api.save_person(next, old)).then(function (r) { if (AP.isError(r)) { put(before); back(r.error.message); keep(); } });
   });
   body.addEventListener('change', function (e) {
     var b = e.target, d = b.matches('[data-always]') && entry(b.closest('tr').dataset.name); if (!d) return;
-    d.cc_manager = b.checked; delete cc[d.name];
-    AP.api.save_person(Object.assign({}, d), d.name).then(function (r) { if (AP.isError(r)) { d.cc_manager = b.checked = !b.checked; return AP.say(r.error.message); } keep(); reload(); });
+    d.cc_manager = b.checked; delete cc[d.name]; keep();
+    ask(AP.api.save_person(Object.assign({}, d), d.name)).then(function (r) { if (AP.isError(r)) { d.cc_manager = b.checked = !b.checked; keep(); AP.say(r.error.message); } });
   });
   body.addEventListener('click', function (e) {
     var b = e.target.closest('[data-remove]'); if (!b) return;
@@ -482,10 +494,9 @@
     data.directory = data.directory.filter(function (x) { return x !== d; }); renderDirectory(true);
     (to && row(to) ? row(to).querySelector('[data-remove]') : $('dir-add')).focus({ preventScroll: true });
     function restore() { if (!entry(d.name)) data.directory.push(d); renderDirectory(true); }
-    AP.api.remove_person(d.name).then(function (r) {
+    ask(AP.api.remove_person(d.name)).then(function (r) {
       if (AP.isError(r)) { restore(); return AP.say(r.error.message); }
-      reload();
-      AP.say(d.name + ' removed', 'Undo', function () { AP.api.save_person(d, '').then(function (r) { if (AP.isError(r)) return AP.say(r.error.message); restore(); reload(); }); });
+      AP.say(d.name + ' removed', 'Undo', function () { ask(AP.api.save_person(d, '')).then(said); });
     });
   });
   function adding(yes) {
@@ -503,24 +514,62 @@
     box.removeAttribute('data-error');
     if (!good(f.email)) return f.email.focus();
     if (!good(f.manager_email)) return f.manager_email.focus();
-    AP.api.save_person(x, '').then(function (r) {
+    ask(AP.api.save_person(x, '')).then(function (r) {
       if (AP.isError(r)) return AP.say(r.error.message);
-      data.directory.push(x); dirFind.value = ''; adding(false); renderDirectory(true); AP.reveal(row(x.name)); reload();
-      AP.say(x.name + ' added', 'Undo', function () { AP.api.remove_person(x.name).then(function (r) { if (AP.isError(r)) AP.say(r.error.message); load(); }); });
+      dirFind.value = ''; adding(false); renderDirectory(true); AP.reveal(row(x.name));
+      AP.say(x.name + ' added', 'Undo', function () { ask(AP.api.remove_person(x.name)).then(said); });
     });
   });
   $('dir-add').addEventListener('click', function () { adding($('dir-form').hidden); });
   $('dir-import').addEventListener('click', function () {
     var b = this; b.disabled = true;
-    AP.api.import_reminders().then(function (r) {
+    ask(AP.api.import_reminders()).then(function (r) {
       b.disabled = false; if (AP.isError(r)) return AP.say(r.error.message); if (r.cancelled) return;
-      load(); AP.say(AP.n(r.people, 'person', 'people') + ' and ' + AP.n(r.sent, 'earlier reminder') + ' brought in');
+      AP.draw($('dir-notes'), h`${r.warnings.map(warn)}`); $('dir-notes').hidden = !r.warnings.length;
+      var got = [r.people && AP.n(r.people, 'person', 'people'), r.filled && AP.n(r.filled, 'missing detail'), r.sent && AP.n(r.sent, 'earlier reminder')].filter(Boolean);
+      AP.say(got.length ? got.join(', ') + ' brought in' : 'Nothing new in that workbook');
     });
   });
   dirFind.addEventListener('input', function () { renderDirectory(true); });
-  page.addEventListener('s4-open', function (e) { if (e.target !== page) return; dirFind.value = ''; order = []; $('dir-form').hidden = true; $('dir-form')._apHtml = null; $('dir-add').setAttribute('aria-expanded', false); renderDirectory(true); });
+  page.addEventListener('s4-open', function (e) { if (e.target !== page) return; dirFind.value = ''; order = []; $('dir-notes').hidden = true; $('dir-form').hidden = true; $('dir-form')._apHtml = null; $('dir-add').setAttribute('aria-expanded', false); renderDirectory(true); });
+
+  /* ---------- the Reminders part of Settings: each field saves when it is left ---------- */
+  function settings() {
+    var el = $('settings-reminders'); if (!el || !data) return;
+    if (el.contains(document.activeElement)) return;                  /* never under a cursor */
+    var s = data.settings, c = [0, 1].map(function (k) { return s.contacts[k] || { name: '', email: '' }; });
+    el.hidden = false;
+    AP.draw(el, h`<h2 class="s4-pane-title">Reminders</h2>
+      <div class="am-dir-fields">
+        <div class="s4-text-field"><input id="set-sender" data-set="sender" type="email" autocomplete="off" spellcheck="false" value="${s.sender}"><label for="set-sender">Send From</label><div class="s4-text-field-supporting">A shared mailbox. Empty: your own.</div></div>
+        <div class="s4-text-field"><input id="set-cc" data-set="cc" autocomplete="off" spellcheck="false" value="${s.cc}"><label for="set-cc">Always CC</label><div class="s4-text-field-supporting">On every reminder. Several with ; between them.</div></div>
+      </div>
+      <div class="am-set-row"><div class="am-grow"><b>Days Between Reminders</b><p class="am-muted">Sooner than this shows a warning. It never stops you.</p></div><span class="s4-text-field s4-number-field" data-inline><input id="set-days" aria-label="Days between reminders" value="${s.days_between}" data-min="0" data-max="60"></span></div>
+      <h3 class="am-set-title">Also Reach Out To</h3>
+      ${c.map(function (p, k) { return h`<div class="am-dir-fields" data-contact="${k}"><div class="s4-text-field"><input id="set-name-${k}" data-contact-name autocomplete="off" spellcheck="false" value="${p.name}"><label for="set-name-${k}">Name</label></div><div class="s4-text-field"><input id="set-email-${k}" data-contact-email type="email" autocomplete="off" spellcheck="false" value="${p.email}"><label for="set-email-${k}">Email</label></div></div>`; })}
+      <div class="s4-text-field"><textarea id="set-signature" data-set="signature" rows="2">${s.signature}</textarea><label for="set-signature">Signature</label></div>`);
+  }
+  document.addEventListener('change', function (e) {
+    var t = e.target, box = $('settings-reminders'); if (!box || !box.contains(t) || !data) return;
+    var s = data.settings, key = t.dataset.set, change = {};
+    if (key) {
+      if (key !== 'signature' && !good(t, false, key === 'cc')) return;
+      if (t.value.trim() === s[key]) return; change[key] = t.value.trim();
+    } else if ('contactName' in t.dataset || 'contactEmail' in t.dataset) {
+      if (t.type === 'email' && !good(t)) return;
+      /* a contact counts once it has a name; the email can come later */
+      change.contacts = Array.prototype.map.call(box.querySelectorAll('[data-contact]'), function (r) { return { name: r.querySelector('[data-contact-name]').value.trim(), email: r.querySelector('[data-contact-email]').value.trim() }; }).filter(function (p) { return p.name; });
+      if (t.type === 'email' && !t.closest('[data-contact]').querySelector('[data-contact-name]').value.trim()) return;
+    } else return;
+    setting(change).then(function (ok) { if (ok) AP.say('Saved'); });
+  });
+  document.addEventListener('s4-change', function (e) {
+    var box = $('settings-reminders'), v = e.detail && e.detail.value; if (!box || !box.contains(e.target) || !e.target.closest('.s4-number-field') || v == null || !data || v === data.settings.days_between) return;
+    clearTimeout(wait); wait = setTimeout(function () { setting({ days_between: v }); }, 500);
+  });
 
   AP.remindersView = {
+    settings: settings,
     ready: function () { return data ? of(['send']).length : 0; }, any: function () { return everyone().length > 0; }, loaded: function () { return !!data; },
     review: function () { AP.go('reminders'); review(); }, directory: function () { AP.go('reminders'); AP.open('directory'); }
   };

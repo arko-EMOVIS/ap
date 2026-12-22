@@ -39,11 +39,11 @@
   }
   /* ---------- reminders: derived from the made-up snapshot, by the rules in docs/REMINDERS.md ----------
      &many: 14 people and 300 invoices, some with very long names. &refuse: nothing can be saved */
-  var AT = '@example.com', refuse = q.has('refuse'), ticks = { 'CT-6114|917311': false, '6588|917640': false }, mail = {}, opened = {};
+  var AT = '@example.com', refuse = q.has('refuse'), ticks = { 'CT-6114|917311': false, '6588|917640': false }, mail = {}, opened = {}, probably = {};
   var settings = { sender: '', cc: '', days_between: 2, gr_deadline_day: 23, pending_approval: false, contacts: [], signature: 'Accounts Payable' };
   function who(name, email, manager, always) { var at = function (n) { return n ? n.toLowerCase().normalize('NFD').replace(/[^a-z -]/g, '').replace(/ /g, '.') + AT : ''; }; return { name: name, email: email ? at(name) : '', manager: manager, manager_email: at(manager), cc_manager: !!always }; }
   var directory = [who('Dana Whitlock', 1, 'Rosa Lindgren', 1), who('Elena Voss', 0, 'Rosa Lindgren'), who('Hugo Lang', 1, 'Owen Achterberg'), who('Marcus Hale', 1, 'Rosa Lindgren'), who('Priya Nair', 1, 'Owen Achterberg'), who('Theo Lindqvist', 1, '')];
-  mail['Dana Whitlock'] = '2026-12-15T10:12:00'; mail['Marcus Hale'] = '2026-12-21T15:40:00'; mail['Hugo Lang'] = '2026-12-18T09:00:00'; opened['Priya Nair'] = '2026-12-22T09:20:00';
+  mail['Dana Whitlock'] = '2026-12-15T10:12:00'; mail['Marcus Hale'] = '2026-12-21T15:40:00'; mail['Hugo Lang'] = '2026-12-18T09:00:00'; opened['Priya Nair'] = '2026-12-22T09:20:00'; if (q.has('probably')) probably['Priya Nair'] = '2026-12-22T09:24:00';
   var NOTES = { 'CT-6114': 'Hotel is still checking the receipt', '6588': 'Told us the delivery is late, chase after the holidays', 'BC-7340': 'New PR was promised for this week' };
   if (q.has('many')) {
     var MORE = ['Bartholomew Featherstonehaugh-Wrigglesworth', 'Ana Prado', 'Lior Benami', 'Maja Sørensen', 'Noor Haddad', 'Ivo Marek', 'Tamsin Oyelaran'], pend = snap.invoices.filter(function (i) { return !i.shared && /^(no_po|waiting_gr)$/.test(i.stage); });
@@ -67,11 +67,11 @@
     if (snap.invoices.length) { var odd = snap.invoices.filter(function (i) { return i.stage === 'ready'; }).slice(0, 2); if (odd[0]) check.push(row(odd[0], odd[0].id, { missing: 'PO', pos: [], warning: 'Nobody in Requestor.' })); if (odd[1]) check.push(row(odd[1], odd[1].id, { missing: 'GR', warning: 'More than one person in Requestor.' })); }
     return { check: check, left_out: left, settings: settings, directory: directory, warnings: [], people: Object.keys(by).sort().map(function (n) {
       var d = directory.filter(function (x) { return x.name === n; })[0] || { name: n, email: '', manager: '', manager_email: '', cc_manager: false }, sent = mail[n] || null;
-      return { person: d, rows: by[n], last_sent: sent, recent: !!sent && new Date('2026-12-22T12:00') - new Date(sent) < settings.days_between * 864e5, opened: opened[n] || null, problem: d.email ? '' : 'No email address.' };
+      return { person: d, rows: by[n], last_sent: sent, recent: !!sent && new Date('2026-12-22T12:00') - new Date(sent) < settings.days_between * 864e5, opened: opened[n] || null, probably_sent: probably[n] || null, problem: d.email ? '' : 'No email address.' };
     }) };
   }
   function clone(x) { return JSON.parse(JSON.stringify(x)); }
-  function save(name, args, work) { log.push([name].concat(args)); if (refuse) return wait({ error: { code: 'not_saved', message: 'The data folder cannot be written to right now.' } }, 150); return wait(work() || { ok: true }); }
+  function save(name, args, work) { log.push([name].concat(args)); if (refuse) return wait({ error: { code: 'not_saved', message: 'The data folder cannot be written to right now.' } }, 150); var extra = work(); return wait(clone(Object.assign({ reminders: reminderList() }, extra))); }
   function drop(n) { directory = directory.filter(function (x) { return x.name !== n; }); }
 
   AP.mock = {
@@ -104,19 +104,19 @@
     export_excel: function (view, ids) { log.push(['export_excel', view, ids]); return wait({ name: 'AP ' + view + ' 12-22-2026.xlsx', path: 'C:\\sample' }, 400); },
     open_export: function (name) { log.push(['open_export', name]); return wait({ ok: true }); },
     set_demo: function (on) { log.push(['set_demo', on]); return wait({ demo: on }); },
-    reminders: function () { return wait(q.has('no-reminders') ? { error: { code: 'unreadable', message: 'The reminder file could not be read.' } } : clone(reminderList())); },
+    reminders: function () { return wait(q.has('no-reminders') ? { error: { code: 'unreadable', message: 'The reminder file could not be read.' } } : { reminders: clone(reminderList()) }); },
     set_ticks: function (ids, on) { return save('set_ticks', [ids, on], function () { ids.forEach(function (id) { ticks[id] = on; }); }); },
     save_person: function (person, old) { return save('save_person', [person, old], function () { drop(old || person.name); directory.push(clone(person)); directory.sort(function (a, b) { return a.name.localeCompare(b.name); }); }); },
     remove_person: function (name) { return save('remove_person', [name], function () { drop(name); }); },
-    set_reminder_settings: function (s) { return save('set_reminder_settings', [s], function () { settings = clone(s); }); },
+    set_reminder_settings: function (s) { return save('set_reminder_settings', [s], function () { Object.assign(settings, clone(s)); }); },
     reminder_message: function (name, copy) {
       log.push(['reminder_message', name, copy]);
       var p = reminderList().people.filter(function (x) { return x.person.name === name; })[0], list = p.rows.filter(function (r) { return r.on; }), words = list.map(function (r) { return r.invoice_id.split('|')[0] + '\t' + AP.money(r.amount, r.currency) + '\t' + r.missing; });
-      return wait({ name: name, to: p.person.email, cc: copy ? p.person.manager_email : '', sender: '', subject: 'Action Required: Invoices Missing PO / GR', html: String(AP.h`<p>Hello ${name.split(' ')[0]},</p><table>${words.map(function (w) { return AP.h`<tr>${w.split('\t').map(function (c) { return AP.h`<td>${c}</td>`; })}</tr>`; })}</table>`), text: words.join('\n'), attachments: [], row_ids: list.map(function (r) { return r.id; }), warnings: [] });
+      return wait({ message: { name: name, to: p.person.email, cc: copy ? p.person.manager_email : '', sender: '', subject: 'Action Required: Invoices Missing PO / GR', html: String(AP.h`<p>Hello ${name.split(' ')[0]},</p><table>${words.map(function (w) { return AP.h`<tr>${w.split('\t').map(function (c) { return AP.h`<td>${c}</td>`; })}</tr>`; })}</table>`), text: words.join('\n'), attachments: [], row_ids: list.map(function (r) { return r.id; }), warnings: [] } });
     },
-    open_reminder: function (name, copy) { if (q.get('outlook') === 'closed') return wait({ error: { code: 'outlook', message: 'Outlook could not be opened. Use Copy instead.' } }); return save('open_reminder', [name, copy], function () { opened[name] = '2026-12-22T09:50:00'; return { opened: true }; }); },
-    check_sent: function () { log.push(['check_sent']); return wait({ found: 0 }); },
-    mark_sent: function (name, sent) { return save('mark_sent', [name, sent], function () { if (sent) { mail[name] = '2026-12-22T09:52:00'; delete opened[name]; } else { delete mail[name]; } }); },
-    import_reminders: function () { return save('import_reminders', [], function () { if (!directory.some(function (d) { return d.name === 'Ines Okoro'; })) directory.push(who('Ines Okoro', 1, 'Rosa Lindgren')); return { people: directory.length, sent: 42 }; }); }
+    open_reminder: function (name, copy) { if (demo) return wait({ error: { code: 'demo', message: 'The demo\'s people are made up, so AP does not open Outlook here.' } }); if (q.get('outlook') === 'closed') return wait({ error: { code: 'outlook', message: 'Outlook could not be opened. Use Copy instead.' } }); return save('open_reminder', [name, copy], function () { opened[name] = '2026-12-22T09:50:00'; return { ok: true, warnings: [] }; }); },
+    check_sent: function (background) { log.push(['check_sent', background]); return wait(clone({ found: 0, probably: 0, complete: true, problems: [], reminders: reminderList() })); },
+    mark_sent: function (name, sent) { return save('mark_sent', [name, sent], function () { if (sent) { mail[name] = '2026-12-22T09:52:00'; delete opened[name]; } else if (!probably[name]) delete mail[name]; delete probably[name]; }); },
+    import_reminders: function () { return save('import_reminders', [], function () { if (!directory.some(function (d) { return d.name === 'Ines Okoro'; })) directory.push(who('Ines Okoro', 1, 'Rosa Lindgren')); return { people: 1, filled: 2, sent: 42, settings: 0, warnings: ['Elena Voss: an email address is not valid.'] }; }); }
   };
 })();

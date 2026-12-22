@@ -223,3 +223,88 @@ def test_directory_edit_undo_add_remove(reminders):
     page.get_by_text("Ada <b>Test</b> removed").wait_for()
     page.get_by_role("button", name="Undo").click()
     page.wait_for_function("() => document.querySelectorAll('#dir-rows tr').length === 7")
+
+
+def test_probably_sent_is_for_a_person_to_say(reminders):
+    page = reminders("&probably")
+    priya = person(page, "Priya Nair")
+    assert "Probably Sent" in priya.inner_text()
+    ready = page.evaluate("AP.remindersView.ready()")
+    priya.locator("[data-to]").click()
+    assert "Is it this reminder?" in page.locator("#rem-head").inner_text()
+    page.locator("#rem-head").get_by_role("button", name="Not This One").click()
+    page.locator("#rem-head").get_by_text("Opened in Outlook.").wait_for()
+    assert calls(page, "mark_sent") == [["mark_sent", "Priya Nair", False]]
+    assert page.evaluate("AP.remindersView.ready()") == ready
+
+
+def test_settings_save_only_what_changed(reminders):
+    page = reminders()
+    page.locator('.s4-nav-rail [data-view="settings"]').click()
+    page.locator("#set-sender").fill("not an address")
+    page.locator("#set-sender").press("Tab")
+    assert calls(page, "set_reminder_settings") == []
+    page.locator("#set-sender").fill("ap@example.com")
+    page.locator("#set-sender").press("Tab")
+    page.locator("#set-name-0").fill("Ada Test")
+    page.locator("#set-name-0").press("Tab")
+    page.wait_for_function(
+        "() => AP.mockCalls.filter(c => c[0] === 'set_reminder_settings').length === 2")
+    assert [c[1] for c in calls(page, "set_reminder_settings")] == [
+        {"sender": "ap@example.com"}, {"contacts": [{"name": "Ada Test", "email": ""}]}]
+
+
+def test_on_the_real_demo_world(browser, tmp_path, monkeypatch):
+    """The page on the real ``Api`` in demo mode: ticks and people are kept, Outlook stays shut."""
+    from ap.app.bridge import Api
+    from ap.app.selftest import refresh_once
+
+    from .harness import SHIM, Harness
+
+    for name in ("LOCALAPPDATA", "HOME", "USERPROFILE"):
+        monkeypatch.setenv(name, str(tmp_path / "person"))
+    api = Api(frameless=True, demo=True)
+    with Harness(api, UI) as app:
+        refresh_once(api)
+        context = browser.new_context(viewport={"width": 1440, "height": 900})
+        context.add_init_script(path=str(SHIM))
+        page = context.new_page()
+        errors: list[str] = []
+        page.on("pageerror", lambda exc: errors.append(str(exc)))
+        page.goto(app.url)
+        page.wait_for_function("window.AP && AP.store.phase === 'ready'", timeout=30_000)
+        page.wait_for_function("() => !AP.store.refreshing", timeout=30_000)
+        page.locator('.s4-nav-rail [data-view="reminders"]').click()
+        page.locator("#rem-table [data-tick]").first.wait_for()
+        rows = [r["id"] for p in api.reminders()["reminders"]["people"] for r in p["rows"]]
+        assert page.locator("#rem-table [data-tick]").count() == len(rows)
+
+        box = page.locator("#rem-table [data-tick]:checked").first
+        ticked = box.get_attribute("data-tick")
+        box.click()
+        for _ in range(50):
+            now = {r["id"]: r["on"] for p in api.reminders()["reminders"]["people"]
+                   for r in p["rows"]}
+            if not now[ticked]:
+                break
+            page.wait_for_timeout(100)
+        assert not now[ticked]
+
+        name = page.evaluate("""() => { const b = document.querySelector('[data-fix=email]');
+            return b && b.dataset.name; }""")
+        if name:  # the demo's directory may be empty at first
+            page.locator("[data-fix=email]").first.click()
+            page.locator(".am-rem-form input[name=email]").fill("someone@example.com")
+            page.locator(".am-rem-form input[name=email]").press("Enter")
+            page.locator(".am-rem-form").wait_for(state="detached")
+            people = {p["person"]["name"]: p for p in api.reminders()["reminders"]["people"]}
+            assert people[name]["person"]["email"] == "someone@example.com"
+            page.evaluate("""n => [...document.querySelectorAll('[data-to]')]
+                .find(b => b.dataset.to === n).click()""", name)
+        else:
+            page.locator("#rem-review").click()
+        page.locator("#rem-open").click()
+        page.get_by_text("AP does not open Outlook here").wait_for()
+        assert page.locator("#rem-open").inner_text() == "Open in Outlook"
+        context.close()
+        assert errors == [] and app.failures == []
