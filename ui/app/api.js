@@ -72,10 +72,35 @@
   document.addEventListener('dblclick', function (e) {
     if (bar(e)) AP.api.window_action('toggle').then(function (r) { if (AP.isError(r)) AP.say(r.error.message); });
   });
-  /* a maximized window stays put: dragging it would leave it full size and half off the screen */
+  /* dragging a maximized window makes it small again under the mouse, and it follows from there. pywebview's own
+     dragging only moves the window, so it gets its mousedown once the window is small */
+  var held = null;
   document.addEventListener('mousedown', function (e) {
-    if (bar(e) && /maximized/.test(document.documentElement.dataset.windowState || '')) e.stopPropagation();
+    if (!e.isTrusted || !bar(e) || !/maximized/.test(document.documentElement.dataset.windowState || '')) return;
+    e.stopPropagation();
+    held = { el: e.target, x: e.screenX, y: e.screenY, at: e.clientX / window.innerWidth, top: e.clientY, now: e, going: false };
   }, true);
+  window.addEventListener('mousemove', function (e) {
+    var d = held; if (!d || !e.isTrusted) return;
+    if (!(e.buttons & 1)) { held = null; return; }
+    d.now = e;
+    if (d.going || Math.hypot(e.screenX - d.x, e.screenY - d.y) < 5) return;
+    d.going = true;
+    var wide = window.innerWidth;
+    AP.api.window_action('restore').then(function (r) {
+      if (AP.isError(r)) { held = null; return AP.say(r.error.message); }
+      var tries = 0;
+      (function follow() {                       /* the page learns its new size a moment later */
+        if (held !== d) return;
+        if (window.innerWidth === wide && ++tries < 20) return void setTimeout(follow, 15);
+        held = null;
+        function tell(to, type, x, y) { to.dispatchEvent(new MouseEvent(type, { bubbles: true, button: 0, buttons: 1, clientX: x, clientY: y, screenX: d.now.screenX, screenY: d.now.screenY })); }
+        tell(d.el, 'mousedown', Math.round(d.at * window.innerWidth), d.top);
+        tell(window, 'mousemove', d.now.clientX, d.now.clientY);
+      })();
+    });
+  }, true);
+  window.addEventListener('mouseup', function () { held = null; }, true);
   AP.on('window', function (s) {
     var root = document.documentElement, words = [s.fullscreen && 'fullscreen', s.maximized && 'maximized'].filter(Boolean);
     root.toggleAttribute('data-window-blurred', s.focused === false);

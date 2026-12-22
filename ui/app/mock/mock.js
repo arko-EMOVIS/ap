@@ -69,7 +69,7 @@
     MORE.forEach(function (n, k) { directory.push(who(n, k !== 3, k % 3 ? 'Rosa Lindgren' : 'Maximiliana Konstantinopoulos-Vanderbilt')); });
   }
   function reminderList() {
-    var by = {}, check = [], left = 0;
+    var by = {}, check = [], left = 0, behind = [];
     function row(i, id, o) { return Object.assign({ id: id, invoice_id: i.id, missing: 'GR', amount: i.amount, currency: i.currency, pos: i.po_numbers.length ? i.po_numbers : (i.prpo.match(/\d{10}/g) || []), partly: /\/$/.test(i.prpo), days: i.received ? Math.round((new Date(snap.run.today) - new Date(i.received)) / 864e5) : null, notes: i.notes || NOTES[i.number] || '', on: !(ticks[id] === false), warning: '', file_id: i.file_id || '' }, o); }
     function add(name, r) { (by[name] = by[name] || []).push(r); }
     snap.invoices.filter(function (i) { return /^(no_po|approval|waiting_gr)$/.test(i.stage); }).forEach(function (i) {
@@ -78,12 +78,12 @@
       if (/^(Yes|Partial|N\/A)/.test(i.gr) || i.prpo === 'N/A') return;
       var kind = /\/$|^(No)?$/.test(i.prpo) ? 'PO' : /PR|-PA/.test(i.prpo) ? 'PA' : 'GR', o = { missing: kind };
       if (kind === 'PA' && !settings.pending_approval) { left++; return; }
-      if (sure) { o.warning = sure.sure ? { PO: 'The PO is in SAP.', PA: 'The PO is approved.', GR: 'The GR is in SAP.' }[kind] + ' Update the tracker first.' : 'Today has a suggestion for this invoice. Check it first.'; if (sure.sure) o.on = ticks[i.id] === true; }
+      if (sure) { o.warning = sure.sure ? { PO: 'The PO is in SAP.', PA: 'The PO is approved.', GR: 'The GR is in SAP.' }[kind] + ' Update the tracker first.' : 'Today has a suggestion for this invoice. Check it first.'; if (sure.sure) { o.on = ticks[i.id] === true; o.update = true; behind.push(i.id); } }
       if (i.amount < 0 || !i.requestor || /,/.test(i.requestor)) return check.push(row(i, i.id, Object.assign(o, { warning: i.amount < 0 ? 'A credit memo.' : i.requestor ? 'Several people: ' + i.requestor + '.' : 'Nobody to ask: no requestor.' })));
       add(i.requestor, row(i, i.id, o));
     });
     if (snap.invoices.length) { var odd = snap.invoices.filter(function (i) { return i.stage === 'ready'; }).slice(0, 2); if (odd[0]) check.push(row(odd[0], odd[0].id, { missing: 'PO', pos: [], warning: 'Nobody to ask: no requestor.' })); if (odd[1]) check.push(row(odd[1], odd[1].id, { missing: 'GR', warning: 'The tracker\'s GR says Partial. Check it first.' })); }
-    return { check: check, left_out: left, settings: settings, directory: directory, warnings: [], people: Object.keys(by).sort().map(function (n) {
+    return { check: check, left_out: left, to_update: behind, settings: settings, directory: directory, warnings: [], people: Object.keys(by).sort().map(function (n) {
       var d = directory.filter(function (x) { return x.name === n; })[0] || { name: n, email: '', manager: '', manager_email: '', cc_manager: false }, sent = mail[n] || null;
       return { person: d, rows: by[n], last_sent: sent, recent: !!sent && new Date('2026-12-22T12:00') - new Date(sent) < settings.days_between * 864e5, opened: opened[n] || null, probably_sent: probably[n] || null, problem: d.email ? '' : 'No email address.' };
     }) };

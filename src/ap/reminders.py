@@ -188,10 +188,13 @@ def build_list(snapshot: Snapshot | None, saved: Saved, today: date, now: dateti
     names: dict[str, str] = {}
     check: list[ReminderRow] = []
     left_out = 0
+    to_update: dict[str, None] = {}
     shares = {x.key: x for s in snapshot.shared for x in s.shares} if snapshot else {}
 
     for who, credit, row in _rows(snapshot) if snapshot else ():
         row.last_sent = sends.get(row.id)
+        if row.update:
+            to_update[row.invoice_id] = None
         if who is None:
             row.on = False
             check.append(row)
@@ -245,14 +248,14 @@ def build_list(snapshot: Snapshot | None, saved: Saved, today: date, now: dateti
         )
 
     def longest_wait(p: ReminderPerson):
-        ticked = [r for r in p.rows if r.on]
-        days = max((r.days or 0 for r in ticked or p.rows), default=0)
-        return not ticked, -days, name_key(p.person.name)
+        """Never by what is ticked: the list must stay where it is under a person's hand."""
+        return -max((r.days or 0 for r in p.rows), default=0), name_key(p.person.name)
 
     return ReminderList(
         people=sorted(people, key=longest_wait),
         check=sorted(check, key=oldest_first),
         left_out=left_out,
+        to_update=list(to_update),
         settings=saved.settings,
         directory=sorted(saved.people, key=lambda p: name_key(p.name)),
     )
@@ -344,8 +347,9 @@ def _rows(snapshot: Snapshot) -> Iterable[tuple[str | None, bool, ReminderRow]]:
             # the parts replace the whole invoice, except for a PO that none of them asks for
             if missing != "PO" or any(r.missing == "PO" or r.partly for _, _, r in parts):
                 if not parts and not nobody:
-                    warning = "Everyone has posted. Update the tracker first."
-                    yield None, False, _check_row(i, warning)
+                    row = _check_row(i, "Everyone has posted. Update the tracker first.")
+                    row.update = any(c.sure for c in theirs)
+                    yield None, False, row
                 continue
         if missing is None:
             # its two cells ask for nothing, yet it waits: mostly a GR of Partial. Never left out
@@ -354,6 +358,7 @@ def _rows(snapshot: Snapshot) -> Iterable[tuple[str | None, bool, ReminderRow]]:
                 yield None, False, _check_row(i, warning)
             continue
         warning, settled = _today_says(i, missing, theirs)
+        update = "Update the tracker first" in warning
         if i.doubt and missing == "GR" and not settled:
             warning, settled = i.doubt, True
         yield (
@@ -368,6 +373,7 @@ def _rows(snapshot: Snapshot) -> Iterable[tuple[str | None, bool, ReminderRow]]:
                 partly=partly,
                 on=not settled,
                 warning=warning,
+                update=update,
             ),
         )
 
@@ -397,11 +403,11 @@ def _share_row(i: Invoice, share: Share, snapshot: Snapshot, changes: list[Chang
     mark = snapshot.marks.get(share.key)
     if mark and not mark.is_about(share.billed, share.moved):
         mark = None
-    on, warning = True, ""
+    on, warning, update = True, "", False
     if became := _became(share):
         on, warning = False, became
     elif any(c.sure and c.field == "GR" and c.to.upper() in ("YES", "N/A") for c in changes):
-        on, warning = False, "The GR is in SAP. Update the tracker first."
+        on, warning, update = False, "The GR is in SAP. Update the tracker first.", True
     elif mark and mark.status == "wrong":
         on, warning = False, "You marked this GR request Wrong."
     elif mark and mark.status == "done":
@@ -421,6 +427,7 @@ def _share_row(i: Invoice, share: Share, snapshot: Snapshot, changes: list[Chang
         partly=partly,
         on=on,
         warning=warning,
+        update=update,
     )
 
 

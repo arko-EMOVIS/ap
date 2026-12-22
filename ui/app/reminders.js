@@ -162,13 +162,39 @@
     $('rem-review').disabled = !everyone().length;
     AP.emit('reminders');
   }
+  /* what the tracker still has to say before anyone is asked: gone as soon as Today has it as done */
+  function behind(name) {
+    var p = name && person(name), open = S.pending().concat(S.late('change')).filter(function (c) { return c.sure !== false; }).map(function (c) { return c.invoice_id || (S.change[c.key] || {}).invoice_id; });
+    return data.to_update.filter(function (id) { return open.indexOf(id) >= 0 && S.inv[id] && (!p || p.rows.some(function (r) { return r.invoice_id === id; })); });
+  }
+  function drawBehind() {
+    var ids = behind(), n = ids.length;
+    $('rem-behind').hidden = !n;
+    AP.draw($('rem-behind'), n ? h`<button class="am-alert" type="button" id="rem-behind-open"><span class="am-alert-mark">${AP.icon('warning')}</span><span class="am-grow"><b>Update the Tracker for ${AP.n(n, 'Invoice')}</b><span>SAP is ahead of the tracker. Update it first, so nobody is asked for something they already did.</span></span><span class="am-alert-go">Show in Today</span>${AP.icon('chevron-right')}</button>` : h``);
+  }
+  /* once for the same invoices; the bar above the list stays */
+  var shownOnce = {}, onward = null;
+  function start(name, button) {
+    var ids = data ? behind(name) : [];
+    if (!ids.some(function (id) { return !shownOnce[id]; })) return review(name);
+    ids.forEach(function (id) { shownOnce[id] = true; });
+    onward = { name: name, first: ids[0] };
+    AP.draw($('behind-text'), h`<p>SAP is ahead of the tracker for ${AP.n(ids.length, 'invoice')}:</p><ul class="am-behind">${ids.slice(0, 5).map(function (id) {
+      var i = S.inv[id]; return h`<li><b>${i.vendor}</b> ${i.number}<span>${S.snap.changes.filter(function (c) { return c.invoice_id === id && c.sure; }).map(function (c) { return c.field + ' to ' + c.to; }).join(', ')}</span></li>`;
+    })}</ul>${ids.length > 5 ? h`<p>And ${ids.length - 5} more.</p>` : ''}`);
+    S4.dialog.open('behind', { anchor: button });
+  }
+  $('behind').addEventListener('s4-close', function (e) {
+    var to = onward, v = e.detail && e.detail.value; onward = null; if (!to) return;
+    if (v === 'today') AP.today.open(to.first); else if (v === 'go-on') review(to.name);
+  });
   function everyone() { return data ? data.people.filter(place) : []; }
 
   function render() {
     if (!S.snap) return;
     var none = $('rem-none'), empty = !data || !(data.people.length || data.check.length);
     $('rem-list').hidden = mode !== 'list'; $('rem-send').hidden = mode !== 'send';
-    if (data) { options(); drawList(); counts(); }
+    if (data) { options(); drawList(); counts(); drawBehind(); }
     var tell = (data ? data.warnings : []).concat(trouble);
     $('rem-warnings').hidden = !tell.length; AP.draw($('rem-warnings'), h`${tell.map(warn)}`);
     wrap.hidden = !shown.length; none.hidden = !wrap.hidden;
@@ -413,9 +439,10 @@
     else if (b.dataset.was) sent(b.dataset.name, b.dataset.was === 'yes');
     else if (b.dataset.fix) openForm(b.dataset.name, b.dataset.fix);
     else if ('formClose' in b.dataset) closeForm();
-    else if (b.dataset.to) review(b.dataset.to);
+    else if (b.dataset.to) start(b.dataset.to, b);
     else if ('list' in b.dataset || b.id === 'rem-back') list();
-    else if (b.id === 'rem-review') review();
+    else if (b.id === 'rem-review') start(null, b);
+    else if (b.id === 'rem-behind-open') AP.today.open(behind()[0]);
     else if (b.id === 'rem-next') next();
     else if (b.id === 'rem-skip') { var to = after(name); if (place(p) === 'send') skipped[name] = true; progress(); if (to) { q.current = to; q.render(); if (q.el()) q.el().focus({ preventScroll: true }); } else next(); }
     else if (b.id === 'rem-unskip') { delete skipped[name]; progress(); q.render(); }
@@ -573,7 +600,7 @@
   AP.remindersView = {
     settings: settings,
     ready: function () { return data ? of(['send']).length : 0; }, any: function () { return everyone().length > 0; }, loaded: function () { return !!data; },
-    review: function () { AP.go('reminders'); review(); }, directory: function () { AP.go('reminders'); AP.open('directory'); }
+    review: function () { AP.go('reminders'); start(null, $('rem-review')); }, directory: function () { AP.go('reminders'); AP.open('directory'); }
   };
   AP.on('data', function () { if (data) render(); load(); });
 })();

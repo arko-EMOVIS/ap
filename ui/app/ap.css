@@ -389,17 +389,12 @@ p.am-next { color: var(--md-sys-color-on-surface-variant); }
 /* a clicked field's line stays neutral: Orion tints it with the brand, which reads as an error in this app (Orion issue 47) */
 .s4-text-field:not([data-error]) { --_quiet: color-mix(in oklab, var(--md-sys-color-on-surface) 45%, var(--md-sys-color-surface-container-highest)); }
 
-/* the window buttons are Windows' own shape: 46 by 32, square, tight in the corner, with its thin glyphs. Orion stretches
-   them to its tall title bar, so they came out taller than wide (Orion issue 48) */
-.s4-window-controls { align-self: flex-start; --_inset: 0px; }
-.s4-window-control { inline-size: 46px; block-size: 32px; }
-.s4-window-control::before, .s4-window-control[data-window-action="close"]::before { border-radius: 0; }
-.s4-window-control > [data-window-icon] { display: none; }
-.s4-window-control::after { content: ""; position: relative; inline-size: 10px; block-size: 10px; background: currentColor; mask: var(--am-glyph) center / 10px no-repeat; }
-.s4-window-control[data-window-action="minimize"] { --am-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' fill='none' stroke='%23000'%3E%3Cpath d='M0 5.5h10'/%3E%3C/svg%3E"); }
-.s4-window-control[data-window-action="maximize"] { --am-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' fill='none' stroke='%23000'%3E%3Cpath d='M.5 .5h9v9h-9z'/%3E%3C/svg%3E"); }
-:root[data-window-state~="maximized"] .s4-window-control[data-window-action="maximize"] { --am-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' fill='none' stroke='%23000'%3E%3Cpath d='M.5 2.5h7v7h-7zM2.5 2.5v-2h7v7h-2'/%3E%3C/svg%3E"); }
-.s4-window-control[data-window-action="close"] { --am-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' fill='none' stroke='%23000'%3E%3Cpath d='M0 0l10 10M10 0L0 10'/%3E%3C/svg%3E"); }
+/* the window buttons are soft pills, 40 by 28, like the other controls in the bar; the whole height of the bar still
+   presses them. Orion's own stretch to a tall title bar and come out taller than wide (Orion issue 48) */
+.s4-window-controls { --_inset: calc((100% - var(--s4-space-6) - var(--s4-space-1)) / 2) calc(var(--s4-space-hairline) * 2); padding-inline-end: var(--s4-space-2); }
+.s4-window-control { inline-size: var(--s4-space-12); }
+.s4-window-control::before, .s4-window-control[data-window-action="close"]::before { border-radius: var(--md-sys-shape-corner-full); }
+.s4-window-control:not(:hover, :active, :focus-visible) { --_on: 1; --_fill: var(--md-sys-color-surface-container-high); }
 
 /* ==================== REMINDERS ==================== */
 /* ---------- the bar above the list ---------- */
@@ -417,6 +412,11 @@ p.am-next { color: var(--md-sys-color-on-surface-variant); }
 @container am-rem (width < 1240px) { .am-rem-options { order: 3; flex-basis: 100%; } }
 .am-rem p { margin: 0; }
 .am-rem-notes:not([hidden]) { display: grid; gap: var(--s4-space-1); }
+#rem-behind .am-alert { margin-block-end: 0; }
+.am-alert-go { flex: none; font-weight: var(--md-sys-typescale-emphasized-body-medium-weight); }
+#behind p { margin: 0; }
+.am-behind { display: grid; gap: var(--s4-space-2); margin: 0; padding: 0; list-style: none; }
+.am-behind span { display: block; color: var(--md-sys-color-on-surface-variant); font-variant-numeric: tabular-nums; }
 
 /* ---------- the tables ---------- */
 .am-rem-wrap { flex: 0 1 auto; min-block-size: 0; margin-block-end: var(--s4-space-4); padding-inline: var(--s4-space-2); --s4-table-max-height: none; scroll-padding-block: calc(var(--s4-space-10) * 2 + var(--s4-space-8)) var(--s4-space-4); }
@@ -562,3 +562,8 @@ p.am-next { color: var(--md-sys-color-on-surface-variant); }
 .am-dir-table [data-empty="true"] .s4-inline-edit input::placeholder { color: var(--s4-color-warning); }
 .am-dir-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(calc(var(--s4-space-16) * 3), 1fr)); gap: var(--s4-space-3); }
 .am-dir-end { display: flex; align-items: center; gap: var(--s4-space-2); }
+
+/* only the lists inside the window scroll, never the window itself: what is placed outside the flow in a long list
+   (hidden labels, checkboxes) stays inside it as well */
+html, body { block-size: 100%; overflow: hidden; }
+.s4-app[data-window] { position: relative; overflow: clip; }
