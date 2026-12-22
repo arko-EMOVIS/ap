@@ -11,7 +11,7 @@ import datetime as dt
 from collections import defaultdict
 from dataclasses import dataclass, field
 
-from .claims import UNSURE, Used
+from .claims import ONLY_ONE, UNSURE, Used
 from .context import Context, Item, Note, Split
 from .references import names
 from .util import (
@@ -283,8 +283,8 @@ def _apply_grs(ctx: Context, ledger: Ledger, left: dict[int, list[Used]]) -> Non
                     u.amount, mine = round(u.amount - amount, 2), round(mine - amount, 2)
             if whole:
                 x.over = round(x.over + t.over, 2)
-            if t.unsure:
-                x.notes += [text for kind, text, _ in t.notes if kind == UNSURE]
+            if t.unsure or t.unsure_yes:
+                x.notes += [text for kind, text, _ in t.notes if kind in (UNSURE, ONLY_ONE)]
         x.existing = total(u.amount for u in x.grs)
         if x.existing > x.billed:
             x.over = round(x.over + x.existing - x.billed, 2)

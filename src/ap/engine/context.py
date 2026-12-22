@@ -82,6 +82,9 @@ class Item:
     unmatched_gr: bool = False
     typo_guess: bool = False  # which PO a mistyped number means is not certain
     unsure_gr: bool = False  # the GR may be this invoice's, for a person to check
+    unsure_yes: bool = False  # the same, but only when it covers the whole invoice
+    given_to: int | None = None  # the row of the older invoice that has the GR naming this one
+    nameless_credit: float = 0.0  # taken off by credit memos that name no invoice
     twin: int | None = None  # the row of the same invoice, entered before this one
     waits_on: list[str] = field(default_factory=list)  # the POs whose GR and room it may use
     pr_swap: dict[str, str] = field(default_factory=dict)
@@ -257,22 +260,31 @@ class Context:
         if not self.closed(p["wbs"]):
             closed = {str(x) for x in p["closed_lines"]}
         recorded = [
-            (cell_text(r.get("Invoice #")), r["_net"] if r["_cell"].pos == [po] else 0.0)
+            (
+                cell_text(r.get("Invoice #")),
+                r["_net"] if r["_cell"].pos == [po] else 0.0,
+                as_date(r.get("Invoice Date")),
+            )
             for r in self.tracker.recorded_on.get(po, [])
             if r["_row"] not in self.late_rows
         ]
         rows = [x for x in self.ex.receipts.get(po, []) if x.line not in closed]
         self.pieces[po] = open_pieces(
-            po, lines, rows, recorded, self.waiting_for(po, p["supplier"])
+            po,
+            lines,
+            rows,
+            recorded,
+            self.waiting_for(po, p["supplier"]),
+            self.monthly.get(po, False),
         )
         for number, amount in self.late.get(po, []):
             use_up(self.pieces[po], number, amount)
         return self.pieces[po]
 
-    def waiting_for(self, po: str, supplier) -> list[str]:
-        """The numbers of the vendor's open invoices, and of any other on the PO."""
+    def waiting_for(self, po: str, supplier) -> list[tuple]:
+        """The numbers and dates of the vendor's open invoices, and of any other on the PO."""
         return [
-            cell_text(r.get("Invoice #"))
+            (cell_text(r.get("Invoice #")), as_date(r.get("Invoice Date")))
             for r in self.tracker.rows
             if r["_status"] in ("Pending", "Ready to Record")
             and (po in r["_cell"].pos or cell_text(r.get("Vendor ID")) == str(supplier))

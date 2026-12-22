@@ -137,7 +137,7 @@ def _credit_and_monthly(w: World) -> None:
               requestor="Dana Whitlock", prpo=po.number)
     b = w.row(1391, "Larkspur Janitorial", "LJ-1022", 400.00, ago=15, description="Soap refills",
               requestor="Dana Whitlock", prpo=po.number)
-    c = w.row(1391, "Larkspur Janitorial", "LJ-CM77", -150.00, ago=12,
+    c = w.row(1391, "Larkspur Janitorial", "LJ-1010-CM", -150.00, ago=12,
               description="Credit, damaged towels", requestor="Dana Whitlock", prpo=po.number)
     w.case("credit_invoice_a", "Invoice netted with a credit memo (1 of 2)", a, prpo=po.number,
            gr="Yes", flags=["Ready to Record"])

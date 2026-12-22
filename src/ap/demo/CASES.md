@@ -18,7 +18,7 @@ numbers, PO numbers and amounts stay the same. "Expected" is what the matching s
 | `closed_wbs` | PO on a closed WBS, with its replacement | Halden Fiber HF-30560 | PR/PO to the replacement PO [PO on closed WBS, Replacement PO ready] |
 | `credit_invoice_a` | Invoice netted with a credit memo (1 of 2) | Larkspur Janitorial LJ-1010 | GR No to Yes [Ready to Record] |
 | `credit_invoice_b` | Invoice netted with a credit memo (2 of 2) | Larkspur Janitorial LJ-1022 | GR No to Yes [Ready to Record] |
-| `credit_memo` | Credit memo recorded with its invoices | Larkspur Janitorial LJ-CM77 | No change [Netted with invoice] |
+| `credit_memo` | Credit memo recorded with its invoices | Larkspur Janitorial LJ-1010-CM | No change [Netted with invoice] |
 | `monthly_older` | Monthly service: the older invoice gets the GR | Juniper Software JS-1101 | GR No to Yes [PO Running Low, Ready to Record] |
 | `monthly_newer` | Monthly service: the newer invoice waits | Juniper Software JS-1201 | No change [Older invoice first, PO Used Up, No GR] |
 | `gr_blank_reference` | GR with a blank Reference on another PO (suggestion) | Bramblewood Security BS-660 | No change. Suggests GR Yes from another PO [No GR] |
