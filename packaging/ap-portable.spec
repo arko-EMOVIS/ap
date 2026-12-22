@@ -4,8 +4,8 @@
 # What it is: the same app as the installer (packaging/ap.spec), packed into a single exe that
 # is downloaded and double-clicked. Nothing is installed, no Start menu entry, no uninstaller;
 # delete the file to remove it. It unpacks itself into a temporary folder at each start
-# (sys._MEIPASS, which ui_root() and rules_root() already use), so it opens a few seconds slower
-# than the installed app. Its data (the record, settings) lives where the installed app's does.
+# (sys._MEIPASS, which ui_root() already uses), so it opens a few seconds slower than the installed
+# app. Its settings and cache live where the installed app's do (%LOCALAPPDATA%\AP).
 # Published by .github/workflows/windows-installer.yml as the rolling "AP Beta" pre-release.
 # What goes into the build is in packaging/spec_common.py, shared with ap.spec.
 import sys

@@ -4,12 +4,13 @@
   ``POST /__ap_test__/call/<name>`` runs ``Api.<name>(*args)`` and answers the way pywebview does
   (the result through ``json.dumps``, so a result pywebview could not send fails here too);
   ``GET /__ap_test__/events`` hands the page the scripts Python ran with ``evaluate_js``.
-- ``shim.js`` (added to the page by the tests, never by ``ui/``) stands in for
+- ``shim.js`` (added to the page by ``conftest.py``, never by ``ui/``) stands in for
   ``window.pywebview.api`` and fires ``pywebviewready`` after load, as pywebview does.
 - ``FakeWindow`` stands in for pywebview's window: the folder dialog answers with the path a test
   sets, ``evaluate_js`` is queued for the page, the window buttons are recorded.
 
 Nothing here is imported by ``src/``; ``packaging/`` ships ``ui/`` and ``src/ap`` only.
+The fixtures are in ``conftest.py``.
 """
 
 from __future__ import annotations
@@ -62,6 +63,7 @@ class FakeWindow:
         self.dialogs = 0
         self.scripts: queue.Queue[str] = queue.Queue()
         self.actions: list[str] = []
+        self.native = None  # no WinForms form here
 
     def create_file_dialog(self, *args: Any, **kwargs: Any) -> list[str] | None:
         self.dialogs += 1
@@ -173,8 +175,8 @@ class Harness:
                         except queue.Empty:
                             break
                     return self._send(200, json.dumps(out).encode(), "application/json")
-                if path == CHANNEL + "shim.js":
-                    return self._send(200, SHIM.read_bytes(), "text/javascript")
+                if path == "/favicon.ico":  # the browser asks by itself; WebView2 has none
+                    return self._send(204, b"", "image/x-icon")
                 target = (harness.root / path.lstrip("/")).resolve()
                 if not target.is_relative_to(harness.root) or not target.is_file():
                     return self._send(404, b"not found", "text/plain")

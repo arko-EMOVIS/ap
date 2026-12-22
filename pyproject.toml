@@ -4,20 +4,20 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ap"
-version = "0.0.1"
-description = "AP: the accounts-payable app for Emovis NA (1279, 1280, 1320, 1391)"
+version = "1.0.0"
+description = "AP: the helper that works beside the accounts-payable tracker"
 requires-python = ">=3.12"
 dependencies = [
     "openpyxl>=3.1",
     "pandas>=2.2",
     "PyMuPDF>=1.24",
-    "extract-msg>=0.50",
     "pydantic>=2.7",
     "pywebview>=5",
+    "pywin32>=306; sys_platform == 'win32'",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.6"]
+dev = ["pytest>=8", "pytest-xdist>=3.5", "ruff>=0.6"]
 # the end-to-end tests (tests/e2e): the page in Chromium/Edge on the real Python; never shipped
 e2e = ["playwright>=1.48"]
 
@@ -38,7 +38,3 @@ src = ["src", "tests"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
-
-[tool.ruff.lint.per-file-ignores]
-# Embedded PowerShell for the batch file.
-"scripts/smoke_moves_bat.py" = ["E501"]
