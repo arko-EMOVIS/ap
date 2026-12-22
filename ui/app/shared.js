@@ -26,17 +26,17 @@
   function table(s) {
     var m = function (n) { return AP.money(n, s.currency); }, pdf = S.inv[s.invoice_id].file_id, sum = function (k) { return s.shares.reduce(function (a, p) { return a + p[k]; }, 0); };
     var order = s.shares.slice().sort(function (a, b) { return (b.to_post > 0) - (a.to_post > 0); });
-    return h`<div class="s4-table-wrap am-split-table" data-layout="scroll"><table class="s4-table"><thead><tr><th scope="col">Person and Lines</th><th scope="col">PO</th><th scope="col" class="s4-num">Billed</th><th scope="col" class="s4-num">GR in SAP</th><th scope="col" class="s4-num">GR to Post</th><th scope="col"><span class="s4-visually-hidden">Copy</span></th></tr></thead>
+    return h`<div class="s4-table-wrap am-split-table" data-layout="scroll"><table class="s4-table"><thead><tr><th scope="col">Person and Lines</th><th scope="col" class="am-po-col">PO</th><th scope="col" class="s4-num">Billed</th><th scope="col" class="s4-num">GR in SAP</th><th scope="col" class="s4-num">GR to Post</th><th scope="col"><span class="s4-visually-hidden">Copy</span></th></tr></thead>
       ${order.map(function (p) {
         var owes = p.to_post > 0, sent = emailed(p), notes = p.notes.length ? p.notes : p.short > 0 ? ['The PO is ' + m(p.short) + ' short for this GR.'] : [];
-        return h`<tbody data-owes="${owes}"><tr class="am-owner"><th scope="rowgroup">${p.person}${sent && owes ? h`<small>${state(p)[0]}</small>` : ''}</th><td>${p.pos.map(function (n) { return h`<span class="am-po">${AP.link('order', n, n)}</span>`; })}</td><td class="s4-num">${m(p.billed)}</td>
+        return h`<tbody data-owes="${owes}"><tr class="am-owner"><th scope="rowgroup">${p.person}<small class="am-po-under">${p.pos.map(function (n) { return h`<span class="am-po">${AP.link('order', n, n)}</span>`; })}</small>${sent && owes ? h`<small>${state(p)[0]}</small>` : ''}</th><td class="am-po-col">${p.pos.map(function (n) { return h`<span class="am-po">${AP.link('order', n, n)}</span>`; })}</td><td class="s4-num">${m(p.billed)}</td>
           <td class="s4-num">${p.existing_gr ? m(p.existing_gr) : h`<span class="am-muted">None</span>`}</td>
           <td class="s4-num">${owes ? h`<b class="am-post">${m(p.to_post)}</b>` : h`<span class="am-posted">${AP.icon('check')}Posted</span>`}</td>
           <td class="am-row-act"><button class="s4-icon-button" type="button" data-share-copy="${p.key}" aria-label="Copy ${p.person}’s table" data-tooltip="Copy This Table">${AP.icon('copy')}</button></td></tr>
-          ${p.lines.map(function (l) { return h`<tr class="am-part"><td>${l.item}${l.account || l.page ? h`<small>${[l.account, l.page ? 'page ' + l.page : ''].filter(Boolean).join(', ')}</small>` : ''}</td><td></td><td class="s4-num">${m(l.amount)}</td><td></td><td></td><td></td></tr>`; })}
+          ${p.lines.map(function (l) { return h`<tr class="am-part"><td>${l.item}${l.account || l.page ? h`<small>${[l.account, l.page ? 'page ' + l.page : ''].filter(Boolean).join(', ')}</small>` : ''}</td><td class="am-po-col"></td><td class="s4-num">${m(l.amount)}</td><td></td><td></td><td></td></tr>`; })}
           ${notes.map(function (n) { return h`<tr class="am-part"><td colspan="6"><p class="am-warn">${AP.icon('warning')}<span>${n}</span></p></td></tr>`; })}</tbody>`;
       })}
-      <tfoot><tr><th scope="row">Total</th><td></td><td class="s4-num">${m(sum('billed'))}</td><td class="s4-num">${m(sum('existing_gr'))}</td><td class="s4-num">${m(sum('to_post'))}</td><td></td></tr></tfoot></table></div>`;
+      <tfoot><tr><th scope="row">Total</th><td class="am-po-col"></td><td class="s4-num">${m(sum('billed'))}</td><td class="s4-num">${m(sum('existing_gr'))}</td><td class="s4-num">${m(sum('to_post'))}</td><td></td></tr></tfoot></table></div>`;
   }
   /* what goes into the email: a table Outlook keeps as a table, and tabs for everything else */
   function rows(s, p) {
@@ -56,7 +56,7 @@
 
   function open(id) {
     var s = id && get(id), el = AP.$('shared-work');
-    if (!s) return AP.draw(el, AP.empty('people', 'No Shared Invoices', 'Invoices that several people post a GR for show up here.'));
+    if (!s) return AP.draw(el, find.value ? h`` : AP.empty('people', 'No Shared Invoices', 'Invoices that several people post a GR for show up here.'));
     var i = S.inv[id], o = S.owing(s), left = o.reduce(function (a, p) { return a + p.to_post; }, 0);
     var had = document.activeElement && document.activeElement.closest('[data-share-copy]'), key = had && had.dataset.shareCopy;
     AP.draw(el, h`

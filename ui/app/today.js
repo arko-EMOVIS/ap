@@ -7,8 +7,8 @@
   /* a change marked done that the tracker does not show. The run may no longer list it; then the key says what it was */
   function lateChange(c) {
     if (S.change[c.key]) return Object.assign({}, S.change[c.key], { late: c.detail });
-    var k = c.key.split('|'), i = S.inv[c.invoice_id];
-    return { key: c.key, invoice_id: c.invoice_id, field: S.field(c.key), to: k[k.length - 1] === 'YES' ? 'Yes' : k[k.length - 1], now: i ? (S.field(c.key) === 'GR' ? i.gr : i.prpo) : '', title: c.label, why: '', next: '', sure: true, checks: [], po_numbers: i ? i.po_numbers : [], gr_docs: [], late: c.detail };
+    var i = S.inv[c.invoice_id];
+    return { key: c.key, invoice_id: c.invoice_id, field: S.field(c.key), to: S.said(c.key), now: i ? (S.field(c.key) === 'GR' ? i.gr : i.prpo) : '', title: c.label, why: '', next: '', sure: true, checks: [], po_numbers: i ? i.po_numbers : [], gr_docs: [], late: c.detail };
   }
   function items() {
     var late = S.late('change').map(lateChange), seen = {}, lateKeys = late.map(function (c) { return c.key; }), out = late.slice();
@@ -98,7 +98,7 @@
         AP.say(name + (status === 'done' ? ': done' : ': marked wrong'), 'Undo', undo);
       });
     }
-    function undo() { lastAct = null; S.unmark(c.key, before).then(function () { q.select(id); }); }
+    function undo() { lastAct = null; S.unmark(c.key, before).then(function () { q.select(id, true); }); }
     if (x.changes.length > 1) save(); else q.leave(save);
   }
   var lastAct = null;
@@ -131,13 +131,17 @@
   function wrongs() { return Object.keys(S.marks).filter(function (k) { return S.marks[k].status === 'wrong'; }).sort(function (a, b) { return S.marks[a].at < S.marks[b].at ? 1 : -1; }); }
   function wrongList() {
     return h`<ul class="am-wrongs">${wrongs().map(function (k) {
-      var p = k.split('|'), i = S.inv[p[0] + '|' + p[1]], m = S.marks[k], f = S.field(k), said = f === 'GR' || f === 'PR/PO' ? f + ' ' + (p[p.length - 1] === 'YES' ? 'Yes' : p[p.length - 1]) : f === 'FILE' ? 'File' : f === 'DUP' ? 'Not a duplicate' : 'GR request';
+      var p = k.split('|'), i = S.inv[p[0] + '|' + p[1]], m = S.marks[k], f = S.field(k), said = f === 'GR' || f === 'PR/PO' ? f + ' ' + S.said(k) : f === 'FILE' ? 'File' : f === 'DUP' ? 'Not a duplicate' : 'GR request';
       return h`<li><div class="am-grow"><b>${i ? i.vendor : p[0]}</b><span>${i ? i.number + ', ' : ''}${said}</span>${m.note ? h`<q>${m.note}</q>` : ''}<small>${+m.at.slice(0, 4) > 2000 ? AP.when(AP.local(m.at).slice(0, 10), S.today) : 'Marked before AP'}</small></div><button class="s4-button" data-variant="tonal" data-color="neutral" type="button" data-put-back="${k}">Put Back</button></li>`;
     })}</ul>`;
   }
+  function backs() { return Array.prototype.filter.call(document.querySelectorAll('[data-put-back]'), function (x) { return x.getClientRects().length; }); }
   document.addEventListener('click', function (e) {
     var b = e.target.closest('[data-put-back]'); if (!b) return;
-    S.unmark(b.dataset.putBack).then(function (ok) { if (!ok) return; AP.say('Put back. If SAP still says so, it shows now or after Claude’s next run.'); S.refresh(true); });
+    var at = backs().indexOf(b);
+    S.unmark(b.dataset.putBack).then(function (ok) { if (!ok) return; AP.say('Put back. If it still applies, it shows now or after Claude’s next run.'); S.recheck(); });
+    /* the list was drawn again: on to the next one, so several can go back in a row */
+    var left = backs(), to = left[Math.min(at, left.length - 1)] || q.el(); if (to) to.focus({ preventScroll: true });
   });
   function top() {
     var n = left(), done = S.doneToday(FIELDS), held = S.snap.run.held_suggestions, el = AP.$('today-top');
@@ -151,8 +155,9 @@
     AP.$('today-of').textContent = (n === 1 ? 'Change' : 'Changes') + ' to Make' + (done ? ', ' + done + ' Done' : '');
     AP.$('today-bar').dataset.value = n + done ? done / (n + done) : 1;
     AP.draw(AP.$('today-news'), S.snap.news.length ? h`<button class="s4-button" data-variant="text" data-color="neutral" type="button" data-expand="news">${AP.n(S.snap.news.length, 'Thing')} Changed Since Yesterday</button><div class="s4-expand" id="news" hidden><div class="s4-expand-body">${newsList()}</div></div>` : h``);
-    var bad = wrongs().length;
-    AP.draw(AP.$('today-wrongs'), bad ? h`<button class="s4-button" data-variant="text" data-color="neutral" type="button" data-expand="wrongs">${bad} Marked Wrong</button><div class="s4-expand" id="wrongs" hidden><div class="s4-expand-body">${wrongList()}</div></div>` : h``);
+    var bad = wrongs().length, box = AP.$('today-wrongs');       /* the parts are drawn one by one: an open list stays open */
+    if (!box.firstChild) box.innerHTML = '<button class="s4-button" data-variant="text" data-color="neutral" type="button" data-expand="wrongs"></button><div class="s4-expand" id="wrongs" hidden><div class="s4-expand-body" id="wrongs-list"></div></div>';
+    box.hidden = !bad; box.firstChild.textContent = bad + ' Marked Wrong'; AP.draw(AP.$('wrongs-list'), bad ? wrongList() : h``);
     AP.draw(AP.$('today-companies'), cos.length > 1 && (items().length > 8 || company) ? h`<div class="s4-chip-set" data-select="single" data-clearable aria-label="Company">${cos.map(function (c) { return h`<button class="s4-chip" data-type="filter" type="button" value="${c}" aria-pressed="${c === company}">${c}</button>`; })}</div>` : h``);
     AP.$('today-list').dataset.held = held;
   }

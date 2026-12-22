@@ -54,15 +54,18 @@
     AP.emit('state');
     return AP.api.refresh().then(function (r) { if (AP.isError(r)) AP.emit('refresh_failed', { message: r.error.message }); });
   };
+  /* a mark was taken back: match again with it, right after the refresh that is running now if there is one */
+  S.recheck = function () { if (S.refreshing) S.again = true; else S.refresh(true); };
   AP.on('progress', function (p) { S.refreshing = true; S.step = p; AP.emit('state'); });
   AP.on('snapshot', function (p) {
     var quiet = S.quiet !== false;
     S.refreshing = false; S.quiet = true; S.step = null;
     take(p.snapshot); AP.emit('data'); AP.emit('state');
     if (!quiet) AP.emit('fresh');
+    if (S.again) { S.again = false; S.refresh(true); }
   });
   AP.on('refresh_failed', function (p) {
-    S.refreshing = false; S.step = null; S.error = p.message;
+    S.refreshing = false; S.again = false; S.step = null; S.error = p.message;
     if (!S.snap) S.phase = 'failed';
     AP.emit('state');
   });
@@ -75,7 +78,7 @@
     var mine = S.mine[key] = { mark: S.marks[key], saved: 0 };
     AP.emit('data');
     return AP.api.set_mark(key, status, note || '').then(function (r) {
-      if (AP.isError(r)) { if (S.mine[key] === mine) delete S.mine[key]; if (before) S.marks[key] = before; else delete S.marks[key]; delete S.acked[key]; AP.emit('data'); AP.say(r.error.message); return false; }
+      if (AP.isError(r)) { if (S.mine[key] === mine) { delete S.mine[key]; if (before) S.marks[key] = before; else delete S.marks[key]; delete S.acked[key]; } AP.emit('data'); AP.say(r.error.message); return false; }
       mine.saved = Date.now();
       if (r.mark && S.mine[key] === mine) S.marks[key] = mine.mark = r.mark;
       return true;
@@ -89,12 +92,19 @@
     var mine = S.mine[key] = { mark: back || null, saved: 0 };
     AP.emit('data');
     return (back ? AP.api.set_mark(key, back.status, back.note || '') : AP.api.clear_mark(key)).then(function (r) {
-      if (AP.isError(r)) { if (S.mine[key] === mine) delete S.mine[key]; if (now) S.marks[key] = now; AP.emit('data'); AP.say(r.error.message); return false; }
+      if (AP.isError(r)) { if (S.mine[key] === mine) { delete S.mine[key]; if (now) S.marks[key] = now; } AP.emit('data'); AP.say(r.error.message); return false; }
       mine.saved = Date.now();
       return true;
     });
   };
   S.field = function (key) { var p = key.split('|'); return p[p.length - 2]; };
+  /* the new value a change's key names, as a person writes it: the key itself is in capitals and without spaces */
+  S.said = function (key) {
+    if (S.change[key]) return S.change[key].to;
+    var v = key.split('|').pop();
+    if (S.field(key) === 'GR') return v.replace(/^YES|^NO$|^PARTIAL/, function (w) { return w[0] + w.slice(1).toLowerCase(); }).replace(/\(GRON/, ' (GR on ');
+    return v.replace(/PR(?=\d)/g, 'PR ');
+  };
 
   /* ---------- lists the screens and the badges share ---------- */
   function settled(key) { var m = S.marks[key]; return m && (m.status === 'done' || m.status === 'wrong'); }
@@ -104,7 +114,7 @@
   S.doneToday = function (fields) {
     /* one the tracker does not show yet is back on the list: it counts as left, not as done */
     var back = S.late('change').map(function (c) { return c.key; });
-    return Object.keys(S.marks).filter(function (k) { if (back.indexOf(k) >= 0) return false; var m = S.marks[k]; return m.status !== 'emailed' && AP.local(m.at).slice(0, 10) === S.today && fields.indexOf(S.field(k)) >= 0; }).length;
+    return Object.keys(S.marks).filter(function (k) { if (back.indexOf(k) >= 0) return false; var m = S.marks[k]; return m.status === 'done' && AP.local(m.at).slice(0, 10) === S.today && fields.indexOf(S.field(k)) >= 0; }).length;
   };
   S.files = function () { return S.snap.files.filter(function (f) { return !settled(f.key); }); };
   /* the same invoice in the tracker more than once: a risk of paying it twice. Until a person says it is not */

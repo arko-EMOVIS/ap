@@ -143,3 +143,69 @@ def test_a_shared_invoice_shows_each_persons_lines_and_gr(app, page):
         assert share["person"] in text
         assert all(line["item"] in text for line in share["lines"])
         assert (f"{share['to_post']:,.2f}" if share["to_post"] > 0 else "Posted") in text
+
+
+def test_many_marked_wrong_leave_the_queue_its_room(app, page):
+    snapshot = ready(app, page)
+    for change in snapshot["changes"][:-1]:
+        page.evaluate("k => AP.store.mark(k, 'wrong', '')", change["key"])
+    assert "Done" not in page.locator("#today-of").inner_text()  # a Wrong is no change made
+    page.locator("[data-expand=wrongs]").click()
+    page.wait_for_timeout(600)
+    size = page.evaluate("""() => ({ list: document.querySelector('#today-list').clientHeight,
+        scrolled: document.querySelector('.s4-app-body').scrollTop })""")
+    assert size["list"] > 100 and size["scrolled"] == 0
+    buttons = page.locator("#wrongs [data-put-back]")
+    assert "GRON" not in page.locator("#wrongs").inner_text()
+    left = buttons.count()
+    buttons.nth(0).click()
+    page.wait_for_function("n => document.querySelectorAll('#wrongs [data-put-back]').length < n",
+                           arg=left)
+    assert not page.locator("#wrongs").evaluate("e => e.hidden")  # the list stays open
+    assert page.evaluate("document.activeElement.matches('[data-put-back]')")
+
+
+def test_a_refused_folder_says_why(app, page):
+    ready(app, page)
+    page.evaluate("""() => { AP.store.setup = { ready: false, folder: null, refused: true,
+        problems: ['That is not the 1391 Accounts Payable folder.'] };
+        AP.store.phase = 'first-run'; AP.emit('state'); }""")
+    text = page.locator("#cover").inner_text()
+    assert "That Is Not the Folder" in text and "not the 1391" in text
+
+
+def test_ctrl_f_reaches_the_search_from_any_screen(app, page):
+    ready(app, page)
+    page.keyboard.press("Control+f")
+    page.wait_for_timeout(700)
+    assert page.evaluate("document.activeElement.id") == "invoices-find"
+
+
+def test_undo_brings_the_focus_back_too(app, page):
+    ready(app, page)
+    page.locator("#today-list [aria-selected=true]").focus()
+    first = page.evaluate("document.activeElement.dataset.value")
+    page.keyboard.press("d")
+    page.wait_for_function("v => document.activeElement.dataset.value !== v", arg=first)
+    page.wait_for_timeout(300)
+    page.keyboard.press("u")
+    page.wait_for_function("v => document.activeElement.dataset.value === v", arg=first)
+
+
+def test_oldest_first_undoes_a_sort(app, page):
+    ready(app, page)
+    page.evaluate("AP.go('invoices')")
+    page.locator("#invoices-table th[data-field=amount] .s4-table-sort").click()
+    page.locator("#invoices-group [value='']").click()
+    assert page.locator("#invoices-table th[aria-sort=ascending]").count() == 0
+
+
+def test_the_shared_table_fits_the_smallest_window(app, page):
+    snapshot = ready(app, page)
+    page.set_viewport_size({"width": 1100, "height": 700})
+    for shared in snapshot["shared"]:
+        page.evaluate("id => AP.sharedView.open(id)", shared["invoice_id"])
+        page.locator(".am-split-table").wait_for()
+        page.wait_for_timeout(300)
+        over = page.locator(".am-split-table").evaluate("e => e.scrollWidth - e.clientWidth")
+        assert over <= 1, shared["invoice_id"]

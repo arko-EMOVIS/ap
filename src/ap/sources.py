@@ -128,6 +128,14 @@ def find_exports(folder: Path, today: date) -> ExportSet:
                 f"The newest SAP exports folder ({path.name}) has {len(files)} of 4 files. "
                 f"Missing: {missing}."
             )
+    undated = [p.name for p in _dirs(folder) if not folder_date(p.name) and _find_files(p)]
+    if undated and not warnings:
+        warnings.append(
+            f"The exports folder “{undated[0]}” has no date AP knows. Name it like "
+            f"{today.month} {today.day} {today.year}."
+        )
+    if later and not warnings:
+        warnings.append(f"The exports folder “{later[0]}” is dated after today. Check its name.")
     raise APError(
         "no_exports",
         warnings[0] if warnings else "There are no SAP exports yet. Download the four files first.",

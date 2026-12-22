@@ -118,7 +118,8 @@
   };
   document.addEventListener('input', function (e) { var f = e.target.closest('form[data-wrong]'); if (f) drafts[f.dataset.wrong] = e.target.value; });
   document.addEventListener('keydown', function (e) {
-    var f = (e.ctrlKey || e.metaKey) && e.key === 'Enter' && e.target.closest('form[data-wrong]');
+    /* Enter marks it, Shift+Enter starts a new line */
+    var f = e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.target.closest('form[data-wrong] textarea') && e.target.closest('form');
     if (f) { e.preventDefault(); f.requestSubmit(); }
   });
   /* the note folds away: back to the button it came from */

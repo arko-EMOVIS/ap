@@ -4,14 +4,17 @@ Start here. Older history: `docs/archive/`.
 
 ## Now (December 22, 2026)
 
-The helper app is built and joined on `claude/zen-meitner-b4a709` (PR 102): engine, services, six screens, the
-made-up company and the Windows installer. The Windows build is green.
+The helper app is on `main`: engine, services, six screens, the made-up company, and AP Beta (one file, remade on every
+merge). Arko did a dry run with the real files; the app and the `ap-matching` skill agreed on every change.
 
-- **Done:** the faults from two independent engine reviews and a recheck, in the app and in the `ap-matching` skill; the faults from
-  two full test passes.
-- **Next:** Arko installs the app, the updated skill and the updated text of the scheduled run together, and we try Go to
-  Cell with the tracker open.
-- **Not proven yet:** Go to Cell with real Excel, the window on Arko's computer, OneDrive files, folder dialogs.
+- **Done since:** Shared Invoices as one tracking table, the Marked Wrong list with Put Back, window faults, and the
+  faults from two more testers (screens; marks, files and refresh).
+- **Next, in this order:** a mockup of Reminders for all pending invoices (Arko sees it before it is built), line
+  reassignment, the message per person (61 to 63).
+- **Not proven yet:** on real Windows, the title bar double-click and buttons, pasting into Outlook, the Excel export,
+  and OneDrive files that are only in the cloud. Go to Cell works (Arko tried it, also with filters and sorting).
+- **Known and open:** issue 107 (two rare credit memo cases, app and skill alike); an amount that cannot be read shows
+  as 0.00 without a word.
 
 ## Decisions
 
@@ -65,6 +68,19 @@ Numbering carries on from the first app (1 to 55 are in `docs/archive/app_v1/STA
       recorded on it, at least one, within the tolerance. When in doubt (a missing date, Ready to Record, several POs),
       the GR stays with the invoice it names. A Wrong on the suggestion gives the GR back to that invoice.
 
+61. **Shared invoices** (Arko, December 22, 2026).
+    - Mostly for tracking: per invoice, each person, their lines, the GR they have and the GR to post, in a simple table.
+    - A line can be given to another person or PO. "From now on" is the default. No splitting of a line. The choices go
+      in a new small file in the data folder that the app writes and Claude's run reads.
+62. **The message per person** (Arko, December 22, 2026).
+    - Layout A, side by side, with the PO on every line, the PDF pages, and a note when a new PO is needed.
+    - It is complete: Arko pastes it in Outlook and presses Send without typing. The invoice PDF is always attached.
+63. **Reminders come into the app, for all pending invoices** (Arko, December 22, 2026), not only the shared ones. This
+    replaces "later" in 56. Not decided yet: how the message reaches Outlook. The app never sends an email.
+64. **Marked Wrong** (Arko, December 22, 2026): what was marked Wrong can be looked back at and put back. A Put Back holds
+    until the item is marked Wrong again; Done after a Put Back is an ordinary Done. The same in the app and the skill,
+    which now keeps when it learned each Wrong (`wrong_at`).
+
 ## Open questions for Arko
 
-None.
+The Reminders questions come with its mockup.

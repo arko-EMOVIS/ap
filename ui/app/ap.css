@@ -355,7 +355,15 @@ p.am-next { color: var(--md-sys-color-on-surface-variant); }
 .am-posted { display: inline-flex; vertical-align: middle; align-items: center; gap: var(--s4-space-1); color: var(--s4-color-success); --s4-icon-size: var(--s4-size-icon-small); }
 .am-split-table tfoot > tr > :is(th, td) { font-weight: var(--md-sys-typescale-emphasized-title-medium-weight); font-size: var(--md-sys-typescale-title-medium-size); }
 
-/* what was marked wrong, with a way back */
+/* in a narrow pane the POs stand under the name, so what is left to post always shows */
+.am-split-table .am-po-under { display: none; }
+@container (width < 700px) {
+  .am-split-table .am-po-col { display: none; }
+  .am-split-table .am-po-under { display: block; }
+}
+
+/* what was marked wrong, with a way back. A long list scrolls by itself, so the queue under it keeps its room */
+.am-list-top .am-wrongs, .am-list-top .am-news { max-block-size: min(30vh, calc(var(--s4-space-16) * 4)); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 .am-wrongs { list-style: none; margin: 0; padding: var(--s4-space-2) 0; display: flex; flex-direction: column; gap: var(--s4-space-3); }
 .am-wrongs > li { display: flex; align-items: center; gap: var(--s4-space-3); }
 .am-wrongs > li > .am-grow { display: flex; flex-direction: column; min-inline-size: 0; }

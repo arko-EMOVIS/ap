@@ -78,7 +78,7 @@ select nothing. Never write a cell, never save, never change a filter; if a filt
 ## 5. Later, not now
 
 - PDF stamping and filing (the SAP number skill does it today).
-- Reminder emails (the reminder tool does it today).
+- Reminder emails: being designed now, for all pending invoices (`docs/STATUS.md`, 63).
 - A fill-in for Arko; several people at once.
 - Claude writing only the data file, and the workbook retiring.
 
