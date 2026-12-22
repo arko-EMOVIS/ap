@@ -21,6 +21,15 @@ Numbering carries on from the first app (1 to 55 are in `docs/archive/app_v1/STA
 57. **Claude's reading, not confirmed:** the app runs the same matching engine as the daily run, so Refresh and the
     daily run cannot disagree on the rules; suggestions only the rules found are held and counted, not shown.
 
+58. **Answers during the build** (Arko, December 22, 2026).
+    - The tracker is one long-running file; no new file each year is planned.
+    - Days to pay: from the date received to the payment date; rows paid before they were received are left out.
+    - The same vendor and invoice number twice in the tracker is **not OK: the app must warn about it.**
+    - No spreadsheet look: a "tracker row" strip on Today was rejected ("pretty ugly"). The change is a two-tone bar,
+      old value on light, new value on dark (version C): "That's the type of design I like. Creative, nice!"
+    - Liked: the invoice, PO and GR match line, the PO bar, the PDF beside the proof.
+    - Any new visual piece is shown to Arko before it is settled.
+
 ## Open questions for Arko
 
 None block the build.

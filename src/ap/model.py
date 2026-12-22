@@ -219,6 +219,22 @@ class Invoice(M):
     shared: bool = False
 
 
+class Duplicate(M):
+    """Tracker rows that look like the same invoice entered twice: a risk of paying it twice.
+
+    ``key`` is ``invoice|vendor id|DUP|<how many rows>``. Marked "wrong" means a person said they
+    are not duplicates; the warning comes back when another row is added."""
+
+    key: str
+    vendor: str
+    number: str
+    invoice_ids: list[str]  # two or more, in tracker order
+    open: bool  # at least one is not paid yet
+    paid_twice: bool  # two or more have a payment date
+    same_amount: bool
+    detail: str  # one plain sentence
+
+
 # -- since last time, metrics ----------------------------------------------------------------
 class News(M):
     kind: Literal["new_invoice", "sap", "tracker", "ready", "gone", "flag"]
@@ -306,6 +322,7 @@ class Snapshot(M):
     shared: list[SharedInvoice] = []
     invoices: list[Invoice] = []
     news: list[News] = []
+    duplicates: list[Duplicate] = []  # made by the service from the invoices
     metrics: Metrics = Field(default_factory=Metrics)
     marks: dict[str, Mark] = {}
 
