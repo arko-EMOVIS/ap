@@ -212,6 +212,7 @@ class Invoice(M):
     payment_date: date | None = None
     paid_by: str = ""
     notes: str = ""
+    reminders: int = 0  # the tracker's "# of Follow-Up Attempts"
     file_name: str = ""
     file_id: str = ""  # empty: the PDF was not found
     flags: list[str] = []
@@ -234,6 +235,104 @@ class Duplicate(M):
     paid_twice: bool  # two or more have a payment date
     same_amount: bool
     detail: str  # one plain sentence
+
+
+# -- reminders: who is asked for what (docs/REMINDERS.md) --------------------------------------
+Missing = Literal["PO", "PA", "GR"]  # no PO, pending approval, no GR
+
+
+class Person(M):
+    """One line of the directory."""
+
+    name: str  # as the tracker's Requestor column writes it
+    email: str = ""
+    manager: str = ""
+    manager_email: str = ""
+    cc_manager: bool = False  # copy the manager unless a person says otherwise
+
+
+class ReminderRow(M):
+    """One invoice, or one person's part of a shared one, in a person's reminder."""
+
+    id: str  # the invoice id; with "|GRREQ|<group>" for a part of a shared invoice (its Share.key)
+    invoice_id: str
+    missing: Missing
+    amount: Money  # what this person is asked about: their GR to post on a shared invoice
+    currency: str
+    pos: list[str] = []
+    partly: bool = False  # the PO covers only part ("4500…/ "): another PO is needed
+    days: int | None = None  # since received
+    reminders: int = 0  # the larger of the tracker's count and what AP sent
+    last_sent: datetime | None = None
+    notes: str = ""  # the tracker's Notes
+    on: bool = True  # ticked
+    warning: str = ""  # why it may be better left out: "The GR is in SAP. Update the tracker first."
+    file_id: str = ""  # empty: no PDF found
+
+
+class ReminderPerson(M):
+    person: Person
+    rows: list[ReminderRow]
+    last_sent: datetime | None = None
+    recent: bool = False  # sent within the "days between reminders": a warning, never a block
+    opened: datetime | None = None  # opened in Outlook, not seen as sent yet
+    problem: str = ""  # nothing can be sent before this is solved: "No email address."
+
+
+class ReminderSettings(M):
+    sender: str = ""  # the shared mailbox to send from; empty: the person's own
+    cc: str = ""  # always copied, separated by ;
+    days_between: int = 2
+    gr_deadline_day: int | None = None  # a day of this month; hidden once it has passed
+    pending_approval: bool = False  # also remind about POs waiting for approval
+    contacts: list[Person] = []  # up to two names in "feel free to also reach out to"
+    signature: str = "Accounts Payable"  # lines, separated by a line break
+
+
+class ReminderList(M):
+    """Everything the Reminders screen draws. Made fresh from the snapshot and the saved file."""
+
+    people: list[ReminderPerson] = []
+    check: list[ReminderRow] = []  # nobody, or several people, in Requestor; credit memos
+    left_out: int = 0  # waiting for approval while that switch is off
+    settings: ReminderSettings = Field(default_factory=ReminderSettings)
+    directory: list[Person] = []
+    warnings: list[str] = []
+
+
+class Attachment(M):
+    file_id: str
+    name: str
+    invoice_id: str
+
+
+class Message(M):
+    """One complete email. A person presses Send in Outlook; AP never does."""
+
+    name: str  # who it is for
+    to: str
+    cc: str = ""
+    sender: str = ""
+    subject: str
+    html: str
+    text: str
+    attachments: list[Attachment] = []
+    row_ids: list[str] = []
+    warnings: list[str] = []  # "No PDF was found for CT-7343."
+
+
+# -- lines of shared invoices given to someone else --------------------------------------------
+class LineRule(M):
+    """``ap-lines.json``: a person said who a line of a shared invoice belongs to."""
+
+    vendor_id: str
+    item: str  # the line as the invoice names it: a cloud account, a consultant
+    account: str = ""  # its account number, when it has one; then that decides, not the name
+    person: str
+    po: str
+    invoice: str = ""  # only this invoice number; empty: every invoice from now on
+    since: date | None = None  # "from now on": invoices dated on or after this one
+    at: datetime
 
 
 # -- since last time, metrics ----------------------------------------------------------------
@@ -369,5 +468,6 @@ class EngineInput(M):
     claude_suggestions: list[str] | None = None
     setup: Setup = Field(default_factory=Setup)
     marks: dict[str, Mark] = {}
+    line_rules: list[LineRule] = []
     pdfs: list[PdfFile] = []
     pdf_folders: list[str] = []  # every folder listed, also the empty ones

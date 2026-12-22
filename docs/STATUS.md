@@ -76,11 +76,16 @@ Numbering carries on from the first app (1 to 55 are in `docs/archive/app_v1/STA
     - Layout A, side by side, with the PO on every line, the PDF pages, and a note when a new PO is needed.
     - It is complete: Arko pastes it in Outlook and presses Send without typing. The invoice PDF is always attached.
 63. **Reminders come into the app, for all pending invoices** (Arko, December 22, 2026), not only the shared ones. This
-    replaces "later" in 56. Not decided yet: how the message reaches Outlook. The app never sends an email.
+    replaces "later" in 56. The app never sends an email.
 64. **Marked Wrong** (Arko, December 22, 2026): what was marked Wrong can be looked back at and put back. A Put Back holds
     until the item is marked Wrong again; Done after a Put Back is an ordinary Done. The same in the app and the skill,
     which now keeps when it learned each Wrong (`wrong_at`).
 
+65. **How Reminders works** (Arko, December 22, 2026): "pretty much in the same way as the macro workbook". The full
+    list with checkboxes and notes, by person, then one person at a time. Classic Outlook opens the finished message. The
+    days between reminders only warn. A CC Manager click per person, with managers in the directory. Pending approval is
+    left out unless switched on. Details: `docs/REMINDERS.md`.
+
 ## Open questions for Arko
 
-The Reminders questions come with its mockup.
+None on Reminders except the look of its three screens, shown on December 22, 2026.
