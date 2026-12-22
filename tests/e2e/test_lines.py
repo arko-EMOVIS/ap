@@ -1,0 +1,100 @@
+"""A line of a shared invoice given to someone else, on the page and in the real files."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from .test_smoke import refresh_once
+
+
+@pytest.fixture
+def shared(app, page, home):
+    setup = home / "AP Matching Data" / "ap-setup.json"
+    data = json.loads(setup.read_text(encoding="utf-8"))
+    for g in data["cloud_groups"]:
+        g["accounts"] = [a for a in g["accounts"] if a != "shared_audit"]  # nobody has it
+    setup.write_text(json.dumps(data), encoding="utf-8")
+    snap = refresh_once(app.api)
+    page.goto(app.url)
+    page.wait_for_function("window.AP && AP.store.phase === 'ready' && !AP.store.refreshing")
+    page.evaluate("AP.go('shared')")
+    number = next(i["number"] for i in snap["invoices"] if i["vendor"] == "Nimbus Cloud" and any(
+        s["invoice_id"] == i["id"] for s in snap["shared"]))  # fmt: skip
+    page.locator("#shared-list .s4-list-item", has_text="Nimbus Cloud").first.click()
+    page.locator("#shared-work", has_text=number).wait_for()
+    return page
+
+
+def rules(home):
+    path = home / "AP Matching Data" / "ap-lines.json"
+    return json.loads(path.read_text(encoding="utf-8"))["rules"]
+
+
+def band(page, person):
+    return page.locator("#shared-work tbody", has=page.locator(".am-owner th", has_text=person))
+
+
+def test_give_a_line_and_undo(shared, home):
+    page = shared
+    line = page.locator(".am-part", has_text="web_preview").first
+    pencil = page.get_by_role("button", name="Give web_preview to someone else")
+    line.hover()
+    page.wait_for_function("b => getComputedStyle(b).opacity === '1'", arg=pencil.element_handle())
+    pencil.click()
+    page.get_by_role("heading", name="Who Gets web_preview?").wait_for()
+    form = page.locator("#shared-give")
+    form.get_by_role("button", name="Save").click()
+    assert "Enter who" in form.inner_text()
+    assert page.locator("#give-people option").count() > 1
+    form.get_by_label("Person").fill("Elena Voss")
+    assert form.get_by_label("PO", exact=True).input_value().startswith("45")  # her only one
+    page.evaluate("AP.emit('data')")  # a refresh while typing loses nothing
+    assert form.get_by_label("Person").input_value() == "Elena Voss"
+    form.get_by_role("button", name="Save").click()
+    band(page, "Elena Voss").locator(".am-part", has_text="web_preview").wait_for(timeout=30_000)
+    (rule,) = rules(home)
+    assert (rule["person"], rule["item"], rule["invoice"]) == ("Elena Voss", "web_preview", "")
+    assert rule["account"] and rule["since"]
+    assert "Given to Elena Voss" in band(page, "Elena Voss").inner_text()
+    assert "web_preview" not in band(page, "Theo Lindqvist").inner_text()
+
+    page.get_by_role("button", name="Take back web_preview").click()
+    band(page, "Theo Lindqvist").locator(".am-part", has_text="web_preview").wait_for(
+        timeout=30_000
+    )
+    assert rules(home) == []
+    page.locator(".s4-snackbar button", has_text="Undo").last.click()
+    band(page, "Elena Voss").locator(".am-part", has_text="web_preview").wait_for(timeout=30_000)
+    assert len(rules(home)) == 1
+
+
+def test_an_account_nobody_has_with_the_keyboard_only_this_invoice(shared, home):
+    page = shared
+    nobody = band(page, "Nobody Yet")
+    assert "shared_audit" in nobody.inner_text()
+    page.get_by_role("button", name="Give shared_audit to someone else").focus()
+    page.keyboard.press("Enter")
+    page.keyboard.type("Nora Newcomer")
+    page.keyboard.press("Escape")
+    assert page.locator("#shared-give").count() == 0
+    page.keyboard.press("Enter")  # the focus went back to the pencil
+    page.keyboard.type("Nora Newcomer")
+    page.keyboard.press("Tab")
+    page.keyboard.type("12")
+    page.keyboard.press("Enter")
+    assert "10 digits" in page.locator("#shared-give").inner_text()
+    page.locator("#give-po").fill("PO 4599999999")
+    page.get_by_role("button", name="Only This Invoice").click()
+    page.locator("#give-po").press("Enter")
+    new = band(page, "Nora Newcomer")
+    new.wait_for(timeout=30_000)
+    assert "is not in today's PO list" in new.inner_text()
+    assert "only this invoice" in new.inner_text()
+    assert band(page, "Nobody Yet").count() == 0
+    (rule,) = rules(home)
+    assert (rule["po"], rule["since"]) == ("4599999999", None) and rule["invoice"]
+    page.locator(".s4-snackbar button", has_text="Undo").last.click()
+    band(page, "Nobody Yet").wait_for(timeout=30_000)
+    assert rules(home) == []

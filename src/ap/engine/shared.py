@@ -173,7 +173,7 @@ def split_cloud_invoices(ctx: Context, items: dict[int, Item]) -> None:
         order = [po for po in item.pos if po in shares]
         order += [po for po in shares if po not in order]
         item.pos = order
-        item.split = Split({po: shares[po] for po in order}, no_po + on_pr, "cloud_pdf")
+        item.split = Split({po: shares[po] for po in order}, round(no_po + on_pr, 2), "cloud_pdf")
         item.split.credits = total(-c["total"] for c in credits)
         item.split.ties = bool(doc.get("ties"))
         item.multi = {"lines": lines, "groups": found, "period": doc.get("period") or ""}

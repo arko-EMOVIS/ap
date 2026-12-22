@@ -21,6 +21,24 @@
   if (state === 'stale') { snap.run.exports_date = '2026-12-18'; snap.run.exports_fresh = false; snap.run.warnings = ['The SAP exports are from Friday, December 18. Today’s files still have to be saved.', 'Claude’s daily run is from Friday, December 18, not today.', '1 invoice was recorded after the SAP exports were saved, so its GR still shows as unused: 40466.']; }
   if (state === 'no-run') { snap.run.claude_run_at = null; snap.run.claude_results = 'none'; snap.run.warnings = ['No results from Claude\'s daily run could be used, so every suggestion comes from the rules alone.']; snap.changes = snap.changes.filter(function (c) { return c.sure; }); snap.run.held_suggestions = 6; }
 
+  /* the lines given to someone else, as the engine would answer */
+  var rules = [];
+  function give(fresh) {
+    rules.forEach(function (r) {
+      fresh.shared.forEach(function (s) {
+        var i = fresh.invoices.filter(function (x) { return x.id === s.invoice_id; })[0], moved = [];
+        if (i.vendor_id !== r.vendor_id || (r.invoice && r.invoice !== i.number) || (r.since && i.invoice_date < r.since)) return;
+        s.shares.forEach(function (p) { p.lines = p.lines.filter(function (l) { var hit = r.account ? l.account === r.account : l.item === r.item; if (hit) moved.push(Object.assign({}, l, { rule: r })); return !hit; }); });
+        if (!moved.length) return;
+        var to = s.shares.filter(function (p) { return p.person === r.person && p.pos.indexOf(r.po) >= 0; })[0];
+        if (!to) s.shares.push(to = { key: [i.number, i.vendor_id, 'GRREQ', r.po + ' ' + r.person.toUpperCase()].join('|'), person: r.person, group: r.po, pos: [r.po], coding: '', lines: [], billed: 0, grs: [], existing_gr: 0, to_post: 0, over: 0, room: 0, short: 0, notes: [] });
+        to.lines = to.lines.concat(moved);
+        s.shares = s.shares.filter(function (p) { return p.lines.length; });
+        s.shares.forEach(function (p) { p.billed = Math.round(p.lines.reduce(function (a, l) { return a + l.amount; }, 0) * 100) / 100; p.to_post = Math.max(0, Math.round((p.billed - p.existing_gr) * 100) / 100); });
+      });
+    });
+    return fresh;
+  }
   function run() {
     if (busy) return false;
     busy = true;
@@ -30,7 +48,7 @@
     }, wait(0, 30)).then(function () {
       busy = false;
       if (state === 'failed' || state === 'error') return AP.emit('refresh_failed', { message: 'The tracker could not be read. OneDrive may still be syncing it.' });
-      var fresh = JSON.parse(JSON.stringify(snap)); fresh.run.refreshed_at = '2026-12-22T09:41:00'; fresh.run.demo = demo;
+      var fresh = give(JSON.parse(JSON.stringify(snap))); fresh.run.refreshed_at = '2026-12-22T09:41:00'; fresh.run.demo = demo;
       /* marked done, but nobody saved the tracker: a refresh brings them back */
       if (state === 'unsaved') snap.changes.forEach(function (c) { var m = snap.marks[c.key]; if (m && m.status === 'done' && !fresh.checked.some(function (x) { return x.key === c.key; })) fresh.checked.push({ key: c.key, invoice_id: c.invoice_id, kind: 'change', label: c.field + ' to ' + c.to, ok: false, detail: 'Marked done today, but the tracker still says ' + c.now + '.' }); });
       AP.emit('snapshot', { snapshot: fresh });
@@ -46,6 +64,9 @@
     refresh: function () { return wait({ started: run() }, 10); },
     set_mark: function (key, status, note) { log.push(['set_mark', key, status, note]); var m = { status: status, note: note || '', at: '2026-12-22T09:45:00', label: '' }; snap.marks[key] = m; return wait({ mark: m }); },
     clear_mark: function (key) { log.push(['clear_mark', key]); delete snap.marks[key]; return wait({ cleared: true }); },
+    line_rules: function () { return wait({ rules: rules.slice() }); },
+    assign_line: function (r) { log.push(['assign_line', r]); r = Object.assign({ account: '', invoice: '', since: null }, r, { at: new Date().toISOString() }); rules.push(r); return wait({ rule: r }); },
+    remove_line_rule: function (r) { log.push(['remove_line_rule', r]); rules = rules.filter(function (x) { return x.at !== r.at; }); return wait({ removed: true }); },
     go_to_cell: function (id, field) {
       log.push(['go_to_cell', id, field]);
       var i = snap.invoices.filter(function (x) { return x.id === id; })[0];

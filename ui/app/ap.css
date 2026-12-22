@@ -355,6 +355,17 @@ p.am-next { color: var(--md-sys-color-on-surface-variant); }
 .am-posted { display: inline-flex; vertical-align: middle; align-items: center; gap: var(--s4-space-1); color: var(--s4-color-success); --s4-icon-size: var(--s4-size-icon-small); }
 .am-split-table tfoot > tr > :is(th, td) { font-weight: var(--md-sys-typescale-emphasized-title-medium-weight); font-size: var(--md-sys-typescale-title-medium-size); }
 
+/* giving a line to someone else: a pencil that shows on the line under the pointer or the keyboard, and a form in place */
+.am-line-edit { transition: opacity var(--s4-motion-state); }
+@media (hover: hover) { .am-part:not(:hover, :focus-within) .am-line-edit[aria-expanded="false"] { opacity: 0; } }
+.am-split-table .am-given > td { padding-block: 0 var(--s4-space-1); }
+.am-split-table .am-give-row > td { padding: var(--s4-space-1) var(--s4-space-3) var(--s4-space-3) var(--s4-space-8); }
+.am-give { display: flex; flex-direction: column; gap: var(--s4-space-4); padding: var(--s4-space-4); border-radius: var(--md-sys-shape-corner-large); background: var(--md-sys-color-surface-container-high); color: var(--md-sys-color-on-surface); white-space: normal; }
+.am-give > h3 { margin: 0; overflow-wrap: anywhere; }
+.am-give-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--s4-space-16) * 3)), 1fr)); gap: var(--s4-space-3); }
+.am-give-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4-space-3); }
+.am-give-act { display: flex; gap: var(--s4-space-2); margin-inline-start: auto; }
+
 /* in a narrow pane the POs stand under the name, so what is left to post always shows */
 .am-split-table .am-po-under { display: none; }
 @container (width < 700px) {

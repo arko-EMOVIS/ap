@@ -33,3 +33,22 @@ On a shared invoice a line can be given to another person and PO: every invoice 
 one. A line is never split. `ap-lines.json` `{version, rules}` is written by the app and read by the app and by Claude's
 run, with the same rule in both. The newest matching rule wins; one for this invoice wins over one from now on; the
 account number decides when there is one.
+
+The engine's part is `src/ap/engine/lines.py`, the file is `src/ap/lines.py`; the skill has the same (`--lines`).
+
+- A rule applies from the date of the invoice it was made on. An invoice with no date gets no rule with a date.
+- Undo takes back exactly that rule (`removed` remembers it, for OneDrive's conflict copies); an older rule for the same
+  line counts again.
+- `Share.lines[].rule` is the rule that put a line there. `SharedInvoice.unassigned` has the cloud accounts with no PO.
+
+Claude's reading, not confirmed:
+
+1. Same first and last name as the PO's owner: the line joins that person's share. Another person on the same PO gets
+   a share of their own.
+2. On a PO that two people are on, a GR counts first for who posted it, then for who had the PO first. The PO's room is
+   counted once, for who had it first.
+3. A PR may be named instead of a PO. Once it became one PO, that PO is meant; until then the PR goes in the PR/PO cell
+   and the share says that no GR can be posted on it yet.
+4. When everything goes to one person, the invoice stays in Shared Invoices, so there is a way back.
+5. Without an account number the name has to be the same each month: a consultant printed with other hours in the
+   name ("Name (72 h)") is not recognised next month.
