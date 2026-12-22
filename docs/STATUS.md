@@ -53,13 +53,16 @@ Numbering carries on from the first app (1 to 55 are in `docs/archive/app_v1/STA
     - Real amounts in the older documents (`docs/archive/`): replace them later, not now. The past stays useful during the
       transition.
 
+60. **Who gets a GR that is not clearly for one invoice** (Arko, December 22, 2026; he left the first two to Claude).
+    - The only invoice waiting on a PO, and a GR larger than it: a suggestion, not a sure Yes.
+    - A Yes that needs a credit memo which names no invoice: a suggestion. When the GR covers it without the credit, it
+      stays sure.
+    - Monthly PO: the GR goes to the invoice it names. When the amount is the same every month and an older invoice has
+      no GR, it is suggested for the oldest one, with a note that names the invoice on the GR.
+    - Claude's reading, not confirmed: "the same every month" means every invoice waiting on the PO and every one
+      recorded on it, at least one, within the tolerance. When in doubt (a missing date, Ready to Record, several POs),
+      the GR stays with the invoice it names. A Wrong on the suggestion gives the GR back to that invoice.
+
 ## Open questions for Arko
 
-None block the build.
-
-1. One invoice waits on a PO and the GR is much larger than it: a sure Yes with a "check" note (as now, the skill's
-   rule), or a suggestion? Claude's pick: a suggestion.
-2. A credit memo that names no invoice is taken off the oldest waiting invoice and can make a sure Yes (as now), or a
-   suggestion? Claude's pick: a suggestion.
-3. On a monthly PO, a GR that names a newer invoice's number: does it go to that invoice, or still to the oldest one?
-   Claude's reading, not confirmed: to the invoice it names.
+None.
