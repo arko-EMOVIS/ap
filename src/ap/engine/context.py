@@ -88,6 +88,9 @@ class Item:
     twin: int | None = None  # the row of the same invoice, entered before this one
     waits_on: list[str] = field(default_factory=list)  # the POs whose GR and room it may use
     pr_swap: dict[str, str] = field(default_factory=dict)
+    # recorded since the exports: the POs its given lines may be on, and how much more than its
+    # split has there
+    may_use: dict[str, float] = field(default_factory=dict)
 
     @property
     def number(self) -> str:
@@ -128,6 +131,9 @@ class Context:
             self._leave_out_closed_lines(p)
         self.pieces: dict[str, list[Piece]] = {}  # the unused GR of each PO, shared out by the run
         self.late: dict[str, list[tuple[str, float]]] = {}  # recorded after the exports were made
+        self.may_late: dict[str, list[tuple[str, float]]] = {}  # the same, if it was on this PO
+        self.doubted: dict[str, str] = {}  # PO: the invoice that may have used its GR, or not
+        self.all_doubted: set[str] = set()  # also a GR there that names an invoice
         self.late_rows: set[int] = set()
         self.takers: list[Taker] = []
 
@@ -281,9 +287,26 @@ class Context:
             self.waiting_for(po, p["supplier"]),
             self.monthly.get(po, False),
         )
+        pieces = self.pieces[po]
         for number, amount in self.late.get(po, []):
-            use_up(self.pieces[po], number, amount)
-        return self.pieces[po]
+            before = self._nameless(pieces, number)
+            use_up(pieces, number, amount)
+            if po in self.may_late and self._nameless(pieces, number) < before - CENT:
+                self.doubted[po] = number
+        for number, amount in self.may_late.get(po, []):
+            free = [p for p in pieces if not names_another(p.reference, number)]
+            before = self._nameless(free, number)
+            use_up(free, number, amount)
+            if self._nameless(free, number) < before - CENT:
+                self.doubted[po] = number
+            if total(p.left for p in free) <= CENT:  # it may even have used one that names another
+                self.doubted[po] = number
+                self.all_doubted.add(po)
+        return pieces
+
+    @staticmethod
+    def _nameless(pieces: list[Piece], number: str) -> float:
+        return total(p.left for p in pieces if not names(p.reference, number))
 
     def waiting_for(self, po: str, supplier) -> list[tuple]:
         """The numbers and dates of the vendor's open invoices, and of any other on the PO."""

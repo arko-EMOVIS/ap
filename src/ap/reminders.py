@@ -42,6 +42,7 @@ from ap.model import (
     ReminderSettings,
     Share,
     Snapshot,
+    same_part,
 )
 
 if TYPE_CHECKING:
@@ -82,6 +83,8 @@ def share_missing(share: Share, snapshot: Snapshot) -> tuple[Missing, bool]:
     known = [p for p in snapshot.pos if p.number in share.pos]
     if not share.pos:
         return "PO", False
+    if not any(po.startswith("45") for po in share.pos):
+        return "PA", False
     if share.room <= 0 and any(p.lane == "approval" for p in known):
         return "PA", False
     return "GR", share.short > 0 and not _absent(share, snapshot)
@@ -167,6 +170,7 @@ class Saved:
     ticks: dict[str, bool] = field(default_factory=dict)
     # ticked although the row had a reason to stay out: only then the tick counts against one
     insisted: set[str] = field(default_factory=set)
+    amounts: dict[str, float] = field(default_factory=dict)  # billed when a part was ticked
     settings: ReminderSettings = field(default_factory=ReminderSettings)
     log: list[Sent] = field(default_factory=list)
 
@@ -184,6 +188,7 @@ def build_list(snapshot: Snapshot | None, saved: Saved, today: date, now: dateti
     names: dict[str, str] = {}
     check: list[ReminderRow] = []
     left_out = 0
+    shares = {x.key: x for s in snapshot.shared for x in s.shares} if snapshot else {}
 
     for who, credit, row in _rows(snapshot) if snapshot else ():
         row.last_sent = sends.get(row.id)
@@ -206,7 +211,9 @@ def build_list(snapshot: Snapshot | None, saved: Saved, today: date, now: dateti
             row.on, row.warning = False, " ".join(filter(None, (reason, row.warning)))
             check.append(row)
             continue
-        ticked = saved.ticks.get(row.id)
+        ticked, part = saved.ticks.get(row.id), shares.get(row.id)
+        if part and not same_part(saved.amounts.get(row.id), part.billed, part.moved):
+            ticked = None  # another amount than when it was ticked: it starts as new
         if ticked is not None:
             row.on = ticked and (row.on or row.id in saved.insisted)
         groups[key].append(row)
@@ -326,7 +333,9 @@ def _rows(snapshot: Snapshot) -> Iterable[tuple[str | None, bool, ReminderRow]]:
         if (i.shared or i.id in shares) and (missing or i.gr.strip().upper() == "PARTIAL"):
             mine = shares.get(i.id, [])
             parts = [
-                (s.person, False, _share_row(i, s, snapshot, theirs)) for s in mine if s.to_post > 0
+                (None if _became(s) else s.person, False, _share_row(i, s, snapshot, theirs))
+                for s in mine
+                if s.to_post > 0
             ]
             yield from parts
             nobody = _nobody_asked(i, mine, wrong)
@@ -371,6 +380,11 @@ def _same(i: Invoice) -> dict[str, Any]:
     }
 
 
+def _became(share: Share) -> str:
+    """The share's own note that its PR became other POs: a person has to choose one first."""
+    return next((n for n in share.notes if re.match(r"PR \d+ became POs? ", n)), "")
+
+
 def _in_approval(share: Share, snapshot: Snapshot) -> list[str]:
     waiting = {p.number for p in snapshot.pos if p.lane == "approval"}
     return [po for po in share.pos if po in waiting]
@@ -379,8 +393,12 @@ def _in_approval(share: Share, snapshot: Snapshot) -> list[str]:
 def _share_row(i: Invoice, share: Share, snapshot: Snapshot, changes: list[Change]) -> ReminderRow:
     missing, partly = share_missing(share, snapshot)
     mark = snapshot.marks.get(share.key)
+    if mark and not mark.is_about(share.billed, share.moved):
+        mark = None
     on, warning = True, ""
-    if any(c.sure and c.field == "GR" and c.to.upper() in ("YES", "N/A") for c in changes):
+    if became := _became(share):
+        on, warning = False, became
+    elif any(c.sure and c.field == "GR" and c.to.upper() in ("YES", "N/A") for c in changes):
         on, warning = False, "The GR is in SAP. Update the tracker first."
     elif mark and mark.status == "wrong":
         on, warning = False, "You marked this GR request Wrong."
@@ -395,7 +413,7 @@ def _share_row(i: Invoice, share: Share, snapshot: Snapshot, changes: list[Chang
         id=share.key,
         missing=missing,
         amount=share.to_post,
-        pos=_in_approval(share, snapshot) if missing == "PA" else share.pos,
+        pos=(_in_approval(share, snapshot) if missing == "PA" else []) or share.pos,
         partly=partly,
         on=on,
         warning=warning,
@@ -574,6 +592,8 @@ class ReminderStore:
                 out.ticks[key] = value["on"]
                 if value.get("insisted") is True:
                     out.insisted.add(key)
+                if isinstance(value.get("amount"), int | float):
+                    out.amounts[key] = value["amount"]
             else:
                 self._odd += 1
         out.settings, odd = self._settings(raw)
@@ -675,17 +695,21 @@ class ReminderStore:
         self._update(lambda raw: self._take_person(raw, name_key(name)))
 
     def set_ticks(
-        self, ids: list[str], on: bool, finished: Iterable[str] = (), unticked: Iterable[str] = ()
-    ) -> None:
+        self, ids: list[str], on: bool, finished: Iterable[str] = (), unticked: Iterable[str] = (),
+        billed: dict[str, float] | None = None,
+    ) -> None:  # fmt: skip
         """``finished``: invoices recorded or paid; their old ticks are forgotten. ``unticked``:
-        the rows that start unticked now, so a tick on one is a person who insists."""
-        done, out = set(finished), set(unticked)
+        the rows that start unticked now, so a tick on one is a person who insists. ``billed``: by
+        row, for a person's part of a shared invoice."""
+        done, out, amounts = set(finished), set(unticked), billed or {}
 
         def change(raw: dict[str, Any]) -> bool:
             ticks = raw["ticks"]
             for key in ids:
                 at = self._stamp(_at(ticks.get(key)))
                 ticks[key] = {"on": on, "insisted": on and key in out, "at": at}
+                if key in amounts:
+                    ticks[key]["amount"] = amounts[key]
             for key in [k for k in ticks if k.split("|GRREQ|")[0] in done]:
                 if _at(ticks[key]) < self.now() - KEEP_TICKS:
                     del ticks[key]

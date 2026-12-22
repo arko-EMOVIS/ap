@@ -240,6 +240,8 @@ def check_done(
         elif field_ == "GRREQ":
             kind = "gr_request"
             led, x = parts.get(key, (None, None))
+            if x and not mark.is_about(x.billed, x.moved):
+                continue
             ok = x is None or x.to_post <= CENT
             if x is None:
                 detail = "The invoice no longer waits on this GR."

@@ -136,6 +136,18 @@ def test_a_rule_without_an_invoice_or_a_date_is_refused(store, folder):
     assert store.add(NEW | {"since": None, "invoice": "C-9001"}).invoice == "C-9001"
 
 
+def test_a_saved_rule_with_neither_is_named_and_never_used(store, folder):
+    store.add(NEW)
+    data = raw(folder)
+    data["rules"].append(data["rules"][0] | {"item": "old-lab", "since": None})
+    (folder / "ap-lines.json").write_text(json.dumps(data), encoding="utf-8")
+    assert [x.item for x in store.load()] == ["media-staging"]
+    (said,) = store.warnings
+    assert "old-lab (to Dana Whitlock)" in said and "neither an invoice nor a date" in said
+    store.add(NEW)
+    assert len(raw(folder)["rules"]) == 3  # it stays in the file
+
+
 def test_the_po_a_line_came_from(store):
     assert store.add(NEW | {"from_po": "4599990002"}).from_po == "4599990002"
     assert store.load()[0].from_po == "4599990002"

@@ -139,10 +139,12 @@ def test_an_invoice_without_a_date_gets_only_this_invoice(shared):
 
 def test_an_email_from_before_a_line_moved_is_not_shown(shared):
     said = shared.evaluate("""() => { const s = AP.store, x = s.snap.shared.find(
-            s => s.shares.some(p => p.to_post > 0)), p = x.shares.find(p => p.to_post > 0);
-        s.marks[p.key] = { status: 'emailed', at: '2026-12-20T09:00:00Z' };
-        return ['2026-12-19T09:00:00Z', '2026-12-21T09:00:00Z'].map(at => { p.changed = at;
-            AP.sharedView.open(x.invoice_id);
+            s => s.shares.some(p => p.to_post > 0)), p = x.shares.find(p => p.to_post > 0),
+            id = x.invoice_id;
+        return [[p.billed, true], [p.billed - 0.01, false], [null, false], [null, true]].map(x => {
+            s.marks[p.key] = { status: 'emailed', at: '2026-12-20T09:00:00Z', amount: x[0] };
+            p.moved = x[1];
+            AP.sharedView.open(id);
             const table = document.querySelector('.am-split-table');
             return table.innerText.includes('Emailed'); }); }""")
-    assert said == [True, False]
+    assert said == [True, False, True, False]

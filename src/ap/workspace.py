@@ -37,7 +37,7 @@ from ap.reminders import ReminderStore, build_list, starts_unticked
 log = logging.getLogger(__name__)
 
 Engine = Callable[[EngineInput, Callable[[str], None]], Review]
-CACHE_VERSION = 2
+CACHE_VERSION = 3
 STEPS = (
     "Reading the tracker",
     "Reading the SAP exports",
@@ -199,8 +199,8 @@ class Workspace:
     def give_line(self, fields: Any) -> LineRule:
         """Saves whose a line is. Not a PR that became several POs: nobody can tell which."""
         ref, snap = check(fields).po, self.snapshot()
-        pos = next((p.po.split(", ") for p in snap.prs if p.number == ref), []) if snap else []
-        if len(pos) > 1:
+        pos = snap.split_prs.get(ref) if snap else None
+        if pos:
             from ap.engine.lines import became  # pandas comes with it, so only when needed
 
             raise APError("invalid_input", became(ref, pos))
@@ -473,7 +473,13 @@ class Workspace:
 
     # -- marks -------------------------------------------------------------------------------
     def set_mark(self, key: str, status: str, note: str) -> Mark:
-        return self.marks.set(key, status, note, self._label(key))
+        return self.marks.set(key, status, note, self._label(key), self._billed().get(key))
+
+    def _billed(self) -> dict[str, float]:
+        """What each person's part of a shared invoice is, by its mark key."""
+        with self._lock:
+            snap = self._snapshot
+        return {x.key: x.billed for s in snap.shared for x in s.shares} if snap else {}
 
     def _label(self, key: str) -> str:
         """The item in words, so the marks file can be read by a person and by Claude."""
@@ -515,7 +521,7 @@ class Workspace:
     def set_ticks(self, ids: list[str], on: bool) -> None:
         snap = self.snapshot()
         done = [i.id for i in snap.invoices if i.stage in ("to_pay", "paid")] if snap else []
-        self.reminder_store.set_ticks(ids, on, done, starts_unticked(snap))
+        self.reminder_store.set_ticks(ids, on, done, starts_unticked(snap), self._billed())
 
     # -- files -----------------------------------------------------------------------------------
     def invoice_and_twins(self, invoice_id: str) -> tuple[Invoice, list[Invoice]]:
@@ -589,4 +595,4 @@ class Workspace:
         return path.name, data
 
 
-_FROM_REVIEW = ("changes", "checked", "pos", "prs", "files", "shared", "news")
+_FROM_REVIEW = ("changes", "checked", "pos", "prs", "split_prs", "files", "shared", "news")
