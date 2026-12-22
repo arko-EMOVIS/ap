@@ -17,6 +17,17 @@ class FileBusy(APError):
         super().__init__("file_busy", message)
 
 
+class NotSaved(APError):
+    """Something could not be written, and why, in words."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__("not_saved", message)
+
+
+class FileChanged(Exception):
+    """The file is no longer the one that was read: read it again and start from that."""
+
+
 class FileBroken(APError):
     """A file that can be opened, but its content is empty or not what it should be."""
 

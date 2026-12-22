@@ -13,12 +13,13 @@ import json
 import os
 import secrets
 import shutil
+import sys
 import time
 from collections.abc import Callable, Iterable
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
-from ap.errors import APError, FileBroken, FileBusy
+from ap.errors import APError, FileBroken, FileBusy, FileChanged
 
 # How long to wait between tries when OneDrive, Excel or a virus scanner holds a file.
 WAITS = (0.05, 0.1, 0.2, 0.4, 0.8, 1.2)
@@ -93,8 +94,18 @@ class WriteArea:
         folder.mkdir(parents=True, exist_ok=True)
         return folder
 
-    def write_bytes(self, path: Path, data: bytes, busy: str = "") -> None:
-        """Replace ``path`` with ``data`` in one step: the old file or the new one, never half."""
+    def write_bytes(
+        self,
+        path: Path,
+        data: bytes,
+        busy: str = "",
+        *,
+        unchanged: Callable[[], bool] | None = None,
+    ) -> None:
+        """Replace ``path`` with ``data`` in one step: the old file or the new one, never half.
+
+        ``unchanged`` is asked right before every try: when another version arrived meanwhile,
+        nothing is replaced and ``FileChanged`` says so."""
         self.check(path)
         self.make_folder(path.parent)
         # ".tmp" files are not synced by OneDrive
@@ -105,7 +116,13 @@ class WriteArea:
                 fh.write(data)
                 fh.flush()
                 os.fsync(fh.fileno())
-            retry_locked(lambda: os.replace(temp, path), busy, sleep=self.sleep)
+
+            def swap() -> None:
+                if unchanged is not None and not unchanged():
+                    raise FileChanged
+                os.replace(temp, path)
+
+            retry_locked(swap, busy, sleep=self.sleep)
         except BaseException:
             with contextlib.suppress(OSError):
                 temp.unlink()
@@ -163,6 +180,38 @@ class WriteArea:
             path.unlink()
 
 
+def open_shared(path: Path) -> BinaryIO:
+    """Open a file for reading without getting in anyone's way.
+
+    Python's own ``open`` keeps other programs from renaming or replacing the file on Windows
+    while it is being read, and Excel and OneDrive save exactly that way.
+    """
+    if sys.platform != "win32":
+        return open(path, "rb")
+    import ctypes  # pragma: no cover - needs Windows
+    import msvcrt
+    from ctypes import wintypes
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    create = kernel.CreateFileW
+    create.restype = wintypes.HANDLE
+    create.argtypes = [
+        wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD,
+        wintypes.DWORD, wintypes.HANDLE,
+    ]  # fmt: skip
+    read, share_all, existing, normal = 0x80000000, 0x1 | 0x2 | 0x4, 3, 0x80
+    handle = create(str(path), read, share_all, None, existing, normal, None)
+    if handle is None or handle == wintypes.HANDLE(-1).value:
+        code = ctypes.get_last_error()
+        raise OSError(None, ctypes.FormatError(code), str(path), code)
+    try:
+        number = msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY)
+    except OSError:
+        kernel.CloseHandle(wintypes.HANDLE(handle))
+        raise
+    return os.fdopen(number, "rb")
+
+
 def read_steady(
     path: Path,
     what: str,
@@ -180,7 +229,7 @@ def read_steady(
     for wait in (*waits, None):
         try:
             before = os.stat(path)
-            with open(path, "rb") as fh:
+            with open_shared(path) as fh:
                 data = fh.read()
             after = os.stat(path)
             if not data:
@@ -208,3 +257,48 @@ def read_steady(
     if problem in ("is empty", "is not complete yet"):
         raise FileBroken(f"{what} {problem}.")
     raise FileBusy(f"{what} {problem}. Try again in a moment.")
+
+
+LOCK_WAIT = 10.0
+
+
+@contextlib.contextmanager
+def process_lock(path: Path, message: str, *, wait: float | None = None):
+    """Only one AP on this PC at a time does what is inside. The lock is on an empty file in the
+    cache and goes away with the program that holds it, however that ends."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a+b") as fh:
+        end = time.monotonic() + (LOCK_WAIT if wait is None else wait)
+        while True:
+            try:
+                _lock(fh)
+                break
+            except OSError as exc:
+                if time.monotonic() >= end:
+                    raise FileBusy(message) from exc
+                time.sleep(0.05)
+        try:
+            yield
+        finally:
+            _unlock(fh)
+
+
+if sys.platform == "win32":  # pragma: no cover - needs Windows
+    import msvcrt
+
+    def _lock(fh: BinaryIO) -> None:
+        fh.seek(0)
+        msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+
+    def _unlock(fh: BinaryIO) -> None:
+        fh.seek(0)
+        msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+
+else:
+    import fcntl
+
+    def _lock(fh: BinaryIO) -> None:
+        fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+    def _unlock(fh: BinaryIO) -> None:
+        fcntl.flock(fh.fileno(), fcntl.LOCK_UN)

@@ -62,7 +62,13 @@ def save_exports(folder: Path, names=None) -> None:
     ):  # fmt: skip
         wb = openpyxl.Workbook()
         wb.active.append(["Made up"])
-        wb.save(folder / f"{name}.xlsx")
+        path = folder / f"{name}.xlsx"
+        wb.save(path)
+        try:
+            saved = datetime.strptime(folder.name, "%m %d %Y").replace(hour=8).timestamp()
+        except ValueError:
+            saved = NOW.timestamp()
+        os.utime(path, (saved, saved))
 
 
 def save_workbook(path: Path, *, marks=(), state=None, keys=()) -> None:

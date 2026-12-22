@@ -6,12 +6,15 @@ or changed by AP on another PC. The rules:
 - read again before every write, change only what was asked, keep everything else in the file;
 - write whole and swap in (``WriteArea.write_bytes``);
 - a copy of the last good content, and one per day, stay in AP's own cache;
+- two APs on one PC take turns (a lock in the cache);
+- a file from a newer version of AP is shown and never written;
 - a file that cannot be read is never replaced: it gets a new name beside the old one, AP goes
   on from its own last good copy, and says so.
 """
 
 from __future__ import annotations
 
+import errno
 import json
 import logging
 import threading
@@ -20,13 +23,14 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
-from ap.errors import APError, FileBroken, FileBusy
-from ap.io.safe import WriteArea, read_steady
+from ap.errors import APError, FileBroken, FileBusy, FileChanged, NotSaved
+from ap.io.safe import WriteArea, process_lock, read_steady
 
 log = logging.getLogger(__name__)
 
 READ_WAITS = (0.05, 0.15, 0.4, 0.8)
 KEEP_DAILY = 60
+VERSION = 1  # of the file; one from a newer AP is read, never written
 
 
 class JsonDoc:
@@ -64,6 +68,11 @@ class JsonDoc:
         if not isinstance(raw, dict) or not isinstance(raw.get(self.section), self.kind):
             return None
         return raw
+
+    @staticmethod
+    def _newer(raw: dict[str, Any]) -> bool:
+        version = raw.get("version")
+        return isinstance(version, int | float) and version > VERSION
 
     def _empty(self) -> dict[str, Any]:
         return {"version": 1, self.section: self.kind()}
@@ -113,6 +122,11 @@ class JsonDoc:
         raw = self._parse(data)
         assert raw is not None
         self.problem = ""
+        if self._newer(raw):
+            self.problem = (
+                f"{self.what} is from a newer version of AP. This one shows it but does not "
+                "change it: update AP."
+            )
         self._remember(data)
         return raw, (st.st_mtime_ns, st.st_size)
 
@@ -134,29 +148,50 @@ class JsonDoc:
     # -- writing -----------------------------------------------------------------------------
     def update(self, change: Callable[[dict[str, Any]], bool]) -> dict[str, Any]:
         """Read the file now, let ``change`` edit the content, and swap the result in.
-        ``change`` returns False when there is nothing to save. Raises ``FileBusy`` (nothing was
-        saved) when the file stays locked."""
-        with self._lock:
-            for _ in range(5):
-                try:
-                    raw, seen = self._load()
-                except FileBroken:
-                    raw, seen = self._start_again(), None
-                if not change(raw):
-                    return raw
-                if self._stat() != seen:
-                    continue  # another PC's version arrived just now: start from that one
-                self._daily_copy()
-                raw["version"] = raw.get("version", 1)
-                data = json.dumps(raw, ensure_ascii=False, indent=1)
+        ``change`` returns False when there is nothing to save. It is called again, on the new
+        content, when another version of the file arrives before the swap. Any ``APError`` raised
+        here means nothing was saved, and its sentence says so."""
+        busy = f"{self.what} is in use by another AP, so nothing was saved. Try again."
+        try:
+            with self._lock, process_lock(self.backups / f"{self.path.stem}.lock", busy):
+                return self._update(change)
+        except OSError as exc:
+            log.exception("%s could not be written", self.path.name)
+            why = "it could not be written"
+            if exc.errno == errno.ENOSPC:
+                why = "the disk is full"
+            elif isinstance(exc, FileExistsError | NotADirectoryError):
+                why = f"“{self.path.parent.name}” is a file, not a folder"
+            raise NotSaved(f"{self.what} was not saved: {why}.") from exc
+
+    def _update(self, change: Callable[[dict[str, Any]], bool]) -> dict[str, Any]:
+        for _ in range(8):
+            try:
+                raw, seen = self._load()
+            except FileBroken:
+                raw, seen = self._start_again(), None
+            if self._newer(raw):
+                raise NotSaved(
+                    f"{self.what} is from a newer version of AP, so nothing was saved. "
+                    "Update AP on this PC."
+                )
+            if not change(raw):
+                return raw
+            self._daily_copy()
+            raw["version"] = raw.get("version", VERSION)
+            data = json.dumps(raw, ensure_ascii=False, indent=1)
+            try:
                 self.area.write_bytes(
                     self.path,
                     data.encode("utf-8"),
                     f"{self.what} is in use, so nothing was saved. Try again in a moment.",
+                    unchanged=lambda seen=seen: self._stat() == seen,
                 )
-                self._remember(data.encode("utf-8"))
-                return raw
-            raise FileBusy(f"{self.what} keeps changing, so nothing was saved. Try again.")
+            except FileChanged:
+                continue  # another PC's version arrived just now: start from that one
+            self._remember(data.encode("utf-8"))
+            return raw
+        raise FileBusy(f"{self.what} keeps changing, so nothing was saved. Try again.")
 
     def _stat(self) -> tuple[int, int] | None:
         try:

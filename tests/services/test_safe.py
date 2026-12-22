@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
-from ap.errors import APError, FileBroken, FileBusy
+from ap.errors import APError, FileBroken, FileBusy, FileChanged
 from ap.io import safe
 from ap.io.safe import OutsideArea, WriteArea, read_steady
 
@@ -111,6 +113,63 @@ def test_read_steady_says_what_is_wrong(tmp_path, monkeypatch):
     def held(*a, **k):
         raise PermissionError(13, "in use")
 
-    monkeypatch.setattr("builtins.open", held)
+    monkeypatch.setattr(safe, "open_shared", held)
     with pytest.raises(FileBusy, match="is in use"):
         read_steady(path, "It", sleep=lambda s: None)
+
+
+# -- another program at the same time --------------------------------------------------------------
+
+
+def test_a_version_that_arrives_between_two_tries_is_not_replaced(area, tmp_path, monkeypatch):
+    path = tmp_path / "ap" / "data" / "a.json"
+    area.write_bytes(path, b"old")
+    arrived = []
+
+    def held(a, b):
+        arrived.append(1)
+        raise PermissionError(13, "in use")
+
+    monkeypatch.setattr(safe.os, "replace", held)
+    with pytest.raises(FileChanged):
+        area.write_bytes(path, b"mine", unchanged=lambda: not arrived)
+    assert len(arrived) == 1 and [p.name for p in path.parent.iterdir()] == ["a.json"]
+
+
+def test_a_file_ap_holds_open_can_be_replaced(tmp_path):
+    """The way Excel and OneDrive save. On Windows, Python's own ``open`` would refuse it."""
+    path, new = tmp_path / "2026 Ünïcode.xlsx", tmp_path / "new"
+    path.write_bytes(b"old" * 1000)
+    new.write_bytes(b"new")
+    with safe.open_shared(path) as fh:
+        assert fh.read(3) == b"old"
+        os.replace(new, path)
+        assert fh.read(3) == b"old"
+    assert path.read_bytes() == b"new"
+    path.write_bytes(b"again")  # nothing holds it any more
+    with safe.open_shared(path) as fh:
+        path.unlink()
+        assert fh.read() == b"again"
+    with pytest.raises(FileNotFoundError):
+        safe.open_shared(tmp_path / "gone")
+
+
+def test_the_lock_is_across_programs(tmp_path):
+    lock = tmp_path / "c" / "a.lock"
+    script = (
+        "import sys, pathlib\nfrom ap.io.safe import process_lock\n"
+        "with process_lock(pathlib.Path(sys.argv[1]), 'x'):\n"
+        "    print('in', flush=True)\n    sys.stdin.read()\n"
+    )
+    other = subprocess.Popen(
+        [sys.executable, "-c", script, str(lock)],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+    )  # fmt: skip
+    try:
+        assert other.stdout.readline().strip() == "in"
+        with pytest.raises(FileBusy, match="busy now"), safe.process_lock(lock, "busy now", wait=0):
+            pass
+    finally:
+        other.communicate("", timeout=20)
+    with safe.process_lock(lock, "busy now", wait=5):
+        pass

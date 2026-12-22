@@ -19,6 +19,7 @@ from pydantic import ValidationError
 from ap.errors import APError
 from ap.folders import SETUP, Folders
 from ap.io.safe import read_steady
+from ap.marks import LONG_AGO, Typed
 from ap.model import Mark, Setup
 
 log = logging.getLogger(__name__)
@@ -34,17 +35,29 @@ class ClaudeRun:
     suggestions: list[str] | None = None  # None: no run to compare with
     run_at: datetime | None = None
     source: Path | None = None
-    marks: dict[str, Mark] = field(default_factory=dict)  # typed in the workbook
-    marks_day: date | None = None  # the day that workbook was written
+    marks: dict[str, Typed] = field(default_factory=dict)  # typed in the workbook
     warnings: list[str] = field(default_factory=list)
 
     @property
     def last_run(self) -> date | None:
         """The day the state is from."""
-        try:
-            return date.fromisoformat(str(self.state.get("run_date"))[:10])
-        except ValueError:
-            return self.run_at.date() if self.run_at else None
+        return _day(self.state.get("run_date")) or self.day
+
+    @property
+    def day(self) -> date | None:
+        """The day of the run."""
+        return self.run_at.astimezone().date() if self.run_at else None
+
+
+def _day(value: Any) -> date | None:
+    try:
+        return date.fromisoformat(str(value)[:10])
+    except ValueError:
+        return None
+
+
+def _day_start(day: date | None) -> datetime:
+    return datetime(day.year, day.month, day.day).astimezone() if day else LONG_AGO
 
 
 def _text(value: Any) -> str:
@@ -132,13 +145,22 @@ def read_workbook(path: Path, sleep) -> ClaudeRun:
                 run.run_at = saved
             else:
                 run.run_at = datetime(day.year, day.month, day.day).astimezone()
-        run.marks_day = day
+        since = _day_start(day)
+        carried = run.state.get("gr_emailed")
+        carried = carried if isinstance(carried, dict) else {}
         for sheet in SHEETS:
             if sheet not in wb.sheetnames:
                 continue
             for key, status, note in _marked_rows(wb[sheet]):
                 if status in ("done", "wrong", "emailed"):
-                    run.marks[key] = Mark(status=status, note=note, at=saved)
+                    mark, first = Mark(status=status, note=note, at=saved), since
+                    again = status == "emailed" and key in carried
+                    if again:
+                        # the run itself copies an Emailed from the workbook before: it was typed
+                        # after the run noted here and before this one
+                        first = min(_day_start(_day(carried[key])), since)
+                        mark = mark.model_copy(update={"at": min(saved, max(first, since))})
+                    run.marks[key] = Typed(mark, first, again)
     finally:
         wb.close()
     return run
@@ -160,9 +182,10 @@ def _marked_rows(ws):
             yield key, cells[i_status].lower(), cells[i_note]
 
 
-def load_run(folders: Folders, sleep) -> ClaudeRun:
-    """Claude's results: the data file when there is a readable one, else the workbook. The
-    workbook's marks are read in both cases, since a person may still type there."""
+def load_run(folders: Folders, sleep, today: date) -> ClaudeRun:
+    """Claude's results: from the data file or the workbook, whichever is from the later run; on
+    the same day the data file. The workbook's marks are read in both cases, since a person may
+    still type there."""
     warnings: list[str] = []
     workbook = ClaudeRun()
     path = folders.workbook
@@ -177,8 +200,10 @@ def load_run(folders: Folders, sleep) -> ClaudeRun:
     run = workbook
     if folders.results.exists():
         try:
-            run = read_results(folders.results, sleep)
-            run.marks, run.marks_day = workbook.marks, workbook.marks_day
+            results = read_results(folders.results, sleep)
+            if (workbook.day or date.min) <= (results.day or date.min):
+                run = results
+                run.marks = workbook.marks
         except APError as exc:
             use = " AP is using the AP Matching workbook instead." if workbook.source else ""
             warnings.append(exc.message + use)
@@ -186,6 +211,12 @@ def load_run(folders: Folders, sleep) -> ClaudeRun:
         warnings.append(
             "No results from Claude's daily run were found, so every suggestion comes from the "
             "rules alone."
+        )
+    elif run.day is not None and run.day != today:
+        day = run.day
+        warnings.append(
+            f"Claude's last run is from {day:%A}, {day:%B} {day.day}, not today. New suggestions "
+            "wait for its next run."
         )
     run.warnings = warnings + workbook.warnings if run is workbook else warnings
     return run

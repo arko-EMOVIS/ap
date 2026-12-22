@@ -8,6 +8,7 @@ the engine can keep what it parsed. The exports' folder keeps its name: the date
 from __future__ import annotations
 
 import io
+import logging
 import os
 import re
 from collections.abc import Callable
@@ -19,9 +20,11 @@ import openpyxl
 
 from ap.claude_run import is_workbook
 from ap.errors import APError
-from ap.folders import _dirs
+from ap.folders import _dirs, trackers
 from ap.io.safe import WriteArea, read_steady
 from ap.listing import PaidRow, cutoff
+
+log = logging.getLogger(__name__)
 
 EXPORTS = {
     "purchase order list": "Purchase Order list",
@@ -45,14 +48,35 @@ def say_day(day: date) -> str:
     return f"{day:%A}, {day:%B} {day.day}"
 
 
+def _saved_on(path: Path) -> date:
+    return datetime.fromtimestamp(path.stat().st_mtime).date()
+
+
+def _say_age(files: dict[str, Path], day: date | None, today: date) -> tuple[date, list[str]]:
+    """The day the exports are really from, and what to say when that is not today. Each file's
+    own time counts: a folder made today can hold yesterday's file."""
+    saved = {name: _saved_on(files[p]) for p, name in EXPORTS.items()}
+    old = {name: d for name, d in saved.items() if d < today}
+    if not old:
+        return today, []
+    first = min(old.values())
+    if len(old) == len(saved):
+        first = min(first, day) if day else first
+        return first, [
+            f"The SAP exports are from {say_day(first)}. Download today's four to be current."
+        ]
+    names = ", ".join(f"{name} ({d:%B} {d.day})" for name, d in old.items())
+    return first, [f"Not all SAP exports are from today. Older: {names}. Download again."]
+
+
 @dataclass
 class ExportSet:
     """The four files AP uses, and what to tell the person about them."""
 
     folder: Path
     files: dict[str, Path]
-    day: date | None
-    fresh: bool
+    day: date  # the oldest file's
+    fresh: bool  # all four are from today
     warnings: list[str] = field(default_factory=list)
 
 
@@ -91,17 +115,13 @@ def find_exports(folder: Path, today: date) -> ExportSet:
     for day, path in [*dated, (None, folder)]:
         files = _find_files(path)
         if len(files) == len(EXPORTS):
-            fresh = day == today or any(
-                datetime.fromtimestamp(f.stat().st_mtime).date() == today for f in files.values()
-            )
-            if not fresh:
-                when = f"from {say_day(day)}" if day else "not from today"
-                warnings.append(f"The SAP exports are {when}. Download today's four to be current.")
+            real_day, notes = _say_age(files, day, today)
+            warnings += notes
             if later:
                 warnings.append(
                     f"The exports folder “{later[0]}” is dated after today, so AP left it out."
                 )
-            return ExportSet(path, files, day, fresh, warnings)
+            return ExportSet(path, files, real_day, not notes, warnings)
         if files and not warnings:
             missing = ", ".join(n for p, n in EXPORTS.items() if p not in files)
             warnings.append(
@@ -123,6 +143,7 @@ class Copies:
         self.sleep = sleep
         self._seen: dict[Path, tuple[int, int]] = {}
         self._paid: tuple[tuple[int, int], list[dict]] | None = None
+        self._older: tuple[tuple[str, int, int], int] | None = None
 
     def copy(self, source: Path, target: Path, what: str) -> tuple[Path, os.stat_result]:
         try:
@@ -150,7 +171,7 @@ class Copies:
     def exports(self, found: ExportSet) -> Path:
         """The folder with the copies of the four files."""
         home = self.folder / "exports"
-        target = home / (found.folder.name if found.day else "undated")
+        target = home / (found.folder.name if folder_date(found.folder.name) else "undated")
         keep = {target / path.name for path in found.files.values()}
         for name, path in found.files.items():
             self.copy(path, target / path.name, f"The “{EXPORTS[name]}” export")
@@ -162,6 +183,35 @@ class Copies:
             if path not in keep:
                 self.area.remove_file(path)
         return target
+
+    def older_tracker(self, folder: Path, current: Path, today: date) -> list[str]:
+        """What to say when an older tracker beside the current one still has open invoices: AP
+        shows only the current one."""
+        older = [p for p in trackers(folder, today) if p != current]
+        if not older:
+            return []
+        source = older[0]
+        try:
+            copy, st = self.copy(source, self.folder / "older" / source.name, "The older tracker")
+            sig = (source.name, st.st_mtime_ns, st.st_size)
+            if self._older is None or self._older[0] != sig:
+                rows = [
+                    r
+                    for r in _read_rows(copy)
+                    if not r["Payment Date"] and r["Paid By"].upper() != "N/A"
+                ]
+                self._older = (sig, len(rows))
+        except Exception:
+            log.warning("the older tracker could not be read", exc_info=True)
+            return [f"AP reads “{current.name}”. The older “{source.name}” could not be checked."]
+        n = self._older[1]
+        if not n:
+            return []
+        are = "invoice is" if n == 1 else "invoices are"
+        return [
+            f"AP reads “{current.name}”. {n} {are} still open in “{source.name}”, and AP does not "
+            "show them."
+        ]
 
     def paid_rows(self, tracker: Path, today: date, last_run: date | None, state: dict):
         """Recorded and paid rows changed since the last run (or pending in it): their PDFs should
@@ -191,7 +241,7 @@ class Copies:
 def _read_rows(tracker: Path) -> list[dict]:
     """The few tracker columns the PDF listing needs."""
     dates = ("Payment Date", "Date Recorded", "Last Update")
-    texts = ("Company", "Vendor Name", "Invoice #")
+    texts = ("Company", "Vendor Name", "Invoice #", "Paid By")
     wb = openpyxl.load_workbook(io.BytesIO(tracker.read_bytes()), read_only=True, data_only=True)
     try:
         if SHEET not in wb.sheetnames:

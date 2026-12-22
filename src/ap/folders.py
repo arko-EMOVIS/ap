@@ -57,8 +57,22 @@ def _is_dir(entry: os.DirEntry[str]) -> bool:
         return False
 
 
+def gone(folder: Path) -> str:
+    return (
+        f"The AP folder “{folder}” is not there. Check that OneDrive is running, then try again, "
+        "or choose the folder."
+    )
+
+
 def find_tracker(folder: Path, today: date) -> Path | None:
-    """The tracker of this year, or the newest one before it (early January)."""
+    """The newest tracker. It is one long-running file, so its year may be long past; one that
+    is dated after this year is not in use yet."""
+    usable = trackers(folder, today)
+    return usable[0] if usable else None
+
+
+def trackers(folder: Path, today: date) -> list[Path]:
+    """Every tracker in the folder, the newest year first."""
     found = []
     try:
         for name in os.listdir(folder):
@@ -66,9 +80,8 @@ def find_tracker(folder: Path, today: date) -> Path | None:
             if m:
                 found.append((int(m.group(1)), name))
     except OSError:
-        return None
-    usable = [f for f in found if f[0] <= today.year]
-    return folder / max(usable)[1] if usable else None
+        return []
+    return [folder / name for year, name in sorted(found, reverse=True) if year <= today.year]
 
 
 @dataclass(frozen=True)
@@ -163,7 +176,8 @@ def pick(folder: Path, today: date) -> Path:
             return candidate
     if is_ap_folder(folder):
         raise APError(
-            "no_tracker", f"There is no AP tracker (“{today.year} Accounts Payable.xlsx”) there."
+            "no_tracker",
+            "There is no AP tracker (a file like “2026 Accounts Payable.xlsx”) there.",
         )
     raise APError(
         "wrong_folder",
@@ -178,19 +192,23 @@ class Settings:
     area: WriteArea
     path: Path
     values: dict = field(default_factory=dict)
+    broken: bool = False  # a folder was chosen once, but the file cannot be read
 
     @classmethod
     def load(cls, area: WriteArea, path: Path) -> Settings:
         values: dict = {}
+        broken = False
         try:
             raw = json.loads(path.read_text(encoding="utf-8"))
             if isinstance(raw, dict):
                 values = raw
+            broken = not isinstance(raw, dict)
         except FileNotFoundError:
             pass
         except (OSError, ValueError):
-            log.warning("the settings could not be read; AP looks for the folder again")
-        return cls(area, path, values)
+            log.warning("the settings could not be read")
+            broken = True
+        return cls(area, path, values, broken)
 
     @property
     def folder(self) -> Path | None:
@@ -199,4 +217,5 @@ class Settings:
 
     def remember(self, folder: Path) -> None:
         self.values = {**self.values, "version": 1, "folder": str(folder)}
+        self.broken = False
         self.area.write_json(self.path, self.values)
