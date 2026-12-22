@@ -65,7 +65,7 @@
     var elsewhere = S.snap.shared.filter(function (x) { return x !== s && S.owing(x).some(function (p) { return p.person === me.person; }); });
     var had = document.activeElement && document.activeElement.closest('[data-share]'), key = had && had.dataset.share, cls = had && had.className;
     AP.draw(el, h`
-      <header class="am-head"><div class="am-grow"><h2 class="s4-headline-small">${i.vendor}</h2><p class="am-muted">${P.under(i)}${s.period ? ', ' + s.period : ''}</p></div>${i.file_id ? h`<button class="s4-button" data-variant="tonal" data-color="neutral" type="button" data-page-open="pdf" data-page-id="${i.file_id}">${AP.icon('document')}View PDF</button>` : ''}</header>
+      <header class="am-head"><div class="am-grow"><h2 class="s4-headline-small">${i.vendor}</h2><p class="am-muted">${P.under(i, s.shares.map(function (p) { return p.person; }).filter(function (n, k, a) { return n && a.indexOf(n) === k; }))}${s.period ? ', ' + s.period : ''}</p></div>${i.file_id ? h`<button class="s4-button" data-variant="tonal" data-color="neutral" type="button" data-page-open="pdf" data-page-id="${i.file_id}">${AP.icon('document')}View PDF</button>` : ''}</header>
       <section class="s4-pane" aria-label="The split">
         <div class="am-line"><div class="am-hero am-grow"><b>${left > 0 ? AP.money(left, s.currency) : AP.money(s.total, s.currency)}</b><span>${left > 0 ? 'GR Still to Post, of ' + AP.money(s.total, s.currency) : 'Every GR Is In'}</span></div><span class="am-muted">${s.shares.length - o.length} of ${s.shares.length} GRs posted</span></div>
         ${split(s, me)}</section>

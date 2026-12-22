@@ -45,6 +45,16 @@
       "what": "The shortcut on the palette's selected row takes the row's color",
       "where": "app/ap.css",
       "issue": "#44"
+    },
+    {
+      "what": "Days to record and days to pay are two charts, on the months that have a number: a missing value was drawn as 0",
+      "where": "app/metrics.js",
+      "issue": "https://github.com/4RK0S4H4/Orion/issues/45"
+    },
+    {
+      "what": "Short dates under the open-invoices chart: the first label ran into the second",
+      "where": "app/metrics.js",
+      "issue": "https://github.com/4RK0S4H4/Orion/issues/46"
     }
   ],
   "ignore": []

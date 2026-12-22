@@ -190,9 +190,9 @@
   };
 
   /* ---------- an invoice ---------- */
-  P.under = function (i) {
-    var who = i.requestor.split(/\s*[,;]\s*/).filter(Boolean);
-    return h`Invoice ${AP.link('invoice', i.id, i.number)}, ${i.received ? 'received ' + AP.date(i.received) : i.invoice_date ? 'dated ' + AP.date(i.invoice_date) : 'no date'}, company ${i.company}${who.length > 2 ? h`, <span data-tooltip="${who.join(', ')}">${who.length} people</span>` : i.requestor ? ', ' + i.requestor : ''}`;
+  P.under = function (i, people) { /* people: who has a part of a shared invoice, when the tracker names others too */
+    var who = people || i.requestor.split(/\s*[,;]\s*/).filter(Boolean);
+    return h`Invoice ${AP.link('invoice', i.id, i.number)}, ${i.received ? 'received ' + AP.date(i.received) : i.invoice_date ? 'dated ' + AP.date(i.invoice_date) : 'no date'}, company ${i.company}${who.length > 2 ? h`, <span data-tooltip="${who.join(', ')}">${who.length} people</span>` : who.length ? ', ' + who.join(', ') : ''}`;
   };
   P.copies = function (i) {
     return h`<div class="am-copies">${AP.copy('Invoice Number', i.number)}${AP.copy('Amount', S.amount(i), AP.plain(i.amount))}${i.invoice_date ? AP.copy('Invoice Date', AP.date(i.invoice_date)) : ''}${i.vendor_id ? AP.copy('Vendor ID', i.vendor_id) : ''}</div>`;
