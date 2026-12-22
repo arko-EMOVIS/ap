@@ -126,6 +126,12 @@ def test_people_and_their_rows_in_order():
     assert priya.rows[3].pos == ["4599000001"] and priya.rows[0].pos == []
 
 
+def test_a_pending_invoice_that_asks_for_nothing_is_still_shown():
+    got = listed(snap(inv(prpo="4599000001/PR 2099000001", gr="Partial", stage="no_po")))
+    assert not got.people and [(r.id, r.on) for r in got.check] == [(ROW, False)]
+    assert got.check[0].warning == "The tracker's GR says Partial. Check it first."
+
+
 def test_people_with_nothing_ticked_come_last():
     s = snap(inv("A", days=90), inv("B", days=1, requestor="Marcus Hale"))
     got = listed(s, ticks={"A|900001": False})

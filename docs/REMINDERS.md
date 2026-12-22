@@ -13,7 +13,8 @@ tracker's Notes; untick what to skip; then go through the people one by one and 
   3. PR/PO has "PR" or "-PA": `PA`, pending approval. Left out unless its switch is on; never needs a PDF.
   4. Otherwise `GR`.
 - **Who:** the Requestor. On a shared invoice each person who still has a GR to post, with their part. No requestor,
-  several requestors or a credit memo: `check`, never in an email.
+  several requestors, a credit memo, or a waiting invoice whose cells ask for nothing (a GR of Partial): `check`, never in
+  an email. No pending invoice is ever left out silently.
 - **Already in SAP:** when Today has a sure change that would settle it, the row starts unticked, with a warning.
   A suggestion only warns.
 - **A tick is remembered** until it is changed (`ap-reminders.json`), so a skipped invoice stays skipped tomorrow.
