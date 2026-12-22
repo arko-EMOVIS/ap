@@ -1,0 +1,336 @@
+"""Export to Excel: a new dated workbook in ``AP Matching Data/Exports`` for each view.
+
+A clean table to share: black header, light striped rows, real numbers and dates, filters and a
+header that stays put. Text from the tracker, SAP or a PDF is always written as text: a vendor
+name that starts with "=" must never become a formula.
+"""
+
+from __future__ import annotations
+
+import io
+import re
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import date, datetime
+from typing import Any
+
+from openpyxl import Workbook
+from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
+from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.utils import get_column_letter
+from openpyxl.worksheet.table import Table, TableStyleInfo
+
+from ap.errors import APError
+from ap.model import Snapshot
+
+FONT = "Aptos Narrow"
+BLACK = PatternFill("solid", fgColor="000000")
+TABLE_STYLE = "TableStyleMedium1"  # Excel's own: black header, light gray stripes
+DATE_FORMAT = "mm-dd-yy"
+# The team's notation: credits in brackets, Canadian dollars marked.
+MONEY = {
+    "USD": "$#,##0.00_);$(#,##0.00)",
+    "CAD": '"CAD$"#,##0.00_);"CAD$"(#,##0.00)',
+    "EUR": '"€"#,##0.00_);"€"(#,##0.00)',
+    "GBP": '"£"#,##0.00_);"£"(#,##0.00)',
+}
+PLAIN_MONEY = "#,##0.00_);(#,##0.00)"
+RISKY = ("=", "+", "-", "@", "\t", "\r")
+MAX_TEXT = 32000
+WIDEST = 60
+
+STAGES = {
+    "no_po": "No PO",
+    "approval": "In Approval",
+    "waiting_gr": "Waiting for GR",
+    "ready": "Ready to Record",
+    "to_pay": "Recorded, to Pay",
+    "paid": "Paid",
+    "na": "N/A",
+}
+LANES = {
+    "short": "Not Enough",
+    "low": "Running Low",
+    "approval": "In Approval",
+    "closed_wbs": "Closed Project",
+    "ok": "OK",
+}
+MARKS = {"done": "Done", "wrong": "Wrong", "emailed": "Emailed"}
+KINDS = {"move": "Move", "missing": "Missing", "rename": "Rename", "other": "Other"}
+
+
+@dataclass(frozen=True)
+class Cash:
+    """An amount with its currency."""
+
+    amount: float
+    currency: str
+
+
+@dataclass
+class Sheet:
+    title: str
+    headers: list[str]
+    rows: list[list[Any]]
+
+
+VIEW_NAMES = {
+    "today": "Today",
+    "orders": "Purchase Orders",
+    "files": "Files",
+    "shared": "Shared Invoices",
+    "invoices": "Invoices",
+    "metrics": "Metrics",
+}
+
+
+def _pick(items: list[Any], ids: list[str] | None, key) -> list[Any]:
+    """The items the page shows, in the page's order; all of them without a list."""
+    if ids is None:
+        return items
+    by_key: dict[str, list[Any]] = {}
+    for item in items:
+        by_key.setdefault(key(item), []).append(item)
+    return [item for i in dict.fromkeys(ids) for item in by_key.get(i, [])]
+
+
+# -- the views ---------------------------------------------------------------------------------
+
+
+def _today(s: Snapshot, ids: list[str] | None) -> list[Sheet]:
+    inv = {i.id: i for i in s.invoices}
+    rows = []
+    for c in _pick(s.changes, ids, lambda c: c.key):
+        i = inv.get(c.invoice_id)
+        mark = s.marks.get(c.key)
+        rows.append(
+            [
+                "Update the Tracker" if c.sure else "Suggestion to Check",
+                c.row,
+                i.company if i else "",
+                i.vendor if i else "",
+                i.number if i else c.invoice_id.split("|")[0],
+                Cash(i.amount, i.currency) if i else None,
+                c.field,
+                c.now,
+                c.to,
+                c.why,
+                c.confidence,
+                MARKS[mark.status] if mark else "",
+                mark.note if mark else "",
+            ]
+        )
+    heads = "List,Tracker Row,Company,Vendor,Invoice #,Amount,Column,Now,Change To,Why,Confidence"
+    return [Sheet("Today", [*heads.split(","), "Your Mark", "Note"], rows)]
+
+
+def _orders(s: Snapshot, ids: list[str] | None) -> list[Sheet]:
+    pos = [
+        [
+            p.number, p.company, p.vendor, p.status, LANES[p.lane], p.currency,
+            Cash(p.value, p.currency), Cash(p.received, p.currency),
+            Cash(p.invoiced, p.currency), Cash(p.open_gr, p.currency),
+            Cash(p.left, p.currency), Cash(p.left_after, p.currency),
+            len(p.queue), p.owner, p.delivery_date, p.coding, p.text, p.note,
+        ]
+        for p in _pick(s.pos, ids, lambda p: p.number)
+    ]  # fmt: skip
+    prs = [
+        [
+            p.number, p.company, p.vendor, p.status, p.currency, Cash(p.value, p.currency),
+            p.owner, p.delivery_date, p.po, "Yes" if p.to_convert else "", p.text, p.note,
+        ]
+        for p in _pick(s.prs, ids, lambda p: p.number)
+    ]  # fmt: skip
+    po_heads = (
+        "PO,Company,Vendor,SAP Status,State,Currency,Value,Received,Invoiced,GR Not Invoiced,"
+        "Left,Left After Waiting,Invoices Waiting,GR Owner,Delivery Date,Coding,Text,Note"
+    )
+    pr_heads = (
+        "PR,Company,Vendor,SAP Status,Currency,Value,Owner,Delivery Date,PO,To Convert,Text,Note"
+    )
+    return [
+        Sheet("Purchase Orders", po_heads.split(","), pos),
+        Sheet("Purchase Requests", pr_heads.split(","), prs),
+    ]
+
+
+def _files(s: Snapshot, ids: list[str] | None) -> list[Sheet]:
+    inv = {i.id: i for i in s.invoices}
+    rows = []
+    for f in _pick(s.files, ids, lambda f: f.key):
+        i = inv.get(f.invoice_id)
+        mark = s.marks.get(f.key)
+        rows.append(
+            [
+                KINDS[f.kind], f.severity.title(), i.company if i else "", i.vendor if i else "",
+                i.number if i else "", f.title, f.found, f.correct, f.what_to_do, f.detail,
+                MARKS[mark.status] if mark else "", mark.note if mark else "",
+            ]
+        )  # fmt: skip
+    heads = "Kind,Severity,Company,Vendor,Invoice #,Problem,Found,Correct,What to Do,Detail"
+    return [Sheet("Files", [*heads.split(","), "Your Mark", "Note"], rows)]
+
+
+def _shared(s: Snapshot, ids: list[str] | None) -> list[Sheet]:
+    inv = {i.id: i for i in s.invoices}
+    people, lines = [], []
+    for x in _pick(s.shared, ids, lambda x: x.invoice_id):
+        i = inv.get(x.invoice_id)
+        vendor, number = (i.vendor, i.number) if i else ("", x.invoice_id.split("|")[0])
+        for p in x.shares:
+            mark = s.marks.get(p.key)
+            people.append(
+                [
+                    vendor, number, x.period, p.person, p.group, ", ".join(p.pos),
+                    Cash(p.billed, x.currency), Cash(p.existing_gr, x.currency),
+                    Cash(p.to_post, x.currency), Cash(p.short, x.currency), "; ".join(p.notes),
+                    MARKS[mark.status] if mark else "", mark.note if mark else "",
+                ]
+            )  # fmt: skip
+            for line in p.lines:
+                amount = Cash(line.amount, x.currency)
+                lines.append([vendor, number, p.person, line.item, line.account, line.page, amount])
+    heads = "Vendor,Invoice #,Period,Person,Group,PO,Billed,Existing GR,GR to Post,PO Short,Notes"
+    return [
+        Sheet("Shared Invoices", [*heads.split(","), "Your Mark", "Note"], people),
+        Sheet("Lines", "Vendor,Invoice #,Person,Item,Account,Page,Amount".split(","), lines),
+    ]
+
+
+def _invoices(s: Snapshot, ids: list[str] | None) -> list[Sheet]:
+    rows = [
+        [
+            i.row, i.company, i.vendor_id, i.vendor, i.number, i.invoice_date, i.received,
+            i.currency, Cash(i.amount, i.currency), Cash(i.net, i.currency), i.requestor,
+            i.description, i.prpo, i.gr, STAGES[i.stage], i.next_step, i.waiting_on, i.days,
+            i.date_recorded, i.payment_date, i.paid_by, "; ".join(i.flags), i.notes, i.file_name,
+        ]
+        for i in _pick(s.invoices, ids, lambda i: i.id)
+        if ids is not None or i.stage not in ("paid", "na")
+    ]  # fmt: skip
+    heads = (
+        "Tracker Row,Company,Vendor ID,Vendor,Invoice #,Invoice Date,Received,Currency,Amount,"
+        "Net of GST and QST,Requestor,Description,PR/PO,GR,Stage,Next Step,Waiting On,Days,"
+        "Date Recorded,Payment Date,Paid By,Flags,Notes,File Name"
+    )
+    return [Sheet("Invoices", heads.split(","), rows)]
+
+
+def _metrics(s: Snapshot, ids: list[str] | None) -> list[Sheet]:
+    m = s.metrics
+    groups = [
+        ("Open by Stage", "Stage", [(STAGES[t.stage], t) for t in m.stages]),
+        ("Aging", "Age", [(n.name, n) for n in m.aging]),
+        ("Waiting On", "Person", [(n.name, n) for n in m.people]),
+        ("Vendors", "Vendor", [(n.name, n) for n in m.vendors]),
+    ]
+    out = []
+    for title, first, items in groups:
+        currencies = list(dict.fromkeys(a.currency for _, x in items for a in x.amounts))
+        rows = []
+        for name, x in items:
+            by = {a.currency: a.amount for a in x.amounts}
+            oldest = [] if title == "Open by Stage" else [x.oldest_days]
+            rows.append(
+                [name, x.count, *oldest, *(Cash(by[c], c) if c in by else None for c in currencies)]
+            )
+        days = [] if title == "Open by Stage" else ["Oldest, Days"]
+        heads = [first, "Invoices", *days, *(f"Amount {c}" for c in currencies)]
+        out.append(Sheet(title, heads, rows))
+    heads = "Month,Received,Recorded,Paid,Median Days to Record,Median Days to Pay".split(",")
+    rows = [
+        [p.month, p.received, p.recorded, p.paid, p.days_to_record, p.days_to_pay]
+        for p in m.months
+    ]
+    out.append(Sheet("By Month", heads, rows))
+    trend = [[d.day, d.open, *(d.by_stage.get(t.stage) for t in m.stages)] for d in m.history]
+    heads = ["Day", "Open", *(STAGES[t.stage] for t in m.stages)]
+    out.append(Sheet("Trend", heads, trend))
+    return out
+
+
+VIEWS = {
+    "today": _today,
+    "orders": _orders,
+    "files": _files,
+    "shared": _shared,
+    "invoices": _invoices,
+    "metrics": _metrics,
+}
+
+
+# -- writing ---------------------------------------------------------------------------------------
+
+
+def _write(cell: Any, value: Any) -> int:
+    """Put a value in a cell the right way; returns how wide it is, in characters."""
+    cell.font = Font(name=FONT, size=11)
+    if value is None or value == "":
+        return 0
+    if isinstance(value, Cash):
+        cell.value = value.amount
+        cell.number_format = MONEY.get(value.currency.upper(), PLAIN_MONEY)
+        cell.alignment = Alignment(vertical="top")
+        return len(f"{value.amount:,.2f}") + 4
+    if isinstance(value, datetime | date):
+        cell.value = value
+        cell.number_format = DATE_FORMAT
+        cell.alignment = Alignment(horizontal="left", vertical="top")
+        return 10
+    if isinstance(value, int | float):
+        cell.value = value
+        cell.alignment = Alignment(vertical="top")
+        return len(str(value)) + 1
+    text = ILLEGAL_CHARACTERS_RE.sub("", str(value))[:MAX_TEXT]
+    cell.value = text
+    cell.data_type = "s"  # openpyxl would make a formula of a text that starts with "="
+    if text.startswith(RISKY):
+        cell.quotePrefix = True  # and Excel would, when someone edits the cell
+    longest = max((len(t) for t in text.splitlines()), default=0)
+    cell.alignment = Alignment(vertical="top", wrap_text=longest > WIDEST or "\n" in text)
+    return longest
+
+
+def build(sheets: list[Sheet]) -> bytes:
+    wb = Workbook()
+    wb.remove(wb.active)
+    for n, sheet in enumerate(sheets, start=1):
+        ws = wb.create_sheet(sheet.title)
+        ws.sheet_view.showGridLines = False
+        widths = []
+        for col, head in enumerate(sheet.headers, start=1):
+            c = ws.cell(1, col, head)
+            c.font = Font(name=FONT, size=11, bold=True, color="FFFFFF")
+            c.fill = BLACK
+            c.alignment = Alignment(vertical="center")
+            widths.append(len(head) + 4)  # room for the filter button
+        for r, row in enumerate(sheet.rows, start=2):
+            for col, value in enumerate(row, start=1):
+                widths[col - 1] = max(widths[col - 1], _write(ws.cell(r, col), value) + 2)
+        for col, width in enumerate(widths, start=1):
+            ws.column_dimensions[get_column_letter(col)].width = min(width, WIDEST)
+        ws.row_dimensions[1].height = 20
+        ws.freeze_panes = "A2"
+        last = f"{get_column_letter(len(sheet.headers))}{max(len(sheet.rows), 1) + 1}"
+        name = "AP_" + re.sub(r"\W", "_", sheet.title)
+        table = Table(displayName=f"{name}_{n}", ref=f"A1:{last}")
+        table.tableStyleInfo = TableStyleInfo(name=TABLE_STYLE, showRowStripes=True)
+        ws.add_table(table)
+        ws.page_setup.orientation = "landscape"
+        ws.page_setup.fitToWidth, ws.page_setup.fitToHeight = 1, 0
+        ws.sheet_properties.pageSetUpPr.fitToPage = True
+        ws.print_title_rows = "1:1"
+    out = io.BytesIO()
+    wb.save(out)
+    return out.getvalue()
+
+
+def make_export(
+    snapshot: Snapshot, view: str, ids: Iterable[str] | None, now: datetime
+) -> tuple[str, bytes]:
+    """The file name to use and the workbook."""
+    if view not in VIEWS:
+        raise APError("invalid_input", "AP cannot export that.")
+    sheets = VIEWS[view](snapshot, None if ids is None else list(ids))
+    return f"AP {VIEW_NAMES[view]} {now:%Y-%m-%d %H%M}.xlsx", build(sheets)

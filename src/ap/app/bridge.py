@@ -1,0 +1,491 @@
+"""The one bridge the page calls: ``pywebview.api`` (docs/PLAN.md §1 to §3).
+
+Each public method checks its input, does one thing and returns a JSON-safe dict. A failure is
+``{"error": {"code", "message"}}`` with a plain sentence. Names that start with ``_`` are not
+offered to the page (pywebview leaves them out).
+
+There are two workspaces: the person's own AP folder and the made-up demo world. Only the one on
+screen sends events, so a refresh that finishes after the switch cannot mix the two.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import logging
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+from collections.abc import Callable
+from datetime import date, datetime
+from pathlib import Path
+from typing import Annotated, Any, Literal
+
+from pydantic import BaseModel, Field, StrictBool, StringConstraints
+
+from ap import __version__, excel, export, folders
+from ap.app import events
+from ap.app.bridge_base import BRIDGE_MARK, _api, error  # noqa: F401 - BRIDGE_MARK: the tests
+from ap.errors import APError
+from ap.io.safe import WriteArea, is_inside
+from ap.workspace import Engine, Workspace, run_engine
+
+log = logging.getLogger(__name__)
+
+POLL = 5.0  # seconds between looks at the files' times
+
+FileId = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_.-]{1,64}$")]
+Text = Annotated[str, StringConstraints(min_length=1, max_length=600)]
+
+
+class _WindowIn(BaseModel):
+    action: Literal["minimize", "maximize", "restore", "toggle", "close"]
+
+
+class _FileIn(BaseModel):
+    file: FileId
+
+
+class _MarkIn(BaseModel):
+    key: Text
+    status: Literal["done", "wrong", "emailed"]
+
+
+class _CellIn(BaseModel):
+    invoice: Text
+    column: Text
+
+
+class _ExportIn(BaseModel):
+    view: Literal["today", "orders", "files", "shared", "invoices", "metrics"]
+    ids: list[Text] | None = Field(default=None, max_length=20000)
+
+
+class _DemoIn(BaseModel):
+    on: StrictBool
+
+
+def _build_info() -> dict[str, str]:
+    """Which build this is (written by the build workflow into ``ap/_build.py``)."""
+    try:
+        from ap import _build  # type: ignore[attr-defined]
+    except ImportError:
+        return {"build": "development", "built": "", "commit": ""}
+    return {n.lower(): str(getattr(_build, n, "") or "") for n in ("BUILD", "BUILT", "COMMIT")}
+
+
+def _orion_version() -> str:
+    try:
+        from ap.app.window import ui_root
+
+        text = (ui_root() / "vendor" / "orion" / "VERSION").read_text(encoding="utf-8")
+        return text.split()[0]
+    except Exception:  # only shown in Settings
+        return ""
+
+
+def _open_in_windows(path: Path) -> None:
+    """Open a file in its own app, as a double-click does."""
+    if sys.platform != "win32":
+        raise APError("not_available", "Opening files works on Windows.")
+    os.startfile(path)  # type: ignore[attr-defined]
+
+
+def _show_in_windows(path: Path) -> None:
+    """Open the file's folder with the file selected. Explorer reads its own command line, so the
+    path goes in quotes, which a Windows file name cannot contain."""
+    if sys.platform != "win32":
+        raise APError("not_available", "Showing a file in its folder works on Windows.")
+    subprocess.Popen(f'explorer /select,"{path}"')
+
+
+def _pick_folder(window: Any, start: Path | None) -> Path | None:
+    """Windows' own folder dialog."""
+    import webview
+
+    kind = getattr(getattr(webview, "FileDialog", None), "FOLDER", None)
+    if kind is None:
+        kind = webview.FOLDER_DIALOG
+    picked = window.create_file_dialog(kind, directory=str(start) if start else "")
+    if not picked:
+        return None
+    return Path(picked if isinstance(picked, str) else picked[0])
+
+
+class Api:
+    """Exposed to the page as ``window.pywebview.api``. ``window.py`` makes it, attaches the
+    window, and starts the watch for changed files. Everything after ``demo`` is for tests."""
+
+    def __init__(
+        self,
+        *,
+        frameless: bool = True,
+        demo: bool = False,
+        home: Path | None = None,
+        local: Path | None = None,
+        engine: Engine = run_engine,
+        build_world: Callable[[Path, date], Path] | None = None,
+        door: Callable[[], excel.ExcelDoor] = excel.default_door,
+        open_file: Callable[[Path], None] = _open_in_windows,
+        show_file: Callable[[Path], None] = _show_in_windows,
+        pick_folder: Callable[[Any, Path | None], Path | None] = _pick_folder,
+        today: Callable[[], date] = date.today,
+        now: Callable[[], datetime] = lambda: datetime.now().astimezone(),
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        self._frameless = frameless
+        self._demo = demo
+        self._home = home or Path.home()
+        self._local = local or folders.app_dir()
+        self._engine = engine
+        self._build_world = build_world
+        self._door, self._open_file, self._show_file = door, open_file, show_file
+        self._pick_folder = pick_folder
+        self._today, self._now, self._sleep = today, now, sleep
+        self._area = WriteArea(self._local, sleep=sleep)
+        self._settings = folders.Settings.load(self._area, self._local / "settings.json")
+        self._lock = threading.RLock()  # the two workspaces
+        self._real: Workspace | None = None
+        self._world: Workspace | None = None
+        self._searched = False
+        self._excel_lock = threading.Lock()
+        self._dialog = threading.Lock()
+        self._window: Any = None
+        self._maximized = False
+        self._before_maximize: Callable[[], None] | None = None
+        self._stop = threading.Event()
+        self._watcher: threading.Thread | None = None
+
+    # -- set by window.py, not callable from the page ------------------------------------------
+    def _attach(self, window: Any) -> None:
+        self._window = window
+        self._watch()
+
+    def _set_maximized(self, on: bool) -> None:
+        self._maximized = on
+
+    def _watch(self) -> None:
+        """Look at the files' times every few seconds and refresh when one changed."""
+
+        def loop() -> None:
+            while not self._stop.wait(POLL):
+                try:
+                    ws = self._current()
+                    if ws is not None:
+                        ws.tick()
+                except Exception:
+                    log.exception("looking for changed files failed")
+
+        if self._watcher is None:
+            self._watcher = threading.Thread(target=loop, name="watch", daemon=True)
+            self._watcher.start()
+
+    def _close(self) -> None:
+        """Stop the watch (the window closed)."""
+        self._stop.set()
+
+    # -- the workspaces --------------------------------------------------------------------------
+    def _make(self, root: Path, cache: Path, *, demo: bool) -> Workspace:
+        holder: list[Workspace] = []
+
+        def emit(name: str, payload: Any) -> None:
+            shown = self._world if self._demo else self._real
+            if self._window is not None and holder and shown is holder[0]:
+                events.emit(self._window, name, payload)
+
+        ws = Workspace(
+            root, cache, demo=demo, engine=self._engine, emit=emit,
+            today=self._today, now=self._now, sleep=self._sleep,
+        )  # fmt: skip
+        holder.append(ws)
+        return ws
+
+    def _open_real(self, root: Path) -> Workspace:
+        tag = hashlib.sha256(os.path.normcase(str(root)).encode()).hexdigest()[:12]
+        self._real = self._make(root, self._local / "cache" / tag, demo=False)
+        return self._real
+
+    def _find_real(self) -> Workspace | None:
+        """The person's AP folder: the one remembered, else the one found under their home."""
+        with self._lock:
+            if self._real is not None:
+                return self._real
+            root = self._settings.folder
+            if root is None or not root.is_dir():
+                if self._searched:
+                    return None
+                self._searched = True
+                root = folders.search(self._home, self._today())
+                if root is None:
+                    return None
+                self._remember(root)
+            return self._open_real(root)
+
+    def _remember(self, root: Path) -> None:
+        try:
+            self._settings.remember(root)
+        except (OSError, APError):
+            log.warning("the folder could not be remembered", exc_info=True)
+
+    def _demo_world(self) -> Workspace:
+        """The made-up world of today, built once a day and per version, in AP's own folder."""
+        with self._lock:
+            if self._world is not None:
+                return self._world
+            home = self._local / "Demo"
+            day = self._today()
+            place = home / f"{day.isoformat()} {__version__}"
+            root = None
+            if (place / "root.txt").is_file():
+                try:
+                    root = place / (place / "root.txt").read_text(encoding="utf-8").strip()
+                except OSError:
+                    log.warning("the demo world could not be read", exc_info=True)
+            whole = root is not None and is_inside(root, place) and folders.find_tracker(root, day)
+            if not whole:
+                root = self._build_demo(home, place, day)
+            self._world = self._make(root, place / "cache", demo=True)
+            return self._world
+
+    def _build_demo(self, home: Path, place: Path, day: date) -> Path:
+        build = self._build_world
+        if build is None:
+            from ap.demo import build_world as build  # heavy, and only for the demo
+        try:
+            for old in folders._dirs(home):
+                self._area.remove_tree(old)
+            self._area.make_folder(place / "World")
+            root = Path(build(place / "World", day))
+            if not is_inside(root, place):
+                raise ValueError(f"the demo world was built outside its folder: {root}")
+            name = root.relative_to(place).as_posix()
+            self._area.write_bytes(place / "root.txt", name.encode("utf-8"))
+        except Exception as exc:
+            log.exception("the demo world could not be built")
+            raise APError("demo_failed", "The demo data could not be made. Try again.") from exc
+        return root
+
+    def _current(self) -> Workspace | None:
+        return self._demo_world() if self._demo else self._find_real()
+
+    def _need(self) -> Workspace:
+        ws = self._current()
+        if ws is None:
+            raise APError("no_folder", "Choose the AP folder first.")
+        return ws
+
+    # -- about the app and its window -------------------------------------------------------------
+    @_api
+    def app_info(self) -> dict[str, Any]:
+        return {
+            "version": __version__,
+            **_build_info(),
+            "frameless": self._frameless,
+            "demo": self._demo,
+            "orion": _orion_version(),
+            "windows": sys.platform == "win32",
+        }
+
+    @_api
+    def window_action(self, action: Any = None) -> dict[str, Any]:
+        act = _WindowIn(action=action).action
+        win = self._window
+        if win is None:
+            return error("no_window", "There is no window to change.")
+        if act == "toggle" or (act == "maximize" and self._maximized):
+            act = "restore" if self._maximized else "maximize"  # one button does both
+        if act == "minimize":
+            win.minimize()
+        elif act == "maximize":
+            if self._before_maximize is not None:
+                self._before_maximize()
+            win.maximize()
+            self._maximized = True
+        elif act == "restore":
+            win.restore()
+            self._maximized = False
+        else:
+            self._close()
+            win.destroy()
+        return {"ok": True, "maximized": self._maximized}
+
+    # -- the folder ------------------------------------------------------------------------------
+    def _status(self, ws: Workspace | None) -> dict[str, Any]:
+        if ws is None:
+            return {
+                "ready": False,
+                "folder": None,
+                "problems": ["AP did not find the AP folder on this PC. Choose it to start."],
+                "tracker": None,
+                "exports": None,
+                "results": None,
+            }
+        f = ws.folders
+        problems = []
+        tracker = f.tracker(self._today())
+        if not f.root.is_dir():
+            problems.append("The AP folder is not there any more. Is OneDrive running?")
+        elif tracker is None:
+            problems.append("The AP tracker is not in this folder.")
+        elif not f.exports.is_dir():
+            problems.append("There is no “SAP Exports” folder beside the tracker.")
+        ready = not problems
+        if ready:
+            missing = [c for c in folders.COMPANIES if c not in f.companies()]
+            if missing:
+                problems.append(
+                    f"These company folders are not on this PC: {', '.join(missing)}. AP cannot "
+                    "check their PDFs."
+                )
+        results = f.results if f.results.is_file() else f.workbook
+        return {
+            "ready": ready,
+            "folder": str(f.root),
+            "problems": problems,
+            "tracker": str(tracker) if tracker else None,
+            "exports": str(f.exports) if f.exports.is_dir() else None,
+            "results": str(results) if results else None,
+        }
+
+    @_api
+    def setup_status(self) -> dict[str, Any]:
+        with self._lock:
+            if not self._demo and self._real is None:
+                self._searched = False  # asked again: OneDrive may have finished meanwhile
+            return self._status(self._current())
+
+    @_api
+    def choose_folder(self) -> dict[str, Any]:
+        if self._demo:
+            return error("demo", "Leave the demo first, then choose your folder.")
+        if self._window is None:
+            return error("no_window", "There is no window to choose a folder in.")
+        if not self._dialog.acquire(blocking=False):
+            return {"cancelled": True}  # the dialog is open already
+        try:
+            ws = self._find_real()
+            start = ws.folders.root if ws else self._home
+            picked = self._pick_folder(self._window, start if start.is_dir() else None)
+        finally:
+            self._dialog.release()
+        if picked is None:
+            return {"cancelled": True}
+        try:
+            root = folders.pick(picked, self._today())
+        except APError as exc:
+            # nothing is remembered: the folder used until now stays
+            return {**self._status(ws), "problems": [exc.message]}
+        with self._lock:
+            if self._real is None or self._real.folders.root != root:
+                self._remember(root)
+                self._open_real(root)
+            return self._status(self._real)
+
+    # -- the data --------------------------------------------------------------------------------
+    @_api
+    def snapshot(self) -> dict[str, Any]:
+        ws = self._current()
+        if ws is None:
+            return {"snapshot": None, "refreshing": False}
+        return {"snapshot": ws.snapshot_json(), "refreshing": ws.refreshing}
+
+    @_api
+    def refresh(self) -> dict[str, Any]:
+        return {"started": self._need().refresh()}
+
+    @_api
+    def set_mark(self, key: Any = None, status: Any = None, note: Any = "") -> dict[str, Any]:
+        data = _MarkIn(key=key, status=status)
+        mark = self._need().set_mark(data.key, data.status, note)
+        return {"mark": mark.model_dump(mode="json")}
+
+    @_api
+    def clear_mark(self, key: Any = None) -> dict[str, Any]:
+        self._need().marks.clear(key)
+        return {"cleared": True}
+
+    # -- Excel -------------------------------------------------------------------------------------
+    @_api
+    def go_to_cell(self, invoice_id: Any = None, field: Any = None) -> dict[str, Any]:
+        data = _CellIn(invoice=invoice_id, column=field)
+        ws = self._need()
+        invoice = ws.invoice(data.invoice)
+        tracker = ws.folders.tracker(self._today())
+        if tracker is None:
+            return error("tracker_not_open", "The AP tracker was not found in its folder.")
+        if not self._excel_lock.acquire(timeout=5):
+            return error("excel_busy", excel.BUSY)
+        try:
+            target = excel.Target(tracker, demo=ws.demo)
+            return excel.go_to_cell(self._door(), target, invoice, data.column, sleep=self._sleep)
+        finally:
+            self._excel_lock.release()
+
+    @_api
+    def open_tracker(self) -> dict[str, Any]:
+        tracker = self._need().folders.tracker(self._today())
+        if tracker is None:
+            return error("file_missing", "The AP tracker was not found in its folder.")
+        return self._opened(tracker, self._open_file)
+
+    @staticmethod
+    def _opened(path: Path, how: Callable[[Path], None]) -> dict[str, Any]:
+        try:
+            how(path)
+        except OSError:
+            log.warning("could not open a file", exc_info=True)
+            return error("open_failed", "Windows could not open it.")
+        return {"ok": True}
+
+    # -- PDFs --------------------------------------------------------------------------------------
+    @_api
+    def pdf(self, file_id: Any = None) -> dict[str, Any]:
+        name, data = self._need().pdf(_FileIn(file=file_id).file)
+        return {"name": name, "data": base64.b64encode(data).decode("ascii")}
+
+    @_api
+    def open_file(self, file_id: Any = None) -> dict[str, Any]:
+        return self._opened(self._need().pdf_path(_FileIn(file=file_id).file), self._open_file)
+
+    @_api
+    def show_in_folder(self, file_id: Any = None) -> dict[str, Any]:
+        return self._opened(self._need().pdf_path(_FileIn(file=file_id).file), self._show_file)
+
+    # -- Export to Excel ---------------------------------------------------------------------------
+    @_api
+    def export_excel(self, view: Any = None, ids: Any = None) -> dict[str, Any]:
+        data = _ExportIn(view=view, ids=ids)
+        ws = self._need()
+        snap = ws.snapshot()
+        if snap is None:
+            return error("no_data", "There is nothing to export yet. Refresh first.")
+        name, content = export.make_export(snap, data.view, data.ids, self._now())
+        try:
+            path = ws.area.write_new(ws.folders.data / "Exports" / name, content)
+        except OSError:
+            log.warning("the export could not be written", exc_info=True)
+            return error("export_failed", "The Excel file could not be saved. Try again.")
+        return {"name": path.name, "path": str(path)}
+
+    @_api
+    def open_export(self, name: Any = None) -> dict[str, Any]:
+        if not isinstance(name, str) or not re.fullmatch(r"AP [A-Za-z0-9 ()-]{1,100}\.xlsx", name):
+            return error("invalid_input", "AP does not know that file.")
+        folder = self._need().folders.data / "Exports"
+        path = folder / name
+        if not path.is_file() or not is_inside(path, folder):
+            return error("file_missing", "That Excel file is not in the Exports folder any more.")
+        return self._opened(path, self._open_file)
+
+    # -- the demo ----------------------------------------------------------------------------------
+    @_api
+    def set_demo(self, on: Any = None) -> dict[str, Any]:
+        """Switch to the made-up world, or back. The person's own files are not touched by it."""
+        want = _DemoIn(on=on).on
+        if want:
+            self._demo_world()  # so a failure is said here, and nothing has changed
+        self._demo = want
+        return {"demo": self._demo}
