@@ -175,8 +175,12 @@ def build_list(snapshot: Snapshot | None, saved: Saved, today: date, now: dateti
             left_out += 1
             continue
         row.last_sent = sends.get(row.id)
-        key = name_key(who)
+        key = name_key(who or "")
         reason = ""
+        if who is None:
+            row.on = False
+            check.append(row)
+            continue
         if credit:
             reason = "A credit memo."
         elif key in ("", "n/a", "no", name_key(NO_OWNER)):
@@ -240,8 +244,8 @@ def _problem(person: Person) -> str:
     return ""
 
 
-def _rows(snapshot: Snapshot) -> Iterable[tuple[str, bool, ReminderRow]]:
-    """(who, is it a credit memo, row) of everything that waits for someone."""
+def _rows(snapshot: Snapshot) -> Iterable[tuple[str | None, bool, ReminderRow]]:
+    """(who, is it a credit memo, row) of everything that waits. Who is None: check it first."""
     wrong = {k for k, m in snapshot.marks.items() if m.status == "wrong"}
     changes: dict[str, list[Change]] = defaultdict(list)
     for c in snapshot.changes:
@@ -265,6 +269,13 @@ def _rows(snapshot: Snapshot) -> Iterable[tuple[str, bool, ReminderRow]]:
             if missing != "PO" or any(r.missing == "PO" or r.partly for _, _, r in parts):
                 continue
         if missing is None:
+            # its two cells ask for nothing, yet it waits: mostly a GR of Partial. Never left out
+            if i.stage in WAITING:
+                row = ReminderRow(
+                    **_same(i), id=i.id, missing="GR", amount=i.amount, pos=_numbers(i.prpo)
+                )
+                row.warning = f"The tracker's GR says {i.gr.strip() or 'nothing'}. Check it first."
+                yield None, False, row
             continue
         warning, settled = _today_says(i, missing, theirs)
         yield (

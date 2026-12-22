@@ -5,7 +5,7 @@
   var S = AP.store = {
     info: {}, setup: null, snap: null, marks: {}, inv: {}, po: {}, pr: {}, change: {},
     phase: 'starting',          /* starting, first-run, loading, ready, failed (no data at all), lost (no Python) */
-    refreshing: false, step: null, error: '', acked: {}, mine: {}
+    refreshing: false, step: null, error: '', acked: {}, mine: {}, began: 0
   };
   S.OPEN = ['no_po', 'approval', 'waiting_gr', 'ready', 'to_pay'];
   S.STAGE = { no_po: 'No PO', approval: 'In Approval', waiting_gr: 'Waiting for GR', ready: 'Ready to Record', to_pay: 'To Be Paid', paid: 'Paid', na: 'Not Tracked' };
@@ -13,10 +13,11 @@
   function index(list, by) { var o = {}; list.forEach(function (x) { o[x[by]] = x; }); return o; }
   function take(snap) {
     S.snap = snap; S.marks = Object.assign({}, snap.marks); S.acked = {};
-    /* a mark made while this result was on its way is not in it yet: what the person just did stays on screen */
+    /* a mark made while this result was on its way is not in it yet: what the person just did stays on screen.
+       One saved before the refresh began is in it, with the check of whether the tracker really changed */
     Object.keys(S.mine).forEach(function (k) {
       var x = S.mine[k];
-      if (x.saved && Date.now() - x.saved > 10000) { delete S.mine[k]; return; }
+      if (x.saved && (x.saved < S.began || Date.now() - x.saved > 10000)) { delete S.mine[k]; return; }
       if (x.mark) { S.marks[k] = x.mark; S.acked[k] = true; } else delete S.marks[k];
     });
     S.inv = index(snap.invoices, 'id'); S.po = index(snap.pos, 'number'); S.pr = index(snap.prs, 'number'); S.change = index(snap.changes, 'key');
@@ -56,7 +57,7 @@
   };
   /* a mark was taken back: match again with it, right after the refresh that is running now if there is one */
   S.recheck = function () { if (S.refreshing) S.again = true; else S.refresh(true); };
-  AP.on('progress', function (p) { S.refreshing = true; S.step = p; AP.emit('state'); });
+  AP.on('progress', function (p) { if (p.step === 1) S.began = Date.now(); S.refreshing = true; S.step = p; AP.emit('state'); });
   AP.on('snapshot', function (p) {
     var quiet = S.quiet !== false;
     S.refreshing = false; S.quiet = true; S.step = null;
