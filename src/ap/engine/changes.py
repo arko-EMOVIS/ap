@@ -41,7 +41,7 @@ def _refs(cell: str) -> list[str]:
 
 def _doubts(d: Decision) -> str:
     """Every reason why the GR is only a suggestion."""
-    kinds = ("unsure_currency", "unsure_vendor", "claim_unsure")
+    kinds = ("unsure_currency", "unsure_vendor", "claim_unsure", "room_unsure")
     return " ".join(unique(n.text for k in kinds for n in d.notes if n.kind == k))
 
 
@@ -151,7 +151,7 @@ class ChangeMaker:
             title=title,
             why=why,
             next=self.after(d),
-            sure=not d.guess,
+            sure=not d.guess and not d.room_unsure,
             confidence=d.confidence,
             checks=checks,
             po_numbers=now or was,

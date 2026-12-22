@@ -124,7 +124,8 @@ def test_what_was_marked_wrong_can_be_put_back(app, page):
     page.locator("[data-expand=wrongs]").click()
     row = page.locator("#wrongs li", has_text="not this one")
     row.get_by_role("button", name="Put Back").click()
-    row.wait_for(state="detached")
+    row.wait_for(state="detached")  # at once: it is saved after that, and then AP says so
+    page.get_by_text("Put back.").first.wait_for()
     page.wait_for_function("!AP.store.refreshing", timeout=30_000)
     now = app.api.snapshot()["snapshot"]
     assert key not in now["marks"] and before <= set(now["marks"]) | {key}

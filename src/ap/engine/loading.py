@@ -311,6 +311,7 @@ def _index_pos(df: pd.DataFrame, receipts: dict[str, list[Receipt]]) -> dict[str
             "open_gr": total(max(x["open_gr"], 0) for x in lines),
             "over_inv": total(-x["open_gr"] for x in lines if x["open_gr"] < -CENT),
             "left": total(max(x["left"], 0) for x in lines),
+            "over_value": total(max(-x["left"], 0) for x in lines),  # invoiced above its value
             "receptor": ", ".join(unique(x["receptor"] for x in lines if x["receptor"])),
             "texts": "; ".join(unique(x["text"] for x in lines if x["text"]))[:120],
             "last_gr": last_gr,

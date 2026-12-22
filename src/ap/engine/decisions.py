@@ -15,7 +15,7 @@ from .candidates import (
     replacements,
     usual_po,
 )
-from .claims import NO_MATCH, OTHER
+from .claims import LEANS, NO_MATCH, OTHER
 from .context import Context, Item, Note
 from .references import names_another
 from .util import (
@@ -56,6 +56,9 @@ _WBS_DROPS = {
 
 NO_AMOUNT = "Amount missing in the tracker"
 NAMES_NONE = "Credit memo names no invoice"
+BOOKED = "GR not Yes but recorded"
+NEEDS_MEMO = "Needs a credit memo"
+LEFT_OVER = "GR may be from a credit memo"
 
 
 @dataclass
@@ -83,6 +86,7 @@ class Decision:
     candidates: list[Candidate] = field(default_factory=list)
     prpo_changed: bool = False
     gr_changed: bool = False
+    room_unsure: bool = False  # nobody knows whether the PO has the room
     gr_unsure: bool = False  # the GR may be another invoice's: a person has to say
     guess: bool = False  # the answer rests on a suggestion that a person has to confirm
     gr_people: list[str] = field(default_factory=list)
@@ -204,6 +208,8 @@ def decide(ctx: Context, item: Item) -> Decision:
     if w.cell.kind == "na":
         w.notes = [Note("no_po_needed", "No PO is needed (N/A).")]
         return w.pack("N/A", cell_text(w.row.get("GR")) or "N/A")
+    if item.booked:
+        return _booked(w)
     if w.cell.kind in ("none", "other"):
         return _without_reference(w, printed)
     return _with_reference(w)
@@ -339,6 +345,20 @@ def unique_by_po(rows):
     return seen.values()
 
 
+def _booked(w: _Working) -> Decision:
+    """A credit memo with a Date Recorded and a GR that is not Yes. It is recorded, so AP asks for
+    nothing and changes nothing: a person looks at the tracker's cell."""
+    gr = cell_text(w.row.get("GR")).strip()
+    w.say(
+        "booked",
+        f"This credit memo has a Date Recorded ({fmt_date(w.row.get('Date Recorded'))}), but its "
+        f"GR is {gr or 'blank'}, not Yes. AP counts it as recorded. Check it in SAP and correct "
+        "the tracker.",
+    )
+    w.flags.append(BOOKED)
+    return w.pack(cell_text(w.row.get("PR/PO")), cell_text(w.row.get("GR")), pos=w.item.pos)
+
+
 # -- a PR or PO in the tracker --------------------
 def _with_reference(w: _Working) -> Decision:
     ctx, item, r, net, cur = w.ctx, w.item, w.row, w.net, w.cur
@@ -457,6 +477,11 @@ def _with_reference(w: _Working) -> Decision:
             results.append("No")
             continue
         to_cover = need
+        sure_room = room - ctx.maybe_room.get(po, 0.0)
+        fits = takes <= room + tolerance(takes)
+        if sure_room < room and sure_room + tolerance(takes) < takes:
+            if fits or sure_room <= max(tolerance(takes), CENT):  # else it is short either way
+                _maybe_no_room(w, po, sure_room)
         if takes > room + tolerance(takes):
             new_po_needed = True
             room = max(room, 0)  # what the ones before took too much is theirs to ask for
@@ -521,6 +546,9 @@ def _with_reference(w: _Working) -> Decision:
         answer, short = _pooled(w, pool)
         results.append(answer)
         covered = min(pool["gr"], net)
+        less = pool["value"] - pool["maybe"]
+        if less + tolerance(net) < net <= pool["value"] + tolerance(net):
+            _maybe_no_room(w, next(po for po in item.pos if po in ctx.maybe_room), less)
         if answer == "Partial":
             short_total = short
         new_po_needed |= pool["value"] + tolerance(net) < net
@@ -593,6 +621,10 @@ def _with_reference(w: _Working) -> Decision:
     prpo = _notation(w, po_parts, pr_parts, used_by_other, new_po_needed, several)
     if closed:
         pass
+    elif gr == "Yes" and not new_po_needed and not blocked and _needs_a_guess(w):
+        w.flags.append(NEEDS_MEMO)
+    elif gr == "Yes" and not new_po_needed and not blocked and w.has(LEANS):
+        w.flags.append(LEFT_OVER)
     elif gr == "Yes" and not new_po_needed and not blocked:
         w.flags.append("Ready to Record")
     elif gr == "Partial":
@@ -614,12 +646,41 @@ def _with_reference(w: _Working) -> Decision:
         pos=item.pos,
     )
     d.guess = guess
-    d.gr_unsure = (unsure_gr or item.guessed) and not closed
+    d.room_unsure = w.has("room_unsure")
+    d.gr_unsure = (unsure_gr or item.guessed or d.room_unsure) and not closed
     return d
 
 
 def real_pos(ctx: Context, item: Item) -> list[str]:
     return [po for po in item.pos if po in ctx.po]
+
+
+def _maybe_no_room(w: _Working, po: str, room: float) -> None:
+    w.say(
+        "room_unsure",
+        f"A credit memo on PO {po} was recorded on the day of the SAP exports, and AP cannot tell "
+        f"whether SAP's list has it already. Then only {w.money(max(round(room, 2), 0))} is left. "
+        "Check the PO in SAP.",
+        po=po,
+    )
+
+
+def _needs_a_guess(w: _Working) -> bool:
+    """The tracker says Yes already, and the GR is only enough with a credit memo that does not
+    name this invoice."""
+    item = w.item
+    a = item.alloc.get(item.pos[0]) if len(item.pos) == 1 else None
+    if w.row["_status"] != "Ready to Record" or not a or a["credit"] or not item.guess_mates:
+        return False
+    if a["takes"] - a["gr_before"] <= tolerance(a["takes"]):
+        return False
+    memo = cell_text(item.guess_mates[0].get("Invoice #"))
+    w.say(
+        "needs_memo",
+        f"The GR is {w.money(a['gr_before'])}, which is only enough with that credit memo.",
+        ref=memo,
+    )
+    return True
 
 
 def _now_enough(w: _Working) -> bool:
@@ -1065,6 +1126,16 @@ def next_step(d: Decision) -> Step:
             if poster and n.strip() and n.split()[-1].lower() == poster.split()[-1].lower():
                 poster = n.strip()
         return Step("Move the GR to the right PO", "sap", poster)
+    if BOOKED in f:
+        return Step("Check the GR in the tracker, it has a Date Recorded", "check", "You")
+    if NEEDS_MEMO in f:
+        memo = d.note("needs_memo").ref
+        what = f"Check that credit memo {memo} is for this invoice before recording it"
+        return Step(what, "check", asked)
+    if LEFT_OVER in f:
+        return Step(
+            "Check in SAP that the GR is for this invoice before recording it", "check", asked
+        )
     if NAMES_NONE in f and (note := d.note("credit_guess")):
         return Step(f"Check that the credit memo is for invoice {note.ref}", "check", asked)
     if NAMES_NONE in f:
@@ -1084,6 +1155,8 @@ def next_step(d: Decision) -> Step:
         return Step("Post the GR on the replacement PO", "chase", asked)
     if "PO number looks wrong" in f or "PR number may be wrong" in f:
         return Step("Correct the PR/PO number in the tracker", "update")
+    if d.room_unsure and "New PO Needed" not in f and d.gr == "Yes":
+        return Step("Check the room on the PO in SAP", "check", asked)
     if d.gr_unsure and d.gr == "Yes" and d.status != "Ready to Record":
         if d.item.twin:
             return Step("Check that it is not entered twice", "check", asked)

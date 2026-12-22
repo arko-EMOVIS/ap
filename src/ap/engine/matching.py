@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import datetime as dt
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from .candidates import Candidate, gr_suggestions
-from .claims import MISFIT, UNKNOWN, UNSURE, Taker, is_monthly, share_out
+from .claims import LEFT, MISFIT, TAKEN, UNKNOWN, UNSURE, Memo, Piece, Taker, is_monthly, share_out
 from .context import Context, Item, Note, Split
 from .decisions import Decision, decide
 from .lines import give_lines
@@ -116,6 +116,14 @@ def _resolve(ctx: Context, r: dict) -> Item:
     return item
 
 
+def _give_back(p: dict, amount: float) -> float:
+    """What is left of the PO with this credit. The part that SAP has invoiced above the PO's value
+    comes first."""
+    take = min(amount, p["over_value"])
+    p["over_value"] = round(p["over_value"] - take, 2)
+    return round(p["left"] + amount - take, 2)
+
+
 def _take_recorded_since(ctx: Context, item: Item) -> None:
     """Recorded after the exports were made: SAP's list still shows its GR as unused, so take it
     off the PO as SAP has by now."""
@@ -136,9 +144,11 @@ def _take_recorded_since(ctx: Context, item: Item) -> None:
         p = ctx.po.get(po)
         if p and abs(amount) > CENT:
             p["I"] = round(p["I"] + amount, 2)
-            p["open_gr"] = round(max(p["open_gr"] - amount, 0), 2)
-            p["left"] = round(p["left"] - amount, 2)
-            if amount > 0:
+            p["left"] = round(p["left"] - amount, 2) if amount > 0 else _give_back(p, -amount)
+            if amount < 0:
+                ctx.late_memos[po] = round(ctx.late_memos.get(po, 0.0) - amount, 2)
+            if amount > 0:  # what a credit memo leaves is waiting for its reversal
+                p["open_gr"] = round(max(p["open_gr"] - amount, 0), 2)
                 ctx.late.setdefault(po, []).append((item.number, amount))
     if item.split:
         _may_have_used(ctx, item)
@@ -199,9 +209,8 @@ def _credit_memos(ctx: Context, items: dict[int, Item]) -> list[tuple[Item, list
     out = []
     for number, item in items.items():
         r = item.row
-        if r["_net"] >= 0 or len(item.pos) != 1 or item.netted_with:
+        if r["_net"] >= 0 or len(item.pos) != 1 or item.netted_with or item.booked:
             continue
-        vid = cell_text(r.get("Vendor ID"))
         mates = [
             v
             for k, v in items.items()
@@ -210,7 +219,7 @@ def _credit_memos(ctx: Context, items: dict[int, Item]) -> list[tuple[Item, list
             and v.pos == item.pos
             and v.waits_on
             and not v.twin
-            and cell_text(v.row.get("Vendor ID")) == vid
+            and ctx.same_vendor(v.row, r)
         ]
         named = [v for v in mates if is_credit_for(item.number, v.number)]
         if named:
@@ -232,6 +241,7 @@ def _net_credits(
     Called again, it starts over."""
     credit: dict[int, float] = defaultdict(float)
     for item, mates, _ in memos:
+        item.in_need = 0.0
         for m in mates:
             m.nameless_credit = 0.0
             m.credit_mates = [r for r in m.credit_mates if r is not item.row]
@@ -262,6 +272,8 @@ def _net_credits(
                 m.guess_mates.append(item.row)
             m.credit_mates.append(item.row)
             rest = round(rest - take, 2)
+            if named and not m.split:  # a split invoice's shares keep their amount
+                item.in_need = round(item.in_need + take, 2)
             if rest <= CENT:
                 break
     return dict(credit)
@@ -272,29 +284,32 @@ def _lines(ctx: Context, memos: list[tuple[Item, list[Item], bool]]) -> dict[int
     invoice prints its amounts per PO: its GR has to cover those."""
     out: dict[int, dict] = {}
     for item, mates, named in memos:
+        rows = [item.row, *(m.row for m in mates)]
+        vendor = next(filter(None, (cell_text(r.get("Vendor ID")) for r in rows)), "-")
         for turn, m in enumerate(mates if not named else ()):
             line = out.setdefault(m.row["_row"], {"open_credit": True, "maybe": ()})
             memo = (item.row["_row"], -item.row["_net"])
             line["maybe"] += (memo,)
             if any(x.split for x in mates):
                 continue
-            vendor = cell_text(m.row.get("Vendor ID")) or "-"
             line |= {"lender": vendor, "turn": turn, "oldest": ctx.monthly.get(item.pos[0], False)}
             line["memos"] = (*line.get("memos", ()), memo)
     return out
 
 
 def _memo_room(ctx: Context, items: dict[int, Item]) -> dict[str, float]:
-    """What the credit memos that name no invoice give back to their PO: once, for every invoice on
-    it, whichever one they are for. What a named one gives back is in its invoice's need."""
+    """What the waiting credit memos give back to their PO: once, for every invoice on it, whichever
+    one they are for. Not the part that already makes the need of the invoice they name smaller."""
     room: dict[str, float] = defaultdict(float)
     for item in items.values():
-        r = item.row
-        if r["_net"] >= 0 or len(item.pos) != 1:
+        net = item.row["_net"]
+        if net >= 0 or len(item.pos) != 1 or not item.waits_on or no_amount(item.row):
             continue
-        ours = item.guessed or item.names_none  # shared out above
-        if ours or (not item.netted_with and item.waits_on and not ctx.names_invoice(r)):
-            room[item.pos[0]] = round(room[item.pos[0]] - r["_net"], 2)
+        if item.in_cloud:  # it is in its invoice's split
+            continue
+        back = round(-net - item.in_need, 2)
+        if back > CENT:
+            room[item.pos[0]] = round(room[item.pos[0]] + back, 2)
     return dict(room)
 
 
@@ -404,7 +419,37 @@ def _unshown(ctx: Context, pos: list[str]) -> float:
     if any(r["_cell"].pos != [po] for po in pos for r in ctx.tracker.recorded_on.get(po, [])):
         return 0.0  # how much of an invoice on several POs is on this one is not known
     recorded = total(r["_net"] for po in pos for r in ctx.tracker.recorded_on.get(po, []))
-    return round(recorded - sum(ctx.po[po]["I"] for po in pos), 2)
+    recorded -= total(-r["_net"] for r in ctx.booked_rows if r["_cell"].pos[0] in pos)
+    twice = sum(ctx.opened(po).seen for po in pos)  # taken off with those recorded since
+    return round(recorded - sum(ctx.po[po]["I"] for po in pos) - twice, 2)
+
+
+def _other_readings(ctx: Context, pos: list[str]) -> list[tuple[list[Piece], str]]:
+    """The other ways to read the GR on these POs, each with the reason in words."""
+    out = []
+    for kind in (LEFT, TAKEN):
+        on = [po for po in pos if kind in ctx.opened(po).others]
+        if not on:
+            continue
+        where = f"PO {', '.join(on)}"
+        if kind == TAKEN:
+            why = (
+                f"An invoice that is recorded on {where} may have used a GR that names one that "
+                "waits. Check in SAP which GR is still open for this one."
+            )
+        else:
+            named = unique(m.number for po in on for m in ctx.opened(po).left)
+            named = named or unique(m.number for po in on for m in ctx.booked[po] if not m.seen)
+            what = "Credit memo" if len(named) == 1 else "Credit memos"
+            more = f" and {len(named) - 3} more" if len(named) > 3 else ""
+            be = "is" if len(named) == 1 else "are"
+            why = (
+                f"{what} {', '.join(named[:3])}{more} on {where} {be} recorded, but the GR is not "
+                "reversed. This GR may be what is left of that: check that it is for this one."
+            )
+        read = (ctx.opened(po).others.get(kind, ctx.unused(po)) for po in pos)
+        out.append(([replace(p) for pieces in read for p in pieces], why))
+    return out
 
 
 def _find_monthly(ctx: Context, items: dict[int, Item], takers: list[Taker]) -> None:
@@ -427,6 +472,8 @@ def _share_out(ctx: Context, items: dict[int, Item]) -> None:
         # a PO of another vendor or currency is no place to wait, unless a person matched it
         sure = item.row["_status"] == "Ready to Record"
         item.waits_on = [po for po in item.pos if po in ctx.po and (sure or ctx.fits(po, item.row))]
+        if item.booked:
+            item.waits_on = []
     _find_twins(ctx, items)
     queue_order = sorted(items.values(), key=_order)
     _find_monthly(ctx, items, _takers(ctx, queue_order, {}, {}))
@@ -434,7 +481,9 @@ def _share_out(ctx: Context, items: dict[int, Item]) -> None:
     credit = _net_credits(ctx, memos, {})
     takers = _takers(ctx, queue_order, credit, _lines(ctx, memos))
     # others on a PO that are in no line, but may be what a GR is for
-    unknown = {po: MISFIT for i in items.values() for po in i.pos if po not in i.waits_on}
+    unknown = {
+        po: MISFIT for i in items.values() if not i.booked for po in i.pos if po not in i.waits_on
+    }
     unknown |= {po: UNKNOWN for i in items.values() if no_amount(i.row) for po in i.pos}
     to: dict[int, int] = {}  # the nameless credit memos that fit an invoice exactly
     for pos in sorted(_linked(ctx, takers)):
@@ -454,6 +503,7 @@ def _share_out(ctx: Context, items: dict[int, Item]) -> None:
                 if r["_net"] > CENT
             ],
             _unshown(ctx, pos),
+            _other_readings(ctx, pos),
         )
     if to:
         credit = _net_credits(ctx, memos, to)
@@ -474,7 +524,7 @@ def _share_out(ctx: Context, items: dict[int, Item]) -> None:
     ctx.memo_room = _memo_room(ctx, items)
     for po, back in ctx.memo_room.items():
         if po in val_left:
-            val_left[po] = round(val_left[po] + back, 2)
+            val_left[po] = _give_back(ctx.po[po], back)
     over_left = {k: p["over_inv"] for k, p in ctx.po.items()}
     queue: dict[str, list[tuple[int, float]]] = defaultdict(list)
     first_on: dict[tuple[int, str], float] = defaultdict(float)
@@ -509,6 +559,7 @@ def _share_out(ctx: Context, items: dict[int, Item]) -> None:
                 "gr": t.has if t else 0.0,
                 "value": round(sum(max(room[po], 0) for po in known), 2),
                 "per_po": {po: (got[po], max(room[po], 0)) for po in known},
+                "maybe": total(min(ctx.maybe_room.get(po, 0.0), max(room[po], 0)) for po in known),
                 "batch": bool(t and t.short_in_batch),
             }
             val_need = net
@@ -553,6 +604,34 @@ def _share_out(ctx: Context, items: dict[int, Item]) -> None:
     ctx.val_left, ctx.queue = val_left, dict(queue)
 
 
+def _find_booked(ctx: Context, items: dict[int, Item], late: set[int]) -> None:
+    """The credit memos with a Date Recorded, also when the row is not Recorded because its GR
+    cell is not Yes. SAP's list has the ones from before the exports: they give nothing back again.
+    The ones since then are treated like every row recorded since. On the day itself nobody
+    knows."""
+    for r in ctx.tracker.rows:
+        day = as_date(r.get("Date Recorded"))
+        if r["_net"] >= 0 or not day or r["_status"] == "N/A" or no_amount(r):
+            continue
+        item = items.get(r["_row"])
+        if day < ctx.exports_day:
+            ctx.in_sap.add(cell_text(r.get("Invoice #")).strip())
+        if item and r["_row"] not in late:
+            item.booked = True
+            if day >= ctx.exports_day:
+                late.add(r["_row"])
+            if len(r["_cell"].pos) == 1:
+                ctx.booked_rows.append(r)
+        seen = None if day == ctx.exports_day else day < ctx.exports_day
+        when = as_date(r.get("Invoice Date"))
+        for po in item.pos if item else r["_cell"].pos:
+            memo = Memo(cell_text(r.get("Invoice #")), -r["_net"], when, day, seen)
+            ctx.booked.setdefault(po, []).append(memo)
+        if day == ctx.exports_day and item:
+            for po in item.pos[-1:]:
+                ctx.maybe_room[po] = round(ctx.maybe_room.get(po, 0.0) - r["_net"], 2)
+
+
 def match(ctx: Context) -> Match:
     dates = [d for d in ctx.ex.file_dates.values() if d]
     exports_day = max(dates) if dates else ctx.today
@@ -568,9 +647,11 @@ def match(ctx: Context) -> Match:
             if is_late:
                 late.add(r["_row"])
     ctx.late_rows = late
+    ctx.exports_day = exports_day
+    _find_booked(ctx, items, late)
     split_cloud_invoices(ctx, items)
     for row in sorted(late):
-        item = items.pop(row)
+        item = items[row] if items[row].booked else items.pop(row)
         if not no_amount(item.row):
             _take_recorded_since(ctx, item)
 

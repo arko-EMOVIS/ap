@@ -215,6 +215,8 @@ NAMED = "Record it with invoice INV-1"
         ),
         ([memo("INV-9-CR", -20, next_step="Record it with invoice INV-9")], 100),
         ([memo("INV-1-CR", -20, next_step=NAMED, vendor_id="900002")], 100),
+        ([memo("INV-1-CR", -20, next_step=NAMED, vendor_id="")], 80),
+        ([memo("INV-1-CR", -20, next_step=NAMED, vendor_id="", vendor="Quill Law")], 100),
         ([memo("INV-1-CR", -20, next_step=NAMED, prpo="4599000002")], 100),
     ],
 )  # fmt: skip
