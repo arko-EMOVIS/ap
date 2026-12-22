@@ -52,7 +52,7 @@ def test_an_invoice_already_recorded_is_not_sure_again(world):
     "again",
     [
         {"vendor": None, "name": "Halden Fiber"},
-        {"amount": 1000.5},
+        {"amount": 1000.2},
         {"amount": 400},
         {"prpo": str(PO2)},
     ],
