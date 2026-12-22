@@ -1,6 +1,6 @@
-"""Entry script for the PyInstaller build: opens the AP window (same as ``python -m ap.app``)."""
+"""Entry script for the PyInstaller builds (the same as ``python -m ap``)."""
 
-import runpy
+from ap.__main__ import main
 
 if __name__ == "__main__":
-    runpy.run_module("ap.app", run_name="__main__", alter_sys=True)
+    raise SystemExit(main())
