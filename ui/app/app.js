@@ -1,0 +1,79 @@
+/* The window around the screens: first run, first load, the one banner, the badges, the status bar. */
+(function () {
+  var AP = window.AP, h = AP.h, S = AP.store, $ = AP.$;
+  S4.theme.restore('ap-theme', { mode: 'system', seed: '#ce0057', variant: 'fidelity' }, { only: ['mode'] });
+
+  /* first run and first load cover the window, never the title bar */
+  function cover() {
+    var on = S.phase !== 'ready', app = AP.app(), el = $('cover'), s = S.setup || {};
+    app.dataset.phase = S.phase; el.hidden = !on;
+    app.querySelectorAll('.s4-nav-rail, .s4-app-body, .s4-statusbar').forEach(function (x) { x.inert = on; });
+    if (!on) return;
+    if (S.phase === 'first-run') {
+      var bad = s.folder && (s.problems || []).length;
+      if (bad && (s.missing || /not there/i.test(s.problems[0]))) return void AP.draw(el, h`<div class="am-finish"><span class="am-mark">${AP.icon('folder')}</span><h2 class="s4-headline-medium">The Folder Is Not There</h2><p class="am-path">${s.folder}</p>${s.problems.map(function (p) { return h`<p class="am-muted">${p}</p>`; })}
+        <div class="s4-row"><button class="s4-button" data-size="m" type="button" data-again>Try Again</button><button class="s4-button" data-size="m" data-variant="tonal" data-color="neutral" type="button" data-choose>Choose Folder</button></div></div>`);
+      AP.draw(el, h`<div class="am-finish"><span class="am-mark">${AP.icon('folder')}</span><h2 class="s4-headline-medium">${bad ? 'That Is Not the Folder' : 'Choose Your Accounts Payable Folder'}</h2>
+        ${bad ? h`<p class="am-path">${s.folder}</p>${s.problems.map(function (p) { return h`<p class="am-muted">${p}</p>`; })}` : h`<p class="am-muted">It holds the tracker, the SAP exports and the invoice PDFs.<br>AP only reads them. Nothing in it is changed.</p>`}
+        <button class="s4-button" data-size="m" type="button" data-choose>Choose Folder</button></div>`);
+    } else if (S.phase === 'failed') {
+      AP.draw(el, h`<div class="am-finish"><span class="am-mark">${AP.icon('warning')}</span><h2 class="s4-headline-medium">AP Could Not Read the Folder</h2><p class="am-muted">${S.error}</p><div class="s4-row"><button class="s4-button" type="button" data-cmd-run="refresh">Try Again</button><button class="s4-button" data-variant="tonal" data-color="neutral" type="button" data-choose>Choose Folder</button></div></div>`);
+    } else {
+      var p = S.step;
+      if (!$('cover-bar')) AP.draw(el, h`<div class="am-finish"><h2 class="s4-headline-medium">Getting Everything Ready</h2><div class="s4-progress" id="cover-bar" data-value="0.02" aria-label="Reading the folder"></div><p class="am-muted" id="cover-step" role="status">One moment</p></div>`);
+      if (p) { $('cover-bar').dataset.value = (p.step - 0.4) / p.steps; $('cover-step').textContent = p.label; }
+    }
+  }
+
+  /* one banner at most: what matters most right now */
+  function banner() {
+    var el = $('banner'), r = S.snap && S.snap.run, b = null;
+    if (S.phase === 'ready') {
+      if (S.error) b = ['warning', 'Refresh did not work, so this is from ' + AP.when(r.refreshed_at, S.today) + '. ' + S.error, 'refresh', 'Try Again', 'error'];
+      else if (!r.exports_fresh) b = ['schedule', r.exports_date ? 'The SAP exports are from ' + AP.dayName(r.exports_date) + ', ' + AP.monthDay(r.exports_date) + '. Save today’s, then refresh.' : 'There are no SAP exports in the folder yet.'];
+      else if (!r.claude_run_at) b = ['info', 'Claude has not run yet, so there are no suggestions. Everything here comes from the tracker and SAP.'];
+      else if (r.warnings.length) b = ['info', r.warnings.join(' ')];
+    }
+    el.hidden = !b;
+    if (b) AP.draw(el, h`<div class="s4-banner" role="status" data-tone="${b[4] || ''}">${AP.icon(b[0])}<p class="s4-banner-text">${b[1]}</p>${b[2] ? h`<div class="s4-banner-actions"><button class="s4-button" data-variant="text" type="button" data-cmd-run="${b[2]}">${b[3]}</button></div>` : ''}</div>`);
+  }
+
+  function status() {
+    if (!S.snap) return;
+    var r = S.snap.run;
+    AP.draw($('statusbar'), h`
+      <span class="s4-statusbar-item"><span class="s4-statusbar-dot" data-tone="${r.exports_fresh ? 'success' : 'warning'}"></span>SAP exports ${r.exports_date ? 'from ' + (r.exports_date === S.today ? 'today' : AP.monthDay(r.exports_date)) : 'missing'}</span>
+      <span class="s4-statusbar-item">Tracker saved ${AP.when(r.tracker_saved_at, S.today)}</span>
+      <span class="s4-statusbar-item">${r.claude_run_at ? 'Claude ran ' + AP.when(r.claude_run_at, S.today) : 'Claude has not run'}${r.held_suggestions ? ', ' + AP.n(r.held_suggestions, 'suggestion') + ' held back' : ''}</span>
+      <span class="s4-statusbar-spacer"></span>
+      ${r.demo || S.info.demo ? h`<span class="s4-statusbar-item">Made-up data</span>` : ''}
+      ${S.refreshing ? h`<span class="s4-statusbar-item"><span class="am-busy" style="--am-part: ${S.step ? S.step.step / S.step.steps : 0}"></span></span>` : ''}
+      <span class="s4-statusbar-item" role="status">${S.refreshing ? (S.step ? S.step.label : 'Refreshing') : 'Refreshed ' + AP.when(r.refreshed_at, S.today)}</span>`);
+  }
+  function badge(id, n, what) {
+    var el = $('count-' + id), t = n ? (n > 999 ? '999+' : String(n)) : '';
+    if (el.textContent !== t) { if (el.textContent && t && S4.transition.roll) S4.transition.roll(el, t); else el.textContent = t; }
+    el.hidden = !n; el.closest('a').setAttribute('aria-label', el.closest('a').querySelector('.s4-nav-label').textContent + (n ? ', ' + n + ' ' + what : ''));
+  }
+  AP.on('data', function () {
+    badge('today', AP.today.left(), 'to change');
+    badge('orders', S.orders().filter(function (x) { return x.lane === 'short' || x.lane === 'convert' || x.lane === 'closed_wbs'; }).length, 'need you');
+    badge('files', AP.filesView.list().length, 'to fix');
+    badge('shared', S.snap.shared.filter(function (s) { return S.owing(s).some(function (p) { var m = S.marks[p.key]; return !m || m.status !== 'emailed'; }); }).length, 'to email');
+    status(); S4.commands.refresh();
+  });
+  AP.on('state', function () {
+    cover(); banner(); status();
+    S4.commands.refresh();
+  });
+  document.addEventListener('click', function (e) { if (e.target.closest('[data-again]')) S.start().then(function () { if (S.phase === 'first-run') AP.say('The folder is still not there.'); }); });
+  /* Back. The app's window has no browser keys of its own, so this one is ours */
+  document.addEventListener('keydown', function (e) { if (e.altKey && e.key === 'ArrowLeft' && !e.ctrlKey && S4.pages.current(AP.app())) { e.preventDefault(); S4.pages.back(AP.app()); } });
+  AP.on('fresh', function () { AP.say('Everything is up to date'); });
+  document.addEventListener('click', function (e) { var b = e.target.closest('[data-cmd-run]'); if (b) S4.commands.run(b.dataset.cmdRun); });
+
+  AP.ready.then(function () { return S.start(); }).then(function () {
+    $('window-controls').hidden = !S.info.frameless;
+    document.querySelector('.s4-titlebar').hidden = false;
+  });
+})();

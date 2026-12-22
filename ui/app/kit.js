@@ -1,0 +1,112 @@
+/* What every screen shares: safe HTML, numbers and dates in the house style, and the small pieces.
+   h`...` is the page's only way to write HTML. Every value put into it is escaped, text and attributes alike, unless it is
+   itself h`...` (or a list of them): nothing from the tracker, SAP or a PDF can become markup. */
+(function () {
+  var AP = window.AP;
+
+  /* ---------- safe HTML ---------- */
+  function Html(s) { this.s = s; }
+  Html.prototype.toString = function () { return this.s; };
+  function esc(v) { return String(v).replace(/[&<>"'`]/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
+  function put(v) {
+    if (v == null) return '';
+    if (v instanceof Html) return v.s;
+    if (Array.isArray(v)) return v.map(put).join('');
+    return esc(v);
+  }
+  var h = AP.h = function (parts) {
+    var out = parts[0];
+    for (var i = 1; i < parts.length; i++) out += put(arguments[i]) + parts[i];
+    return new Html(out);
+  };
+  /* draw(el, h`...`): replaces the content only when it changed, so a quiet refresh never disturbs what is on screen */
+  AP.draw = function (el, html) {
+    if (!(html instanceof Html)) throw new Error('AP.draw needs h`...`');
+    if (el._apHtml === html.s) return false;
+    el._apHtml = html.s; el.innerHTML = html.s;
+    return true;
+  };
+  AP.$ = function (id) { return document.getElementById(id); };
+  AP.app = function () { return document.querySelector('.s4-app'); };
+  AP.say = function (text, action, onAction) {
+    return S4.snackbar(action ? { text: text, action: action, onAction: onAction } : { text: text });
+  };
+
+  /* ---------- numbers and dates ---------- */
+  var SIGN = { USD: '$', CAD: 'CAD$', EUR: '€', MXN: 'MXN$', GBP: '£' };
+  function digits(n, d) { return Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }); }
+  function sign(cur) { return SIGN[cur] || (cur ? cur + ' ' : '$'); }
+  AP.money = function (n, cur) { if (n == null) return ''; var t = sign(cur) + digits(n, 2); return n < 0 ? '(' + t + ')' : t; };
+  /* what is pasted into SAP or a cell: the number alone */
+  AP.plain = function (n) { return (n < 0 ? '-' : '') + Math.abs(n).toFixed(2); };
+  AP.short = function (n, cur) {
+    var a = Math.abs(n), t = a >= 999500 ? digits(a / 1e6, 1) + 'M' : a >= 10000 ? digits(a / 1000, 0) + 'K' : a >= 1000 ? digits(a / 1000, 1) + 'K' : digits(a, 0);
+    return (n < 0 ? '-' : '') + sign(cur) + t;
+  };
+  AP.date = function (iso) { return iso ? iso.slice(5, 7) + '/' + iso.slice(8, 10) + '/' + iso.slice(0, 4) : ''; };
+  var MONTHS = 'January February March April May June July August September October November December'.split(' ');
+  AP.month = function (ym) { return MONTHS[+ym.slice(5, 7) - 1]; };
+  AP.monthDay = function (iso) { return MONTHS[+iso.slice(5, 7) - 1] + ' ' + +iso.slice(8, 10); };
+  AP.dayName = function (iso) { return 'Sunday Monday Tuesday Wednesday Thursday Friday Saturday'.split(' ')[new Date(iso.slice(0, 10) + 'T12:00').getDay()]; };
+  /* Python writes moments in UTC ("...Z"); everything here is shown, and counted, in this PC's own time */
+  AP.local = function (iso) {
+    if (!iso || !/T.*(Z|[+-]\d\d:?\d\d)$/.test(iso)) return iso;
+    var d = new Date(iso), two = function (n) { return String(n).padStart(2, '0'); };
+    return d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()) + 'T' + two(d.getHours()) + ':' + two(d.getMinutes()) + ':' + two(d.getSeconds());
+  };
+  AP.time = function (iso) {
+    iso = AP.local(iso);
+    var hh = +iso.slice(11, 13), m = iso.slice(14, 16);
+    return (hh % 12 || 12) + ':' + m + (hh < 12 ? ' AM' : ' PM');
+  };
+  /* "9:06 AM" today, "Yesterday 9:06 AM", else "December 18" */
+  AP.when = function (iso, today) {
+    if (!iso) return '';
+    iso = AP.local(iso);
+    var gap = Math.round((new Date(today + 'T12:00') - new Date(iso.slice(0, 10) + 'T12:00')) / 864e5);
+    var t = iso.length > 10 ? ' ' + AP.time(iso) : '';
+    return gap === 0 ? (t ? t.trim() : 'Today') : gap === 1 ? 'Yesterday' + t : AP.monthDay(iso);
+  };
+  AP.n = function (n, one, many) { return n.toLocaleString('en-US') + ' ' + (n === 1 ? one : many || one + 's'); };
+  /* a month of money in several currencies: never added together */
+  AP.amounts = function (list, short) { return list.map(function (m) { return (short ? AP.short : AP.money)(m.amount, m.currency); }).join(' + '); };
+
+  /* ---------- small pieces ---------- */
+  AP.icon = function (name) { return h`<span class="s4-icon" data-icon="${name}"></span>`; };
+  /* a value people paste: value is shown, paste is what goes to the clipboard when it differs */
+  AP.copy = function (label, value, paste) {
+    return h`<button class="s4-copy" type="button" data-copy-value="${paste == null ? value : paste}"><span class="s4-copy-label">${label}</span><span class="s4-copy-value">${value}</span></button>`;
+  };
+  AP.status = function (text, tone) { return h`<span class="s4-status" data-tone="${tone || ''}">${text}</span>`; };
+  AP.kbd = function (k) { return h`<kbd class="s4-kbd" aria-hidden="true">${k}</kbd>`; };
+  /* links between things: the page opens over the screen you are on, and Back returns to it */
+  AP.link = function (page, id, text) { return h`<button class="am-link" type="button" data-page-open="${page}" data-page-id="${id}">${text}</button>`; };
+  AP.open = function (page, id, from) { return S4.pages.open(AP.app(), page, { id: id, from: from }); };
+  AP.go = function (view) { S4.app.go(AP.app(), view); };
+  AP.empty = function (icon, title, text, action) {
+    return h`<div class="s4-empty"><span class="s4-empty-icon">${AP.icon(icon)}</span><h2 class="s4-empty-title">${title}</h2><p class="s4-empty-text">${text}</p>${action || ''}</div>`;
+  };
+  AP.openTracker = function () { return AP.api.open_tracker().then(function (r) { if (AP.isError(r)) AP.say(r.error.message); }); };
+  AP.reveal = function (el) { if (el) el.scrollIntoView({ block: 'nearest' }); };
+  /* any words of a search, in any order */
+  AP.matcher = function (q) {
+    var words = String(q || '').toLowerCase().split(/\s+/).filter(Boolean);
+    return function (text) { text = text.toLowerCase(); return words.every(function (w) { return text.indexOf(w) >= 0; }); };
+  };
+  /* typing in a field: the screens' own keys stay out of the way */
+  AP.typing = function (e) { return !!(e.target.closest && e.target.closest('input, textarea, select, [contenteditable]')); };
+
+  /* what differs between two names or folders, word by word: [[text, isDifferent], …] for each side */
+  AP.diff = function (a, b) {
+    var bits = /\.pdf$|[^\s/]+?(?=\.pdf$|[\s/]|$)|[\s/]+/g, x = a.match(bits) || [], y = b.match(bits) || [], L = [];
+    for (var i = x.length; i >= 0; i--) { L[i] = []; for (var j = y.length; j >= 0; j--) L[i][j] = i === x.length || j === y.length ? 0 : x[i] === y[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]); }
+    var A = [], B = []; i = 0; j = 0;
+    while (i < x.length || j < y.length) {
+      if (i < x.length && j < y.length && x[i] === y[j]) { A.push([x[i++], false]); B.push([y[j++], false]); }
+      else if (j >= y.length || (i < x.length && L[i + 1][j] >= L[i][j + 1])) A.push([x[i++], true]);
+      else B.push([y[j++], true]);
+    }
+    return [A, B];
+  };
+  AP.marked = function (parts) { return parts.map(function (p) { return p[1] && p[0].trim() ? h`<mark class="am-diff">${p[0]}</mark>` : h`${p[0]}`; }); };
+})();
