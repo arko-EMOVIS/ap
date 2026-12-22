@@ -15,9 +15,12 @@ merge). Arko did a dry run with the real files; the app and the `ap-matching` sk
   review, and the fixes for a possible wrong GR = Yes had a second look.
 - **For Arko to confirm, nothing waits on it:** the credit memo rule (60) and the line reassignment rules listed as not
   confirmed in `docs/REMINDERS.md`.
-- **Not proven yet:** on real Windows, the title bar double-click and buttons, pasting into Outlook, the Excel export,
-  and OneDrive files that are only in the cloud. Go to Cell works (Arko tried it, also with filters and sorting).
-  Opening an email in Outlook, and finding it again in Sent Items, needs Arko's computer too.
+- **Tried by Arko on Windows:** Go to Cell (also with filters and sorting), the title bar double-click, and Reminders with
+  Outlook. After that try: the list never moves when something is unticked, the tracker comes first in Reminders (a bar
+  and a question), the window itself cannot scroll, dragging a maximized window makes it small, and the window buttons
+  are soft pills.
+- **Not proven yet:** on real Windows, that dragging, the new buttons, the Excel export, and OneDrive files that are only
+  in the cloud. The scroll bar over the title bar was never seen in a test; the page is now unable to show one.
 
 ## Decisions
 
