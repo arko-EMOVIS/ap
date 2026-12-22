@@ -11,6 +11,7 @@ from ap.model import (
     FileIssue,
     GrDoc,
     Invoice,
+    Mark,
     PurchaseOrder,
     PurchaseRequest,
     Queued,
@@ -31,6 +32,7 @@ from .history import check_done, news, previous_run
 from .loading import EXPORTS, Exports, Tracker, load_exports, load_tracker
 from .matching import Match, match
 from .notation import gr_request_key, parse_prpo, update_key
+from .posting import where_to_post
 from .shared import Ledger, shared_ledgers
 from .util import (
     CENT,
@@ -40,6 +42,7 @@ from .util import (
     fmt_date,
     money,
     month_words,
+    no_amount,
     tolerance,
     total,
     unique,
@@ -75,7 +78,16 @@ def invoice_ids(tracker: Tracker) -> dict[int, str]:
 def analyse(
     inp: EngineInput, exports: Exports, tracker: Tracker, say: Callable[[str], None]
 ) -> Run:
-    ctx = Context(exports, tracker, inp.today, state=inp.state, setup=inp.setup, marks=inp.marks)
+    ctx = Context(
+        exports,
+        tracker,
+        inp.today,
+        state=inp.state,
+        setup=inp.setup,
+        marks=inp.marks,
+        line_rules=inp.line_rules,
+        undone_rules=inp.undone_rules,
+    )
     say("Matching invoices")
     m = match(ctx)
     ledgers = shared_ledgers(ctx, m.items)
@@ -114,6 +126,21 @@ def _warnings(ctx: Context) -> list[str]:
             f"exports were made, so their GR counts as used: "
             f"{', '.join(ctx.recorded_since)}."
         )
+    unread = [
+        r for r in ctx.tracker.rows
+        if r["_ours"] and no_amount(r) and r["_status"] in ("Pending", "Ready to Record")
+    ]  # fmt: skip
+    if unread:
+        named = ", ".join(
+            f"{cell_text(r.get('Invoice #')).strip() or cell_text(r.get('Vendor Name')).strip()} "
+            f"(row {r['_row']})"
+            for r in unread[:5]
+        )
+        more = f" and {len(unread) - 5} more" if len(unread) > 5 else ""
+        out.append(
+            f"The tracker has no amount AP can read for {named}{more}. It shows as 0.00 and is "
+            "not matched. Correct the amount in the tracker."
+        )
     return out
 
 
@@ -139,6 +166,7 @@ def build(inp: EngineInput, run: Run, say: Callable[[str], None] = lambda _: Non
     _say_held(m.decisions, asked)
     invoices = _invoices(run, asked)
     pos = _purchase_orders(run, ev, asked, invoices)
+    shared = _shared(run, ev, pos)
     return Review(
         changes=asked.changes,
         checked=check_done(
@@ -152,7 +180,8 @@ def build(inp: EngineInput, run: Run, say: Callable[[str], None] = lambda _: Non
         pos=pos,
         prs=_purchase_requests(run, asked),
         files=_files(run),
-        shared=_shared(run, ev),
+        shared=shared,
+        split_prs={num: q["pos"] for num, q in ctx.pr.items() if len(q["pos"]) > 1},
         invoices=invoices,
         news=news(ctx, run.previous, m.decisions, run.ids),
         held=unique(asked.held),
@@ -338,6 +367,7 @@ def _invoices(run: Run, asked: Asked) -> list[Invoice]:
                 findings=findings,
                 po_numbers=numbers,
                 shared=r["_row"] in shared,
+                doubt=run.ctx.doubt_on(r["_row"]),
             )
         )
     return out
@@ -452,6 +482,7 @@ def _purchase_orders(
                 open_gr=p["open_gr"],
                 left=p["left"],
                 left_after=left_after,
+                room=ctx.room_to_post(p),
                 lane=lane,
                 note=note.strip(),
                 grs=ev.grs(po).docs,
@@ -579,14 +610,19 @@ def _files(run: Run) -> list[FileIssue]:
     return out
 
 
-def _shared(run: Run, ev: Evidence) -> list[SharedInvoice]:
+def _shared(run: Run, ev: Evidence, pos: list[PurchaseOrder]) -> list[SharedInvoice]:
     ctx = run.ctx
     found: dict[int, SharedInvoice] = {}
+    turns = []
+    order = sorted(run.ledgers, key=lambda x: x.given)  # as in shared_ledgers
     for led in run.ledgers:
         for part in led.parts:
             r = part.item.row
             key = gr_request_key(part.item.number, led.vendor_id, led.key)
-            if key in ctx.wrong:
+            mark = ctx.marks.get(key)
+            if mark is None or mark.status != "wrong":  # Claude's run remembers it, no amount
+                mark = Mark(status="wrong", at=dt.datetime.min) if key in ctx.wrong else None
+            if mark and mark.is_about(part.billed, part.moved):
                 continue
             inv = found.setdefault(
                 r["_row"],
@@ -596,9 +632,15 @@ def _shared(run: Run, ev: Evidence) -> list[SharedInvoice]:
                     currency=led.currency,
                     total=money(r.get("Amount")),
                     shares=[],
+                    unassigned=[_line(x) for x in part.unassigned],
                 ),
             )
             inv.shares.append(_share(ctx, ev, led, part, key))
+            turn = order.index(led) if ctx.given_pos else 0
+            when = part.date or dt.date.max
+            turns.append(((turn, when, part.item.number), inv.shares[-1]))
+    turns.sort(key=lambda x: x[0])
+    where_to_post([share for _, share in turns], pos, ctx.given_pos)
     out = list(found.values())
     for inv in out:
         inv.shares.sort(key=lambda s: (s.to_post <= CENT, s.short <= CENT, -s.to_post, s.person))
@@ -610,6 +652,17 @@ def _shared(run: Run, ev: Evidence) -> list[SharedInvoice]:
         )
     )
     return out
+
+
+def _line(x: dict) -> ShareLine:
+    return ShareLine(
+        item=x["item"],
+        account=x["account"],
+        amount=x["amount"],
+        page=x["page"] if isinstance(x["page"], int) else None,
+        rule=x.get("rule"),
+        from_po=x.get("from_po") or "",
+    )
 
 
 def _share(ctx: Context, ev: Evidence, led: Ledger, part, key: str) -> Share:
@@ -627,10 +680,11 @@ def _share(ctx: Context, ev: Evidence, led: Ledger, part, key: str) -> Share:
                 f"PO {', '.join(led.blocked)} is waiting for approval, so no GR can be "
                 "posted on it yet."
             )
-        mark = ctx.marks.get(key)
-        when = (
-            mark.at.date() if mark and mark.status == "emailed" else as_date(ctx.emailed.get(key))
-        )
+        mark, when = ctx.marks.get(key), as_date(ctx.emailed.get(key))
+        if mark and mark.status == "emailed":
+            when = mark.at.date() if mark.is_about(part.billed, part.moved) else None
+        elif part.moved:
+            when = None  # that email may have had another amount
         if when:
             notes.append(f"Emailed on {fmt_date(when)}, not posted yet.")
     elif part.short > CENT:
@@ -672,22 +726,13 @@ def _share(ctx: Context, ev: Evidence, led: Ledger, part, key: str) -> Share:
             )
         )
     usable = [po for po in led.pos if po in ctx.po and ctx.room_to_post(ctx.po[po]) > CENT]
-    pages = [x["page"] for x in part.lines]
     return Share(
         key=key,
         person=led.owner,
         group=led.key,
         pos=unique(usable + led.pos),  # the one to post on first
         coding=led.coding,
-        lines=[
-            ShareLine(
-                item=x["item"],
-                account=x["account"],
-                amount=x["amount"],
-                page=p if isinstance(p, int) else None,
-            )
-            for x, p in zip(part.lines, pages, strict=True)
-        ],
+        lines=[_line(x) for x in part.lines],
         billed=part.billed,
         grs=grs,
         existing_gr=part.existing,
@@ -695,6 +740,8 @@ def _share(ctx: Context, ev: Evidence, led: Ledger, part, key: str) -> Share:
         over=part.over,
         room=led.room,
         short=led.short if part.to_post > CENT else 0,
+        moved=part.moved,
+        doubt=ctx.doubt_on(part.item.row["_row"], led.pos) if part.to_post > CENT else "",
         notes=notes,
     )
 

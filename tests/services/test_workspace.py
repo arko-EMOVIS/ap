@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from ap.errors import APError
-from ap.model import Review, Snapshot
+from ap.model import Review, Share, SharedInvoice, Snapshot
 from ap.workspace import LATER, STEPS
 
 from .conftest import (
@@ -382,3 +382,60 @@ def test_a_tracker_that_is_suddenly_empty_keeps_the_last_result(make_ws):
         ws.refresh_now()
     assert e.value.code == "empty_tracker"
     assert len(ws.snapshot().invoices) == 21
+
+
+def test_claudes_results_that_break_the_engine_are_named(make_ws, root):
+    ws = make_ws()
+    ws.refresh_now()
+    old_wrong(root)
+
+    def engine(inp, progress):
+        return fake_engine(inp, progress) if not inp.state else inp.state["nothing"]
+
+    ws.engine = engine
+    with pytest.raises(APError, match="Run AP Matching again"):
+        ws.refresh_now()
+    assert len(ws.snapshot().invoices) == 4
+
+
+def test_a_full_disk_is_said(make_ws):
+    assert "disk is full" in make_ws()._reason(OSError(28, "No space left on device"))
+
+
+def test_results_from_a_newer_version_are_said(make_ws, root):
+    raw = {"version": 2, "run_at": "2026-12-22T09:30:00+00:00", "state": {"run_date": "2026-12-22"}}
+    path = root / "AP Matching Data" / "ap-results.json"
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    assert any("newer version" in w for w in make_ws().refresh_now().run.warnings)
+
+
+def test_a_line_does_not_go_to_a_pr_that_became_two_pos(make_ws):
+    ws = make_ws()
+    ws.refresh()
+    ws.wait(20)
+    split = {"2000000777": ["4599000001", "4599000002"]}
+    ws._snapshot = ws._snapshot.model_copy(update={"split_prs": split})
+    line = {"vendor_id": "900001", "item": "Web", "person": "Dana Whitlock", "since": "2026-12-01"}
+    with pytest.raises(APError, match="became POs 4599000001 and 4599000002. Choose one."):
+        ws.give_line(line | {"po": "2000000777"})
+    assert ws.lines.load() == []
+    assert ws.give_line(line | {"po": "4599000002"}).po == "4599000002"
+
+
+def test_a_mark_and_a_tick_on_a_part_remember_what_was_billed(make_ws, root):
+    ws = make_ws()
+    ws.refresh()
+    ws.wait(20)
+    key = "77120|900001|GRREQ|WEB"
+    part = Share(key=key, person="Priya Nair", group="WEB", pos=[], lines=[], billed=350.1, grs=[],
+                 existing_gr=0, to_post=350.1, room=0)  # fmt: skip
+    one = SharedInvoice(invoice_id="77120|900001", currency="USD", total=900, shares=[part])
+    ws._snapshot = ws._snapshot.model_copy(update={"shared": [one]})
+    assert ws.set_mark(key, "emailed", "").amount == 350.1
+    assert ws.set_mark(KEY, "done", "").amount is None
+    ws.set_ticks([key, "77120|900001"], False)
+    saved = json.loads((root / "AP Matching Data" / "ap-reminders.json").read_text())
+    assert saved["ticks"][key]["amount"] == 350.1
+    assert "amount" not in saved["ticks"]["77120|900001"]
+    assert ws.reminder_store.load().amounts == {key: 350.1}

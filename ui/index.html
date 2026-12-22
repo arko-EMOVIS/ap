@@ -34,6 +34,7 @@
       <a class="s4-nav-item" href="#orders" data-view="orders"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="cart"></span></span><span class="s4-nav-label">Purchase Orders</span><span class="am-count" id="count-orders"></span></a>
       <a class="s4-nav-item" href="#files" data-view="files"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="folder"></span></span><span class="s4-nav-label">Files</span><span class="am-count" id="count-files"></span></a>
       <a class="s4-nav-item" href="#shared" data-view="shared"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="people"></span></span><span class="s4-nav-label">Shared Invoices</span><span class="am-count" id="count-shared"></span></a>
+      <a class="s4-nav-item" href="#reminders" data-view="reminders"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="mail"></span></span><span class="s4-nav-label">Reminders</span><span class="am-count" id="count-reminders"></span></a>
       <a class="s4-nav-item" href="#invoices" data-view="invoices"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="bills"></span></span><span class="s4-nav-label">Invoices</span></a>
       <a class="s4-nav-item" href="#metrics" data-view="metrics"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="chart"></span></span><span class="s4-nav-label">Metrics</span></a>
     </div>
@@ -98,6 +99,37 @@
         </div>
       </section>
 
+      <section class="s4-view am-fill" data-view="reminders" data-title="Reminders" hidden>
+        <div class="am-register am-rem" id="rem-list">
+          <div class="am-rem-bar">
+            <div class="s4-search" role="search"><span class="s4-icon" data-icon="search"></span><input class="s4-search-input" type="search" id="rem-find" placeholder="Find a Person or Invoice" aria-label="Find a person or invoice"></div>
+            <div class="am-rem-options" id="rem-options"></div>
+            <div class="am-rem-end">
+              <span class="am-muted" id="rem-count" role="status"></span>
+              <button class="s4-button" data-variant="text" data-color="neutral" type="button" data-page-open="directory">Directory</button>
+              <button class="s4-button" type="button" id="rem-review"><span class="s4-icon" data-icon="mail"></span>Review and Send</button>
+            </div>
+          </div>
+          <div class="am-rem-notes" id="rem-warnings" hidden></div>
+          <div class="s4-table-wrap am-rem-wrap" id="rem-wrap" data-layout="scroll" data-sticky hidden>
+            <table class="s4-table am-rem-table" id="rem-table" aria-label="Pending invoices by person">
+              <colgroup><col data-c="tick"><col data-c="vendor"><col data-c="number"><col data-c="text"><col data-c="amount"><col data-c="po"><col data-c="missing"><col data-c="days"><col></colgroup>
+              <thead><tr><th scope="col"><span class="s4-visually-hidden">Include</span></th><th scope="col">Vendor</th><th scope="col">Invoice #</th><th scope="col" class="am-rem-text">Description</th><th scope="col" class="s4-num">Amount</th><th scope="col">PR/PO</th><th scope="col">Missing</th><th scope="col" class="s4-num">Days</th><th scope="col">Notes</th></tr></thead>
+            </table>
+          </div>
+          <div id="rem-none" hidden></div>
+        </div>
+        <div class="s4-split am-split" id="rem-send" data-resizable data-resize-key="ap-reminders" hidden>
+          <section class="s4-split-pane am-list" aria-label="People to remind">
+            <div class="am-list-top"><div><button class="s4-button" data-variant="text" data-color="neutral" type="button" id="rem-back"><span class="s4-icon" data-icon="back"></span>Back to the List</button></div><div class="am-rem-progress" id="rem-progress"></div></div>
+            <ul class="s4-list am-queue" id="rem-people" data-style="segmented" role="listbox" aria-label="People to remind"></ul>
+          </section>
+          <section class="s4-split-pane am-detail" aria-label="What the reminder holds">
+            <div class="am-main am-wide" id="rem-work"><div class="am-rem-head" id="rem-head"></div><div class="am-rem-parts" id="rem-parts"></div><div id="rem-done" hidden></div></div>
+          </section>
+        </div>
+      </section>
+
       <section class="s4-view am-fill" data-view="invoices" data-title="Invoices" hidden>
         <div class="am-register">
           <div class="am-stages" id="stages" role="group" aria-label="Stage"></div>
@@ -119,8 +151,8 @@
                   <th scope="col" data-field="vendor" data-primary data-fill aria-sort="none"><button type="button" class="s4-table-sort">Vendor<span class="s4-icon" data-icon="chevron-down"></span></button></th>
                   <th scope="col" data-field="number" aria-sort="none"><button type="button" class="s4-table-sort">Invoice<span class="s4-icon" data-icon="chevron-down"></span></button></th>
                   <th scope="col" data-field="amount" class="s4-num" aria-sort="none"><button type="button" class="s4-table-sort">Amount<span class="s4-icon" data-icon="chevron-down"></span></button></th>
-                  <th scope="col" data-field="step" data-priority="1">Next Step</th>
-                  <th scope="col" data-field="waiting" aria-sort="none"><button type="button" class="s4-table-sort">Waiting On<span class="s4-icon" data-icon="chevron-down"></span></button></th>
+                  <th scope="col" data-field="step">Next Step</th>
+                  <th scope="col" data-field="waiting" data-priority="1" aria-sort="none"><button type="button" class="s4-table-sort">Waiting On<span class="s4-icon" data-icon="chevron-down"></span></button></th>
                   <th scope="col" data-field="days" class="s4-num" aria-sort="none"><button type="button" class="s4-table-sort">Days<span class="s4-icon" data-icon="chevron-down"></span></button></th>
                   <th scope="col" data-field="prpo" data-priority="2">PR/PO</th>
                   <th scope="col" data-field="company" data-priority="3" aria-sort="none"><button type="button" class="s4-table-sort">Company<span class="s4-icon" data-icon="chevron-down"></span></button></th>
@@ -140,6 +172,21 @@
         <div class="am-duo"><div class="am-main" id="invoice-work"></div><aside class="am-side" id="invoice-side" aria-label="The PDF"></aside></div>
       </section>
       <section class="s4-subpage am-fill" data-page="order" data-title="Purchase Order" hidden><div class="am-main am-wide am-page" id="order-work"></div></section>
+      <section class="s4-subpage am-fill" data-page="directory" data-title="Directory" hidden>
+        <div class="am-register am-rem am-dir">
+          <div class="am-rem-bar">
+            <div class="s4-search" role="search"><span class="s4-icon" data-icon="search"></span><input class="s4-search-input" type="search" id="dir-find" placeholder="Find a Person" aria-label="Find a person"></div>
+            <div class="am-rem-end"><button class="s4-button" data-variant="tonal" data-color="neutral" type="button" id="dir-import">Bring In From Workbook</button><button class="s4-button" type="button" id="dir-add" aria-expanded="false"><span class="s4-icon" data-icon="add"></span>Add Person</button></div>
+          </div>
+          <div class="am-rem-notes" id="dir-notes" hidden></div>
+          <div id="dir-form" hidden></div>
+          <div class="s4-table-wrap am-rem-wrap" id="dir-wrap" data-layout="scroll" data-sticky>
+            <table class="s4-table am-dir-table" aria-label="Directory"><colgroup><col data-c="name"><col><col data-c="name"><col><col data-c="cc"><col data-c="act"></colgroup>
+              <thead><tr><th scope="col">Name</th><th scope="col">Email</th><th scope="col">Manager</th><th scope="col">Manager’s Email</th><th scope="col">Always CC</th><th scope="col"><span class="s4-visually-hidden">Remove</span></th></tr></thead><tbody id="dir-rows"></tbody></table>
+          </div>
+          <div id="dir-none" hidden></div>
+        </div>
+      </section>
       <section class="s4-subpage am-fill" data-page="pdf" data-title="PDF" hidden><div class="am-pdf" id="pdf-large"></div></section>
     </main>
   </div>
@@ -160,6 +207,7 @@
 <script src="app/orders.js"></script>
 <script src="app/files.js"></script>
 <script src="app/shared.js"></script>
+<script src="app/reminders.js"></script>
 <script src="app/invoices.js"></script>
 <script src="app/metrics.js"></script>
 <script src="app/settings.js"></script>

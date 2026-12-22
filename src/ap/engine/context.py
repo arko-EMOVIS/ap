@@ -8,9 +8,9 @@ from __future__ import annotations
 import datetime as dt
 import re
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
-from ap.model import Mark, Setup
+from ap.model import LineRule, Mark, Setup
 
 from .claims import Piece, Taker, open_pieces, use_up
 from .loading import Exports, Tracker
@@ -83,11 +83,15 @@ class Item:
     typo_guess: bool = False  # which PO a mistyped number means is not certain
     unsure_gr: bool = False  # the GR may be this invoice's, for a person to check
     unsure_yes: bool = False  # the same, but only when it covers the whole invoice
+    open_credit: bool = False  # a credit memo on its PO names no invoice: only a Yes can be sure
     given_to: int | None = None  # the row of the older invoice that has the GR naming this one
     nameless_credit: float = 0.0  # taken off by credit memos that name no invoice
     twin: int | None = None  # the row of the same invoice, entered before this one
     waits_on: list[str] = field(default_factory=list)  # the POs whose GR and room it may use
     pr_swap: dict[str, str] = field(default_factory=dict)
+    # recorded since the exports: the POs its given lines may be on, and how much more than its
+    # split has there
+    may_use: dict[str, float] = field(default_factory=dict)
 
     @property
     def number(self) -> str:
@@ -114,17 +118,26 @@ class Context:
         state: dict | None = None,
         setup: Setup | None = None,
         marks: dict[str, Mark] | None = None,
+        line_rules: list[LineRule] | None = None,
+        undone_rules: list[LineRule] | None = None,
     ):
         state = state or {}
         self.ex, self.tracker, self.today = exports, tracker, today
         self.setup = setup or Setup()
         self.marks = marks or {}
+        self.line_rules = line_rules or []
+        self.undone_rules = undone_rules or []
+        self.given_pos: set[str] = set()  # the PRs and POs that a line was given to
         self.po = {k: dict(v) for k, v in exports.po.items()}  # a run changes a few amounts
         self.pr = exports.pr
         for p in self.po.values():
             self._leave_out_closed_lines(p)
         self.pieces: dict[str, list[Piece]] = {}  # the unused GR of each PO, shared out by the run
         self.late: dict[str, list[tuple[str, float]]] = {}  # recorded after the exports were made
+        self.may_late: dict[str, list[tuple[str, float]]] = {}  # how much more it may have used
+        self.doubted: dict[str, str] = {}  # PO: the invoice that may have used its GR, or not
+        self.all_doubted: set[str] = set()  # also a GR there that names an invoice
+        self.doubts: dict[tuple[int, str], str] = {}  # (row, PO): that, in words
         self.late_rows: set[int] = set()
         self.takers: list[Taker] = []
 
@@ -246,8 +259,9 @@ class Context:
         p["left"] = total(max(x["left"], 0) for x in live)
 
     def room_to_post(self, p: dict) -> float:
-        """What can still be received on a PO, without its closed lines."""
-        if len(p["closed_lines"]) in (0, len(p["lines"])):
+        """What can still be received on a PO, without its closed lines. ``lines`` has those only
+        when every line is closed: then the whole PO is, and it counts as one."""
+        if not p["closed_lines"] or self.closed(p["lines"][0]["wbs"]):
             return round(p["N"] - p["D"], 2)
         return total(max(x["N"] - x["D"], 0) for x in p["lines"])
 
@@ -277,9 +291,32 @@ class Context:
             self.waiting_for(po, p["supplier"]),
             self.monthly.get(po, False),
         )
+        pieces = self.pieces[po]
         for number, amount in self.late.get(po, []):
-            use_up(self.pieces[po], number, amount)
-        return self.pieces[po]
+            before = self._nameless(pieces, number)
+            use_up(pieces, number, amount)
+            if po in self.may_late and self._nameless(pieces, number) < before - CENT:
+                self.doubted[po] = number
+        maybe = [replace(p) for p in pieces]  # what may be used is only doubted, never taken
+        for number, amount in self.may_late.get(po, []):
+            free = [p for p in maybe if not names_another(p.reference, number)]
+            before = self._nameless(free, number)
+            if amount > total(p.left for p in free) + CENT:  # then it used one that names another
+                self.doubted[po] = number
+                self.all_doubted.add(po)
+            use_up(free, number, amount)
+            if self._nameless(free, number) < before - CENT:
+                self.doubted[po] = number
+        return pieces
+
+    def doubt_on(self, row: int, pos: list[str] | None = None) -> str:
+        """Why AP cannot tell how much GR the row has (on these POs), or nothing."""
+        return next((x for (r, po), x in self.doubts.items()
+                     if r == row and (pos is None or po in pos)), "")  # fmt: skip
+
+    @staticmethod
+    def _nameless(pieces: list[Piece], number: str) -> float:
+        return total(p.left for p in pieces if not names(p.reference, number))
 
     def waiting_for(self, po: str, supplier) -> list[tuple]:
         """The numbers and dates of the vendor's open invoices, and of any other on the PO."""

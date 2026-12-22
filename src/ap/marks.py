@@ -268,7 +268,9 @@ class MarkStore:
         the newest mark has to win."""
         return max(self.now(), self._latest(raw, key) + timedelta(milliseconds=1))
 
-    def set(self, key: str, status: str, note: str = "", label: str = "") -> Mark:
+    def set(
+        self, key: str, status: str, note: str = "", label: str = "", amount: float | None = None
+    ) -> Mark:
         key = check_key(key)
         note = clean_note(note)
         label = clean_note(label[:300])
@@ -278,7 +280,8 @@ class MarkStore:
 
         def change(raw: dict[str, Any]) -> bool:
             self._merge_conflicts(raw)
-            mark = Mark(status=status, note=note, at=self._stamp(raw, key), label=label)
+            at = self._stamp(raw, key)
+            mark = Mark(status=status, note=note, at=at, label=label, amount=amount)
             before = raw["marks"].get(key)
             extra = before if isinstance(before, dict) else {}
             raw["marks"][key] = {**extra, **mark.model_dump(mode="json")}

@@ -7,6 +7,7 @@ and the person is told why. The result is kept in the cache, so the next start s
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import logging
@@ -28,13 +29,15 @@ from ap.export_check import Counts
 from ap.folders import Folders
 from ap.history import History
 from ap.io.safe import WriteArea, read_steady
+from ap.lines import LineStore, check
 from ap.marks import LONG_AGO, MarkStore, Typed
-from ap.model import EngineInput, Invoice, Mark, Review, RunInfo, Snapshot
+from ap.model import EngineInput, Invoice, LineRule, Mark, ReminderList, Review, RunInfo, Snapshot
+from ap.reminders import ReminderStore, build_list, starts_unticked
 
 log = logging.getLogger(__name__)
 
 Engine = Callable[[EngineInput, Callable[[str], None]], Review]
-CACHE_VERSION = 2
+CACHE_VERSION = 4
 STEPS = (
     "Reading the tracker",
     "Reading the SAP exports",
@@ -116,7 +119,9 @@ class Workspace:
         self.area = WriteArea(cache, self.folders.data, sleep=sleep)
         backups = cache / "backups"
         self.marks = MarkStore(self.area, self.folders.data, backups, now=now)
+        self.lines = LineStore(self.area, self.folders.data, backups, now=now)
         self.history = History(self.area, self.folders.data, backups, now=now)
+        self.reminder_store = ReminderStore(self.area, self.folders.data, backups, now=now)
         self.copies = sources.Copies(self.area, cache, sleep)
         self.counts = Counts(self.area, cache / "export-counts.json")
         self._lock = threading.RLock()  # the fields below
@@ -191,6 +196,16 @@ class Workspace:
             typed = self._workbook_marks.get(key) if isinstance(key, str) else None
         self.marks.clear(key, typed.mark if typed else None)
 
+    def give_line(self, fields: Any) -> LineRule:
+        """Saves whose a line is. Not a PR that became several POs: nobody can tell which."""
+        ref, snap = check(fields).po, self.snapshot()
+        pos = snap.split_prs.get(ref) if snap else None
+        if pos:
+            from ap.engine.lines import became  # pandas comes with it, so only when needed
+
+            raise APError("invalid_input", became(ref, pos))
+        return self.lines.add(fields)
+
     def snapshot(self) -> Snapshot | None:
         """The last result with the marks as they are now."""
         with self._lock:
@@ -198,7 +213,7 @@ class Workspace:
         if snap is None:
             return None
         marks = self.current_marks()
-        notes = [*self.marks.warnings, *self.history.warnings]
+        notes = [*self.marks.warnings, *self.lines.warnings, *self.history.warnings]
         warnings = list(dict.fromkeys([*notes, *snap.run.warnings]))
         run = snap.run.model_copy(update={"warnings": warnings, "demo": self.demo})
         return snap.model_copy(
@@ -261,11 +276,22 @@ class Workspace:
         """The plain sentence of an error AP raised on purpose; empty for anything else."""
         if isinstance(exc, APError):
             return exc.message
+        full = getattr(exc, "winerror", 0) == 112 or getattr(exc, "errno", 0) == errno.ENOSPC
+        if isinstance(exc, OSError) and full:
+            return "This PC's disk is full, so AP kept its last result. Free some space first."
         try:
             from ap.engine import EngineError
         except ImportError:
             return ""
         return str(exc) if isinstance(exc, EngineError) else ""
+
+    def _works_without_state(self, inp: EngineInput) -> bool:
+        """Whether Claude's memory is what the engine cannot work with."""
+        try:
+            self.engine(inp.model_copy(update={"state": {}}), lambda label: None)
+        except Exception:
+            return False
+        return True
 
     def _step(self, n: int, label: str = "") -> None:
         self.emit(
@@ -300,6 +326,8 @@ class Workspace:
         run = claude_run.load_run(self.folders, self.sleep, today, self.area, self.cache)
         setup, setup_notes = claude_run.load_setup(self.folders, self.sleep)
         self.marks.absorb()
+        self.lines.absorb()
+        self.reminder_store.absorb()
         marks = self.marks.load(run.marks)
         since = run.state.get("wrong_at")
         since = since if isinstance(since, dict) else {}
@@ -316,20 +344,29 @@ class Workspace:
         pdfs = listing.list_pdfs(self.folders, paid)
 
         self._step(5)
-        review = self.engine(
-            EngineInput(
-                tracker=str(tracker),
-                exports=str(exports_copy),
-                today=today,
-                state=state,
-                claude_suggestions=run.suggestions,
-                setup=setup,
-                marks=marks,
-                pdfs=pdfs.files,
-                pdf_folders=pdfs.folders,
-            ),
-            lambda label: self._step(5, str(label)),
+        inp = EngineInput(
+            tracker=str(tracker),
+            exports=str(exports_copy),
+            today=today,
+            state=state,
+            claude_suggestions=run.suggestions,
+            setup=setup,
+            marks=marks,
+            line_rules=self.lines.load(),
+            undone_rules=self.lines.undone,
+            pdfs=pdfs.files,
+            pdf_folders=pdfs.folders,
         )
+        try:
+            review = self.engine(inp, lambda label: self._step(5, str(label)))
+        except Exception as exc:
+            if self._reason(exc) or not state or not self._works_without_state(inp):
+                raise
+            raise APError(
+                "bad_results",
+                "Something in Claude's results is not as AP expects, so AP kept its last result. "
+                "Run AP Matching again to make a new file.",
+            ) from exc
 
         with self._lock:
             before = self._snapshot
@@ -414,6 +451,7 @@ class Workspace:
         except (APError, OSError):
             exports = []
         others = [seen(p) for p in (self.folders.results, self.folders.workbook)]
+        others.append(seen(self.lines.doc.path))
         return [today.isoformat(), tracker, exports, *others, seen(self.folders.setup)]
 
     def tick(self) -> bool:
@@ -436,7 +474,13 @@ class Workspace:
 
     # -- marks -------------------------------------------------------------------------------
     def set_mark(self, key: str, status: str, note: str) -> Mark:
-        return self.marks.set(key, status, note, self._label(key))
+        return self.marks.set(key, status, note, self._label(key), self._billed().get(key))
+
+    def _billed(self) -> dict[str, float]:
+        """What each person's part of a shared invoice is, by its mark key."""
+        with self._lock:
+            snap = self._snapshot
+        return {x.key: x.billed for s in snap.shared for x in s.shares} if snap else {}
 
     def _label(self, key: str) -> str:
         """The item in words, so the marks file can be read by a person and by Claude."""
@@ -467,6 +511,18 @@ class Workspace:
             if c.key == key:
                 return c.label
         return ""
+
+    # -- reminders -----------------------------------------------------------------------------
+    def reminders(self) -> ReminderList:
+        """The list as it is now: made fresh, so a tick or a send shows at once."""
+        saved = self.reminder_store.load()
+        out = build_list(self.snapshot(), saved, self.today(), self.now())
+        return out.model_copy(update={"warnings": self.reminder_store.warnings})
+
+    def set_ticks(self, ids: list[str], on: bool) -> None:
+        snap = self.snapshot()
+        done = [i.id for i in snap.invoices if i.stage in ("to_pay", "paid")] if snap else []
+        self.reminder_store.set_ticks(ids, on, done, starts_unticked(snap), self._billed())
 
     # -- files -----------------------------------------------------------------------------------
     def invoice_and_twins(self, invoice_id: str) -> tuple[Invoice, list[Invoice]]:
@@ -540,4 +596,4 @@ class Workspace:
         return path.name, data
 
 
-_FROM_REVIEW = ("changes", "checked", "pos", "prs", "files", "shared", "news")
+_FROM_REVIEW = ("changes", "checked", "pos", "prs", "split_prs", "files", "shared", "news")

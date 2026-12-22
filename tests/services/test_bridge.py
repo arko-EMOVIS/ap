@@ -24,7 +24,10 @@ from .test_excel import ROWS, WEB, Book, Door
 PUBLIC = {
     "app_info", "window_action", "setup_status", "choose_folder", "snapshot", "refresh",
     "set_mark", "clear_mark", "go_to_cell", "open_tracker", "pdf", "open_file", "show_in_folder",
-    "export_excel", "open_export", "set_demo",
+    "export_excel", "open_export", "set_demo", "line_rules", "assign_line", "remove_line_rule",
+    "reminders", "save_person", "remove_person",
+    "set_ticks", "set_reminder_settings", "reminder_message", "open_reminder", "check_sent",
+    "mark_sent", "import_reminders",
 }  # fmt: skip
 
 
@@ -360,3 +363,18 @@ def test_app_info(make_api):
     project = tomllib.loads((Path(__file__).parents[2] / "pyproject.toml").read_text("utf-8"))
     assert ap.__version__ == project["project"]["version"]
     assert info["frameless"] is False and info["demo"] is False and info["version"]
+
+
+def test_a_line_is_given_and_taken_back(make_api, root):
+    api = make_api()
+    assert api.line_rules() == {"rules": []}
+    line = {"vendor_id": "900001", "item": "Web", "person": "Dana Whitlock", "po": "4599000001",
+            "since": "2026-12-01"}  # fmt: skip
+    bad = api.assign_line(line | {"po": "12"})
+    assert bad["error"]["code"] == "invalid_input" and "10 digits" in bad["error"]["message"]
+    assert "who the line" in api.assign_line(line | {"person": ""})["error"]["message"]
+    assert "error" in api.assign_line() and "error" in api.remove_line_rule("x")
+    rule = api.assign_line(line)["rule"]
+    assert api.line_rules() == {"rules": [rule]}
+    assert api.remove_line_rule(rule) == {"removed": True}
+    assert api.line_rules() == {"rules": []}

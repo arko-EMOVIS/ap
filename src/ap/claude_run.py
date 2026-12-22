@@ -31,6 +31,10 @@ MARK_KEY = re.compile(r"^[^|]*\|[^|]*\|(PR/PO|GR|FILE|GRREQ)\|")
 WAITS = (0.2, 0.5, 1.0)
 
 
+VERSION = 1  # of ap-results.json
+NEWER = "Claude's results are from a newer version than this AP knows. Get the latest AP."
+
+
 @dataclass
 class ClaudeRun:
     state: dict[str, Any] = field(default_factory=dict)
@@ -111,7 +115,9 @@ def read_results(path: Path, sleep) -> ClaudeRun:
     )
     raw = _json_object(data) or {}
     keys = raw.get("suggestions")
+    newer = isinstance(raw.get("version"), int) and raw["version"] > VERSION
     return ClaudeRun(
+        warnings=[NEWER] if newer else [],
         state=raw["state"],
         suggestions=[k for k in keys if isinstance(k, str)] if isinstance(keys, list) else None,
         run_at=_aware(raw.get("run_at")) or datetime.fromtimestamp(st.st_mtime, UTC).astimezone(),
@@ -256,7 +262,7 @@ def load_run(folders: Folders, sleep, today: date, area: WriteArea, home: Path) 
                 f"Claude's last run is from {day}, not today. New suggestions wait for its next "
                 "run."
             )
-    run.warnings = warnings + workbook.warnings if run is workbook else warnings
+    run.warnings = warnings + run.warnings
     return run
 
 

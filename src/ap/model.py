@@ -23,11 +23,22 @@ class M(BaseModel):
 
 
 # -- marks: what the person said about an item ---------------------------------------------
+def same_part(amount: float | None, billed: float, moved: bool) -> bool:
+    """What was said about a person's part when ``amount`` was billed still counts."""
+    return not moved if amount is None else round(amount, 2) == round(billed, 2)
+
+
 class Mark(M):
     status: MarkStatus
     note: str = ""
     at: datetime
     label: str = ""  # the item in words, so the file can be read by a person and by Claude
+    amount: Money | None = None  # what was billed, for a person's part of a shared invoice
+
+    def is_about(self, billed: float, moved: bool) -> bool:
+        """The mark is on this part as it is now. One that was made when another amount was billed
+        is not; one from before marks had an amount is, unless a line was given away since."""
+        return same_part(self.amount, billed, moved)
 
 
 # -- evidence ------------------------------------------------------------------------------
@@ -112,6 +123,7 @@ class PurchaseOrder(M):
     open_gr: Money  # received, not invoiced yet
     left: Money  # value not invoiced yet
     left_after: Money  # after every waiting invoice
+    room: Money = 0  # what can still be received, without closed lines
     lane: Literal["short", "low", "approval", "closed_wbs", "ok"]
     note: str = ""  # "Room for about 1 more invoice"
     grs: list[GrDoc] = []  # newest first
@@ -158,6 +170,8 @@ class ShareLine(M):
     account: str = ""
     page: int | None = None
     amount: Money
+    rule: LineRule | None = None  # a person gave this line to who has it here
+    from_po: str = ""  # the PO or PR it is on without a rule, for a new rule's ``from_po``
 
 
 class Share(M):
@@ -176,6 +190,11 @@ class Share(M):
     over: Money = 0
     room: Money  # what the POs can still receive
     short: Money = 0  # how much the POs are missing
+    moved: bool = False  # a rule put a line in or took one out
+    post_on: dict[str, Money] = {}  # what to post on which PO, own POs first
+    in_approval: dict[str, Money] = {}  # the same on POs that wait for approval
+    needs_new: Money = 0  # what no PO has room for: only this needs a new PO
+    doubt: str = ""  # why AP cannot tell how much of this is posted already; also in the notes
     notes: list[str] = []  # a new PR on the way, a GR to reverse
 
 
@@ -185,6 +204,7 @@ class SharedInvoice(M):
     currency: str
     total: Money
     shares: list[Share]
+    unassigned: list[ShareLine] = []  # cloud accounts that no PO is known for
 
 
 # -- invoices ------------------------------------------------------------------------------
@@ -218,6 +238,7 @@ class Invoice(M):
     findings: list[str] = []
     po_numbers: list[str] = []
     shared: bool = False
+    doubt: str = ""  # why AP cannot tell how much of its GR is posted already
 
 
 class Duplicate(M):
@@ -234,6 +255,106 @@ class Duplicate(M):
     paid_twice: bool  # two or more have a payment date
     same_amount: bool
     detail: str  # one plain sentence
+
+
+# -- reminders: who is asked for what (docs/REMINDERS.md) --------------------------------------
+Missing = Literal["PO", "PA", "GR"]  # no PO, pending approval, no GR
+
+
+class Person(M):
+    """One line of the directory."""
+
+    name: str  # as the tracker's Requestor column writes it
+    email: str = ""
+    manager: str = ""
+    manager_email: str = ""
+    cc_manager: bool = False  # copy the manager unless a person says otherwise
+
+
+class ReminderRow(M):
+    """One invoice, or one person's part of a shared one, in a person's reminder."""
+
+    id: str  # the invoice id; with "|GRREQ|<group>" for a part of a shared invoice (its Share.key)
+    invoice_id: str
+    missing: Missing
+    amount: Money  # what this person is asked about: their GR to post on a shared invoice
+    currency: str
+    pos: list[str] = []
+    partly: bool = False  # the PO covers only part ("4500…/ "): another PO is needed
+    days: int | None = None  # since received
+    last_sent: datetime | None = None
+    notes: str = ""  # the tracker's Notes
+    on: bool = True  # ticked
+    warning: str = ""  # why to leave it out: "The GR is in SAP. Update the tracker first."
+    file_id: str = ""  # empty: no PDF found
+
+
+class ReminderPerson(M):
+    person: Person
+    rows: list[ReminderRow]
+    last_sent: datetime | None = None
+    recent: bool = False  # sent within the "days between reminders": a warning, never a block
+    opened: datetime | None = None  # opened in Outlook, not seen as sent yet
+    # an email like it is in Sent Items, without AP's mark: a person says whether it is the one
+    probably_sent: datetime | None = None
+    problem: str = ""  # nothing can be sent before this is solved: "No email address."
+
+
+class ReminderSettings(M):
+    sender: str = ""  # the shared mailbox to send from; empty: the person's own
+    cc: str = ""  # always copied, separated by ;
+    days_between: int = 2
+    gr_deadline_day: int | None = None  # a day of this month; hidden once it has passed
+    pending_approval: bool = False  # also remind about POs waiting for approval
+    contacts: list[Person] = []  # up to two names in "feel free to also reach out to"
+    signature: str = "Accounts Payable"  # lines, separated by a line break
+
+
+class ReminderList(M):
+    """Everything the Reminders screen draws. Made fresh from the snapshot and the saved file."""
+
+    people: list[ReminderPerson] = []
+    check: list[ReminderRow] = []  # nobody, or several people, in Requestor; credit memos
+    left_out: int = 0  # waiting for approval while that switch is off
+    settings: ReminderSettings = Field(default_factory=ReminderSettings)
+    directory: list[Person] = []
+    warnings: list[str] = []
+
+
+class Attachment(M):
+    file_id: str
+    name: str
+    invoice_id: str
+
+
+class Message(M):
+    """One complete email. A person presses Send in Outlook; AP never does."""
+
+    name: str  # who it is for
+    to: str
+    cc: str = ""
+    sender: str = ""
+    subject: str
+    html: str
+    text: str
+    attachments: list[Attachment] = []
+    row_ids: list[str] = []
+    warnings: list[str] = []  # "No PDF was found for CT-7343."
+
+
+# -- lines of shared invoices given to someone else --------------------------------------------
+class LineRule(M):
+    """``ap-lines.json``: a person said who a line of a shared invoice belongs to."""
+
+    vendor_id: str
+    item: str  # the line as the invoice names it: a cloud account, a consultant
+    account: str = ""  # its account number, when it has one; then that decides, not the name
+    person: str
+    po: str
+    invoice: str = ""  # only this invoice number; empty: every invoice from now on
+    since: date | None = None  # "from now on": invoices dated on or after this one
+    from_po: str = ""  # the PO or PR the line was on, for an invoice with the name on several
+    at: datetime
 
 
 # -- since last time, metrics ----------------------------------------------------------------
@@ -308,6 +429,7 @@ class Review(M):
     checked: list[Checked] = []
     pos: list[PurchaseOrder] = []
     prs: list[PurchaseRequest] = []
+    split_prs: dict[str, list[str]] = {}  # PRs that became several POs
     files: list[FileIssue] = []
     shared: list[SharedInvoice] = []
     invoices: list[Invoice] = []  # every tracker row, paid ones too
@@ -322,6 +444,7 @@ class Snapshot(M):
     checked: list[Checked] = []
     pos: list[PurchaseOrder] = []
     prs: list[PurchaseRequest] = []
+    split_prs: dict[str, list[str]] = {}  # PRs that became several POs
     files: list[FileIssue] = []
     shared: list[SharedInvoice] = []
     invoices: list[Invoice] = []
@@ -369,5 +492,7 @@ class EngineInput(M):
     claude_suggestions: list[str] | None = None
     setup: Setup = Field(default_factory=Setup)
     marks: dict[str, Mark] = {}
+    line_rules: list[LineRule] = []
+    undone_rules: list[LineRule] = []  # only for what a recorded invoice may have used
     pdfs: list[PdfFile] = []
     pdf_folders: list[str] = []  # every folder listed, also the empty ones

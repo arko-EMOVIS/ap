@@ -2,6 +2,8 @@
 
 import datetime as dt
 
+import pytest
+
 from .world import NIMBUS, invoice
 
 A, B = 4500111222, 4500111333
@@ -51,6 +53,20 @@ def test_share_over_what_the_po_can_take(world):
     b = next(x for x in world.run().shared[0].shares if x.person == "Theo Lindqvist")
     assert (b.to_post, b.room, b.short) == (700, 500, 200)
     assert "only has room for $500.00" in b.notes[0]
+
+
+@pytest.mark.parametrize("live", [[400], [250, 150]])
+@pytest.mark.parametrize("closed", [[500], [300, 200], [100, 300, 100]])
+def test_a_closed_line_gives_no_room_for_a_share(world, live, closed):
+    cloud(world, room_b=live[0])
+    world.setup.closed_wbs = ["1391-100"]
+    more = {"vendor": NIMBUS, "owner": "THEO LINDQVIST"}
+    for n, value in enumerate(live[1:]):
+        world.po(B, value, line=20 + n, **more)
+    for n, value in enumerate(closed):
+        world.po(B, value, line=50 + n, wbs="1391-100001", closed=True, **more)
+    b = next(x for x in world.run().shared[0].shares if x.person == "Theo Lindqvist")
+    assert (b.to_post, b.room, b.short) == (700, 400, 300)
 
 
 def test_existing_gr_over_the_bill(world):

@@ -9,7 +9,7 @@ import openpyxl
 import pandas as pd
 
 from ap.engine import review
-from ap.model import EngineInput, Mark, PdfFile, Review, Setup, SharedGroup
+from ap.model import EngineInput, LineRule, Mark, PdfFile, Review, Setup, SharedGroup
 
 TODAY = dt.date(2026, 12, 18)
 PLANT = {1279: 2791, 1280: 2801, 1320: 3201, 1391: 3911}
@@ -37,6 +37,8 @@ class World:
         self.invoices: list[dict] = []
         self.marks: dict[str, Mark] = {}
         self.state: dict = {}
+        self.rules: list[LineRule] = []
+        self.undone: list[LineRule] = []  # rules that were taken back
         self.setup = Setup()
         self.pdfs: list[PdfFile] = []
         self.folders: list[str] = []
@@ -166,7 +168,8 @@ class World:
         return EngineInput(
             tracker=tracker, exports=exports, today=TODAY, state=self.state, setup=self.setup,
             marks=self.marks, pdfs=self.pdfs, pdf_folders=self.folders,
-            claude_suggestions=self.suggestions,
+            claude_suggestions=self.suggestions, line_rules=self.rules,
+            undone_rules=self.undone,
         )  # fmt: skip
 
     def run(self) -> Review:

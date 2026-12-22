@@ -31,7 +31,8 @@ def import_everything() -> list[str]:
              if not m.name.endswith("__main__")]
     names += ["webview", "openpyxl", "pymupdf", "pandas"]
     if sys.platform == "win32":  # pragma: no cover - needs Windows
-        names += ["pythoncom", "pywintypes", "win32com.client", "win32gui", "win32timezone",
+        names += ["pythoncom", "pywintypes", "win32com.client", "win32com.client.dynamic",
+                  "win32gui", "win32timezone",
                   "webview.platforms.winforms", "webview.platforms.edgechromium"]
     for name in names:
         importlib.import_module(name)
@@ -76,6 +77,20 @@ def check_excel_door() -> str:
     return f"a date from COM reads as {text}; {books} workbooks open"
 
 
+def check_outlook_door() -> str:
+    """The parts Outlook needs from Windows, tried on another program: Outlook itself is the
+    person's and stays untouched."""
+    if sys.platform != "win32":
+        return "Outlook is for Windows: not checked here"
+    from win32com.client import dynamic  # pragma: no cover - needs Windows
+
+    from ap.outlook import com
+
+    with com():
+        dynamic.Dispatch("Scripting.FileSystemObject").GetTempName()
+    return "late-bound COM works, as Outlook needs it"
+
+
 def _answer(result: Any, step: str) -> Any:
     if isinstance(result, dict) and "error" in result:
         raise RuntimeError(f"{step}: {result['error'].get('message')}")
@@ -110,6 +125,7 @@ def run(*, report: Path | None = None, make_api: Callable[[], Any] = _demo_api) 
             os.environ["LOCALAPPDATA"] = str(Path(tmp) / "local")
             lines.append(f"imported {len(import_everything())} modules")
             lines.append(check_excel_door())
+            lines.append(check_outlook_door())
             check_page(ui_root())
             lines.append("page files are there")
             from ap.demo import build_world

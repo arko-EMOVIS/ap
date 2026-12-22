@@ -498,6 +498,16 @@ def _with_reference(w: _Working) -> Decision:
     if item.split and not _split_adds_up(w, short_total) and gr == "Yes":
         gr = "Partial"
     unsure_gr = gr in ("Yes", "Partial") and _unsure_about_gr(w, gr, bool(real_pos(ctx, item)))
+    taken_back = gr == "No" and cell_text(r.get("GR")).strip() == "Yes"
+    if item.open_credit and (gr == "Partial" or taken_back):
+        unsure_gr = True
+        w.say(
+            "claim_unsure",
+            "A credit memo on the PO does not say which invoice it is for. Check that it is not "
+            "for this one.",
+        )
+    if gr == "No" and cell_text(r.get("GR")).strip() in ("Yes", "Partial"):
+        unsure_gr = unsure_gr or bool(ctx.doubt_on(r["_row"]))
     if several and gr == "Partial" and not pool:
         w.say(
             "covered_part",
@@ -553,7 +563,7 @@ def _with_reference(w: _Working) -> Decision:
         pos=item.pos,
     )
     d.guess = guess
-    d.gr_unsure = unsure_gr and d.gr in ("Yes", "Partial")
+    d.gr_unsure = unsure_gr and not closed
     return d
 
 
@@ -671,6 +681,8 @@ def _check_prs(w: _Working) -> list[str]:
             w.say(
                 "pr_became", f"PR {num} became PO {', '.join(q['pos'])}.", po=q["pos"][0], ref=num
             )
+            if any(num in g["pos"] for g in (item.multi or {"groups": {}})["groups"].values()):
+                parts.append(f"PR {num}")  # a line was given to it, and which PO is not known
             continue
         if q["pos"]:
             n = len(q["unconverted"])

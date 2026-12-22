@@ -209,3 +209,34 @@ def test_the_shared_table_fits_the_smallest_window(app, page):
         page.wait_for_timeout(300)
         over = page.locator(".am-split-table").evaluate("e => e.scrollWidth - e.clientWidth")
         assert over <= 1, shared["invoice_id"]
+
+
+def test_done_and_an_early_refresh_say_that_the_tracker_has_not_changed(app, page):
+    """The refresh began after the mark was saved, so its check counts at once."""
+    ready(app, page)
+    page.wait_for_function("!AP.store.refreshing")  # the one that opening the page starts
+    page.evaluate("""async () => {
+        const S = AP.store, key = S.snap.changes.find(c => c.sure).key;
+        await S.mark(key, 'done');
+        await new Promise(ok => setTimeout(ok, 50));
+        window.doneKey = key; window.again = false;
+        AP.on('snapshot', () => { window.again = true; });
+        S.refresh();
+    }""")
+    page.wait_for_function("window.again && !AP.store.refreshing")
+    assert page.evaluate("AP.store.late('change').some(c => c.key === window.doneKey)")
+
+
+def test_undo_works_while_the_mark_is_still_being_saved(app, page):
+    ready(app, page)
+    page.evaluate("""() => { const real = AP.api.set_mark;
+        AP.api.set_mark = async (...a) => {
+            await new Promise(ok => setTimeout(ok, 900)); return real(...a); }; }""")
+    page.locator("#today-list [aria-selected=true]").focus()
+    first = page.evaluate("document.activeElement.dataset.value")
+    marks = page.evaluate("Object.keys(AP.store.marks).length")
+    page.keyboard.press("d")
+    page.wait_for_function("v => document.activeElement.dataset.value !== v", arg=first)
+    page.keyboard.press("u")
+    page.wait_for_function("v => document.activeElement.dataset.value === v", arg=first)
+    assert page.evaluate("Object.keys(AP.store.marks).length") == marks
