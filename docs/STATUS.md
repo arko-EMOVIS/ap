@@ -55,6 +55,8 @@ Numbering carries on from the first app (1 to 55 are in `docs/archive/app_v1/STA
 
 60. **Who gets a GR that is not clearly for one invoice** (Arko, December 22, 2026; he left the first two to Claude).
     - The only invoice waiting on a PO, and a GR larger than it: a suggestion, not a sure Yes.
+      On a monthly PO it stays sure when the GR is a whole number of months of that amount (Claude's reading, not
+      confirmed; it touches no invoice today).
     - A Yes that needs a credit memo which names no invoice: a suggestion. When the GR covers it without the credit, it
       stays sure.
     - Monthly PO: the GR goes to the invoice it names. When the amount is the same every month and an older invoice has
