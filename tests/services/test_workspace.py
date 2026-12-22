@@ -405,5 +405,6 @@ def test_a_full_disk_is_said(make_ws):
 def test_results_from_a_newer_version_are_said(make_ws, root):
     raw = {"version": 2, "run_at": "2026-12-22T09:30:00+00:00", "state": {"run_date": "2026-12-22"}}
     path = root / "AP Matching Data" / "ap-results.json"
+    path.parent.mkdir(exist_ok=True)
     path.write_text(json.dumps(raw), encoding="utf-8")
     assert any("newer version" in w for w in make_ws().refresh_now().run.warnings)
