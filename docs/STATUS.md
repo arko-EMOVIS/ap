@@ -62,16 +62,34 @@ Numbering carries on from the first app (1 to 55 are in `docs/archive/app_v1/STA
     - Real amounts in the older documents (`docs/archive/`): replace them later, not now. The past stays useful during the
       transition.
 
-60. **Who gets a GR that is not clearly for one invoice** (Arko, December 22, 2026; he left the first two to Claude).
+60. **Who gets a GR that is not clearly for one invoice** (Arko, December 22, 2026; they left the first two to Claude).
     - The only invoice waiting on a PO, and a GR larger than it: a suggestion, not a sure Yes.
       On a monthly PO it stays sure when the GR is a whole number of months of that amount (Claude's reading, not
       confirmed; it touches no invoice today).
+    - Credit memos that name no invoice (Arko, December 22, 2026): "usually a credit memo isn't associated with
+      anything specific, I'd just say that if it's for like a recurring service we would use the same PO as the usual
+      invoice. it's kind of hard to determine automatically". So for one with no PR or PO in its cell, AP suggests the
+      PO of the vendor's usual invoice when that is a recurring service on one PO. Otherwise it suggests nothing and
+      says that it cannot tell which PO it belongs to. It is never sure.
+      Claude's reading, not confirmed: the usual invoices are the vendor's recorded and pending ones of the last 180
+      days in the same company code; when one of them needs no PO, or has only a PR, there is no one PO. "Recurring"
+      is the engine's own test for a monthly PO. A PO that is fully invoiced can still be suggested, as a credit memo
+      needs no room.
     - A Yes that needs a credit memo which names no invoice: a suggestion. When the GR covers it without the credit, it
       stays sure.
-      Claude's reading, not confirmed: such a credit memo goes with the oldest invoice, unless another one's own GR
-      equals it exactly less that memo (never a part of a bigger GR). While it waits, only a Yes that is clear without
-      it is sure: a GR that names the invoice and covers it, or whole GRs that equal it. A Partial, a Yes taken back,
-      a Yes from a part of a bigger GR, and a Yes on a GR that a Ready to Record invoice needs too are suggestions.
+      Claude's reading, not confirmed: such a credit memo goes with the invoice whose own GR equals it exactly less
+      that memo (never a part of a bigger GR), or with all the invoices on the PO when they are exactly all of the GR
+      less that memo. An invoice that has its own GR for all of it keeps that GR, so the memo goes with the one that
+      the other GR fits. Without such a match it goes with the oldest invoice on a monthly PO. On another PO it lowers
+      what no invoice needs, and AP says that it does not name its invoice. While it waits, only a Yes that is clear
+      without it is sure: a GR that names the invoice and covers it, or whole GRs that equal it. A Partial, a Yes taken
+      back, a Yes from a part of a bigger GR, and a Yes on a GR that a Ready to Record invoice needs too are
+      suggestions.
+      The same, after a second review (December 22, 2026). A Yes is sure only when it holds whichever invoice the memo
+      is for, except when one GR equals the whole invoice: that one stays sure. A GR that fits one invoice
+      exactly makes no other invoice sure. The memo gives its room back to the PO once, for every invoice on it. When
+      AP picks an invoice for it, both rows say that it is AP's best guess and to check it. Reminders ask for the GR
+      less the memo only when the memo names the invoice, and for the full amount when it is a guess.
     - Monthly PO: the GR goes to the invoice it names. When the amount is the same every month and an older invoice has
       no GR, it is suggested for the oldest one, with a note that names the invoice on the GR.
     - Claude's reading, not confirmed: "the same every month" means every invoice waiting on the PO and every one
@@ -86,7 +104,9 @@ Numbering carries on from the first app (1 to 55 are in `docs/archive/app_v1/STA
     - Layout A, side by side, with the PO on every line, the PDF pages, and a note when a new PO is needed.
     - It is complete: Arko pastes it in Outlook and presses Send without typing. The invoice PDF is always attached.
 63. **Reminders come into the app, for all pending invoices** (Arko, December 22, 2026), not only the shared ones. This
-    replaces "later" in 56. The app never sends an email.
+    replaces "later" in 56. The app never sends an email. When SAP is ahead of the tracker, a bar and a question say so
+    first ("there should be a pop up or reminder or something to tell me to update the spreadsheet"), and unticking never
+    moves anyone in the list (Arko, December 22, 2026).
 64. **Marked Wrong** (Arko, December 22, 2026): what was marked Wrong can be looked back at and put back. A Put Back holds
     until the item is marked Wrong again; Done after a Put Back is an ordinary Done. The same in the app and the skill,
     which now keeps when it learned each Wrong (`wrong_at`).

@@ -627,7 +627,7 @@ def test_a_nameless_credit_memo_stays_with_the_older_one_that_needs_it(tmp_path)
     assert every_order(tmp_path, build, answers) == {"A-1001": MAYBE, "B-2002": SHORT}
 
 
-def test_a_nameless_credit_memo_that_completes_no_invoice_stays_with_the_oldest(tmp_path):
+def test_a_nameless_credit_memo_that_completes_no_invoice(tmp_path):
     def build(world):
         world.po(PO, 50000, 1000)
         world.gr(PO, 500, day=NOV, ref="A-1001")
@@ -699,7 +699,7 @@ A, B, C = "A-1001", "B-2002", "C-3003"
             [("X-CR", 100)],
             {A: MAYBE, B: SHORT},
         ),
-        (  # more than it is short: it stays with the oldest
+        (  # more than it is short: it comes off none
             [(A, 500, "No"), (B, 1000, "No")],
             [(500, A), (700, B)],
             [("X-CR", 400)],

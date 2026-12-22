@@ -11,9 +11,10 @@ import datetime as dt
 import re
 from dataclasses import dataclass, field
 
+from .claims import is_monthly
 from .context import Context, Note
 from .notation import candidate_notation
-from .references import names_another
+from .references import names, names_another
 from .util import (
     CENT,
     as_date,
@@ -54,6 +55,7 @@ class Candidate:
     pdf_words: set[str] = field(default_factory=set)
     used_up: bool = False
     confidence: str = "Low"
+    usual: bool = False  # the PO of the vendor's usual invoice, for a credit memo
     why: list[str] = field(default_factory=list)  # short clauses, each a fact
     source: str = ""
 
@@ -69,7 +71,8 @@ class Candidate:
     def strong(self) -> bool:
         """Good enough to stand in the PR/PO cell, for a person to confirm."""
         return (
-            self.score >= PRINTED
+            self.usual
+            or self.score >= PRINTED
             or self.confidence == "High"
             or (self.confidence == "Medium" and bool(self.amount_fit or self.pdf_words))
         )
@@ -330,6 +333,71 @@ def candidate_search(ctx: Context, r: dict, net: float, exclude=()) -> list[Cand
             c.confidence = "Medium"
     out.sort(key=lambda c: -c.score)
     return out[:3]
+
+
+def names_none(ctx: Context, r: dict, net: float) -> bool:
+    """A credit memo that names no invoice: not by its number, and not on its PDF."""
+    number = cell_text(r.get("Invoice #")).strip()
+    if net >= 0 or (ctx.cloud_docs.get(number) or {}).get("original") or ctx.names_invoice(r):
+        return False
+    read, key = ctx.keywords.get(number, ""), ctx.vendor_key(r)
+    return not any(
+        x["_net"] > 0 and names(read, cell_text(x.get("Invoice #")).strip())
+        for x in ctx.tracker.rows
+        if read and ctx.vendor_key(x) == key
+    )
+
+
+def usual_po(ctx: Context, r: dict) -> list[Candidate]:
+    """The PO of such a credit memo: the one a person confirmed, or else the one that the vendor's
+    invoices of the last six months are on, when that is one PO for a recurring service (Arko, Dec
+    2026). Nothing when they are on several, or when some need no PO or have only a PR."""
+    number = cell_text(r.get("Invoice #")).strip()
+    said = [c for c in candidate_search(ctx, r, r["_net"]) if ctx.feedback.get((number, c.ref))]
+    if said:
+        return said
+    day, key = as_date(r.get("Invoice Date")) or ctx.today, ctx.vendor_key(r)
+    recent, used = [], set()
+    for x in ctx.tracker.rows:
+        if x["_net"] <= CENT or x["_cc"] != r["_cc"] or ctx.vendor_key(x) != key:
+            continue
+        when = as_date(x.get("Invoice Date")) or as_date(x.get("Date Received")) or day
+        if (day - when).days > OLD_PO_DAYS or x["_cell"].kind in ("none", "other"):
+            continue
+        cell = x["_cell"]
+        recent.append(x)
+        refs = set(cell.pos)
+        for pr in cell.prs:
+            refs |= set((ctx.pr.get(pr) or {}).get("pos") or [""])
+        used |= refs or {""}
+    po = next(iter(used)) if len(used) == 1 else ""
+    p = ctx.po.get(po)
+    if not p or not ctx.fits(po, r) or ctx.closed(p["wbs"]):
+        return []
+    if ctx.feedback.get((number, po)) is False:
+        return []
+    if p["last_date"] and (day - p["last_date"]).days > OLD_PO_DAYS:
+        return []
+    recorded = ctx.tracker.recorded_on.get(po, [])
+    if not (ctx.monthly.get(po) or is_monthly(p["texts"], recent, recorded)):
+        return []
+    return [
+        Candidate(
+            type="PO",
+            ref=po,
+            status=p["status"],
+            usable=p["usable"],
+            value=p["N"],
+            open_gr=max(ctx.free_gr(po, r), 0),
+            left=max(ctx.val_left.get(po, p["left"]), 0),
+            text=p["texts"],
+            vendor=p["vendor"],
+            receptor=p["receptor"],
+            confidence="Medium",
+            usual=True,
+            why=["the usual invoice from this vendor is on this PO"],
+        )
+    ]
 
 
 def gr_suggestions(

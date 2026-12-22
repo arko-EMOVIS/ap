@@ -285,7 +285,7 @@ _NO_PO = {
 
 
 def _stage(d: Decision, by_row: dict[int, Decision], deep: int = 0) -> str:
-    mate = d.item.netted_with
+    mate = None if d.item.guessed else d.item.netted_with
     if mate and mate["_row"] in by_row and deep < 2:  # a credit memo waits with its invoice
         return _stage(by_row[mate["_row"]], by_row, deep + 1)
     if d.step.kind == "ok":

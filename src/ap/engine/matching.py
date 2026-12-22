@@ -12,7 +12,7 @@ from .context import Context, Item, Note, Split
 from .decisions import Decision, decide
 from .lines import give_lines
 from .notation import update_key
-from .references import credit_names, is_credit_for, is_placeholder, names, names_another, plain
+from .references import is_credit_for, is_placeholder, names, names_another, plain
 from .shared import shared_period, split_cloud_invoices, split_from_sheet
 from .util import (
     CENT,
@@ -215,33 +215,42 @@ def _credit_memos(ctx: Context, items: dict[int, Item]) -> list[tuple[Item, list
         named = [v for v in mates if is_credit_for(item.number, v.number)]
         if named:
             mates = named
-        elif credit_names(item.number) or any(
-            x["_net"] > 0 and is_credit_for(item.number, cell_text(x.get("Invoice #")).strip())
-            for x in ctx.tracker.rows
-            if cell_text(x.get("Vendor ID")) == vid
-        ):
+        elif ctx.names_invoice(r):
             continue
         if mates:
             out.append((item, sorted(mates, key=lambda v: _order(v)[1:]), bool(named)))
-    return sorted(out, key=lambda x: not x[2])
+    # in an order of their own, so that sorting the tracker changes no answer
+    return sorted(out, key=lambda x: (not x[2], _order(x[0]), x[0].row["_net"]))
 
 
 def _net_credits(
-    memos: list[tuple[Item, list[Item], bool]], to: dict[int, int]
+    ctx: Context, memos: list[tuple[Item, list[Item], bool]], to: dict[int, int]
 ) -> dict[int, float]:
     """A credit memo is recorded with one invoice, and that one's GR only has to cover the net:
-    the one it names, or else the one in ``to`` (memo row: invoice row), or the oldest. Returns the
-    credit by row. Called again, it starts over."""
+    the one it names, or else the one in ``to`` (memo row: invoice row), or the oldest on a monthly
+    PO. On another PO nobody knows whose it is, and it lowers none. Returns the credit by row.
+    Called again, it starts over."""
     credit: dict[int, float] = defaultdict(float)
     for item, mates, _ in memos:
         for m in mates:
             m.nameless_credit = 0.0
             m.credit_mates = [r for r in m.credit_mates if r is not item.row]
-    placed = sorted(memos, key=lambda x: (not x[2], x[0].row["_row"] not in to))
+            m.guess_mates = [r for r in m.guess_mates if r is not item.row]
+            m.open_memos = [r for r in m.open_memos if r is not item.row]
+    order = {row: n for n, row in enumerate(to)}
+    placed = sorted(memos, key=lambda x: (not x[2], order.get(x[0].row["_row"], len(order))))
     for item, mates, named in placed:
+        item.names_none = (
+            not named and item.row["_row"] not in to and not ctx.monthly.get(item.pos[0], False)
+        )
+        if item.names_none:
+            item.netted_with = None
+            for m in mates:
+                m.open_memos.append(item.row)
+            continue
         if not named:
             mates = sorted(mates, key=lambda m: m.row["_row"] != to.get(item.row["_row"]))
-        item.netted_with = mates[0].row
+        item.netted_with, item.guessed = mates[0].row, not named
         rest = -item.row["_net"]
         for m in mates:  # what is more than the invoice comes off the next one
             take = round(min(rest, m.row["_net"] - credit[m.row["_row"]]), 2)
@@ -250,6 +259,7 @@ def _net_credits(
             credit[m.row["_row"]] = round(credit[m.row["_row"]] + take, 2)
             if not named:
                 m.nameless_credit = round(m.nameless_credit + take, 2)
+                m.guess_mates.append(item.row)
             m.credit_mates.append(item.row)
             rest = round(rest - take, 2)
             if rest <= CENT:
@@ -257,16 +267,35 @@ def _net_credits(
     return dict(credit)
 
 
-def _lines(memos: list[tuple[Item, list[Item], bool]]) -> dict[int, dict]:
-    """The rows that a nameless credit memo may be for, with their place in the line. Not when the
+def _lines(ctx: Context, memos: list[tuple[Item, list[Item], bool]]) -> dict[int, dict]:
+    """The rows that a nameless credit memo may be for, with their place in the line. Not when an
     invoice prints its amounts per PO: its GR has to cover those."""
     out: dict[int, dict] = {}
     for item, mates, named in memos:
-        if not named and not any(m.split for m in mates):
-            for turn, m in enumerate(mates):
-                line = out.setdefault(m.row["_row"], {"turn": turn, "memos": ()})
-                line["memos"] += ((item.row["_row"], -item.row["_net"]),)
+        for turn, m in enumerate(mates if not named else ()):
+            line = out.setdefault(m.row["_row"], {"open_credit": True, "maybe": ()})
+            memo = (item.row["_row"], -item.row["_net"])
+            line["maybe"] += (memo,)
+            if any(x.split for x in mates):
+                continue
+            vendor = cell_text(m.row.get("Vendor ID")) or "-"
+            line |= {"lender": vendor, "turn": turn, "oldest": ctx.monthly.get(item.pos[0], False)}
+            line["memos"] = (*line.get("memos", ()), memo)
     return out
+
+
+def _memo_room(ctx: Context, items: dict[int, Item]) -> dict[str, float]:
+    """What the credit memos that name no invoice give back to their PO: once, for every invoice on
+    it, whichever one they are for. What a named one gives back is in its invoice's need."""
+    room: dict[str, float] = defaultdict(float)
+    for item in items.values():
+        r = item.row
+        if r["_net"] >= 0 or len(item.pos) != 1:
+            continue
+        ours = item.guessed or item.names_none  # shared out above
+        if ours or (not item.netted_with and item.waits_on and not ctx.names_invoice(r)):
+            room[item.pos[0]] = round(room[item.pos[0]] - r["_net"], 2)
+    return dict(room)
 
 
 def _order(item: Item):
@@ -353,8 +382,7 @@ def _takers(ctx: Context, items: list[Item], credit: dict[int, float], lines) ->
         else:
             less = credit.get(row, 0.0)
             need = round(r["_net"] - less, 2)
-            if row in lines:
-                base |= {"lender": cell_text(r.get("Vendor ID")) or "-", **lines[row]}
+            base |= lines.get(row, {})
             out.append(
                 Taker(pos=known, need=need, credit=less, nameless=item.nameless_credit, **base)
             )
@@ -379,20 +407,8 @@ def _unshown(ctx: Context, pos: list[str]) -> float:
     return round(recorded - sum(ctx.po[po]["I"] for po in pos), 2)
 
 
-def _share_out(ctx: Context, items: dict[int, Item]) -> None:
-    """Gives each invoice its GR and value, PO by PO."""
-    for item in items.values():
-        # a PO of another vendor or currency is no place to wait, unless a person matched it
-        sure = item.row["_status"] == "Ready to Record"
-        item.waits_on = [po for po in item.pos if po in ctx.po and (sure or ctx.fits(po, item.row))]
-    _find_twins(ctx, items)
-    memos = _credit_memos(ctx, items)
-    credit = _net_credits(memos, {})
-    queue_order = sorted(items.values(), key=_order)
-    takers = _takers(ctx, queue_order, credit, _lines(memos))
-    # others on a PO that are in no line, but may be what a GR is for
-    unknown = {po: MISFIT for i in items.values() for po in i.pos if po not in i.waits_on}
-    unknown |= {po: UNKNOWN for i in items.values() if no_amount(i.row) for po in i.pos}
+def _find_monthly(ctx: Context, items: dict[int, Item], takers: list[Taker]) -> None:
+    """Which of the POs that invoices wait on are for a monthly service."""
     on_po: dict[str, list[dict]] = defaultdict(list)
     cloud: set[str] = set()
     for t in takers:
@@ -403,7 +419,24 @@ def _share_out(ctx: Context, items: dict[int, Item]) -> None:
     for po, rows in on_po.items():
         recorded = ctx.tracker.recorded_on.get(po, [])
         ctx.monthly[po] = po in cloud or is_monthly(ctx.po[po]["texts"], rows, recorded)
-    to: dict[int, int] = {}  # the credit memos that are not for the oldest invoice
+
+
+def _share_out(ctx: Context, items: dict[int, Item]) -> None:
+    """Gives each invoice its GR and value, PO by PO."""
+    for item in items.values():
+        # a PO of another vendor or currency is no place to wait, unless a person matched it
+        sure = item.row["_status"] == "Ready to Record"
+        item.waits_on = [po for po in item.pos if po in ctx.po and (sure or ctx.fits(po, item.row))]
+    _find_twins(ctx, items)
+    queue_order = sorted(items.values(), key=_order)
+    _find_monthly(ctx, items, _takers(ctx, queue_order, {}, {}))
+    memos = _credit_memos(ctx, items)
+    credit = _net_credits(ctx, memos, {})
+    takers = _takers(ctx, queue_order, credit, _lines(ctx, memos))
+    # others on a PO that are in no line, but may be what a GR is for
+    unknown = {po: MISFIT for i in items.values() for po in i.pos if po not in i.waits_on}
+    unknown |= {po: UNKNOWN for i in items.values() if no_amount(i.row) for po in i.pos}
+    to: dict[int, int] = {}  # the nameless credit memos that fit an invoice exactly
     for pos in sorted(_linked(ctx, takers)):
         mine = [t for t in takers if t.pos[0] in pos]
         pieces = [p for po in pos for p in ctx.unused(po)]
@@ -423,7 +456,7 @@ def _share_out(ctx: Context, items: dict[int, Item]) -> None:
             _unshown(ctx, pos),
         )
     if to:
-        credit = _net_credits(memos, to)
+        credit = _net_credits(ctx, memos, to)
     _doubt(ctx, takers)
     ctx.takers = takers
     by_row: dict[int, list[Taker]] = defaultdict(list)
@@ -438,6 +471,10 @@ def _share_out(ctx: Context, items: dict[int, Item]) -> None:
         item.given_to = t.given_to or item.given_to
 
     val_left = {k: p["left"] for k, p in ctx.po.items()}
+    ctx.memo_room = _memo_room(ctx, items)
+    for po, back in ctx.memo_room.items():
+        if po in val_left:
+            val_left[po] = round(val_left[po] + back, 2)
     over_left = {k: p["over_inv"] for k, p in ctx.po.items()}
     queue: dict[str, list[tuple[int, float]]] = defaultdict(list)
     first_on: dict[tuple[int, str], float] = defaultdict(float)
@@ -448,7 +485,7 @@ def _share_out(ctx: Context, items: dict[int, Item]) -> None:
         r, net = item.row, item.row["_net"]
         row = r["_row"]
         known = item.waits_on
-        if not known or item.netted_with or no_amount(r):
+        if not known or item.netted_with or item.names_none or no_amount(r):
             continue
         # an invoice entered twice uses the PO once: this row has the room the first one had
         room = val_left
@@ -493,10 +530,15 @@ def _share_out(ctx: Context, items: dict[int, Item]) -> None:
                 continue
             less = 0.0 if item.split else credit.get(row, 0.0)
             need = round(amount - less, 2)
+            # what a nameless credit memo gives back is in the PO's room already
+            guess = 0.0 if item.split else item.nameless_credit
+            takes = round(need + guess, 2)  # of the PO's room
             item.alloc[po] = {
                 "need": need,
                 "gr_before": got[po],
-                "val_before": max(room[po], 0),
+                "takes": takes,
+                # below 0: the ones before took more. That is no matter to one that takes nothing
+                "val_before": room[po] if takes > CENT else max(room[po], 0),
                 "gr": got[po],
                 "credit": False,
                 "less": less,
@@ -504,8 +546,8 @@ def _share_out(ctx: Context, items: dict[int, Item]) -> None:
                 "batch": any(t.short_in_batch for t in by_row[row] if po in t.pos),
             }
             if not item.twin:
-                first_on[row, po] = need
-                val_left[po] = round(val_left[po] - need, 2)
+                first_on[row, po] = takes
+                val_left[po] = round(val_left[po] - takes, 2)
                 queue[po].append((row, amount))
     ctx.gr_left = {po: total(p.left for p in ps) for po, ps in ctx.pieces.items()}
     ctx.val_left, ctx.queue = val_left, dict(queue)

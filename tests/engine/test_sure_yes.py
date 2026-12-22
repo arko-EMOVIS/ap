@@ -339,7 +339,8 @@ def test_gr_that_names_the_invoice_less_its_credit_memo(world):
     world.inv("S-9001", 10000, str(PO))
     world.inv("S-CR", -1000, str(PO))
     c = change(world.run(), "GR")
-    assert c.to == "Yes" and all(x.result == "ok" for x in c.checks)
+    assert c.to == "Yes"  # whose credit memo it is, is a guess
+    assert [x.label for x in c.checks if x.result != "ok"] == ["Credit Memo"]
     shown = {x.label: (x.invoice, x.sap) for x in c.checks}
     assert shown["Amount"] == ("$10,000.00", "$9,000.00")
     assert shown["Credit Memo"][0] == "S-CR, $(1,000.00)"

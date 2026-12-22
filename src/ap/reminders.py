@@ -315,6 +315,20 @@ def _nobody_asked(i: Invoice, shares: list[Share], wrong: set[str]) -> ReminderR
     return _check_row(i, f"{warning} Check Shared Invoices.", id=f"{i.id}|CHECK", amount=gap)
 
 
+def _named_memos(i: Invoice, snapshot: Snapshot) -> list[Invoice]:
+    """The credit memos that name this invoice and are recorded with it. The GR only has to cover
+    what is left. Not one whose invoice is only AP's guess: that one takes nothing off."""
+    return [
+        m
+        for m in snapshot.invoices
+        if m.amount < 0
+        and "Netted with Invoice" in m.flags
+        and m.next_step == f"Record it with invoice {i.number}"
+        and (m.vendor_id, m.currency) == (i.vendor_id, i.currency)
+        and _numbers(m.prpo) == _numbers(i.prpo)
+    ]
+
+
 def _rows(snapshot: Snapshot) -> Iterable[tuple[str | None, bool, ReminderRow]]:
     """(who, is it a credit memo, row) of everything that waits. Who is None: check it first."""
     wrong = {k for k, m in snapshot.marks.items() if m.status == "wrong"}
@@ -361,6 +375,17 @@ def _rows(snapshot: Snapshot) -> Iterable[tuple[str | None, bool, ReminderRow]]:
         update = "Update the tracker first" in warning
         if i.doubt and missing == "GR" and not settled:
             warning, settled = i.doubt, True
+        memos = _named_memos(i, snapshot) if missing == "GR" and i.amount > 0 else []
+        amount = round(i.amount + sum(m.amount for m in memos), 2)
+        if memos:
+            names = ", ".join(m.number for m in memos)
+            less = f"The amount is less credit memo {names}."
+            if amount <= 0:
+                less = (
+                    f"Credit memo {names} is as much as the invoice, so no GR is needed. Check it."
+                )
+                amount, settled = i.amount, True
+            warning = " ".join(filter(None, (warning, less)))
         yield (
             i.requestor,
             i.amount < 0,
@@ -368,7 +393,7 @@ def _rows(snapshot: Snapshot) -> Iterable[tuple[str | None, bool, ReminderRow]]:
                 **_same(i),
                 id=i.id,
                 missing=missing,
-                amount=i.amount,
+                amount=amount,
                 pos=_numbers(i.prpo),
                 partly=partly,
                 on=not settled,

@@ -15,7 +15,7 @@ import datetime as dt
 import re
 from collections import defaultdict
 from dataclasses import dataclass, field, replace
-from itertools import combinations
+from itertools import combinations, product
 
 from .references import names, names_another, numbers, unclear
 from .util import CENT, cell_text, fmt_date, money, tolerance, unique, usage_month
@@ -41,6 +41,8 @@ REFERENCE, EQUAL, BATCH, ONLY_ONE, NO_MATCH, UNSURE, OTHER, GIVEN = (
     "claim_given",
 )
 
+READINGS = 200  # the most ways of giving out nameless credit memos that are all looked at
+
 # What is left of a GR after a shared invoice carries over to the next one only when it is at
 # least a tenth of that one; a smaller rest is a round amount posted a little over the bill.
 CARRY = 0.10
@@ -60,6 +62,7 @@ class Piece:
     doubt: str = ""  # why it may not be the GR that is open; a match by its amount is not sure
     undone: str = ""  # a reversal may have cancelled this one: nothing on it is sure
     wanted: bool = False  # a Ready to Record invoice waits for GR too, but another one fits it
+    fits: int | None = None  # the row of the invoice that it equals less a nameless credit memo
 
     @property
     def reference(self) -> str:
@@ -92,6 +95,8 @@ class Taker:
     lender: str = ""  # the vendor whose nameless credit memos on this PO may be for this one
     turn: int = 0  # its place in the line for them, the oldest first
     memos: tuple[tuple[int, float], ...] = ()  # those credit memos: row and amount
+    maybe: tuple[tuple[int, float], ...] = ()  # the same, also when another invoice has a split
+    oldest: bool = False  # one that fits no invoice exactly goes to the oldest: a monthly PO
     open_credit: bool = False  # a credit memo on its POs names no invoice: only a Yes can be sure
     date: dt.date | None = None  # None: not known, or its PO is only a guess
     refused: bool = False  # a person marked its GR = Yes as Wrong
@@ -396,28 +401,82 @@ def share_out(
     First without the credit memos: an invoice that has whole GR lines for its full amount keeps
     them, so that a credit memo weakens no clear answer. The rest is shared out with them. A
     credit memo that names no invoice may be for any of them, so a Yes that needs it is a
-    suggestion. It goes with the oldest, unless another one's GR matches exactly with it. Those
-    are returned: the row of the memo, and of the invoice. While it is not known whose it is, only
-    a Yes that is clear without it is sure."""
+    suggestion. It goes with the invoice whose GR matches exactly with it. Those are returned: the
+    row of the memo, and of the invoice. Without such a match it goes with the oldest on a monthly
+    PO, and with none on another PO. While it is not known whose it is, only a Yes that is clear
+    without it is sure."""
     # a third invoice changes nothing for the others, so this looks at all of them
     same = not unknown and _alike([_full(t) for t in takers] + paid)
     args = (monthly, unknown, money_text, paid, unshown, same)
-    to = _who_fits(takers, pieces)
+    start = _copies(takers, pieces)
+    to = _all_fit(takers, pieces, _who_fits(takers, pieces), args)
     if to:
         _give_credits(takers, to)
     _with_credits(takers, pieces, args)
+    _in_every_reading(takers, start, args)
     return to
+
+
+def _copies(takers: list[Taker], pieces: list[Piece]) -> tuple[list[Taker], list[Piece]]:
+    return [replace(t, got=[], notes=[]) for t in takers], [replace(p) for p in pieces]
+
+
+def _in_every_reading(takers: list[Taker], start, args) -> None:
+    """A nameless credit memo may be for any of its invoices, or for none here. A sure Yes has to be
+    a Yes in all of these readings, each worked out as if the memos named those invoices. One GR
+    that equals the invoice is enough on its own (Arko, Dec 2026), but not when the memo was given
+    to another invoice because of that GR."""
+    at = []
+    for n, t in enumerate(takers):
+        if not t.got or t.waits or t.ready or t.unsure or t.unsure_yes:
+            continue
+        if any(u.piece.fits not in (None, t.row) for u in t.got):
+            _which_invoice(t)
+        elif t.nameless > CENT or not _whole(t) or len({id(u.piece) for u in t.got}) > 1:
+            at.append(n)
+    memos: dict[int, tuple[float, list[int]]] = {}
+    for n, t in enumerate(takers):
+        for memo, amount in t.maybe:
+            memos.setdefault(memo, (amount, []))[1].append(n)
+    ways = 1
+    for _, whose in memos.values():
+        ways *= len(whose) + 1
+    if not memos or not at:
+        return
+    if ways > READINGS:  # too many to look at: only a GR that names the invoice is sure
+        for n in at:
+            if any(u.how != "reference" for u in takers[n].got):
+                _which_invoice(takers[n])
+        return
+    for pick in product(*((None, *whose) for _, whose in memos.values())):
+        trial, copies = _copies(*start)
+        for t in trial:
+            _lower(t, -t.nameless)
+            t.lender, t.memos, t.open_credit = "", (), False
+        for (amount, _), n in zip(memos.values(), pick, strict=True):
+            if n is not None:
+                less = round(min(amount, trial[n].need), 2)
+                trial[n].need = round(trial[n].need - less, 2)
+                trial[n].credit = round(trial[n].credit + less, 2)
+        _with_credits(trial, copies, args)
+        for n in at:
+            if trial[n].waits:
+                _which_invoice(takers[n])
+        at = [n for n in at if not trial[n].waits]
 
 
 def _give_credits(takers: list[Taker], to: dict[int, int]) -> None:
     """Sets what the nameless credit memos lower: the ones in ``to`` (memo row: invoice row) the
-    invoice there, the others the oldest first."""
+    invoice there, the others the oldest first on a monthly PO, and none on another PO."""
+    order = {memo: n for n, memo in enumerate(to)}
     for t in takers:
         if t.lender:
             _lower(t, -t.nameless)
     for t in [t for t in takers if t.lender and t.turn == 0]:
         line = sorted(_lenders(takers, t), key=lambda x: x.turn)
-        for memo, amount in sorted(t.memos, key=lambda m: m[0] not in to):
+        for memo, amount in sorted(t.memos, key=lambda m: order.get(m[0], len(order))):
+            if memo not in to and not t.oldest:
+                continue
             for x in sorted(line, key=lambda x: x.row != to.get(memo)):
                 less = round(min(amount, x.need), 2)
                 if less > CENT:
@@ -439,13 +498,12 @@ def _who_fits(takers: list[Taker], pieces: list[Piece]) -> dict[int, int]:
         others = [x for x in takers if x is not t and set(x.pos) & set(t.pos)]
         free = [p for p in mine if not names_another(p.reference, t.number) and id(p) not in used]
         ways = [own] if own else [g for g, _ in reversed(_groups(free))]
-        if not own:
-            ways = [
-                g for g in ways if not any(_near(sum(p.left for p in g), _full(x)) for x in others)
-            ]
         sums = [(round(sum(p.left for p in g), 2), g) for g in ways]
-        if any(_near(has, full) for has, _ in sums):
+        if whole := next((g for has, g in sums if _near(has, full)), None):
+            used |= {id(p) for p in whole}  # its own GR is no other one's
             continue
+        if not own:
+            sums = [(has, g) for has, g in sums if not any(_near(has, _full(x)) for x in others)]
         memos = [m for m in t.memos if m[0] not in to]
         found = next(
             (
@@ -460,7 +518,30 @@ def _who_fits(takers: list[Taker], pieces: list[Piece]) -> dict[int, int]:
         if found:
             to |= {memo: t.row for memo, _ in found[0]}
             used |= {id(p) for p in found[1]}
+            for p in found[1]:
+                p.fits = t.row
     return to
+
+
+def _all_fit(takers: list[Taker], pieces: list[Piece], to: dict[int, int], args) -> dict[int, int]:
+    """``to``, and the credit memos that fit no single invoice when all the invoices less all of
+    them are exactly all of the GR. Which invoice they come off then changes no answer. Not for a
+    monthly PO, where they go to the oldest anyway."""
+    rest = {
+        memo: t.row
+        for t in takers
+        if t.lender and t.turn == 0 and not t.oldest
+        for memo, _ in t.memos
+        if memo not in to
+    }
+    if not rest:
+        return to
+    trial, copies = _copies(takers, pieces)
+    _give_credits(trial, to | rest)
+    if not _near(round(sum(p.left for p in copies), 2), round(sum(t.need for t in trial), 2)):
+        return to
+    _with_credits(trial, copies, args)
+    return to if any(t.waits for t in trial) else to | rest
 
 
 def _near(has: float, want: float) -> bool:
@@ -478,7 +559,7 @@ def _lower(t: Taker, amount: float) -> None:
 
 
 def _with_credits(takers: list[Taker], pieces: list[Piece], args) -> None:
-    nameless = any(t.nameless > CENT for t in takers)
+    nameless = any(t.open_credit for t in takers)
     named = [n for n, t in enumerate(takers) if t.credit - t.nameless > CENT]
     alone, copies = _trial(takers, pieces, False, args) if nameless else ([], [])
     first, seen = alone, copies

@@ -267,7 +267,7 @@ class Evidence:
                 out += [self.vendor_check(r, p["supplier"], p["vendor"]), *self._basics(r, p)]
                 a = d.item.alloc.get(ref)
                 if a and "val_before" in a:
-                    out.append(self._room("Room on the PO", a["need"], a["val_before"], cur))
+                    out.append(self._room("Room on the PO", a["takes"], a["val_before"], cur))
                     if len(d.pos) == 1:
                         self._low(d, out[-1])
                 elif net > 0 and (suggested or ref not in d.pos):
@@ -388,8 +388,9 @@ class Evidence:
             amounts = [x for _, x in got]
             if 1 < len(amounts) <= 3 and abs(sum(amounts) - a["gr_before"]) <= CENT:
                 line.sap = " + ".join(fmt(x, cur) for x in amounts)
-            room = self._room("Room on the PO", net, a["val_before"] + a["less"], cur)
-            room.sap = f"{fmt(a['val_before'], cur)} left"
+            room = self._room("Room on the PO", net, a["val_before"] + net - a["takes"], cur)
+            guessed = a["takes"] - a["need"]  # the credit memo's part is not in SAP yet
+            room.sap = f"{fmt(max(a['val_before'] - guessed, 0), cur)} left"
             if a["less"] and room.result == "ok":
                 room.note = "Enough for the invoice less its credit memo."
             self._low(d, room)
@@ -403,12 +404,14 @@ class Evidence:
             line.result = "check"
         out += [line] if line else []
         for number, amount in less if line else []:
+            guess = number in [cell_text(c.get("Invoice #")) for c in item.guess_mates]
             out.append(
                 Check(
                     label="Credit Memo",
                     invoice=f"{number}, {fmt(-amount, cur)}",
-                    sap="Recorded together",
-                    result="ok",
+                    sap="AP's best guess" if guess else "Recorded together",
+                    result="check" if guess else "ok",
+                    note="It does not name its invoice." if guess else "",
                 )
             )
         return out + ([room] if room else [])

@@ -15,7 +15,7 @@ from ap.model import LineRule, Mark, Setup
 from .claims import Piece, Taker, open_pieces, use_up
 from .loading import Exports, Tracker
 from .notation import one_digit_away, split_key
-from .references import names, names_another, plain
+from .references import credit_names, is_credit_for, names, names_another, plain
 from .util import (
     CENT,
     as_date,
@@ -86,6 +86,10 @@ class Item:
     open_credit: bool = False  # a credit memo on its PO names no invoice: only a Yes can be sure
     given_to: int | None = None  # the row of the older invoice that has the GR naming this one
     nameless_credit: float = 0.0  # taken off by credit memos that name no invoice
+    guessed: bool = False  # a credit memo that names no invoice: netted_with is AP's guess
+    names_none: bool = False  # a credit memo that names no invoice, and AP cannot tell which
+    guess_mates: list[dict] = field(default_factory=list)  # credit mates that name no invoice
+    open_memos: list[dict] = field(default_factory=list)  # those on its PO, taken off no invoice
     twin: int | None = None  # the row of the same invoice, entered before this one
     waits_on: list[str] = field(default_factory=list)  # the POs whose GR and room it may use
     pr_swap: dict[str, str] = field(default_factory=dict)
@@ -177,7 +181,7 @@ class Context:
             when = as_date(r.get("Invoice Date"))
             if when:
                 used = cell_text(r.get("PR/PO")).strip()
-                self.history[self._vendor_key(r)].append((when, used))
+                self.history[self.vendor_key(r)].append((when, used))
         self.people = sorted(
             {
                 n.strip()
@@ -196,16 +200,26 @@ class Context:
         self.monthly: dict[str, bool] = {}
         self.used_up: dict[str, list[tuple[str, str, set[str]]]] = {}
         self.recorded_since: list[str] = []
+        self.memo_room: dict[str, float] = {}  # PO -> what its nameless credit memos give back
         self._replacements: dict[str, list[dict]] = {}
+
+    def names_invoice(self, r: dict) -> bool:
+        """The credit memo's number names an invoice, whether or not the tracker has it."""
+        number, vid = cell_text(r.get("Invoice #")).strip(), cell_text(r.get("Vendor ID"))
+        return credit_names(number) or any(
+            x["_net"] > 0 and is_credit_for(number, cell_text(x.get("Invoice #")).strip())
+            for x in self.tracker.rows
+            if cell_text(x.get("Vendor ID")) == vid
+        )
 
     # -- vendors and people --------------------
     @staticmethod
-    def _vendor_key(r: dict) -> str:
+    def vendor_key(r: dict) -> str:
         vid = cell_text(r.get("Vendor ID"))
         return vid or cell_text(r.get("Vendor Name")).strip().lower()
 
     def vendor_history(self, r: dict) -> Note | None:
-        seen = sorted(self.history.get(self._vendor_key(r), []), key=lambda x: x[0])
+        seen = sorted(self.history.get(self.vendor_key(r), []), key=lambda x: x[0])
         if not seen:
             return None
         last = seen[-6:]
