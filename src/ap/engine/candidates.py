@@ -377,7 +377,11 @@ def gr_suggestions(
         got = [
             x
             for x in ctx.ex.receipts[po]
-            if x.date and x.date >= since and not names_another(x.reference, inv)
+            if x.date
+            and x.date >= since
+            and x.amount > 0
+            and any(p.receipt is x and p.left > CENT for p in ctx.unused(po))
+            and not names_another(x.reference, inv)
         ]
         if not got:
             continue

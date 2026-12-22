@@ -91,7 +91,7 @@ def split_cloud_invoices(ctx: Context, items: dict[int, Item]) -> None:
                     unknown.append(account)
         naming = [x for _, _, x in ctx.ex.references if x.company and names(x.reference, number)]
         shares: dict[str, float] = defaultdict(float)
-        found = {}
+        found, taken = {}, defaultdict(float)
         for g in groups:
             if g.key not in billed:
                 continue
@@ -107,15 +107,19 @@ def split_cloud_invoices(ctx: Context, items: dict[int, Item]) -> None:
                     q["receptor"].split(",")[0], p["receptor"].split(",")[0]
                 ):
                     pos.append(other)
-            left = billed[g.key]
-            for other in pos[1:]:
-                got = total(x.amount for x in naming if x.po == other)
+            left, each = billed[g.key], {}
+            for other in pos[1:]:  # each GR counts once, also when one person has two groups
+                got = total(x.amount for x in naming if x.po == other) - taken[other]
                 take = round(min(max(got, 0), left), 2)
                 if take > CENT:
+                    taken[other] = round(taken[other] + take, 2)
                     shares[other] = round(shares[other] + take, 2)
-                    left = round(left - take, 2)
+                    left, each[other] = round(left - take, 2), take
+            pos = [g.po, *each]
+            each[g.po] = left
             shares[g.po] = round(shares[g.po] + left, 2)
             found[g.key] = {"owner": owner, "pos": pos, "coding": g.coding or ctx.coding(g.po)}
+            found[g.key]["each"] = each
             extra = [x for x in pos[1:] if x not in item.pos]
             if extra:
                 item.notes.append(
@@ -176,6 +180,7 @@ class Part:
     billed: float
     lines: list[dict]
     period: str
+    each: dict[str, float] = field(default_factory=dict)  # what it has on each PO
     notes: list[str] = field(default_factory=list)  # why a GR may not be this one's
     existing: float = 0.0
     over: float = 0.0
@@ -261,15 +266,23 @@ def _parts_of(ctx: Context, item: Item):
     return lines, groups, period
 
 
-def _apply_grs(ctx: Context, ledger: Ledger) -> None:
-    """The GR each part has, from the same ledger as the invoices' own answers."""
+def _apply_grs(ctx: Context, ledger: Ledger, left: dict[int, list[Used]]) -> None:
+    """The GR each part has, from the same ledger as the invoices' own answers. ``left``: what a
+    PO's GR still has for the other groups on it."""
     for x in ledger.parts:
         row = x.item.row["_row"]
         for t in ctx.takers:
             if t.row != row or not t.shared or t.pos[0] not in ledger.pos:
                 continue
-            x.grs += t.got
-            x.over = round(x.over + t.over, 2)
+            mine = min(x.each.get(t.pos[0], t.need), t.need)
+            whole = mine > t.need - CENT
+            for u in left.setdefault(id(t), [Used(u.piece, u.amount, u.how) for u in t.got]):
+                amount = u.amount if whole else round(min(u.amount, mine), 2)
+                if amount > CENT:
+                    x.grs.append(Used(u.piece, amount, u.how))
+                    u.amount, mine = round(u.amount - amount, 2), round(mine - amount, 2)
+            if whole:
+                x.over = round(x.over + t.over, 2)
             if t.unsure:
                 x.notes += [text for kind, text, _ in t.notes if kind == UNSURE]
         x.existing = total(u.amount for u in x.grs)
@@ -332,11 +345,12 @@ def shared_ledgers(ctx: Context, items: dict[int, Item]) -> list[Ledger]:
             ledger.pos += [po for po in g["pos"] if po not in ledger.pos]
             mine = [x for x in lines if x["group"] == key]
             ledger.parts.append(
-                Part(item, total(x["amount"] for x in mine), mine, period)
+                Part(item, total(x["amount"] for x in mine), mine, period, g.get("each") or {})
             )
+    left: dict[int, list[Used]] = {}
     for ledger in ledgers.values():
         ledger.parts.sort(key=lambda x: (x.date or dt.date.max, x.item.number))
-        _apply_grs(ctx, ledger)
+        _apply_grs(ctx, ledger, left)
         _room(ctx, ledger)
         for x in ledger.parts:
             for g in ctx.grs_elsewhere(x.item.row, set(ledger.pos) | set(x.item.pos)):
