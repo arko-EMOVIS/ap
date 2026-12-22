@@ -50,7 +50,7 @@ def _sentence(rows: list[Invoice], paid: int, is_open: bool) -> str:
         what += f" but different amounts, {_list(amounts)}"
     if paid >= 2:
         who = every if paid == n else f"{paid} of them"
-        return f"{what}; {who} have a payment date, so it may have been paid twice."
+        return f"{what}; {who} are marked paid. Check SAP for one payment or two."
     if paid and is_open:
         return f"{what}; one is paid already, so check before paying the other."
     if is_open:

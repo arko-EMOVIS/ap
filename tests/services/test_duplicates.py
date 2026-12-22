@@ -80,7 +80,7 @@ def test_different_amounts_and_payments_are_said():
     assert not d.same_amount and d.open and not d.paid_twice
     assert "different amounts, $10.00 and $12.00" in d.detail and "one is paid" in d.detail
     (d,) = find_duplicates(rows(("77", 10, PAID), ("77", 10, PAID)))
-    assert d.paid_twice and not d.open and "may have been paid twice" in d.detail
+    assert d.paid_twice and not d.open and "Check SAP for one payment or two" in d.detail
     (d,) = find_duplicates(rows(("77", 10, PAID), ("77", 10, PAID), ("77", 10)))
     assert d.paid_twice and d.open and "2 of them have a payment date" in d.detail
 
