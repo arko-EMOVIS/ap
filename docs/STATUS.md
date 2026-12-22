@@ -84,8 +84,9 @@ Numbering carries on from the first app (1 to 55 are in `docs/archive/app_v1/STA
 65. **How Reminders works** (Arko, December 22, 2026): "pretty much in the same way as the macro workbook". The full
     list with checkboxes and notes, by person, then one person at a time. Classic Outlook opens the finished message. The
     days between reminders only warn. A CC Manager click per person, with managers in the directory. Pending approval is
-    left out unless switched on. Details: `docs/REMINDERS.md`.
+    left out unless switched on. The three screens "look good"; no email preview, only its information in the app's own
+    look. Details: `docs/REMINDERS.md`.
 
 ## Open questions for Arko
 
-None on Reminders except the look of its three screens, shown on December 22, 2026.
+How the follow-up count gets back into the tracker. Claude's pick: a button that copies the new counts to paste.
