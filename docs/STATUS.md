@@ -101,9 +101,11 @@ Numbering carries on from the first app (1 to 55 are in `docs/archive/app_v1/STA
         Partial that needs it is a suggestion. Only GR posted before the memo was recorded, that names no waiting
         invoice, can be such GR. A memo left nothing when SAP shows the reversal, when the invoice's GR was posted less
         the credit, or when the invoice never had a GR. When what SAP has open is exactly the GR that no recorded invoice
-        used, nothing was left either. So an old settled memo weakens nothing.
+        used, nothing was left either. So an old settled memo weakens nothing. A memo that names no invoice is never
+        for an invoice dated after the memo was recorded.
       - A GR cell that already says Yes, with only GR that a memo may have left, stays Yes with the flag *GR may be from a
-        credit memo*. The next step is to check in SAP that the GR is for this invoice.
+        credit memo*. The next step is to check in SAP that the GR is for this invoice. The same when the rest could also
+        come from a memo that waits and names no invoice.
       - The room of a waiting memo is the same in Today, Shared Invoices and Reminders. Also a memo that names an invoice
         gives room: what does not lower that invoice belongs to the PO. A blank Vendor ID counts as the same vendor when
         the names match. What SAP has invoiced above the PO's value comes off the room first.

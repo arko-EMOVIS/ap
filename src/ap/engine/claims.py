@@ -300,7 +300,8 @@ def _invoiced(free: list[list], recorded: list[tuple], memos: list[Memo], back: 
         less, until = round(sum(m.amount for m in unit), 2), max(m.booked for m in unit)
         may = theirs[unit[0]]
         if not may and not credit_names(unit[0].number):
-            may = list(range(len(recorded)))
+            # not for an invoice of a later date
+            may = [n for n, x in enumerate(recorded) if not x[2] or x[2] <= until]
         for allowed, n in product((lambda net: CENT, tolerance), may):
             if n in short and abs(short[n] - less) <= CENT and not bare:
                 group, whole = [], False
@@ -751,11 +752,17 @@ def _in_other_readings(takers: list[Taker], start: list[Taker], others, args) ->
             if not t.got or t.unsure:
                 continue
             other = u.waits or u.unsure_yes if not t.waits else abs(u.has - t.has) > CENT
-            if t.ready and other:  # a person said Yes: that stays, but it has to be checked
+            if t.ready and (other or _leans(u) and not _leans(t)):
+                # a person said Yes: that stays, but it has to be checked
                 t.unsure = t.waits
                 t.say(UNSURE if t.waits else LEANS, why)
             elif u.unsure or other:
                 t.doubt(why)
+
+
+def _leans(t: Taker) -> bool:
+    """It has enough only because a credit memo that names no invoice may be for it."""
+    return not t.waits and t.nameless > CENT and t.has < t.need + t.nameless - tolerance(t.need)
 
 
 def _copies(takers: list[Taker], pieces: list[Piece]) -> tuple[list[Taker], list[Piece]]:

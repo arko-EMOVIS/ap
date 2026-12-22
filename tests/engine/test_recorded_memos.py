@@ -493,3 +493,30 @@ def test_many_memos_are_quick(world):
     start = time.process_time()
     world.run()
     assert time.process_time() - start < 3
+
+
+# -- J: what the second look found --------------------
+@pytest.mark.parametrize("text", ["Fiber parts", "Monthly lease"])
+@pytest.mark.parametrize("name", [MEMO, NAMED])
+def test_a_yes_that_needs_one_of_two_memos_is_checked(world, text, name):
+    """GR 400 of its own: the rest is what the recorded memo left, or the memo that waits."""
+    po_with(world, (500, APR), (400, NOV), seen=400, text=text)
+    world.inv(R, 500, str(PO), "Yes", date=APR, recorded=dt.date(2026, 4, 30), text=text)
+    world.inv(name, -100, str(PO), "Yes", date=dt.date(2026, 5, 1), recorded=MAY, text=text)
+    world.inv(A, 500, str(PO), "Yes", date=dt.date(2026, 10, 5), text=text)
+    world.inv("X-CR78", -100, str(PO), date=NOV, text=text)
+    mine = invoice(world.run(), A)
+    assert mine.stage == "ready"
+    assert mine.next_step.startswith("Check ")
+
+
+def test_a_memo_is_not_for_an_invoice_of_a_later_date(world):
+    """The memo of May is for the invoice of April, so that one's GR may still be there."""
+    jul = dt.date(2026, 7, 9)
+    po_with(world, (800, APR), (800, dt.date(2026, 7, 16)), seen=800)
+    world.inv(R, 800, str(PO), "Yes", date=APR, recorded=dt.date(2026, 4, 30))
+    world.inv(MEMO, -800, str(PO), "Yes", date=dt.date(2026, 5, 1), recorded=MAY)
+    world.inv("R-33333", 800, str(PO), "Yes", date=jul, recorded=dt.date(2026, 7, 23))
+    world.inv("R-33333-CR", -100, str(PO), "Yes", date=jul, recorded=TODAY + dt.timedelta(1))
+    world.inv(A, 800, str(PO), date=dt.date(2026, 10, 5))
+    assert not any(sure for _, sure in answers(world.run()).values())
