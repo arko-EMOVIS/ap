@@ -1,5 +1,0 @@
-/* Settings (AP_Design.md §5.10): this screen's own styles, Orion tokens only. */
-.ap-set-ctl { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--s4-space-2) var(--s4-space-3); }
-.ap-set-sub { margin: var(--s4-space-4) 0 0; color: var(--md-sys-color-on-surface-variant); }
-.ap-set-intro { margin: 0; color: var(--md-sys-color-on-surface-variant); font-size: var(--md-sys-typescale-body-medium-size); line-height: var(--md-sys-typescale-body-medium-line-height); }
-.ap-set-row > :first-child > p { overflow-wrap: anywhere; }
