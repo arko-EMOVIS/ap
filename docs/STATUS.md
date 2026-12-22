@@ -28,6 +28,8 @@ Numbering carries on from the first app (1 to 55 are in `docs/archive/app_v1/STA
     - No spreadsheet look: a "tracker row" strip on Today was rejected ("pretty ugly"). The change is a two-tone bar,
       old value on light, new value on dark (version C): "That's the type of design I like. Creative, nice!"
     - Liked: the invoice, PO and GR match line, the PO bar, the PDF beside the proof.
+    - The joined two-tone shape is only for one value becoming another (the change card, from/to on Files). Used as
+      decoration on Nothing to Change it "just looks weird", "went too far": that screen is plain.
     - Any new visual piece is shown to Arko before it is settled.
 
 ## Open questions for Arko
