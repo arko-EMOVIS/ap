@@ -436,7 +436,7 @@ def build() -> Snapshot:  # noqa: PLR0915 - one made-up world, told top to botto
               correct_name=fs2.file_name, correct_folder="1391 - Services/Accounts Payable/Not Recorded"),
         issue(ready[0], "move", "medium", "Recorded, Not Moved", f"{ready[0].company}/Not Recorded", f"{ready[0].company}/Awaiting Payment",
               "Move the PDF to Awaiting Payment.", correct_folder=f"{ready[0].company} - Services/Accounts Payable/Awaiting Payment",
-              detail=f"It was recorded on {ready[0].date_recorded:%B %-d}."),
+              detail=f"It was recorded on {ready[0].date_recorded:%B} {ready[0].date_recorded.day}."),
         issue(ready[1], "move", "medium", "Recorded, Not Moved", f"{ready[1].company}/Not Recorded", f"{ready[1].company}/Awaiting Payment",
               "Move the PDF to Awaiting Payment.", correct_folder=f"{ready[1].company} - Services/Accounts Payable/Awaiting Payment"),
         issue(ps1, "rename", "medium", "Amount Differs in the Name", ps1.file_name.replace("412.18", "421.18"), ps1.file_name,
