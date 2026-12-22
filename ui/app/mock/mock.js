@@ -56,15 +56,15 @@
     function add(name, r) { (by[name] = by[name] || []).push(r); }
     snap.invoices.filter(function (i) { return /^(no_po|approval|waiting_gr)$/.test(i.stage); }).forEach(function (i) {
       var s = snap.shared.filter(function (x) { return x.invoice_id === i.id; })[0], sure = snap.changes.filter(function (x) { return x.invoice_id === i.id; })[0];
-      if (s) return s.shares.filter(function (p) { return p.to_post > 0; }).forEach(function (p) { add(p.person, row(i, p.key, { amount: p.to_post, pos: p.pos })); });
+      if (s) return s.shares.filter(function (p) { return p.to_post > 0; }).forEach(function (p) { add(p.person, row(i, p.key, { amount: p.to_post, pos: p.pos, warning: p.short > 0 ? 'The PO does not have enough room. The email asks for a new PO.' : '' })); });
       if (/^(Yes|Partial|N\/A)/.test(i.gr) || i.prpo === 'N/A') return;
       var kind = /\/$|^(No)?$/.test(i.prpo) ? 'PO' : /PR|-PA/.test(i.prpo) ? 'PA' : 'GR', o = { missing: kind };
       if (kind === 'PA' && !settings.pending_approval) { left++; return; }
-      if (sure) { o.warning = sure.sure ? 'SAP has the ' + (sure.field === 'GR' ? 'GR' : 'PO') + '. Update the tracker first.' : 'Claude suggests a ' + (sure.field === 'GR' ? 'GR' : 'PO') + ' on Today.'; if (sure.sure) o.on = ticks[i.id] === true; }
-      if (i.amount < 0 || !i.requestor || /,/.test(i.requestor)) return check.push(row(i, i.id, Object.assign(o, { warning: i.amount < 0 ? 'A credit memo.' : i.requestor ? 'More than one person in Requestor.' : 'Nobody in Requestor.' })));
+      if (sure) { o.warning = sure.sure ? { PO: 'The PO is in SAP.', PA: 'The PO is approved.', GR: 'The GR is in SAP.' }[kind] + ' Update the tracker first.' : 'Today has a suggestion for this invoice. Check it first.'; if (sure.sure) o.on = ticks[i.id] === true; }
+      if (i.amount < 0 || !i.requestor || /,/.test(i.requestor)) return check.push(row(i, i.id, Object.assign(o, { warning: i.amount < 0 ? 'A credit memo.' : i.requestor ? 'Several people: ' + i.requestor + '.' : 'Nobody to ask: no requestor.' })));
       add(i.requestor, row(i, i.id, o));
     });
-    if (snap.invoices.length) { var odd = snap.invoices.filter(function (i) { return i.stage === 'ready'; }).slice(0, 2); if (odd[0]) check.push(row(odd[0], odd[0].id, { missing: 'PO', pos: [], warning: 'Nobody in Requestor.' })); if (odd[1]) check.push(row(odd[1], odd[1].id, { missing: 'GR', warning: 'More than one person in Requestor.' })); }
+    if (snap.invoices.length) { var odd = snap.invoices.filter(function (i) { return i.stage === 'ready'; }).slice(0, 2); if (odd[0]) check.push(row(odd[0], odd[0].id, { missing: 'PO', pos: [], warning: 'Nobody to ask: no requestor.' })); if (odd[1]) check.push(row(odd[1], odd[1].id, { missing: 'GR', warning: 'The tracker\'s GR says Partial. Check it first.' })); }
     return { check: check, left_out: left, settings: settings, directory: directory, warnings: [], people: Object.keys(by).sort().map(function (n) {
       var d = directory.filter(function (x) { return x.name === n; })[0] || { name: n, email: '', manager: '', manager_email: '', cc_manager: false }, sent = mail[n] || null;
       return { person: d, rows: by[n], last_sent: sent, recent: !!sent && new Date('2026-12-22T12:00') - new Date(sent) < settings.days_between * 864e5, opened: opened[n] || null, probably_sent: probably[n] || null, problem: d.email ? '' : 'No email address.' };

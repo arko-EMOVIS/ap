@@ -74,6 +74,9 @@ def test_list_ticks_one_a_range_and_a_person(reminders):
     assert whole.evaluate("b => b.indeterminate")
     assert "Hotel is still checking the receipt" in dana.inner_text()
     assert dana.locator(".am-rem-row[data-on=false]").count() == 2
+    look = page.locator('#rem-table tbody[data-group="check"]')
+    assert look.locator("[data-tick]").count() == 0
+    assert "Nobody to ask: no requestor." in look.inner_text()
 
     # partly ticked, then every one, then none
     whole.click()

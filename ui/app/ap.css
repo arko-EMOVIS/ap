@@ -443,6 +443,9 @@ p.am-next { color: var(--md-sys-color-on-surface-variant); }
 .am-age[data-age="30"] { color: var(--md-sys-color-error); font-weight: var(--md-sys-typescale-emphasized-body-medium-weight); }
 .am-rem-row[data-on="false"] .am-age { color: inherit; font-weight: inherit; }
 
+/* nobody's row says why in full, on a line of its own */
+.am-rem-table .am-rem-why > td { block-size: auto; padding-block: 0 var(--s4-space-2); }
+
 /* a person: a band that stays under the header while their invoices pass */
 .am-rem-wrap thead { z-index: 3; }
 .am-rem-wrap thead th { z-index: 3; }
@@ -457,7 +460,7 @@ p.am-next { color: var(--md-sys-color-on-surface-variant); }
 .am-rem-band > :is(.am-muted, .s4-status, .s4-button, .s4-icon-button) { flex: none; }
 .am-rem-band > .am-muted { font-weight: var(--md-sys-typescale-body-medium-weight); font-variant-numeric: tabular-nums; }
 .am-rem-band > .s4-chip { flex: 0 1 auto; min-inline-size: calc(var(--s4-space-16) * 1.2); max-inline-size: calc(var(--s4-space-16) * 4); }
-.am-rem-band > .s4-chip[aria-pressed="false"] { background: var(--md-sys-color-surface-container-highest); }
+.am-rem-band > .s4-chip[aria-pressed="false"] { background: var(--md-sys-color-surface-container-low); }
 .am-rem-band[data-look] { padding-inline-start: var(--s4-space-4); --s4-icon-size: var(--s4-size-icon-small); }
 .am-rem-band[data-look] > .s4-icon { margin-inline-end: var(--s4-space-4); color: var(--md-sys-color-on-surface-variant); }
 .am-rem-form { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--s4-space-2); white-space: normal; }
@@ -525,7 +528,6 @@ p.am-next { color: var(--md-sys-color-on-surface-variant); }
 :is(.am-set-row, .am-rem-day) input:not([type="checkbox"]) { min-inline-size: calc(2ch + var(--s4-space-4)); }
 
 /* ---------- the directory ---------- */
-.am-dir { inline-size: min(100%, calc(var(--s4-space-16) * 20)); }
 .am-dir-table { --s4-size-table-row: var(--s4-space-12); table-layout: fixed; inline-size: 100%; min-inline-size: calc(var(--s4-space-16) * 13); }
 .am-dir-table tr > :is(th, td) { padding-inline: var(--s4-space-1); border-block: 0; }
 .am-dir-table tr > th { white-space: nowrap; }
