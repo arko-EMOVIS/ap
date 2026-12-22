@@ -23,7 +23,7 @@ SETTINGS = {
     "Contact 1 name": "Priya Nair",
     "Contact 1 email": "priya@example.com",
     "Contact 2 name": None,
-    "Signature": "Accounts Payable\r\nMade Up Roads",
+    "Signature": "Accounts Payable_x000D_\nMade Up Roads",  # how Excel saves a macro's line break
 }
 AT = datetime(2026, 12, 14, 9, 30)
 
