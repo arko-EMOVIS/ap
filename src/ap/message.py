@@ -62,7 +62,7 @@ NOTE = "#7F7F7F"
 # from this many days: background, text
 DAYS = [(30, "#FBD5DC", "#A1122E"), (20, "#FDE1CC", "#8A3B12"), (10, "#FFF1BF", "#6B5300")]
 DAYS_LOW = ("#DFF2E3", "#1E6B3A")
-VENDOR_MAX, DESCRIPTION_MAX, LABELS_MIN = 220, 260, 250
+VENDOR_MAX, DESCRIPTION_MAX, DAYS_WIDTH, LABELS_MIN = 220, 260, 120, 250
 
 
 # -- words and numbers ---------------------------------------------------------------------
@@ -293,7 +293,8 @@ def _invoice_table(asked: list[Asked], missing: str) -> Table:
             fill, ink = next(((f, c) for n, f, c in DAYS if a.days >= n), DAYS_LOW)
             row.append(Cell([str(a.days)], "center", fill=fill, color=ink, bold=True))
         rows.append(row)
-    return Table(heads, rows, {"Vendor Name": VENDOR_MAX, "Description": DESCRIPTION_MAX})
+    most = {"Vendor Name": VENDOR_MAX, "Description": DESCRIPTION_MAX, heads[-1]: DAYS_WIDTH}
+    return Table(heads, rows, most)
 
 
 # -- shared invoices ---------------------------------------------------------------------------
