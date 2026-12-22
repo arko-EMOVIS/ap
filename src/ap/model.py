@@ -266,7 +266,7 @@ class ReminderRow(M):
     last_sent: datetime | None = None
     notes: str = ""  # the tracker's Notes
     on: bool = True  # ticked
-    warning: str = ""  # why it may be better left out: "The GR is in SAP. Update the tracker first."
+    warning: str = ""  # why to leave it out: "The GR is in SAP. Update the tracker first."
     file_id: str = ""  # empty: no PDF found
 
 
