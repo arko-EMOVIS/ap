@@ -232,6 +232,17 @@ class MarkStore:
             )
         return _with_note(ours, theirs, "in the workbook")
 
+    def still_wrong(self, keys: list[str], run_at: datetime | None) -> list[str]:
+        """The Wrong marks only Claude's run remembers (from before the app), less those put back
+        in AP since that run. A run made after that has taken it into account itself."""
+        cleared = self.doc.read().get("cleared")
+        cleared = cleared if isinstance(cleared, dict) else {}
+        return [
+            k
+            for k in keys
+            if k not in cleared or (run_at is not None and _when(cleared[k]) < _when(run_at))
+        ]
+
     @property
     def warnings(self) -> list[str]:
         out = list(self.doc.kept)

@@ -53,8 +53,8 @@ point, not a spec: improve on it.
    One PO: its facts, how much is left, its GRs, the invoices waiting on it.
 3. **Files.** PDFs in the wrong folder, missing, misnamed or unexplained: what was found and the right name or folder
    to copy. The app never moves a file.
-4. **Shared Invoices.** A searchable list that holds up with many. One invoice: each person's part, their existing GR
-   and the GR to post; *Copy Table* pastes into Outlook as a table.
+4. **Shared Invoices.** A searchable list that holds up with many. One invoice is one table: each person with their
+   lines, what was billed, the GR in SAP and the GR to post. Tracking first; a person's table can still be copied.
 5. **Invoices.** Everything open until it is paid, by stage; paid ones by search. A page for one invoice.
 6. **Metrics.** Open by stage, days to record and to pay, aging, who invoices wait on, the trend. Made to be shared.
 

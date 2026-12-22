@@ -5,7 +5,7 @@
   var S = AP.store = {
     info: {}, setup: null, snap: null, marks: {}, inv: {}, po: {}, pr: {}, change: {},
     phase: 'starting',          /* starting, first-run, loading, ready, failed (no data at all), lost (no Python) */
-    refreshing: false, step: null, error: '', acked: {}
+    refreshing: false, step: null, error: '', acked: {}, mine: {}
   };
   S.OPEN = ['no_po', 'approval', 'waiting_gr', 'ready', 'to_pay'];
   S.STAGE = { no_po: 'No PO', approval: 'In Approval', waiting_gr: 'Waiting for GR', ready: 'Ready to Record', to_pay: 'To Be Paid', paid: 'Paid', na: 'Not Tracked' };
@@ -13,6 +13,12 @@
   function index(list, by) { var o = {}; list.forEach(function (x) { o[x[by]] = x; }); return o; }
   function take(snap) {
     S.snap = snap; S.marks = Object.assign({}, snap.marks); S.acked = {};
+    /* a mark made while this result was on its way is not in it yet: what the person just did stays on screen */
+    Object.keys(S.mine).forEach(function (k) {
+      var x = S.mine[k];
+      if (x.saved && Date.now() - x.saved > 10000) { delete S.mine[k]; return; }
+      if (x.mark) { S.marks[k] = x.mark; S.acked[k] = true; } else delete S.marks[k];
+    });
     S.inv = index(snap.invoices, 'id'); S.po = index(snap.pos, 'number'); S.pr = index(snap.prs, 'number'); S.change = index(snap.changes, 'key');
     /* SAP writes vendor names in capitals; the tracker's spelling is the one people read */
     var name = {}; snap.invoices.forEach(function (i) { if (i.vendor_id) name[i.vendor_id] = i.vendor; });
@@ -66,10 +72,12 @@
     var before = S.marks[key];
     S.marks[key] = { status: status, note: note || '', at: S.today + 'T' + new Date().toTimeString().slice(0, 8), label: '' };
     S.acked[key] = true;
+    var mine = S.mine[key] = { mark: S.marks[key], saved: 0 };
     AP.emit('data');
     return AP.api.set_mark(key, status, note || '').then(function (r) {
-      if (AP.isError(r)) { if (before) S.marks[key] = before; else delete S.marks[key]; delete S.acked[key]; AP.emit('data'); AP.say(r.error.message); return false; }
-      if (r.mark) S.marks[key] = r.mark;
+      if (AP.isError(r)) { if (S.mine[key] === mine) delete S.mine[key]; if (before) S.marks[key] = before; else delete S.marks[key]; delete S.acked[key]; AP.emit('data'); AP.say(r.error.message); return false; }
+      mine.saved = Date.now();
+      if (r.mark && S.mine[key] === mine) S.marks[key] = mine.mark = r.mark;
       return true;
     });
   };
@@ -78,9 +86,12 @@
     var now = S.marks[key];
     if (back) S.marks[key] = back; else delete S.marks[key];
     delete S.acked[key];
+    var mine = S.mine[key] = { mark: back || null, saved: 0 };
     AP.emit('data');
     return (back ? AP.api.set_mark(key, back.status, back.note || '') : AP.api.clear_mark(key)).then(function (r) {
-      if (AP.isError(r)) { S.marks[key] = now; AP.emit('data'); AP.say(r.error.message); }
+      if (AP.isError(r)) { if (S.mine[key] === mine) delete S.mine[key]; if (now) S.marks[key] = now; AP.emit('data'); AP.say(r.error.message); return false; }
+      mine.saved = Date.now();
+      return true;
     });
   };
   S.field = function (key) { var p = key.split('|'); return p[p.length - 2]; };

@@ -67,7 +67,7 @@
         ${AP.wrongNote(WRONG, c.key, 'Claude reads this before its next run and will not suggest it again.')}
       </section>
       ${c.checks.length ? h`<section class="s4-pane" aria-label="Does it match?">${P.match(i, c, both)}${P.checks(c)}</section>` : ''}
-      ${c.po_numbers.map(function (n) { return P.po(n, i.id, c.gr_docs); })}`, WRONG);
+      ${c.po_numbers.map(function (n) { return P.po(n, i.id, c.gr_docs, c.sure); })}`, WRONG);
     if (last !== id) { AP.$('today-work').scrollTop = 0; AP.$('today-work').closest('.am-detail').scrollTop = 0; }
     last = id;
     side(P.copies(i), i.file_id, c.printed && /^[\w ]+$/.test(c.printed) ? c.printed : '');
@@ -127,18 +127,32 @@
   function newsList() {
     return h`<ul class="am-news">${S.snap.news.map(function (n) { return h`<li>${AP.icon(NEWS[n.kind])}<span>${n.text}${n.invoice_id && S.inv[n.invoice_id] ? h` ${AP.link('invoice', n.invoice_id, 'Open')}` : ''}</span></li>`; })}</ul>`;
   }
+  /* everything marked wrong, newest first, with a way back: Undo is only on screen for a moment */
+  function wrongs() { return Object.keys(S.marks).filter(function (k) { return S.marks[k].status === 'wrong'; }).sort(function (a, b) { return S.marks[a].at < S.marks[b].at ? 1 : -1; }); }
+  function wrongList() {
+    return h`<ul class="am-wrongs">${wrongs().map(function (k) {
+      var p = k.split('|'), i = S.inv[p[0] + '|' + p[1]], m = S.marks[k], f = S.field(k), said = f === 'GR' || f === 'PR/PO' ? f + ' ' + (p[p.length - 1] === 'YES' ? 'Yes' : p[p.length - 1]) : f === 'FILE' ? 'File' : f === 'DUP' ? 'Not a duplicate' : 'GR request';
+      return h`<li><div class="am-grow"><b>${i ? i.vendor : p[0]}</b><span>${i ? i.number + ', ' : ''}${said}</span>${m.note ? h`<q>${m.note}</q>` : ''}<small>${+m.at.slice(0, 4) > 2000 ? AP.when(AP.local(m.at).slice(0, 10), S.today) : 'Marked before AP'}</small></div><button class="s4-button" data-variant="tonal" data-color="neutral" type="button" data-put-back="${k}">Put Back</button></li>`;
+    })}</ul>`;
+  }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-put-back]'); if (!b) return;
+    S.unmark(b.dataset.putBack).then(function (ok) { if (!ok) return; AP.say('Put back. If SAP still says so, it shows now or after Claude’s next run.'); S.refresh(true); });
+  });
   function top() {
     var n = left(), done = S.doneToday(FIELDS), held = S.snap.run.held_suggestions, el = AP.$('today-top');
     var cos = items().map(function (x) { return x.inv.company; }).filter(function (c, k, a) { return a.indexOf(c) === k; }).sort();
     if (company && cos.indexOf(company) < 0) company = '';
     if (!el.firstChild) {
-      el.innerHTML = '<div id="today-twins"></div><div class="am-tally"><b id="today-left"></b><span id="today-of"></span></div><div class="s4-progress" id="today-bar" data-value="0" aria-label="Done today"></div><div id="today-news"></div><div id="today-companies"></div>';
+      el.innerHTML = '<div id="today-twins"></div><div class="am-tally"><b id="today-left"></b><span id="today-of"></span></div><div class="s4-progress" id="today-bar" data-value="0" aria-label="Done today"></div><div id="today-news"></div><div id="today-wrongs"></div><div id="today-companies"></div>';
       AP.$('today-left').textContent = n;
     }
     var num = AP.$('today-left'); if (num.textContent !== String(n)) S4.transition.roll(num, String(n));
     AP.$('today-of').textContent = (n === 1 ? 'Change' : 'Changes') + ' to Make' + (done ? ', ' + done + ' Done' : '');
     AP.$('today-bar').dataset.value = n + done ? done / (n + done) : 1;
     AP.draw(AP.$('today-news'), S.snap.news.length ? h`<button class="s4-button" data-variant="text" data-color="neutral" type="button" data-expand="news">${AP.n(S.snap.news.length, 'Thing')} Changed Since Yesterday</button><div class="s4-expand" id="news" hidden><div class="s4-expand-body">${newsList()}</div></div>` : h``);
+    var bad = wrongs().length;
+    AP.draw(AP.$('today-wrongs'), bad ? h`<button class="s4-button" data-variant="text" data-color="neutral" type="button" data-expand="wrongs">${bad} Marked Wrong</button><div class="s4-expand" id="wrongs" hidden><div class="s4-expand-body">${wrongList()}</div></div>` : h``);
     AP.draw(AP.$('today-companies'), cos.length > 1 && (items().length > 8 || company) ? h`<div class="s4-chip-set" data-select="single" data-clearable aria-label="Company">${cos.map(function (c) { return h`<button class="s4-chip" data-type="filter" type="button" value="${c}" aria-pressed="${c === company}">${c}</button>`; })}</div>` : h``);
     AP.$('today-list').dataset.held = held;
   }
@@ -151,11 +165,11 @@
   /* ---------- nothing left: a plain page that says so, what is worth doing next, and what changed since yesterday ---------- */
   var peek = false;          /* the double entries, opened from here */
   function next() {
-    var ask = {}; S.snap.shared.forEach(function (s) { S.owing(s).forEach(function (p) { var m = S.marks[p.key]; if (!m || m.status !== 'emailed') ask[p.person] = 1; }); });
+    var ask = {}; S.snap.shared.forEach(function (s) { S.owing(s).forEach(function (p) { ask[p.person] = 1; }); });
     return [
       ['twins', S.twins().length, 'Duplicate', 'Duplicates', 'To check in SAP'],
       ['orders', S.snap.pos.filter(function (p) { return p.lane === 'short'; }).length, 'PO Short', 'POs Short', 'Need another PO'],
-      ['shared', Object.keys(ask).length, 'Person to Email', 'People to Email', 'For a GR'],
+      ['shared', Object.keys(ask).length, 'Person Owes a GR', 'People Owe a GR', 'On shared invoices'],
       ['files', AP.filesView.list().length, 'File to Fix', 'Files to Fix', 'Name or folder'],
       ['ready', S.snap.invoices.filter(function (i) { return i.stage === 'ready'; }).length, 'Invoice Ready', 'Invoices Ready', 'To record in SAP']
     ].filter(function (x) { return x[1]; });
@@ -175,7 +189,8 @@
     AP.draw(el, h`<div class="am-finish am-done"><div><h2 class="s4-display-small">${done ? 'All Caught Up' : 'Nothing to Change'}</h2>
       <p>${done ? 'You made ' + AP.n(done, 'change') + ' today. ' : ''}${held ? AP.n(held, 'suggestion') + (held === 1 ? ' waits' : ' wait') + ' for Claude’s next run.' : S.snap.changes.length ? done ? 'The next refresh checks them against the tracker.' : 'What is left was marked wrong.' : 'The tracker matches ' + (r.exports_fresh || !r.exports_date ? 'SAP' : 'the SAP exports from ' + AP.monthDay(r.exports_date)) + '.'}</p></div>
       ${go.length ? h`<section class="am-onward" aria-labelledby="today-next"><h3 class="s4-group-title" id="today-next">Worth Doing Next</h3><div class="am-onward-row">${go.map(function (x) { return h`<button class="am-stage" type="button" data-next="${x[0]}"><b>${x[1]}</b><span>${x[1] === 1 ? x[2] : x[3]}</span><span class="am-muted">${x[4]}</span>${AP.icon('chevron-right')}</button>`; })}</div></section>` : ''}
-      ${S.snap.news.length ? h`<section class="am-onward" aria-labelledby="today-since"><h3 class="s4-group-title" id="today-since">Changed Since Yesterday</h3>${newsList()}</section>` : ''}</div>`);
+      ${S.snap.news.length ? h`<section class="am-onward" aria-labelledby="today-since"><h3 class="s4-group-title" id="today-since">Changed Since Yesterday</h3>${newsList()}</section>` : ''}
+      ${wrongs().length ? h`<section class="am-onward" aria-labelledby="today-bad-list"><h3 class="s4-group-title" id="today-bad-list">Marked Wrong</h3>${wrongList()}</section>` : ''}</div>`);
   }
   document.addEventListener('click', function (e) {
     var b = e.target.closest('[data-next], #today-peek-back'); if (!b) return;

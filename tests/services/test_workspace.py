@@ -289,3 +289,30 @@ def test_a_pdf_that_moved_or_is_not_there_yet(make_ws, root):
     assert e.value.code == "pdf_missing"
 
 
+
+
+def test_a_wrong_mark_from_before_the_app_is_listed_and_can_be_put_back(make_ws, root):
+    seen = []
+
+    def engine(inp, progress):
+        seen.append(inp.state)
+        return fake_engine(inp, progress)
+
+    old, other = "77120|900001|PR/PO|PR2000000001", "OS-9|900002|GR|NO"
+    state = {
+        "run_date": "2026-12-22",
+        "wrong_keys": [old, other],
+        "feedback": [["77120", "2000000001", False], ["OS-9", "4599000002", True]],
+    }
+    save_workbook(root / "AP Matching.xlsx", state=state)
+    ws = make_ws(engine=engine)
+    ws.refresh_now()
+    assert ws.snapshot().marks[old].status == "wrong"
+    assert make_ws(engine=engine).snapshot().marks[old].status == "wrong"  # at the next start too
+    ws.clear_mark(old)
+    assert old not in ws.snapshot().marks and other in ws.snapshot().marks
+    ws.refresh_now()
+    assert seen[-1]["wrong_keys"] == [other]
+    assert seen[-1]["feedback"] == [["OS-9", "4599000002", True]]
+    ws.marks.set(old, "wrong")
+    assert ws.snapshot().marks[old].status == "wrong"
