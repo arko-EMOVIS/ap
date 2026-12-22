@@ -64,9 +64,10 @@ Numbering carries on from the first app (1 to 55 are in `docs/archive/app_v1/STA
       confirmed; it touches no invoice today).
     - A Yes that needs a credit memo which names no invoice: a suggestion. When the GR covers it without the credit, it
       stays sure.
-      Claude's reading, not confirmed: such a credit memo goes with the oldest invoice, unless another one gets a
-      complete GR only with it and nobody loses theirs. A Yes with less GR than the invoice before that credit is
-      never sure.
+      Claude's reading, not confirmed: such a credit memo goes with the oldest invoice, unless another one's own GR
+      equals it exactly less that memo (never a part of a bigger GR). While it waits, only a Yes that is clear without
+      it is sure: a GR that names the invoice and covers it, or whole GRs that equal it. A Partial, a Yes taken back,
+      a Yes from a part of a bigger GR, and a Yes on a GR that a Ready to Record invoice needs too are suggestions.
     - Monthly PO: the GR goes to the invoice it names. When the amount is the same every month and an older invoice has
       no GR, it is suggested for the oldest one, with a note that names the invoice on the GR.
     - Claude's reading, not confirmed: "the same every month" means every invoice waiting on the PO and every one

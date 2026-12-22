@@ -498,6 +498,14 @@ def _with_reference(w: _Working) -> Decision:
     if item.split and not _split_adds_up(w, short_total) and gr == "Yes":
         gr = "Partial"
     unsure_gr = gr in ("Yes", "Partial") and _unsure_about_gr(w, gr, bool(real_pos(ctx, item)))
+    taken_back = gr == "No" and cell_text(r.get("GR")).strip() == "Yes"
+    if item.open_credit and (gr == "Partial" or taken_back):
+        unsure_gr = True
+        w.say(
+            "claim_unsure",
+            "A credit memo on the PO does not say which invoice it is for. Check that it is not "
+            "for this one.",
+        )
     if several and gr == "Partial" and not pool:
         w.say(
             "covered_part",
@@ -553,7 +561,7 @@ def _with_reference(w: _Working) -> Decision:
         pos=item.pos,
     )
     d.guess = guess
-    d.gr_unsure = unsure_gr and d.gr in ("Yes", "Partial")
+    d.gr_unsure = unsure_gr and not closed
     return d
 
 
