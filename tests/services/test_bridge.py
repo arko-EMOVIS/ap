@@ -24,7 +24,9 @@ from .test_excel import ROWS, WEB, Book, Door
 PUBLIC = {
     "app_info", "window_action", "setup_status", "choose_folder", "snapshot", "refresh",
     "set_mark", "clear_mark", "go_to_cell", "open_tracker", "pdf", "open_file", "show_in_folder",
-    "export_excel", "open_export", "set_demo",
+    "export_excel", "open_export", "set_demo", "reminders", "save_person", "remove_person",
+    "set_ticks", "set_reminder_settings", "reminder_message", "open_reminder", "check_sent",
+    "mark_sent", "import_reminders",
 }  # fmt: skip
 
 

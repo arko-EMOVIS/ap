@@ -382,3 +382,29 @@ def test_a_tracker_that_is_suddenly_empty_keeps_the_last_result(make_ws):
         ws.refresh_now()
     assert e.value.code == "empty_tracker"
     assert len(ws.snapshot().invoices) == 21
+
+
+def test_claudes_results_that_break_the_engine_are_named(make_ws, root):
+    ws = make_ws()
+    ws.refresh_now()
+    old_wrong(root)
+
+    def engine(inp, progress):
+        return fake_engine(inp, progress) if not inp.state else inp.state["nothing"]
+
+    ws.engine = engine
+    with pytest.raises(APError, match="Run AP Matching again"):
+        ws.refresh_now()
+    assert len(ws.snapshot().invoices) == 4
+
+
+def test_a_full_disk_is_said(make_ws):
+    assert "disk is full" in make_ws()._reason(OSError(28, "No space left on device"))
+
+
+def test_results_from_a_newer_version_are_said(make_ws, root):
+    raw = {"version": 2, "run_at": "2026-12-22T09:30:00+00:00", "state": {"run_date": "2026-12-22"}}
+    path = root / "AP Matching Data" / "ap-results.json"
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    assert any("newer version" in w for w in make_ws().refresh_now().run.warnings)
