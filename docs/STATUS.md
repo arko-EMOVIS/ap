@@ -4,8 +4,13 @@ Start here. Older history: `docs/archive/`.
 
 ## Now (December 22, 2026)
 
-Arko approved the mockup and said to build everything. The old app is removed; the new one is being built from
-`docs/PLAN.md` on `src/ap/model.py`.
+The helper app is built and joined on `claude/zen-meitner-b4a709` (PR 102, a draft): engine, services, six screens, the
+made-up company and the Windows installer. The Windows build is green.
+
+- **Under way:** GR rule fixes from the engine review, in the app and in the `ap-matching` skill; screen polish.
+- **Next:** a second independent review of the GR fixes alone, a second full test pass, then the installer and the
+  updated skill for Arko.
+- **Not proven yet:** Go to Cell with real Excel, the window on Arko's computer, OneDrive files, folder dialogs.
 
 ## Decisions
 
@@ -18,7 +23,7 @@ Numbering carries on from the first app (1 to 55 are in `docs/archive/app_v1/STA
     - Kept: Metrics, PDF viewer, Windows installer, search, Export to Excel.
     - Refresh rechecks facts; new suggestions come from Claude's run.
     - The finished app must be polished and tested.
-57. **Claude's reading, not confirmed:** the app runs the same matching engine as the daily run, so Refresh and the
+57. **Confirmed in 59:** the app runs the same matching engine as the daily run, so Refresh and the
     daily run cannot disagree on the rules; suggestions only the rules found are held and counted, not shown.
 
 58. **Answers during the build** (Arko, December 22, 2026).

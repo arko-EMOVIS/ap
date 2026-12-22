@@ -34,7 +34,8 @@ It replaces the *AP Matching* workbook, not the tracker.
   never in the code.
 
 **Mark keys** (the same as the workbook's hidden column): `invoice|vendor id|field|value` with the value upper case,
-no spaces, commas as slashes. Field is `PR/PO`, `GR`, `FILE` or `GRREQ`.
+no spaces, commas as slashes. Field is `PR/PO`, `GR`, `FILE`, `GRREQ` or
+`DUP`.
 
 ## 2. The screens
 
@@ -47,6 +48,7 @@ point, not a spec: improve on it.
    its amount, who posted it; *Does It Match?* line by line; every GR on the PO and which invoice it counts for; the
    invoice and its PDF. Values people copy are copy boxes. Done items leave the queue with Undo; ones that did not
    reach the tracker come back under *Not in the Tracker Yet*. A person can work the queue from the keyboard.
+   The same vendor and invoice number twice in the tracker is warned about at the top of the queue.
 2. **Purchase Orders.** What needs action first: not enough, running low, in approval, PRs to convert, closed project.
    One PO: its facts, how much is left, its GRs, the invoices waiting on it.
 3. **Files.** PDFs in the wrong folder, missing, misnamed or unexplained: what was found and the right name or folder
