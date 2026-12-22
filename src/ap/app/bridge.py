@@ -29,11 +29,10 @@ from pydantic import BaseModel, Field, StrictBool, StringConstraints
 from ap import __version__, excel, export, folders
 from ap.app import events
 from ap.app.bridge_base import BRIDGE_MARK, _api, error  # noqa: F401 - BRIDGE_MARK: the tests
-from ap.claude_run import is_workbook
 from ap.errors import APError
 from ap.io.safe import WriteArea, is_inside, read_steady
 from ap.model import Person
-from ap.reminders import make_message, new_tag
+from ap.reminders import make_message, named_files, new_tag
 from ap.workspace import Engine, Workspace, run_engine
 
 log = logging.getLogger(__name__)
@@ -567,9 +566,10 @@ class Api:
     @_api
     def reminder_message(self, name: Any = None, cc_manager: Any = None) -> dict[str, Any]:
         data = _NameIn(name=name, cc_manager=cc_manager)
-        message, _, _ = make_message(self._need(), data.name, data.cc_manager)
-        return {"message": message.model_dump(mode="json")}
+        ready = make_message(self._need(), data.name, data.cc_manager)
+        return {"message": ready.message.model_dump(mode="json")}
 
+    # pywebview runs every call on its own thread, so Outlook never holds up the window
     @_api
     def open_reminder(self, name: Any = None, cc_manager: Any = None) -> dict[str, Any]:
         """Show the finished message in Outlook. A person presses Send there; AP never does."""
@@ -577,24 +577,32 @@ class Api:
         ws = self._need()
         if ws.demo:
             return error("demo", "The demo's people are made up, so AP does not open Outlook here.")
-        if not self._outlook_lock.acquire(blocking=False):
-            return error("outlook_busy", "Outlook is still busy with the last one. Try again.")
+        if not self._outlook_lock.acquire(blocking=False):  # a second click opens no second email
+            return error("outlook_busy", "AP is still busy with Outlook. Try again.")
+        tag = new_tag()
+        place = ws.cache / "attachments" / tag
         try:
-            message, files, person = make_message(ws, data.name, data.cc_manager)
+            ready = make_message(ws, data.name, data.cc_manager)
+            message, person = ready.message, ready.person
+            if not message.row_ids:
+                return error("nothing_ticked", "No invoice is ticked.")
             if person.problem:
                 return error("no_address", f"{person.person.name}: {person.problem}")
             from ap import outlook
 
-            tag = new_tag()
+            files = named_files(ws, ready, place)
+            opened = self._now()
             outlook.open_message(message, files, tag)
         finally:
+            ws.area.remove_tree(place)  # Outlook has its own copy by now
             self._outlook_lock.release()
         rows = [r for r in person.rows if r.id in message.row_ids]
         warnings = list(message.warnings)
         try:
             ws.reminder_store.log_opened(
                 person.person.name, message.to, message.cc, [r.id for r in rows],
-                list(dict.fromkeys(r.invoice_id for r in rows)), self._now(), tag,
+                list(dict.fromkeys(r.invoice_id for r in rows)), opened,
+                subject=message.subject, entry_id=tag,
             )  # fmt: skip
         except APError as exc:
             warnings.append(
@@ -603,23 +611,46 @@ class Api:
         return {"ok": True, "warnings": warnings, **self._reminders(ws)}
 
     @_api
-    def check_sent(self) -> dict[str, Any]:
-        """Look in Sent Items for the messages AP opened."""
+    def check_sent(self, background: Any = False) -> dict[str, Any]:
+        """Look in Sent Items for the messages AP opened. ``background``: nobody asked, so a
+        closed or busy Outlook is not an error."""
+        quiet = _DemoIn(on=background).on
         ws = self._need()
-        tags = {} if ws.demo else ws.reminder_store.waiting()
-        found: dict[str, datetime] = {}
-        if tags:
+        store = ws.reminder_store
+        waiting = [] if ws.demo else store.waiting()
+        answer: dict[str, Any] = {"found": 0, "probably": 0, "complete": True, "problems": []}
+        if waiting:
             from ap import outlook
 
-            if not self._outlook_lock.acquire(timeout=5):
-                return error("outlook_busy", "Outlook is still busy with the last one. Try again.")
+            sender = store.load().settings.sender
+            if not self._outlook_lock.acquire(timeout=0 if quiet else 5):
+                if quiet:
+                    return {**answer, "complete": False, **self._reminders(ws)}
+                return error("outlook_busy", "AP is still busy with Outlook. Try again.")
             try:
-                found = {t: at for t, at in outlook.find_sent(tags).items() if t in tags}
+                found = outlook.find_sent(
+                    {e.id: e.opened for e in waiting},
+                    mailboxes=[sender] if sender else [],
+                    hints={e.id: (e.to, e.subject) for e in waiting if not e.not_it},
+                )
+            except APError as exc:
+                if not quiet or exc.code not in ("outlook_closed", "outlook_busy"):
+                    raise
+                return {**answer, "complete": False, **self._reminders(ws)}
             finally:
                 self._outlook_lock.release()
-        for tag, at in found.items():
-            ws.reminder_store.log_sent(tag, at)
-        return {"found": len(found), **self._reminders(ws)}
+            for tag, at in found.items():
+                if tag in found.by_address:
+                    store.log_probably(tag, at)
+                else:
+                    store.log_sent(tag, at)
+            answer = {
+                "found": len(found) - len(found.by_address),
+                "probably": len(found.by_address),
+                "complete": found.complete,
+                "problems": found.problems,
+            }
+        return {**answer, **self._reminders(ws)}
 
     @_api
     def mark_sent(self, name: Any = None, sent: Any = True) -> dict[str, Any]:
@@ -647,7 +678,7 @@ class Api:
             return error("invalid_input", "Choose an Excel workbook (.xlsm or .xlsx).")
         from ap.reminder_import import read_workbook
 
-        data, _ = read_steady(picked, "The workbook", check=is_workbook, sleep=self._sleep)
+        data, _ = read_steady(picked, "The reminder workbook", sleep=self._sleep)
         copy = ws.cache / f"reminder workbook{picked.suffix.lower()}"
         ws.area.write_bytes(copy, data)
         try:
@@ -655,6 +686,7 @@ class Api:
         finally:
             ws.area.remove_file(copy)
         counts = ws.reminder_store.merge_import(got.people, got.sent, got.settings)
+        counts["warnings"] = [*got.warnings, *counts["warnings"]]
         return {**counts, **self._reminders(ws)}
 
     # -- the demo ----------------------------------------------------------------------------------

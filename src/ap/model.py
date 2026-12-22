@@ -274,6 +274,8 @@ class ReminderPerson(M):
     last_sent: datetime | None = None
     recent: bool = False  # sent within the "days between reminders": a warning, never a block
     opened: datetime | None = None  # opened in Outlook, not seen as sent yet
+    # an email like it is in Sent Items, without AP's mark: a person says whether it is the one
+    probably_sent: datetime | None = None
     problem: str = ""  # nothing can be sent before this is solved: "No email address."
 
 

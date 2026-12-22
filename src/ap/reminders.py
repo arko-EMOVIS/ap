@@ -73,12 +73,13 @@ def missing_for(prpo: str, gr: str) -> tuple[Missing | None, bool]:
 
 
 def share_missing(share: Share, snapshot: Snapshot) -> tuple[Missing, bool]:
-    """The same for one person's part: its own POs in SAP decide, not the tracker's cell."""
+    """The same for one person's part: its own POs in SAP decide, not the tracker's cell. A PO
+    without enough room stays "GR": the table in the email then says how much needs a new PO."""
     known = [p for p in snapshot.pos if p.number in share.pos]
     if not share.pos:
         return "PO", False
-    if known and share.room <= 0:
-        return ("PA", False) if any(p.lane == "approval" for p in known) else ("PO", True)
+    if share.room <= 0 and any(p.lane == "approval" for p in known):
+        return "PA", False
     return "GR", bool(known) and share.short > 0
 
 
@@ -135,12 +136,15 @@ class Sent(BaseModel):
     name: str
     to: str = ""
     cc: str = ""
+    subject: str = ""
     row_ids: list[str] = []
     invoice_ids: list[str] = []
     invoices: int = 0
     opened: datetime | None = None
     sent: datetime | None = None
-    imported: bool = False
+    how: str = ""  # "outlook": AP's mark in Sent Items; "person": somebody said so; "workbook"
+    probably: datetime | None = None  # seen by address and subject only: not certain
+    not_it: bool = False  # a person said that one is another email
     at: datetime
 
 
@@ -198,6 +202,7 @@ def build_list(snapshot: Snapshot | None, saved: Saved, today: date, now: dateti
         opened = max((_when(e.opened) for e in waiting), default=None)
         if opened and ((last and last >= opened) or now - opened > WATCHED):
             opened = None
+        probably = [_when(e.probably) for e in waiting if e.probably and _when(e.opened) == opened]
         ago = (today - last.astimezone(now.tzinfo).date()).days if last else None
         people.append(
             ReminderPerson(
@@ -206,6 +211,7 @@ def build_list(snapshot: Snapshot | None, saved: Saved, today: date, now: dateti
                 last_sent=last,
                 recent=ago is not None and ago < saved.settings.days_between,
                 opened=opened,
+                probably_sent=max(probably, default=None),
                 problem=_problem(person),
             )
         )
@@ -256,7 +262,7 @@ def _rows(snapshot: Snapshot) -> Iterable[tuple[str, bool, ReminderRow]]:
             ]
             yield from parts
             # the parts replace the whole invoice, except for a PO that none of them asks for
-            if missing != "PO" or any(r.missing == "PO" for _, _, r in parts):
+            if missing != "PO" or any(r.missing == "PO" or r.partly for _, _, r in parts):
                 continue
         if missing is None:
             continue
@@ -299,6 +305,8 @@ def _share_row(i: Invoice, share: Share, snapshot: Snapshot, changes: list[Chang
         on, warning = False, "You marked this GR request Done. SAP does not show the GR yet."
     elif share.pos and not any(p.number in share.pos for p in snapshot.pos):
         warning = "The PO is not in the SAP exports. Check it first."
+    elif partly:
+        warning = "The PO does not have enough room. The email asks for a new PO."
     return ReminderRow(
         **_same(i),
         id=share.key,
@@ -608,10 +616,12 @@ class ReminderStore:
         row_ids: list[str],
         invoice_ids: list[str],
         at: datetime,
+        *,
+        subject: str = "",
         entry_id: str = "",
     ) -> str:
         entry = Sent(
-            id=entry_id or new_tag(), name=name, to=to, cc=cc, row_ids=row_ids,
+            id=entry_id or new_tag(), name=name, to=to, cc=cc, subject=subject, row_ids=row_ids,
             invoice_ids=invoice_ids, invoices=len(invoice_ids), opened=at, at=self.now(),
         )  # fmt: skip
 
@@ -622,42 +632,47 @@ class ReminderStore:
         self._update(change)
         return entry.id
 
-    def _set_sent(self, entry_id: str, at: datetime | None) -> None:
+    def _set(self, entry_id: str, **new: Any) -> None:
         def change(raw: dict[str, Any]) -> bool:
             entry = _log_ids(raw).get(entry_id)
             if entry is None:
                 raise NotSaved("AP does not know that message, so nothing was saved.")
-            entry["sent"] = at.isoformat() if at else None
-            entry["at"] = self._stamp(_at(entry))
+            if all(entry.get(k) == v for k, v in new.items()):
+                return False
+            entry.update(new, at=self._stamp(_at(entry)))
             return True
 
         self._update(change)
 
-    def log_sent(self, entry_id: str, at: datetime) -> None:
-        self._set_sent(entry_id, at)
+    def log_sent(self, entry_id: str, at: datetime, how: str = "outlook") -> None:
+        self._set(entry_id, sent=at.isoformat(), how=how, probably=None)
+
+    def log_probably(self, entry_id: str, at: datetime) -> None:
+        """An email like it went out. It counts as sent once a person says it is the one."""
+        self._set(entry_id, probably=at.isoformat())
 
     def undo_sent(self, entry_id: str) -> None:
-        self._set_sent(entry_id, None)
+        self._set(entry_id, sent=None, how="", probably=None, not_it=True)
 
-    def waiting(self) -> dict[str, datetime]:
-        """The messages opened lately and not seen as sent: id, when opened."""
+    def waiting(self) -> list[Sent]:
+        """The messages opened lately and not seen as sent."""
         now = self.now()
-        return {
-            e.id: _when(e.opened)
+        return [
+            e
             for e in self.load().log
             if e.opened and not e.sent and now - _when(e.opened) <= WATCHED
-        }
+        ]
 
     def mark_sent(self, name: str, sent: bool) -> None:
         """The person says the last message AP opened for ``name`` was sent, or was not."""
         mine = [e for e in self.load().log if name_key(e.name) == name_key(name) and e.opened]
-        mine = [e for e in mine if bool(e.sent) != sent]
+        mine = [e for e in mine if (not e.sent if sent else e.sent or e.probably)]
         if not mine:
             what = "was not opened in Outlook yet" if sent else "is not marked as sent"
             raise APError("not_found", f"The message for this person {what}.")
-        last = max(mine, key=lambda e: _when(e.sent or e.opened))
+        last = max(mine, key=lambda e: _when(e.opened))
         if sent:
-            self.log_sent(last.id, self.now())
+            self.log_sent(last.id, last.probably or self.now(), "person")
         else:
             self.undo_sent(last.id)
 
@@ -731,7 +746,7 @@ class ReminderStore:
         digest = hashlib.sha256(f"{item['at']}|{name_key(name)}|{to}".encode()).hexdigest()
         return Sent(
             id=f"workbook-{digest[:16]}", name=" ".join(name.split()), to=to,
-            invoices=int(item.get("invoices") or 0), sent=at, imported=True, at=at,
+            invoices=int(item.get("invoices") or 0), sent=at, how="workbook", at=at,
         )  # fmt: skip
 
     def _import_settings(
@@ -744,7 +759,8 @@ class ReminderStore:
             try:
                 clean = clean_settings(ReminderSettings.model_validate({name: value}))
             except (ValidationError, APError):
-                counts["warnings"].append(f"The workbook's setting “{name}” could not be used.")
+                what = name.replace("_", " ")
+                counts["warnings"].append(f"The workbook's “{what}” could not be used.")
                 continue
             raw["settings"][name] = clean.model_dump(mode="json")[name]
             raw["settings"]["at"] = self._stamp(_at(raw["settings"]))
@@ -752,9 +768,14 @@ class ReminderStore:
 
 
 # -- one message ---------------------------------------------------------------------------------
-def make_message(
-    ws: Workspace, name: str, cc_manager: bool | None
-) -> tuple[Message, list[Path], ReminderPerson]:
+@dataclass
+class Ready:
+    message: Message
+    person: ReminderPerson
+    files: list[Path]  # one for each attachment, in the same order
+
+
+def make_message(ws: Workspace, name: str, cc_manager: bool | None) -> Ready:
     """The finished message for a person and the PDFs that go with it. A PDF that is not there is
     a warning in the message, not a failure."""
     from ap.message import compose
@@ -763,11 +784,9 @@ def make_message(
     person = next((p for p in found.people if name_key(p.person.name) == name_key(name)), None)
     if snap is None or person is None:
         raise APError("not_found", "There is nothing to remind this person about. Refresh first.")
-    if not any(r.on for r in person.rows):
-        raise APError("nothing_ticked", f"Nothing is ticked for {person.person.name}.")
     cc = person.person.cc_manager if cc_manager is None else cc_manager
     message = compose(person, snap, found.settings, cc_manager=cc, today=ws.today())
-    kept, files, warnings = [], [], list(message.warnings)
+    kept, files, names, warnings = [], [], set(), list(message.warnings)
     for a in message.attachments:
         try:
             path = ws.pdf_path(a.file_id)
@@ -775,7 +794,27 @@ def make_message(
             log.warning("a PDF was not attached: %s", exc)
             warnings.append(f"The PDF “{a.name}” was not found, so it is not attached.")
             continue
-        if path not in files:
-            files.append(path)
-            kept.append(a)
-    return message.model_copy(update={"attachments": kept, "warnings": warnings}), files, person
+        if path in files:
+            continue
+        files.append(path)
+        stem, n, name = Path(a.name).stem, 1, a.name
+        while name.casefold() in names:
+            n += 1
+            name = f"{stem} ({n}).pdf"
+        names.add(name.casefold())
+        kept.append(a.model_copy(update={"name": name}))
+    message = message.model_copy(update={"attachments": kept, "warnings": warnings})
+    return Ready(message, person, files)
+
+
+def named_files(ws: Workspace, ready: Ready, place: Path) -> list[Path]:
+    """The PDFs under the names the message gives them. Outlook takes the name from the file, so
+    one with another name is copied into ``place``, in AP's cache. The original stays as it is."""
+    out = []
+    for a, path in zip(ready.message.attachments, ready.files, strict=True):
+        if path.name != a.name:
+            _, data = ws.pdf(a.file_id)
+            path = place / a.name
+            ws.area.write_bytes(path, data)
+        out.append(path)
+    return out
