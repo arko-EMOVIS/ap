@@ -5,7 +5,8 @@ possible, whatever the order of the invoices. Where two readings exist the answe
 A GR that names another invoice is never used here, whether or not the tracker has it.
 
 Monthly services are the exception: a GR for one month may pay another month's invoice, so the
-oldest invoice takes it.
+oldest invoice takes it. A GR that names a waiting invoice stays with it, unless the amount is the
+same every month: then an older invoice with no GR is offered it first.
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ from __future__ import annotations
 import datetime as dt
 import re
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from itertools import combinations
 
 from .references import names, names_another, numbers, unclear
@@ -29,7 +30,7 @@ _PERIOD = re.compile(r"\d{1,2}/\d{1,2}/\d{2,4}\s*(to|-|–)\s*\d{1,2}/\d{1,2}/\d
 _MONTH_NUMBER = re.compile(r"[A-Z]+(0[1-9]|1[0-2])20\d\d")
 
 # a claim's kind says how sure the match is
-REFERENCE, EQUAL, BATCH, ONLY_ONE, NO_MATCH, UNSURE, OTHER = (
+REFERENCE, EQUAL, BATCH, ONLY_ONE, NO_MATCH, UNSURE, OTHER, GIVEN = (
     "claim_reference",
     "claim_equal",
     "claim_batch",
@@ -37,6 +38,7 @@ REFERENCE, EQUAL, BATCH, ONLY_ONE, NO_MATCH, UNSURE, OTHER = (
     "claim_no_match",
     "claim_unsure",
     "claim_other",
+    "claim_given",
 )
 
 # What is left of a GR after a shared invoice carries over to the next one only when it is at
@@ -85,6 +87,9 @@ class Taker:
     pos: list[str]
     need: float  # what the GR has to cover: the net amount less its credit memos
     credit: float = 0.0
+    nameless: float = 0.0  # the part of it from credit memos that name no invoice
+    date: dt.date | None = None  # None: not known, or its PO is only a guess
+    refused: bool = False  # a person marked its GR = Yes as Wrong
     ready: bool = False
     shared: bool = False  # one share of an invoice that several POs carry
     month: int | None = None
@@ -92,6 +97,7 @@ class Taker:
     got: list[Used] = field(default_factory=list)
     notes: list[tuple[str, str, str]] = field(default_factory=list)  # kind, sentence, PO
     unsure: bool = False
+    unsure_yes: bool = False  # a Yes is only a suggestion; a Partial stays as it is
     unmatched: bool = False
     short_in_batch: bool = False  # the batch is a little short, within its tolerance
     over: float = 0.0  # GR that names this invoice, over its amount
@@ -349,15 +355,73 @@ LINES = 25  # how many lines are tried together, so that long lists stay quick
 
 # -- sharing out --------------------
 def share_out(
-    takers: list[Taker], pieces: list[Piece], monthly: bool, unknown: str, money_text
+    takers: list[Taker],
+    pieces: list[Piece],
+    monthly: bool,
+    unknown: str,
+    money_text,
+    paid: list[float],
 ) -> None:
     """Gives the GR of POs that belong together to the invoices waiting on them. ``takers`` are in
     their order: Ready to Record first, then the oldest. ``unknown``: what is wrong with
-    another invoice that is on these POs and not in line."""
+    another invoice that is on these POs and not in line. ``paid``: the net amounts of the
+    invoices already recorded on them.
+
+    A credit memo that names no invoice may be for any of them. So the GR is also shared out as if
+    it were not there: an answer that is sure without it stays sure, and one that needs it is a
+    suggestion."""
+    rest = (monthly, unknown, money_text, paid)
+    if not any(t.nameless > CENT for t in takers):
+        _share(takers, pieces, *rest)
+        return
+    needs = [t.need for t in takers]
+    alone = [
+        replace(
+            t,
+            need=round(t.need + t.nameless, 2),
+            credit=round(t.credit - t.nameless, 2),
+            got=[],
+            notes=[],
+        )
+        for t in takers
+    ]
+    _share(alone, [replace(p) for p in pieces], *rest)
+    if all(_sure(t) for t in alone):  # there is GR for all of them before the credit memo
+        for t, a in zip(takers, alone, strict=True):
+            t.need, t.credit = a.need, a.credit
+        _share(takers, pieces, *rest)
+        for t, need in zip(takers, needs, strict=True):
+            t.need, t.credit = need, round(t.credit + t.nameless, 2)
+        return
+    _share(takers, pieces, *rest)
+    for t, a in zip(takers, alone, strict=True):
+        if t.got and not t.waits and not t.ready and (a.waits or (_sure(t) and not _sure(a))):
+            t.unsure_yes = True
+            t.say(
+                UNSURE,
+                "The credit memo does not say which invoice it is for. Check that the GR is for "
+                "this one.",
+            )
+
+
+def _sure(t: Taker) -> bool:
+    return not (t.waits or t.unsure or t.unsure_yes)
+
+
+def _share(
+    takers: list[Taker],
+    pieces: list[Piece],
+    monthly: bool,
+    unknown: str,
+    money_text,
+    paid: list[float],
+) -> None:
     by_month = monthly and not any(t.shared for t in takers)
     _named(takers, pieces, by_month)
     if by_month:
         _oldest_first(takers, pieces)
+        if not unknown and _same_every_month(takers, paid):
+            _older_before_named(takers, money_text)
     else:
         _month_named(takers, pieces)
         if monthly:
@@ -468,6 +532,55 @@ def _oldest_first(takers: list[Taker], pieces: list[Piece]) -> None:
             )
 
 
+def _same_every_month(takers: list[Taker], paid: list[float]) -> bool:
+    """Every invoice on the one PO, waiting or recorded, is the same amount."""
+    if not paid or len({po for t in takers for po in t.pos}) != 1:
+        return False
+    amounts = [t.need for t in takers] + paid
+    return max(amounts) - min(amounts) <= tolerance(min(amounts))
+
+
+def _older_before_named(takers: list[Taker], money_text) -> None:
+    """The amount is the same every month, so a GR that names a newer invoice is offered to an
+    older one that has none. The newest invoice gives first, so the ones between keep theirs.
+    When a person said that the oldest one's is Wrong, each GR stays with the invoice it names."""
+    able = [t for t in takers if t.date and not t.twin and not t.ready]
+    for t in sorted((t for t in able if t.waits and t.has <= CENT), key=lambda t: t.date):
+        if t.refused:
+            return
+        give = [
+            n
+            for n in able
+            if n.date > t.date
+            and n.got
+            and not n.unsure
+            and all(u.how == "reference" for u in n.got)
+            and t.need - n.has <= tolerance(t.need)
+        ]
+        if not give:
+            return
+        n = max(give, key=lambda n: n.date)
+        amount, refs = money_text(n.has), unique(u.piece.reference for u in n.got)
+        for u in n.got:
+            u.piece.left = round(u.piece.left + u.amount, 2)
+        for u in n.got:
+            t.take(u.piece, "oldest first")
+            if u.piece.left <= tolerance(t.need):
+                u.piece.left = 0.0
+        n.got = []
+        t.doubt(
+            f"The GR names {', '.join(refs)}. This PO has the same amount every month, so the "
+            f"oldest invoice without a GR is suggested. Check that it may pay this one and not "
+            f"{n.number}."
+        )
+        n.say(
+            GIVEN,
+            f"The GR of {amount} on PO {n.pos[0]} names this invoice, but it is suggested for "
+            f"{t.number}, which is older: the amount is the same every month. This invoice waits "
+            "for the next GR.",
+        )
+
+
 def _month_named(takers: list[Taker], pieces: list[Piece]) -> None:
     for p in pieces:
         if p.left <= CENT or not p.reference or numbers(p.reference):
@@ -546,6 +659,8 @@ def _one_delivery_each(takers, pieces, unknown, money_text) -> None:
         others = [x for x in waiting if x is not t and (x.waits or x.unsure) and set(x.pos) & on]
         if not others and not unknown:
             named = t.has > CENT
+            if pool - t.short > tolerance(t.need) and not t.ready:
+                t.unsure_yes = True
             for p in sorted(mine, key=lambda p: p.date):
                 t.take(p, "only one")
             what = "is more than this invoice" if pool > t.need else "is not this invoice's amount"

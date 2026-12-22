@@ -10,6 +10,7 @@ from .candidates import Candidate, gr_suggestions
 from .claims import MISFIT, UNKNOWN, Taker, is_monthly, share_out
 from .context import Context, Item, Note, Split
 from .decisions import Decision, decide
+from .notation import update_key
 from .references import credit_names, is_credit_for, is_placeholder, plain
 from .shared import shared_period, split_cloud_invoices, split_from_sheet
 from .util import (
@@ -177,6 +178,8 @@ def _net_credits(ctx: Context, items: dict[int, Item]) -> dict[int, float]:
             if take <= CENT:
                 continue
             credit[m.row["_row"]] = round(credit[m.row["_row"]] + take, 2)
+            if not named:
+                m.nameless_credit = round(m.nameless_credit + take, 2)
             m.credit_mates.append(r)
             rest = round(rest - take, 2)
             if rest <= CENT:
@@ -255,6 +258,9 @@ def _takers(ctx: Context, items: list[Item], credit: dict[int, float]) -> list[T
             "number": item.number,
             "ready": r["_status"] == "Ready to Record",
             "twin": item.twin,
+            "date": None if item.typo_guess else as_date(r.get("Invoice Date")),
+            "refused": update_key(item.number, cell_text(r.get("Vendor ID")), "GR", "Yes")
+            in ctx.wrong,
         }
         if item.split:
             month = usage_month(shared_period(item))
@@ -265,7 +271,9 @@ def _takers(ctx: Context, items: list[Item], credit: dict[int, float]) -> list[T
         else:
             less = credit.get(row, 0.0)
             need = round(r["_net"] - less, 2)
-            out.append(Taker(pos=known, need=need, credit=less, **base))
+            out.append(
+                Taker(pos=known, need=need, credit=less, nameless=item.nameless_credit, **base)
+            )
     return out
 
 
@@ -312,6 +320,12 @@ def _share_out(ctx: Context, items: dict[int, Item]) -> None:
             all(ctx.monthly[po] for po in pos),
             next((unknown[po] for po in pos if po in unknown), ""),
             lambda x, cur=cur: fmt(x, cur),
+            [
+                r["_net"]
+                for po in pos
+                for r in ctx.tracker.recorded_on.get(po, [])
+                if r["_net"] > CENT
+            ],
         )
     ctx.takers = takers
     by_row: dict[int, list[Taker]] = defaultdict(list)
@@ -321,6 +335,7 @@ def _share_out(ctx: Context, items: dict[int, Item]) -> None:
         item.notes += [Note(kind, text, po=po) for kind, text, po in t.notes]
         item.unmatched_gr |= t.unmatched
         item.unsure_gr |= t.unsure
+        item.unsure_yes |= t.unsure_yes
 
     val_left = {k: p["left"] for k, p in ctx.po.items()}
     over_left = {k: p["over_inv"] for k, p in ctx.po.items()}

@@ -493,7 +493,7 @@ def _with_reference(w: _Working) -> Decision:
         gr, w.confidence = "Partial", "Low"
     if item.split and not _split_adds_up(w, short_total) and gr == "Yes":
         gr = "Partial"
-    unsure_gr = gr in ("Yes", "Partial") and _unsure_about_gr(w, bool(real_pos(ctx, item)))
+    unsure_gr = gr in ("Yes", "Partial") and _unsure_about_gr(w, gr, bool(real_pos(ctx, item)))
     if several and gr == "Partial" and not pool:
         w.say(
             "covered_part",
@@ -601,10 +601,10 @@ def _split_adds_up(w: _Working, short: float) -> bool:
     return True
 
 
-def _unsure_about_gr(w: _Working, on_po: bool) -> bool:
+def _unsure_about_gr(w: _Working, gr: str, on_po: bool) -> bool:
     """The amounts fit, but something SAP needs is blank or could be another invoice's: then the
     GR is a suggestion, with the reason."""
-    unsure = w.item.unsure_gr
+    unsure = w.item.unsure_gr or (gr == "Yes" and w.item.unsure_yes)
     if not on_po:
         return unsure
     p = w.ctx.po[real_pos(w.ctx, w.item)[0]]
@@ -855,6 +855,8 @@ def _why_no_gr(w: _Working, p: dict) -> None:
             po=po,
         )
         w.flags.append("PO Over-Invoiced")
+    elif w.has("claim_given"):
+        w.flags.append("Older invoice first")
     elif any(n.kind in (OTHER, NO_MATCH) and n.po == po for n in w.notes):
         pass  # said already whose it is, or that it is not known
     elif p["open_gr"] > CENT:

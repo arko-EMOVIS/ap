@@ -242,7 +242,7 @@ class ChangeMaker:
         posted = self._posted(got)
         said = d.note(
             "unsure_currency", "unsure_vendor", "claim_unsure", "split_sum", "claim_only_one",
-            "claim_batch", "claim_no_match", "claim_other",
+            "claim_batch", "claim_no_match", "claim_other", "claim_given",
         )  # fmt: skip
         if d.gr == "Yes":
             title = "GR Completed" if d.now_gr.strip().lower() == "partial" else "GR Posted"

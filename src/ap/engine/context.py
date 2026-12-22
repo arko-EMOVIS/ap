@@ -82,6 +82,8 @@ class Item:
     unmatched_gr: bool = False
     typo_guess: bool = False  # which PO a mistyped number means is not certain
     unsure_gr: bool = False  # the GR may be this invoice's, for a person to check
+    unsure_yes: bool = False  # the same, but only when it covers the whole invoice
+    nameless_credit: float = 0.0  # taken off by credit memos that name no invoice
     twin: int | None = None  # the row of the same invoice, entered before this one
     waits_on: list[str] = field(default_factory=list)  # the POs whose GR and room it may use
     pr_swap: dict[str, str] = field(default_factory=dict)
