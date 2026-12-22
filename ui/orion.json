@@ -1,0 +1,61 @@
+{
+  "about": "Orion app record (decision 0075). Kept by node <skill>/scripts/upgrade.mjs; edit \"overrides\" and \"ignore\" by hand.",
+  "orion": "2.2.1",
+  "load": {
+    "files": [
+      "vendor/orion/icons-solar.js",
+      "vendor/orion/inter-variable.woff2",
+      "vendor/orion/m3color.js",
+      "vendor/orion/orion.min.css",
+      "vendor/orion/orion.min.js"
+    ],
+    "urls": [],
+    "bundle": "full"
+  },
+  "packs": [],
+  "pages": [
+    "index.html"
+  ],
+  "brand": {
+    "seed": "#ce0057",
+    "file": "vendor/orion/brand.css",
+    "dials": {
+      "data-density": "auto",
+      "data-energy": "calm",
+      "data-page": "soft"
+    }
+  },
+  "overrides": [
+    {
+      "what": "The page panel keeps a margin at the window's right edge",
+      "where": "app/ap.css",
+      "issue": "https://github.com/4RK0S4H4/Orion/issues/41"
+    },
+    {
+      "what": "The selected row of a list is dark, so it is seen at a glance",
+      "where": "app/ap.css",
+      "issue": "https://github.com/4RK0S4H4/Orion/issues/42"
+    },
+    {
+      "what": "S4.table sizes a column from the raw value, not from what cell() shows, so money was cut off",
+      "where": "app/invoices.js",
+      "issue": "#43"
+    },
+    {
+      "what": "The shortcut on the palette's selected row takes the row's color",
+      "where": "app/ap.css",
+      "issue": "#44"
+    },
+    {
+      "what": "Days to record and days to pay are two charts, on the months that have a number: a missing value was drawn as 0",
+      "where": "app/metrics.js",
+      "issue": "https://github.com/4RK0S4H4/Orion/issues/45"
+    },
+    {
+      "what": "Short dates under the open-invoices chart: the first label ran into the second",
+      "where": "app/metrics.js",
+      "issue": "https://github.com/4RK0S4H4/Orion/issues/46"
+    }
+  ],
+  "ignore": []
+}

@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en" data-density="auto" data-energy="calm" data-buttons="tonal" data-page="soft">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="orion" content="2.2.1">
+<title>AP Mockup</title>
+<!-- Mockup only: every vendor, person, amount and number here is made up. No engine, no files. -->
+<script>(function (k) { try { var t = JSON.parse(localStorage.getItem(k) || 'null'); if (t && t.mode && t.mode !== 'system') document.documentElement.dataset.theme = t.mode; } catch (e) {} })('ap-mock-theme');</script>
+<link rel="stylesheet" href="orion.css">
+<link rel="stylesheet" href="brand.css">
+<style>
+  .am-muted { color: var(--md-sys-color-on-surface-variant); }
+  .am-col { display: flex; flex-direction: column; gap: var(--s4-space-4); min-inline-size: 0; }
+  .am-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4-space-2) var(--s4-space-3); }
+  .am-line > .am-grow { flex: 1 1 auto; min-inline-size: 0; }
+  .am-line :is(h2, h3, p), .am-work .s4-pane > h3 { margin: 0; }
+
+  /* Orion issue #41: a window's content meets the title bar and sidebar with a square corner; here it is a rounded sheet on the chrome */
+  @container s4-app (width >= 840px) {
+    .s4-app-body { margin-inline-end: var(--s4-space-2); border-radius: var(--md-sys-shape-corner-large-increased); }
+  }
+  .s4-app { --am-page: var(--md-sys-color-surface); --am-chrome: var(--md-sys-color-surface-container-low); }
+  .s4-app[data-window] { background: var(--am-chrome); }
+  .s4-app-body { background: var(--am-page); }
+
+  /* Orion issue #42: the open row's mid gray reads as switched off; here it takes the inverted neutral chips and button groups wear */
+  @container s4-app (width >= 840px) {
+    .am-pick .s4-list-item[aria-selected="true"], .am-pick .s4-list-item[aria-selected="true"] :is(.s4-list-headline, .s4-list-supporting, .s4-list-trailing, .s4-list-amount) { color: var(--md-sys-color-inverse-on-surface); }
+    .am-pick .s4-list-item[aria-selected="true"] { background: var(--md-sys-color-inverse-surface); }
+  }
+
+  /* today: the queue, the change, the invoice */
+  #today-split { --s4-split-list: calc(var(--s4-space-16) * 6); }
+  .am-work { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4-space-4); align-items: start; }
+  @container (width >= 900px) { .am-work { grid-template-columns: minmax(0, 1fr) minmax(0, 0.85fr); } }
+
+  /* the change: what the tracker says now, and the value to paste (a copy box) */
+  .am-swap { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1.4fr); align-items: stretch; gap: var(--s4-space-3); }
+  .am-swap > .s4-icon { align-self: center; color: var(--md-sys-color-on-surface-variant); }
+  .am-cell { display: flex; flex-direction: column; justify-content: center; gap: var(--s4-space-1); padding-inline: var(--s4-space-4); }
+  .am-swap .s4-copy-value { font-size: var(--md-sys-typescale-headline-small-size); line-height: var(--md-sys-typescale-headline-small-line-height); font-weight: var(--md-sys-typescale-emphasized-headline-small-weight); }
+  .am-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(calc(var(--s4-space-16) * 2.75), 1fr)); gap: var(--s4-space-2); }
+  .am-facts[data-two] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .am-col[data-tight] { gap: var(--s4-space-2); }
+  .am-ok { display: inline-flex; align-items: center; gap: var(--s4-space-2); }
+
+  /* the road: request, order, receipt, recorded, paid */
+  .am-road { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--s4-space-1); margin: 0; padding: 0; list-style: none; }
+  .am-road li { display: flex; flex-direction: column; gap: var(--s4-space-1); }
+  .am-road li::before { content: ''; block-size: var(--s4-space-2); border-radius: var(--md-sys-shape-corner-full); background: var(--md-sys-color-surface-container-highest); }
+  .am-road li[data-on]::before { background: var(--md-sys-color-on-surface); }
+  .am-road li[data-here]::before { background: linear-gradient(to right, var(--md-sys-color-on-surface) 50%, var(--md-sys-color-surface-container-highest) 50%); }
+
+  .am-why { display: flex; flex-direction: column; gap: var(--s4-space-3); margin: 0; padding: 0; list-style: none; }
+  .am-why li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s4-space-3); }
+  .am-why .s4-icon { color: var(--md-sys-color-on-surface-variant); }
+
+  /* a drawn invoice page: paper stays light in both modes, as a PDF does */
+  .am-paper { display: flex; flex-direction: column; gap: var(--s4-space-4); padding: var(--s4-space-8); border-radius: var(--md-sys-shape-corner-medium); background: var(--md-sys-color-surface); color: var(--md-sys-color-on-surface); min-block-size: calc(var(--s4-space-16) * 8); }
+  .am-paper table { inline-size: 100%; border-collapse: collapse; }
+  .am-paper :is(td, th) { padding-block: var(--s4-space-2); text-align: start; font-weight: inherit; }
+  .am-paper :is(td, th):last-child { text-align: end; font-variant-numeric: tabular-nums; }
+  .am-paper mark { padding: var(--s4-space-1) var(--s4-space-2); border-radius: var(--md-sys-shape-corner-small); background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); }
+
+  /* purchase orders */
+  .am-po { display: flex; flex-direction: column; gap: var(--s4-space-3); padding: var(--s4-space-4); border-radius: var(--md-sys-shape-corner-large); background: var(--md-sys-color-surface-container); }
+  .am-po p { margin: 0; }
+  .am-lanes { --s4-lane-min: calc(var(--s4-space-16) * 4); }
+
+  /* files: from one folder to another */
+  .am-move { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4-space-3); align-items: center; }
+  @container (width >= 700px) { .am-move { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto; } }
+  .am-folder { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--s4-space-3); padding: var(--s4-space-3) var(--s4-space-4); border-radius: var(--md-sys-shape-corner-large); background: var(--md-sys-color-surface-container-high); }
+  .am-folder span { overflow-wrap: anywhere; }
+  .am-folder small { display: block; color: var(--md-sys-color-on-surface-variant); }
+
+  /* split invoices: one bar, everyone's share */
+  .am-share { display: flex; gap: var(--s4-space-1); block-size: var(--s4-space-10); }
+  .am-share button { appearance: none; border: 0; padding: 0; cursor: pointer; flex: var(--am-part) 1 0; min-inline-size: var(--s4-space-3); border-radius: var(--md-sys-shape-corner-small); background: var(--md-sys-color-surface-container-highest); }
+  .am-share button[data-owes] { background: var(--md-sys-color-on-surface); }
+  #shared-split { --s4-split-list: calc(var(--s4-space-16) * 6); }
+  .am-duo { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4-space-4); align-items: start; }
+  @container (width >= 800px) { .am-duo { grid-template-columns: minmax(0, 0.6fr) minmax(0, 1fr); } }
+
+  /* invoices: the stages, as one bar you filter with */
+  .am-stages { display: grid; grid-template-columns: repeat(auto-fit, minmax(calc(var(--s4-space-16) * 2.4), 1fr)); gap: var(--s4-space-2); }
+  .am-stage { appearance: none; border: 0; cursor: pointer; display: flex; flex-direction: column; gap: var(--s4-space-1); padding: var(--s4-space-4); border-radius: var(--md-sys-shape-corner-large); background: var(--md-sys-color-surface-container-low); color: var(--md-sys-color-on-surface); font: inherit; text-align: start; transition: background-color var(--s4-motion-state); }
+  .am-stage:hover { background: var(--md-sys-color-surface-container-high); }
+  .am-stage[aria-pressed="true"] { background: var(--md-sys-color-inverse-surface); color: var(--md-sys-color-inverse-on-surface); }
+  .am-stage[aria-pressed="true"] .am-muted { color: inherit; }
+  .am-charts { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4-space-4); }
+  @container s4-app (width >= 1100px) { .am-charts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+</style>
+</head>
+<body>
+<div class="s4-app" data-window>
+  <header class="s4-titlebar">
+    <span class="s4-titlebar-title">AP</span>
+    <span class="s4-titlebar-spacer"></span>
+    <button class="s4-icon-button" type="button" aria-label="Search Every Invoice" data-tooltip="Search Every Invoice" data-palette><span class="s4-icon" data-icon="search"></span></button>
+    <button class="s4-icon-button" type="button" aria-label="Light or Dark" data-tooltip="Light or Dark" id="mode"><span class="s4-icon" data-icon="dark-mode"></span></button>
+    <div class="s4-window-controls"><button class="s4-window-control" type="button" data-window-action="minimize" aria-label="Minimize"></button><button class="s4-window-control" type="button" data-window-action="maximize" aria-label="Maximize"></button><button class="s4-window-control" type="button" data-window-action="close" aria-label="Close"></button></div>
+  </header>
+  <nav class="s4-nav-rail" aria-label="Main" data-expanded>
+    <div class="s4-nav-rail-header"><button class="s4-icon-button" type="button" data-rail-toggle aria-expanded="true" aria-label="Collapse Sidebar"><span class="s4-icon" data-icon="menu"></span></button></div>
+    <div class="s4-nav-rail-items" id="nav"></div>
+  </nav>
+  <div class="s4-app-body">
+    <header class="s4-top-app-bar">
+      <div class="s4-app-bar-title-group"><h1 class="s4-app-bar-title">Today</h1></div>
+      <div class="s4-app-bar-actions"><button class="s4-button" data-variant="text" data-color="neutral" type="button" id="refresh"><span class="s4-icon" data-icon="refresh"></span>Refresh</button></div>
+    </header>
+    <main class="s4-content" data-width="full">
+
+      <section class="s4-view" data-view="today" data-title="Today">
+        <div class="s4-split" id="today-split" data-resizable data-resize-key="ap-today">
+          <section class="s4-split-pane am-col" aria-label="Changes">
+            <div class="am-col" style="gap: var(--s4-space-2)">
+              <p class="s4-body-medium am-muted" style="margin:0">Since yesterday: 2 GRs posted, 1 PO approved, 3 new invoices.</p>
+              <div class="s4-meter" data-value="0" data-max="9" id="progress"><div class="s4-meter-head"><span class="s4-meter-label" id="left"></span></div><div class="s4-meter-track"><i class="s4-meter-fill"></i></div></div>
+            </div>
+            <ul class="s4-list am-pick" id="queue" data-style="segmented" role="listbox" aria-label="Changes to make"></ul>
+          </section>
+          <section class="s4-split-pane" data-sticky aria-label="Selected Change"><div id="work"></div></section>
+        </div>
+      </section>
+
+      <section class="s4-view" data-view="orders" data-title="Purchase Orders" hidden>
+        <p class="am-muted">Everything on a PR or PO that needs you, left to right: convert it, wait for approval, or top it up.</p>
+        <div class="s4-board am-lanes" id="lanes" aria-label="Purchase Orders"></div>
+      </section>
+
+      <section class="s4-view" data-view="files" data-title="Files" hidden>
+        <p class="am-muted">219 PDFs checked in 10 folders. 4 need a hand. AP never moves a file: open the folder, move it, and Refresh confirms it.</p>
+        <div class="am-col" id="files"></div>
+      </section>
+
+      <section class="s4-view am-col" data-view="shared" data-title="Shared Invoices" hidden>
+        <div class="s4-split" id="shared-split" data-resizable data-resize-key="ap-shared">
+          <section class="s4-split-pane am-col" aria-label="Shared invoices">
+            <div class="s4-search" role="search"><span class="s4-icon" data-icon="search"></span><input class="s4-search-input" type="search" id="shared-find" placeholder="Find a Vendor, Invoice or Person" aria-label="Find a vendor, invoice or person"></div>
+            <ul class="s4-list am-pick" id="shared-list" data-style="segmented" role="listbox" aria-label="Shared invoices"></ul>
+          </section>
+          <section class="s4-split-pane" data-sticky aria-label="Selected invoice"><div class="am-col" id="shared"></div></section>
+        </div>
+      </section>
+
+      <section class="s4-view am-col" data-view="invoices" data-title="Invoices" hidden>
+        <div class="am-stages" id="stages" role="group" aria-label="Stage"></div>
+        <div class="am-line"><span class="am-grow s4-body-medium am-muted" id="inv-count"></span>
+          <div class="s4-button-group" data-connected data-select="single" aria-label="Group by" id="inv-group"><button class="s4-button" type="button" value="none" aria-pressed="true">Oldest First</button><button class="s4-button" type="button" value="who" aria-pressed="false">By Person</button></div></div>
+        <div id="inv"></div>
+      </section>
+
+      <section class="s4-view am-col" data-view="metrics" data-title="Metrics" hidden>
+        <div class="am-line"><span class="am-grow am-muted">Read from the tracker this morning. Amounts are USD; CAD and EUR invoices are counted but not added in.</span><button class="s4-button" data-variant="tonal" type="button" data-say="Saves this page as a one-page PDF to share"><span class="s4-icon" data-icon="share"></span>Export One-Pager</button></div>
+        <section class="s4-pane" aria-label="Key Numbers"><div class="s4-stat-row">
+          <div class="s4-stat"><span class="s4-stat-label">Open Invoices</span><span class="s4-stat-value">64</span><span class="s4-stat-meta">7 fewer than last month</span></div>
+          <div class="s4-stat"><span class="s4-stat-label">Open Amount</span><span class="s4-stat-value">$412K</span><span class="s4-stat-meta">across 4 companies</span></div>
+          <div class="s4-stat"><span class="s4-stat-label">Received to Recorded</span><span class="s4-stat-value">11 days</span><span class="s4-stat-meta">14 in November</span></div>
+          <div class="s4-stat"><span class="s4-stat-label">Over 60 Days</span><span class="s4-stat-value">6</span><span class="s4-stat-meta">most waiting on a PO</span></div>
+        </div></section>
+        <div class="am-charts">
+          <section class="s4-pane"><figure class="s4-chart" data-type="bar" data-name="Open Invoices" data-labels="Priya Nair,Marcus Hale,Elena Voss,Theo Lindqvist,Dana Whitlock" data-values="17,12,9,5,4"><figcaption class="s4-chart-title">Who We Are Waiting On</figcaption></figure></section>
+          <section class="s4-pane"><figure class="s4-chart" data-type="line" data-name="Days" data-labels="Jul,Aug,Sep,Oct,Nov,Dec" data-values="19,17,18,15,14,11"><figcaption class="s4-chart-title">Days From Received to Recorded</figcaption></figure></section>
+          <section class="s4-pane"><figure class="s4-chart" data-type="column" data-name="Invoices" data-labels="0–15,16–30,31–45,46–60,Over 60" data-values="24,17,11,6,6"><figcaption class="s4-chart-title">Open Invoices by Age in Days</figcaption></figure></section>
+          <section class="s4-pane"><figure class="s4-chart" data-type="column" data-labels="Jul,Aug,Sep,Oct,Nov,Dec" data-series='[{"name":"Received","values":[118,104,109,112,97,83]},{"name":"Recorded","values":[109,108,101,115,102,90]}]'><figcaption class="s4-chart-title">Invoices Received and Recorded</figcaption></figure></section>
+        </div>
+      </section>
+    </main>
+  </div>
+  <nav class="s4-nav-bar" aria-label="Main" id="navbar"></nav>
+  <footer class="s4-statusbar" aria-label="Status">
+    <span class="s4-statusbar-item"><span class="s4-statusbar-dot" data-tone="success"></span>SAP Exports: Today 8:41 AM</span>
+    <span class="s4-statusbar-item">Claude's Review: 9:06 AM</span>
+    <span class="s4-statusbar-item" id="read" role="status">Tracker Read: 9:32 AM</span>
+    <span class="s4-statusbar-spacer"></span><span class="s4-statusbar-item">Mockup, Made-Up Data</span>
+  </footer>
+</div>
+<script src="icons.js"></script>
+<script src="orion.js"></script>
+<script src="mock.js"></script>
+</body>
+</html>

@@ -1,229 +1,169 @@
 <!doctype html>
-<html lang="en" data-density="auto" data-corners="firm" data-energy="calm" data-buttons="tonal">
+<html lang="en" data-density="auto" data-energy="calm" data-page="soft">
 <head>
 <meta charset="utf-8">
+<meta name="orion" content="2.2.1">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>AP</title>
-<!-- AP, the accounts-payable app for Emovis NA, drawn in S4 Orion (docs/AP_Design.md). The shell of P1: title bar
-     with the menu bar, the sidebar, one empty view per destination, Settings, the status bar and the PDF viewer on a
-     made-up invoice. Inside the AP window it talks to Python through pywebview; in a browser it uses ui/app/mock/. -->
-<script>(function (k) { try { var t = JSON.parse(localStorage.getItem(k) || 'null'); if (t && t.mode && t.mode !== 'system') document.documentElement.dataset.theme = t.mode; } catch (e) {} })('ap-theme');</script>
-<link rel="preload" href="vendor/orion/assets/inter-variable.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="vendor/orion/orion.css">
+<script>(function (k) { try { var t = JSON.parse(localStorage.getItem(k) || 'null'); if (t && t.mode && t.mode !== 'system') document.documentElement.dataset.theme = t.mode; } catch (e) {} document.documentElement.dataset.rail = innerWidth < 1680 ? 'collapsed' : 'auto'; })('ap-theme');</script>
+<link rel="preload" href="vendor/orion/inter-variable.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="vendor/orion/orion.min.css">
 <link rel="stylesheet" href="vendor/orion/brand.css">
+<link rel="icon" href="data:,">
 <link rel="stylesheet" href="app/ap.css">
-<!-- one stylesheet per screen, owned by that screen (ui/README.md, Adding a screen) -->
-<link rel="stylesheet" href="app/css/inbox.css">
-<link rel="stylesheet" href="app/css/edit.css">
-<link rel="stylesheet" href="app/css/sapdata.css">
-<link rel="stylesheet" href="app/css/record.css">
-<link rel="stylesheet" href="app/css/payments.css">
-<link rel="stylesheet" href="app/css/reminders.css">
-<link rel="stylesheet" href="app/css/metrics.css">
-<link rel="stylesheet" href="app/css/settings.css">
-<link rel="stylesheet" href="app/css/drafts.css">
 </head>
 <body>
-<div class="s4-app" data-window>
-  <header class="s4-titlebar pywebview-drag-region">
-    <span class="ap-brand"><span class="s4-icon" data-icon="bills"></span><span class="ap-brand-name">AP</span></span>
-    <div class="s4-menubar" aria-label="Application" data-menus="ap"></div>
+<div class="s4-app" data-window data-phase="starting">
+  <header class="s4-titlebar pywebview-drag-region" data-variant="unified">
+    <span class="s4-titlebar-title pywebview-drag-region">AP</span>
+    <span class="s4-status" data-tone="warning" id="made-up" hidden>Made-Up Data</span>
     <span class="s4-titlebar-spacer pywebview-drag-region"></span>
-    <button class="s4-icon-button" type="button" aria-label="Search and Commands" data-tooltip="Search and Commands (Ctrl+K)" data-palette><span class="s4-icon" data-icon="search"></span></button>
-    <div class="s4-window-controls">
-      <button class="s4-window-control" type="button" data-window-action="minimize" aria-label="Minimize"><span class="s4-icon" data-icon="minus"></span></button>
-      <button class="s4-window-control" type="button" data-window-action="maximize" aria-label="Maximize"><span class="s4-icon" data-icon="ap-maximize"></span></button>
-      <button class="s4-window-control" type="button" data-window-action="close" aria-label="Close"><span class="s4-icon" data-icon="close"></span></button>
+    <button class="am-find" type="button" data-palette aria-label="Search everything"><span class="s4-icon" data-icon="search"></span><span>Search Invoices, Vendors, POs and GRs</span><kbd class="s4-kbd" aria-hidden="true">Ctrl K</kbd></button>
+    <span class="s4-titlebar-spacer pywebview-drag-region"></span>
+    <div class="s4-window-controls" id="window-controls" hidden>
+      <button class="s4-window-control" type="button" data-window-action="minimize" aria-label="Minimize"></button>
+      <button class="s4-window-control" type="button" data-window-action="maximize" aria-label="Maximize"></button>
+      <button class="s4-window-control" type="button" data-window-action="close" aria-label="Close"></button>
     </div>
   </header>
 
-  <nav class="s4-nav-rail" aria-label="AP" id="rail" data-resizable data-resize-key="ap-rail" data-expanded>
-    <div class="s4-nav-rail-header">
-      <button class="s4-icon-button" type="button" data-rail-toggle aria-expanded="true" aria-label="Collapse Sidebar" data-label-expand="Expand Sidebar" data-label-collapse="Collapse Sidebar"><span class="s4-icon" data-icon="menu"></span></button>
-      <button class="s4-fab" type="button" aria-label="New Invoice" data-cmd="invoice.new"><span class="s4-icon" data-icon="add"></span><span class="s4-fab-label">New Invoice</span></button>
-    </div>
+  <nav class="s4-nav-rail" aria-label="Main">
+    <div class="s4-nav-rail-header"><button class="s4-icon-button" type="button" data-rail-toggle aria-expanded="false" aria-label="Expand Sidebar" data-label-expand="Expand Sidebar" data-label-collapse="Collapse Sidebar"><span class="s4-icon" data-icon="menu"></span></button></div>
     <div class="s4-nav-rail-items">
-      <a class="s4-nav-item" href="#overview" data-view="overview" aria-current="page"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="dashboard"></span></span><span class="s4-nav-label">Overview</span></a>
-      <a class="s4-nav-item" href="#inbox" data-view="inbox"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="inbox"></span></span><span class="s4-nav-label">Inbox</span></a>
+      <a class="s4-nav-item" href="#today" data-view="today" aria-current="page"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="inbox"></span></span><span class="s4-nav-label">Today</span><span class="am-count" id="count-today"></span></a>
+      <a class="s4-nav-item" href="#orders" data-view="orders"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="cart"></span></span><span class="s4-nav-label">Purchase Orders</span><span class="am-count" id="count-orders"></span></a>
+      <a class="s4-nav-item" href="#files" data-view="files"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="folder"></span></span><span class="s4-nav-label">Files</span><span class="am-count" id="count-files"></span></a>
+      <a class="s4-nav-item" href="#shared" data-view="shared"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="people"></span></span><span class="s4-nav-label">Shared Invoices</span><span class="am-count" id="count-shared"></span></a>
       <a class="s4-nav-item" href="#invoices" data-view="invoices"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="bills"></span></span><span class="s4-nav-label">Invoices</span></a>
-      <a class="s4-nav-item ap-nav-draft" href="#inv-draft-a" data-view="inv-draft-a" data-draft hidden><span class="s4-nav-indicator"><span class="s4-icon" data-icon="bills"></span></span><span class="s4-nav-label">Draft A: Details Beside</span></a>
-      <a class="s4-nav-item ap-nav-draft" href="#inv-draft-b" data-view="inv-draft-b" data-draft hidden><span class="s4-nav-indicator"><span class="s4-icon" data-icon="document"></span></span><span class="s4-nav-label">Draft B: PDF Beside</span></a>
-      <a class="s4-nav-item ap-nav-draft" href="#inv-draft-c" data-view="inv-draft-c" data-draft hidden><span class="s4-nav-indicator"><span class="s4-icon" data-icon="columns"></span></span><span class="s4-nav-label">Draft C: Three Panes</span></a>
-      <a class="s4-nav-item" href="#record" data-view="record"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="check"></span></span><span class="s4-nav-label">Record in SAP</span></a>
-      <a class="s4-nav-item" href="#payments" data-view="payments"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="wallet"></span></span><span class="s4-nav-label">Payments</span></a>
-      <a class="s4-nav-item" href="#reminders" data-view="reminders"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="mail"></span></span><span class="s4-nav-label">Reminders</span></a>
       <a class="s4-nav-item" href="#metrics" data-view="metrics"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="chart"></span></span><span class="s4-nav-label">Metrics</span></a>
-      <div class="s4-nav-rail-group">
-        <button class="s4-nav-rail-title" type="button" aria-expanded="true">Inbox Files</button>
-        <div class="s4-nav-rail-group-items">
-          <ul class="s4-tree" aria-label="Inbox files" id="inbox-files" data-density="compact"></ul>
-          <p class="ap-rail-empty" id="inbox-files-empty">No files waiting. PDFs and emails in the inbox folder show here.</p>
-        </div>
-      </div>
     </div>
     <div class="s4-nav-rail-footer">
-      <a class="s4-nav-item" href="#sapdata" data-view="sapdata"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="refresh"></span></span><span class="s4-nav-label">SAP Data</span></a>
       <a class="s4-nav-item" href="#settings" data-view="settings"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="settings"></span></span><span class="s4-nav-label">Settings</span></a>
     </div>
   </nav>
 
   <div class="s4-app-body">
     <header class="s4-top-app-bar">
-      <div class="s4-app-bar-title-group"><h1 class="s4-app-bar-title">Overview</h1></div>
+      <div class="s4-app-bar-title-group"><h1 class="s4-app-bar-title">Today</h1></div>
+      <div class="s4-app-bar-actions">
+        <button class="s4-button" data-variant="text" data-color="neutral" type="button" id="export" data-cmd="export"><span class="s4-icon" data-icon="export"></span>Export to Excel</button>
+        <button class="s4-button" data-variant="text" data-color="neutral" type="button" id="refresh" data-cmd="refresh"><span class="s4-icon" data-icon="refresh"></span>Refresh</button>
+      </div>
     </header>
-    <main class="s4-content">
-      <section class="s4-view" data-view="overview" data-title="Overview"></section>
-      <section class="s4-view" data-view="inbox" data-title="Inbox" hidden></section>
-      <section class="s4-view" data-view="invoices" data-title="Invoices" data-width="full" hidden></section>
-      <section class="s4-view ap-fill" data-view="inv-draft-a" data-title="Draft A: Details Beside" data-width="full" hidden></section>
-      <section class="s4-view ap-fill" data-view="inv-draft-b" data-title="Draft B: PDF Beside" data-width="full" hidden></section>
-      <section class="s4-view ap-fill" data-view="inv-draft-c" data-title="Draft C: Three Panes" data-width="full" hidden></section>
-      <section class="s4-view" data-view="record" data-title="Record in SAP" hidden></section>
-      <section class="s4-view" data-view="payments" data-title="Payments" hidden></section>
-      <section class="s4-view" data-view="reminders" data-title="Reminders" hidden></section>
-      <section class="s4-view" data-view="metrics" data-title="Metrics" hidden></section>
-      <section class="s4-view" data-view="sapdata" data-title="SAP Data" hidden></section>
-      <section class="s4-view" data-view="settings" data-title="Settings" hidden></section>
+    <div class="am-banner" id="banner" hidden></div>
 
-      <!-- Help → Show Sample PDF: the viewer on a made-up invoice -->
-      <section class="s4-subpage ap-fill" data-page="sample-pdf" data-title="Sample PDF" data-width="wide" hidden>
-        <p class="ap-sample-note">A made-up invoice for trying the viewer: search, select text, zoom, rotate. Nothing in it is real.</p>
-        <div id="sample-viewer"></div>
-      </section>
-
-      <!-- File → Open PDF…, or PDFs dropped on the window: view only, nothing is saved (views/preview.js) -->
-      <section class="s4-subpage ap-fill" data-page="pdf-preview" data-title="PDF Preview" data-width="wide" hidden>
-        <p class="ap-sample-note">Only shown here: nothing is saved, moved or added to AP. Adding invoices comes with the Inbox (P3).</p>
-        <div class="ap-preview-pick" id="preview-pick-wrap" hidden>
-          
+    <main class="s4-content" data-width="full">
+      <section class="s4-view am-fill" data-view="today" data-title="Today">
+        <div class="s4-split am-split" id="today-split" data-resizable data-resize-key="ap-today">
+          <section class="s4-split-pane am-list" aria-label="What to change">
+            <div class="am-list-top" id="today-top"></div>
+            <ul class="s4-list am-queue" id="today-list" data-style="segmented" role="listbox" aria-label="Changes to make"></ul>
+          </section>
+          <section class="s4-split-pane am-detail" aria-label="The open change">
+            <div class="am-duo"><div class="am-main" id="today-work"></div><aside class="am-side" id="today-side" aria-label="The invoice"></aside></div>
+          </section>
         </div>
-        <div id="preview-viewer"></div>
+        <div class="am-finished" id="today-finished" hidden></div>
       </section>
 
-      <!-- An invoice (AP_Design.md §5.4): the PDF beside Details and History. Filled from views/invoice.js. -->
-      <section class="s4-subpage ap-fill" data-page="invoice" data-title="Invoice" data-width="full" hidden>
-        <header class="s4-subpage-header ap-inv-head">
-          <div class="ap-inv-headline">
-            <h2 class="s4-subpage-title">Invoice</h2>
-            <div class="s4-subpage-meta" data-inv-meta></div>
-          </div>
-          <div class="ap-inv-actions">
-            <button class="s4-button" data-variant="tonal" type="button" data-inv-acrobat><span class="s4-icon" data-icon="export"></span>Open in Acrobat</button>
-            <button class="s4-button" data-variant="text" type="button" data-cmd="invoice.match" data-cmd-plain>Match</button>
-            <button class="s4-button" data-variant="text" type="button" data-cmd="invoice.record" data-cmd-plain>Record in SAP</button>
-            <button class="s4-button" data-variant="text" type="button" data-menu="inv-more" aria-label="More Actions for This Invoice">More<span class="s4-icon" data-icon="chevron-down"></span></button>
-          </div>
-        </header>
-        <div class="s4-split ap-inv-split" data-layout="supporting" data-resizable data-resize-key="ap-invoice">
-          <section class="s4-split-pane ap-inv-main" aria-label="Invoice PDF"><div data-inv-viewer></div></section>
-          <aside class="s4-split-pane ap-inv-side" data-sticky aria-label="Invoice details">
-            <div class="s4-tabs" role="tablist" aria-label="Invoice" data-variant="secondary">
-              <button class="s4-tab" type="button" role="tab" id="inv-tab-details" aria-controls="inv-panel-details" aria-selected="true">Details</button>
-              <button class="s4-tab" type="button" role="tab" id="inv-tab-history" aria-controls="inv-panel-history" aria-selected="false">History</button>
+      <section class="s4-view am-fill" data-view="orders" data-title="Purchase Orders" hidden>
+        <div class="s4-split am-split" id="orders-split" data-resizable data-resize-key="ap-orders">
+          <section class="s4-split-pane am-list" aria-label="Purchase orders">
+            <div class="am-list-top"><div class="s4-search" role="search"><span class="s4-icon" data-icon="search"></span><input class="s4-search-input" type="search" id="orders-find" placeholder="Find a PO, PR, Vendor or Person" aria-label="Find a PO, PR, vendor or person"></div></div>
+            <ul class="s4-list am-queue" id="orders-list" data-style="segmented" role="listbox" aria-label="Purchase orders"></ul>
+          </section>
+          <section class="s4-split-pane am-detail" aria-label="The open purchase order"><div class="am-main am-wide" id="orders-work"></div></section>
+        </div>
+      </section>
+
+      <section class="s4-view am-fill" data-view="files" data-title="Files" hidden>
+        <div class="s4-split am-split" id="files-split" data-resizable data-resize-key="ap-files">
+          <section class="s4-split-pane am-list" aria-label="Files to fix">
+            <ul class="s4-list am-queue" id="files-list" data-style="segmented" role="listbox" aria-label="Files to fix"></ul>
+          </section>
+          <section class="s4-split-pane am-detail" aria-label="The open file">
+            <div class="am-duo"><div class="am-main" id="files-work"></div><aside class="am-side" id="files-side" aria-label="The PDF"></aside></div>
+          </section>
+        </div>
+        <div class="am-finished" id="files-finished" hidden></div>
+      </section>
+
+      <section class="s4-view am-fill" data-view="shared" data-title="Shared Invoices" hidden>
+        <div class="s4-split am-split" id="shared-split" data-resizable data-resize-key="ap-shared">
+          <section class="s4-split-pane am-list" aria-label="Shared invoices">
+            <div class="am-list-top"><div class="s4-search" role="search"><span class="s4-icon" data-icon="search"></span><input class="s4-search-input" type="search" id="shared-find" placeholder="Find a Vendor, Invoice or Person" aria-label="Find a vendor, invoice or person"></div></div>
+            <ul class="s4-list am-queue" id="shared-list" data-style="segmented" role="listbox" aria-label="Shared invoices"></ul>
+          </section>
+          <section class="s4-split-pane am-detail" aria-label="The open invoice"><div class="am-main am-wide" id="shared-work"></div></section>
+        </div>
+      </section>
+
+      <section class="s4-view am-fill" data-view="invoices" data-title="Invoices" hidden>
+        <div class="am-register">
+          <div class="am-stages" id="stages" role="group" aria-label="Stage"></div>
+          <div class="am-tools">
+            <div class="s4-search" role="search"><span class="s4-icon" data-icon="search"></span><input class="s4-search-input" type="search" id="invoices-find" placeholder="Find an Invoice, Paid Ones Too" aria-label="Find an invoice, paid ones too"></div>
+            <span class="am-muted am-grow" id="invoices-count" role="status"></span>
+            <span id="invoices-twins"></span>
+            <div class="s4-button-group" id="invoices-group" data-connected data-select="single" data-fit="content" aria-label="Order">
+              <button class="s4-button" type="button" value="" aria-pressed="true">Oldest First</button>
+              <button class="s4-button" type="button" value="waiting">By Person</button>
+              <button class="s4-button" type="button" value="vendor">By Vendor</button>
             </div>
-            <div class="s4-tab-panel" role="tabpanel" id="inv-panel-details" aria-labelledby="inv-tab-details" data-inv-details></div>
-            <div class="s4-tab-panel" role="tabpanel" id="inv-panel-history" aria-labelledby="inv-tab-history" data-inv-history hidden></div>
-          </aside>
+          </div>
+          <div class="s4-states am-table-states" id="invoices-states" data-state="loading">
+            <div data-when="loading" data-table-skeleton="12"></div>
+            <div class="s4-table-wrap" data-when="ready" data-sticky>
+              <table class="s4-table" id="invoices-table" data-key="ap-invoices" data-resizable aria-label="Invoices">
+                <thead><tr>
+                  <th scope="col" data-field="vendor" data-primary data-fill aria-sort="none"><button type="button" class="s4-table-sort">Vendor<span class="s4-icon" data-icon="chevron-down"></span></button></th>
+                  <th scope="col" data-field="number" aria-sort="none"><button type="button" class="s4-table-sort">Invoice<span class="s4-icon" data-icon="chevron-down"></span></button></th>
+                  <th scope="col" data-field="amount" class="s4-num" aria-sort="none"><button type="button" class="s4-table-sort">Amount<span class="s4-icon" data-icon="chevron-down"></span></button></th>
+                  <th scope="col" data-field="step" data-priority="1">Next Step</th>
+                  <th scope="col" data-field="waiting" aria-sort="none"><button type="button" class="s4-table-sort">Waiting On<span class="s4-icon" data-icon="chevron-down"></span></button></th>
+                  <th scope="col" data-field="days" class="s4-num" aria-sort="none"><button type="button" class="s4-table-sort">Days<span class="s4-icon" data-icon="chevron-down"></span></button></th>
+                  <th scope="col" data-field="prpo" data-priority="2">PR/PO</th>
+                  <th scope="col" data-field="company" data-priority="3" aria-sort="none"><button type="button" class="s4-table-sort">Company<span class="s4-icon" data-icon="chevron-down"></span></button></th>
+                </tr></thead><tbody></tbody>
+              </table>
+            </div>
+            <div data-when="empty" class="s4-empty"><span class="s4-empty-icon"><span class="s4-icon" data-icon="bills"></span></span><h2 class="s4-empty-title">No Invoices Yet</h2><p class="s4-empty-text">Rows of the tracker show up here after a refresh.</p></div>
+            <div data-when="no-results" class="s4-empty"><span class="s4-empty-icon"><span class="s4-icon" data-icon="search"></span></span><h2 class="s4-empty-title">Nothing Found</h2><p class="s4-empty-text">Try another word, or show every stage.</p><button class="s4-button" data-variant="tonal" data-color="neutral" type="button" id="invoices-clear">Show Everything Open</button></div>
+          </div>
         </div>
       </section>
 
-      <!-- Match (AP_Design.md §5.9), opened from Invoices: filled by the SAP Data screen's view (views/sapdata.js) -->
-      <section class="s4-subpage ap-fill" data-page="match" data-title="Match" data-width="full" hidden>
-        <div data-match-root></div>
-      </section>
+      <section class="s4-view" data-view="metrics" data-title="Metrics" hidden><div class="am-metrics" id="metrics"></div></section>
+      <section class="s4-view" data-view="settings" data-title="Settings" data-width="reading" hidden><div class="s4-stack" id="settings"></div></section>
 
-      <!-- Record Invoice (AP_Design.md §5.5), opened from Record in SAP: filled by views/record.js -->
-      <section class="s4-subpage ap-fill" data-page="record-invoice" data-title="Record Invoice" data-width="full" hidden>
-        <div data-record-invoice-root></div>
+      <section class="s4-subpage am-fill" data-page="invoice" data-title="Invoice" hidden>
+        <div class="am-duo"><div class="am-main" id="invoice-work"></div><aside class="am-side" id="invoice-side" aria-label="The PDF"></aside></div>
       </section>
+      <section class="s4-subpage am-fill" data-page="order" data-title="Purchase Order" hidden><div class="am-main am-wide am-page" id="order-work"></div></section>
+      <section class="s4-subpage am-fill" data-page="pdf" data-title="PDF" hidden><div class="am-pdf" id="pdf-large"></div></section>
     </main>
   </div>
 
-  <!-- the inspector: the summary of the invoice you are on (Invoices only, from 840 wide) -->
-  <aside class="s4-inspector" aria-label="Invoice summary" id="inv-inspector" data-resize-key="ap-inspector" data-density="compact">
-    <header class="s4-inspector-header"><h2 class="s4-inspector-title">Invoice</h2><button class="s4-icon-button" type="button" aria-label="Hide Inspector" data-tooltip="Hide Inspector (Ctrl+Alt+I)" data-cmd="view.inspector" data-cmd-plain><span class="s4-icon" data-icon="close"></span></button></header>
-    <div class="s4-inspector-body" id="inv-inspector-body"></div>
-  </aside>
-
-  <footer class="s4-statusbar" aria-label="Status">
-    <span class="s4-statusbar-item" id="sb-preview" hidden><span class="s4-statusbar-dot" data-tone="info"></span>Browser Preview: Made-Up Data</span>
-    <span class="s4-statusbar-item" id="sb-demo" hidden><span class="s4-statusbar-dot" data-tone="info"></span>Demo: Made-Up Data</span>
-    <span class="s4-statusbar-item" id="sb-db"><span class="s4-icon" data-icon="save"></span><span id="sb-db-text">No Database Yet</span></span>
-    <span class="s4-statusbar-item"><span class="s4-icon" data-icon="person"></span>Editing: Not Set Up</span>
-    <span class="s4-statusbar-item"><span class="s4-icon" data-icon="refresh"></span>SAP Exports: None Loaded</span>
-    <span class="s4-statusbar-item">No Checkpoint Yet</span>
-    <span class="s4-statusbar-spacer"></span>
-    <span class="s4-statusbar-item" role="status" aria-live="polite" id="sb-position"></span>
-    <button class="s4-statusbar-item" type="button" id="sb-version" aria-label="About AP">AP</button>
-  </footer>
+  <footer class="s4-statusbar" id="statusbar" aria-label="Status"></footer>
 </div>
+<div class="am-cover" id="cover" hidden></div>
 
-<!-- the filters: a tool panel (decision 0054); the register stays live beside it -->
-<dialog class="s4-side-sheet" id="inv-panel" data-modeless aria-labelledby="inv-panel-h">
-  <div class="s4-sheet-header"><h2 class="s4-sheet-title" id="inv-panel-h">Filters</h2><button class="s4-icon-button" type="button" data-close aria-label="Close Filters"><span class="s4-icon" data-icon="close"></span></button></div>
-  <div class="s4-sheet-content"><div class="s4-filter-facets"></div></div>
-  <div class="s4-sheet-actions"><button class="s4-button" data-variant="text" type="button" data-filter-clear-all>Clear All</button><button class="s4-button" data-variant="filled" type="button" data-filter-done>Show Invoices</button></div>
-</dialog>
-
-<div class="s4-menu" id="inv-row-menu" aria-label="Invoice actions">
-  <button class="s4-menu-item" type="button" value="open"><span class="s4-icon" data-icon="document"></span>Open</button>
-  <button class="s4-menu-item" type="button" value="acrobat"><span class="s4-icon" data-icon="export"></span>Open in Acrobat</button>
-  <hr class="s4-menu-divider">
-  <button class="s4-menu-item" type="button" value="copyno"><span class="s4-icon" data-icon="copy"></span>Copy Invoice No.</button>
-  <button class="s4-menu-item" type="button" value="copytext"><span class="s4-icon" data-icon="copy"></span>Copy Text</button>
-  <hr class="s4-menu-divider">
-  <button class="s4-menu-item" type="button" value="status:Pending">Mark Pending…</button>
-  <button class="s4-menu-item" type="button" value="status:Ready to Record">Mark Ready to Record…</button>
-  <button class="s4-menu-item" type="button" value="status:Recorded">Mark Recorded…</button>
-  <button class="s4-menu-item" type="button" value="status:Paid">Mark Paid…</button>
-</div>
-<div class="s4-menu" id="inv-more" data-align="end" aria-label="More actions">
-  <button class="s4-menu-item" type="button" value="copyno"><span class="s4-icon" data-icon="copy"></span>Copy Invoice No.</button>
-  <button class="s4-menu-item" type="button" value="copytext"><span class="s4-icon" data-icon="copy"></span>Copy Text</button>
-  <hr class="s4-menu-divider">
-  <button class="s4-menu-item" type="button" value="status:Pending">Mark Pending…</button>
-  <button class="s4-menu-item" type="button" value="status:Ready to Record">Mark Ready to Record…</button>
-  <button class="s4-menu-item" type="button" value="status:Recorded">Mark Recorded…</button>
-  <button class="s4-menu-item" type="button" value="status:Paid">Mark Paid…</button>
-  <hr class="s4-menu-divider">
-  <button class="s4-menu-item" type="button" value="void" data-cmd="invoice.void"><span class="s4-icon" data-icon="close"></span>Void…</button>
-</div>
-
-<input type="file" id="pdf-input" accept="application/pdf,.pdf" multiple hidden>
-
-<script src="vendor/orion/icons.js"></script>
-<script src="vendor/orion/orion.js"></script>
+<script src="vendor/orion/icons-solar.js"></script>
+<script src="vendor/orion/orion.min.js"></script>
 <script src="app/api.js"></script>
-<script src="app/mock/sample-pdf.js"></script>
-<script src="app/mock/invoices.js"></script>
-<script src="app/mock/mock.js"></script>
-<!-- answers recorded from Python's demo world for the browser preview (scripts/make_mock_data.py) -->
-<script src="app/mock/recorded/inbox.js"></script>
-<script src="app/mock/recorded/edit.js"></script>
-<script src="app/mock/recorded/sapdata.js"></script>
-<script src="app/mock/recorded/record.js"></script>
-<script src="app/mock/recorded/payments.js"></script>
-<script src="app/mock/recorded/reminders.js"></script>
-<script src="app/mock/recorded/metrics.js"></script>
-<script src="app/mock/recorded/settings.js"></script>
+<script src="app/kit.js"></script>
+<script src="app/store.js"></script>
 <script src="app/elements/viewer.js"></script>
-<script src="app/elements/match_panel.js"></script>
-<script src="app/views/views.js"></script>
-<script src="app/views/overview.js"></script>
-<script src="app/views/inbox.js"></script>
-<script src="app/views/invoices.js"></script>
-<script src="app/views/invoice.js"></script>
-<script src="app/views/invoices_drafts.js"></script>
-<script src="app/views/match.js"></script>
-<script src="app/views/record_invoice.js"></script>
-<script src="app/views/record.js"></script>
-<script src="app/views/payments.js"></script>
-<script src="app/views/reminders.js"></script>
-<script src="app/views/metrics.js"></script>
-<script src="app/views/sapdata.js"></script>
-<script src="app/views/settings.js"></script>
-<script src="app/views/preview.js"></script>
+<script src="app/elements/queue.js"></script>
+<script src="app/elements/proof.js"></script>
+<script src="app/today.js"></script>
+<script src="app/orders.js"></script>
+<script src="app/files.js"></script>
+<script src="app/shared.js"></script>
+<script src="app/invoices.js"></script>
+<script src="app/metrics.js"></script>
+<script src="app/settings.js"></script>
 <script src="app/commands.js"></script>
-<script src="app/ap.js"></script>
+<script src="app/app.js"></script>
 </body>
 </html>

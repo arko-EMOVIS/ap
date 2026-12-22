@@ -1,110 +1,73 @@
-/* AP.api: the page's one way to reach Python (AP_Design.md §7).
-   - AP.api.<method>(...) returns a Promise of the method's JSON result. Errors come back as { error: { code, message } }
-     (from Python, or made here when the bridge itself fails), never as a thrown exception.
-   - Inside the AP window every call goes to pywebview's js_api (window.pywebview.api), in demo mode too (Python then
-     works on a made-up world). In a plain browser (tests, screenshots, the cloud) they go to the mock in ui/app/mock/
-     (AP.mockAnswer: the hand-written AP.mock, then the answers recorded from Python in mock/recorded/). ?mock in the
-     URL forces the mock.
-   - AP.on(name, fn) / AP.emit(name, payload): the event bus; Python raises events with evaluate_js("AP.emit(...)").
-   - AP.onWindowState: set by the shell shim; 'window-state' events from Python are passed to it.
-   - Inside pywebview the orionShell shim is installed, then Orion's shell-bridge.js is loaded, so the bridge sees it. */
+/* AP.api: the page's one way to reach Python.
+   - AP.api.<method>(...) returns a Promise of the method's JSON result. An error is { error: { code, message } }
+     (from Python, or made here when the bridge itself fails), never a thrown exception.
+   - Calls go to window.pywebview.api. Only ?mock (or ?state=) in the address, for tests and screenshots, sends them to
+     the made-up answers in ui/app/mock/ instead. Never as a fallback: made-up invoices must not pass for real ones.
+     The folder is left out of the installed app.
+   - AP.on(name, fn) / AP.emit(name, payload): the event bus. Python calls AP.emit('progress' | 'snapshot' |
+     'refresh_failed' | 'window', payload). */
 (function () {
   var AP = window.AP = window.AP || {};
 
-  /* ---------- events ---------- */
   var handlers = {};
-  AP.on = function (name, fn) { (handlers[name] = handlers[name] || []).push(fn); return function () { handlers[name] = handlers[name].filter(function (f) { return f !== fn; }); }; };
+  AP.on = function (name, fn) { (handlers[name] = handlers[name] || []).push(fn); };
   AP.emit = function (name, payload) {
-    (handlers[name] || []).slice().forEach(function (fn) { try { fn(payload); } catch (e) { console.warn('AP: handler for ' + name + ' failed', e); } });
+    (handlers[name] || []).slice().forEach(function (fn) { try { fn(payload); } catch (e) { console.error('AP: ' + name + ' failed', e); } });
   };
-  AP.onWindowState = null;
-  AP.on('window-state', function (s) { if (typeof AP.onWindowState === 'function') AP.onWindowState(s); });
 
-  /* ---------- which backend ---------- */
   function pyReady() { return !!(window.pywebview && window.pywebview.api && typeof window.pywebview.api.app_info === 'function'); }
-  var forcedMock = /(^|[?&])mock(=|&|$)/.test(location.search.slice(1));
-  AP.demo = false;                                     /* true in demo mode: Python works on its made-up world */
-  AP.mode = 'real';                                    /* 'real', 'demo' or 'folder' (a demo folder the person picked) */
-  AP.backend = null;                                   /* 'pywebview' | 'mock', once known */
-  AP.ready = new Promise(function (resolve) {
-    if (forcedMock) return resolve('mock');
-    if (pyReady()) return resolve('pywebview');
-    window.addEventListener('pywebviewready', function () { resolve('pywebview'); }, { once: true });
-    /* pywebview adds window.pywebview just after the page loads. A page that has none a moment after loading is in
-       a browser: it uses the mock. If pywebview turns up later after all, the next calls go to it (see below).
-       The 'pywebviewready' event alone is not trusted: if it is missed (it was, after a reload, in Edge) the page
-       would wait for ever with no data, so while window.pywebview is there its api is looked for every 100 ms. */
-    function fallback() {
-      setTimeout(function () { if (!window.pywebview) resolve('mock'); }, 250);
-      var tries = 0, poll = setInterval(function () {
-        if (pyReady()) { clearInterval(poll); resolve('pywebview'); if (AP.backend === 'mock') lateSwitch(); }
-        else if (++tries > 300) clearInterval(poll);   /* 30 s: then only the event or the late switch below */
-      }, 100);
-    }
-    if (document.readyState === 'complete') fallback(); else window.addEventListener('load', fallback, { once: true });
-  }).then(function (b) {
-    AP.backend = b;
-    if (b !== 'pywebview') return b;
-    installShell();
-    return detectDemo();
-  }).then(function (b) { AP.emit('backend', b); return b; });
-  /* demo mode: Python says so in app_info; the calls still go to Python, which answers from its made-up world */
-  function detectDemo() {
-    return Promise.resolve(window.pywebview.api.app_info()).then(function (i) {
-      AP.demo = !!(i && i.demo); AP.mode = (i && i.mode) || (AP.demo ? 'demo' : 'real');   /* real, demo or folder (a demo folder) */
-    }, function () {}).then(function () { return 'pywebview'; });
-  }
-  /* a late pywebview (slow machine): switch to it, install the shell and tell the page so it reloads its data */
-  function lateSwitch() {
-    if (AP.backend === 'mock' && !forcedMock) { AP.backend = 'pywebview'; installShell(); detectDemo().then(function () { AP.emit('backend', 'pywebview'); }); }
-  }
-  window.addEventListener('pywebviewready', lateSwitch);
-
-  function bridgeError(message) { return { error: { code: 'bridge_failed', message: message } }; }
-  function call(name, args) {
-    return AP.ready.then(function () {
-      var answer;
-      if (AP.backend === 'pywebview') {
-        var py = window.pywebview.api;
-        if (!py || typeof py[name] !== 'function') return bridgeError('AP cannot do that yet.');
-        answer = function () { return py[name].apply(py, args); };
-      } else {
-        if (typeof AP.mockAnswer !== 'function') return bridgeError('AP cannot do that yet.');
-        answer = function () { return AP.mockAnswer(name, args); };
-      }
-      return Promise.resolve().then(answer).then(function (r) {
-        return r == null ? {} : r;
-      }, function (e) {
-        console.warn('AP: ' + name + ' failed', e);
-        return bridgeError('Something went wrong talking to AP. Try again.');
+  function loadMock() {
+    return ['snapshot.js', 'pdf.js', 'mock.js'].reduce(function (p, f) {
+      return p.then(function () {
+        return new Promise(function (ok, no) {
+          var s = document.createElement('script');
+          s.src = new URL('app/mock/' + f, document.baseURI).href; s.onload = ok; s.onerror = no;
+          document.head.appendChild(s);
+        });
       });
+    }, Promise.resolve());
+  }
+
+  /* Which backend. pywebview adds window.pywebview just after the page loads; its 'pywebviewready' event was once
+     missed after a reload, so its api is also looked for every 100 ms and the event alone is never trusted. */
+  AP.backend = null;
+  AP.ready = new Promise(function (resolve) {
+    if (/(^|[?&])(mock|state)(=|&|$)/.test(location.search.slice(1))) return resolve('mock');
+    if (pyReady()) return resolve('python');
+    window.addEventListener('pywebviewready', function () { if (pyReady()) resolve('python'); });
+    var lost = false, started = Date.now(), poll = setInterval(function () {
+      if (pyReady()) { clearInterval(poll); if (lost) location.reload(); else resolve('python'); }
+      else if (!lost && Date.now() - started > 20000) { lost = true; resolve('none'); }   /* keeps looking */
+    }, 100);
+  }).then(function (b) { return b === 'mock' ? loadMock().then(function () { return b; }) : b; })
+    .then(function (b) { AP.backend = b; return b; });
+
+  function failed(message) { return { error: { code: 'bridge_failed', message: message } }; }
+  function call(name, args) {
+    return AP.ready.then(function (b) {
+      if (b === 'none') return { error: { code: 'no_bridge', message: 'AP did not start properly. Close it and open it again.' } };
+      var api = b === 'python' ? window.pywebview.api : AP.mock;
+      if (!api || typeof api[name] !== 'function') return failed('AP cannot do that yet.');
+      return Promise.resolve(api[name].apply(api, args)).then(function (r) { return r == null ? {} : r; });
+    }).catch(function (e) {
+      console.warn('AP: ' + name + ' failed', e);
+      return failed('Something went wrong inside AP. Try again.');
     });
   }
-  /* AP.api.<anyName>(...): no list to keep; a name Python (or the mock) lacks answers with an error. 'then' and the
-     like are left out so AP.api is never mistaken for a Promise. */
-  var SKIP = { then: 1, catch: 1, finally: 1, toJSON: 1, constructor: 1, valueOf: 1, toString: 1 };
-  AP.api = new Proxy({}, {
-    get: function (made, name) {
-      if (typeof name !== 'string' || SKIP[name] || name.charAt(0) === '_') return undefined;
-      return made[name] || (made[name] = function () { return call(name, Array.prototype.slice.call(arguments)); });
-    }
+  AP.api = {};
+  ['app_info', 'window_action', 'setup_status', 'choose_folder', 'snapshot', 'refresh', 'set_mark', 'clear_mark', 'go_to_cell',
+    'open_tracker', 'pdf', 'open_file', 'show_in_folder', 'export_excel', 'open_export', 'set_demo'].forEach(function (name) {
+    AP.api[name] = function () { return call(name, Array.prototype.slice.call(arguments)); };
   });
   AP.isError = function (r) { return !!(r && r.error); };
 
-  /* ---------- the shell shim (AP_Design.md §3.3), then Orion's shell bridge ---------- */
-  var shellInstalled = false;
-  function installShell() {
-    if (shellInstalled) return; shellInstalled = true;
-    window.orionShell = {
-      name: 'pywebview', platform: 'windows',
-      setMenu: function () {}, onMenu: function () {},
-      windowAction: function (a) {
-        AP.api.window_action(a).then(function (r) { if (AP.isError(r) && window.S4) S4.snackbar({ text: r.error.message }); });
-      },
-      onWindowState: function (fn) { AP.onWindowState = fn; }
-    };
-    var s = document.createElement('script');
-    s.src = new URL('vendor/orion/shell-bridge.js', document.baseURI).href;
-    document.body.appendChild(s);
-  }
+  /* the frameless window: Orion's window buttons ask Python, and the window's state comes back */
+  document.addEventListener('s4-window', function (e) {
+    AP.api.window_action(e.detail.action).then(function (r) { if (AP.isError(r)) AP.say(r.error.message); });
+  });
+  AP.on('window', function (s) {
+    var root = document.documentElement, words = [s.fullscreen && 'fullscreen', s.maximized && 'maximized'].filter(Boolean);
+    root.toggleAttribute('data-window-blurred', s.focused === false);
+    if (words.length) root.dataset.windowState = words.join(' '); else delete root.dataset.windowState;
+  });
 })();

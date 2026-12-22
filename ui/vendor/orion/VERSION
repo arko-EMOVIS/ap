@@ -1,4 +1,3 @@
-S4 Orion 1.1.0
-commit 77d3c86e8af1b09dc7f06c1d9f233e0b7dc13b0b
-copied 2026-11-23 by scripts/update_orion.py
+Orion 2.2.1
+copied 2026-12-22 by scripts/update_orion.py from the skill's assets
 brand.css: brand.mjs --seed '#ce0057' --variant fidelity

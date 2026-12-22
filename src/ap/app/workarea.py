@@ -79,13 +79,6 @@ class WorkAreaFix:
         except Exception:
             log.warning("Could not fit the maximized window to the taskbar", exc_info=True)
 
-    def apply_from_any_thread(self, form: Any) -> None:
-        """Same, from any thread (the page's calls and pywebview's events are off the UI thread)."""
-        try:
-            self._invoke(form, lambda: self.apply(form))
-        except Exception:
-            log.warning("Could not fit the maximized window to the taskbar", exc_info=True)
-
     def attach(self, form: Any) -> None:
         """Apply once and again whenever the form moves, resizes or changes monitor."""
 
@@ -102,11 +95,11 @@ class WorkAreaFix:
 
 
 def wire(
-    window: Any, api: Any, *, fix: WorkAreaFix | None = None, platform: str | None = None
+    window: Any, *, frameless: bool, fix: WorkAreaFix | None = None, platform: str | None = None
 ) -> None:
     """Frameless window on Windows only: fit maximize to the working area once the window is
-    shown, and right before the bridge maximizes. Anything else is left alone."""
-    if (platform or sys.platform) != "win32" or not getattr(api, "_frameless", False):
+    shown, and keep it fitted as the window moves. Anything else is left alone."""
+    if (platform or sys.platform) != "win32" or not frameless:
         return
     fix = fix or WorkAreaFix()
 
@@ -120,13 +113,7 @@ def wire(
         except Exception:
             log.warning("Could not fit the maximized window to the taskbar", exc_info=True)
 
-    def before_maximize() -> None:
-        form = getattr(window, "native", None)
-        if form is not None:
-            fix.apply_from_any_thread(form)
-
     try:
         window.events.shown += on_shown
     except Exception:
         log.warning("Could not wait for the window to be shown", exc_info=True)
-    api._before_maximize = before_maximize

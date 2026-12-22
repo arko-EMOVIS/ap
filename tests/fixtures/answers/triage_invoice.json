@@ -1,6 +1,0 @@
-{
-  "email_type": "invoice",
-  "confidence": "high",
-  "reason": "One PDF attached, the subject says invoice 1001.",
-  "invoice_attachments": ["Invoice 1001.pdf"]
-}

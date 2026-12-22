@@ -1,9 +1,10 @@
-# Builds AP on Windows: tests, PyInstaller, Inno Setup (per user installer), and the portable beta exe.
+# Builds AP on Windows: ruff, tests, the end-to-end tests in Edge, the installer (PyInstaller and
+# Inno Setup, per user) and the portable beta exe. Both builds are then started with --self-test.
 # Pull requests build everything as a check but upload nothing (artifacts filled the repo's storage
 # quota, November 24, 2026). On push to main the installer is kept 3 days as a run artifact (never
 # failing the run) and AP-Beta.exe becomes the rolling "AP Beta" pre-release (tag "beta"):
 # https://github.com/arko-EMOVIS/ap/releases/download/beta/AP-Beta.exe
-# No code signing (Arko, November 22, 2026). Releases on tags come in P9.
+# No code signing (Arko, November 22, 2026).
 name: Windows builds
 
 on:
@@ -16,7 +17,7 @@ permissions:
   contents: read
 
 # One run per ref; a newer push cancels the older run. So two pushes to main never reach the
-# release job together: the older run is cancelled, or has finished before the newer one starts.
+# release step together: the older run is cancelled, or has finished before the newer one starts.
 concurrency:
   group: installer-${{ github.ref }}
   cancel-in-progress: true
@@ -24,8 +25,7 @@ concurrency:
 jobs:
   build:
     runs-on: windows-latest
-    # tests (~16 min) and the end-to-end tests in Edge (~11 min) leave little of 30 for the two builds
-    timeout-minutes: 45
+    timeout-minutes: 20
     # Write access only for the last step (the rolling pre-release), which runs on push to main only.
     # It is in this job so the 100 MB exe needs no artifact hand-over. Every PR here is from this repo.
     permissions:
@@ -36,23 +36,24 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
+          cache: pip
+          cache-dependency-path: pyproject.toml
 
       - name: Install AP and the build tools
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e ".[dev,e2e]"
-          python -m pip install "pyinstaller>=6.10"
+          python -m pip install -e ".[dev,e2e]" "pyinstaller>=6.10"
 
       - name: Ruff
         run: python -m ruff check .
 
       - name: Tests
-        run: python -m pytest -q --ignore=tests/e2e
+        run: python -m pytest -q -n auto --ignore=tests/e2e
 
       # The page in Edge (the engine under WebView2) on the real Python, through the test harness on
       # 127.0.0.1 (tests/e2e/harness.py). Dev only: tests/ is never packaged.
       - name: End-to-end tests
-        run: python -m pytest -q tests/e2e
+        run: python -m pytest -q -rs tests/e2e
 
       - name: App version
         id: version
@@ -78,13 +79,15 @@ jobs:
       - name: Build the app (PyInstaller)
         run: python -m PyInstaller --noconfirm --clean packaging/ap.spec
 
-      - name: Smoke check the build
+      - name: Smoke run of the build
+        timeout-minutes: 5
         shell: pwsh
         run: |
-          if (-not (Test-Path "dist\AP\AP.exe")) { throw "dist\AP\AP.exe was not built" }
-          $index = Get-ChildItem -Path "dist\AP" -Recurse -Filter index.html | Where-Object { $_.FullName -match '\\ui\\index.html$' }
-          if (-not $index) { throw "ui\index.html is not in the build" }
-          Write-Host "Built: $((Get-ChildItem dist\AP -Recurse | Measure-Object -Property Length -Sum).Sum / 1MB) MB"
+          $report = "$env:RUNNER_TEMP\self-test.txt"
+          $p = Start-Process -FilePath "dist\AP\AP.exe" -PassThru -Wait `
+            -ArgumentList "--self-test", "--self-test-report", "`"$report`""
+          if (Test-Path $report) { Get-Content $report }
+          if ($p.ExitCode -ne 0) { throw "AP.exe --self-test failed with exit code $($p.ExitCode)" }
 
       - name: Install Inno Setup if missing
         shell: pwsh
@@ -113,15 +116,19 @@ jobs:
       - name: Build the portable beta (PyInstaller, one file)
         run: python -m PyInstaller --noconfirm --clean packaging/ap-portable.spec
 
-      - name: Smoke check the portable beta
+      - name: Smoke run of the portable beta
+        timeout-minutes: 5
         shell: pwsh
         run: |
-          $exe = "dist\AP-Beta.exe"
-          if (-not (Test-Path $exe)) { throw "$exe was not built" }
-          $mb = (Get-Item $exe).Length / 1MB
-          Write-Host "AP-Beta.exe: $mb MB"
-          if ($mb -lt 20) { throw "$exe is only $mb MB; the build looks incomplete" }
+          $report = "$env:RUNNER_TEMP\self-test-beta.txt"
+          $p = Start-Process -FilePath "dist\AP-Beta.exe" -PassThru -Wait `
+            -ArgumentList "--self-test", "--self-test-report", "`"$report`""
+          if (Test-Path $report) { Get-Content $report }
+          if ($p.ExitCode -ne 0) { throw "AP-Beta.exe --self-test failed with exit code $($p.ExitCode)" }
 
+      # The one thing here other people see: it deletes and remakes the "beta" tag and release, which
+      # is what the download link points at. A wrong tag or condition is a visible mistake; keep it
+      # on push to main only, and only after every step above passed.
       - name: Replace the rolling "beta" pre-release
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         shell: bash

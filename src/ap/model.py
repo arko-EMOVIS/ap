@@ -1,0 +1,373 @@
+"""The contract between the engine, the app's services and the page.
+
+``Snapshot`` is everything the page draws. The engine makes ``Review`` (most of it); the service
+adds the tracker's invoices, the marks, the metrics and the run facts. The page gets
+``Snapshot.model_dump(mode="json")``: dates are ISO text, money is a number rounded to cents.
+Money of different currencies is never added together.
+"""
+
+from __future__ import annotations
+
+from datetime import date, datetime
+from typing import Annotated, Literal
+
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+
+Money = Annotated[float, AfterValidator(lambda v: round(v, 2) + 0.0)]
+Stage = Literal["no_po", "approval", "waiting_gr", "ready", "to_pay", "paid", "na"]
+MarkStatus = Literal["done", "wrong", "emailed"]
+
+
+class M(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+# -- marks: what the person said about an item ---------------------------------------------
+class Mark(M):
+    status: MarkStatus
+    note: str = ""
+    at: datetime
+    label: str = ""  # the item in words, so the file can be read by a person and by Claude
+
+
+# -- evidence ------------------------------------------------------------------------------
+class GrDoc(M):
+    """One goods receipt document line, or a reversal (negative amount)."""
+
+    doc: str
+    date: date | None
+    reference: str = ""
+    amount: Money
+    currency: str
+    posted_by: str = ""
+    text: str = ""
+    counts_for: str = ""  # invoice id, when it is known which invoice the GR is for
+    counts_label: str = ""  # "77120, waiting", "77031, recorded", "Not used yet", "Reversed"
+
+
+class Check(M):
+    """One line of "Does It Match?"."""
+
+    label: str
+    invoice: str  # what the invoice or the tracker says
+    sap: str  # what SAP says
+    result: Literal["ok", "check", "wrong"]
+    note: str = ""
+
+
+class Change(M):
+    """One tracker cell to change. ``key`` is the mark key: invoice|vendor id|field|value."""
+
+    key: str
+    invoice_id: str
+    field: Literal["PR/PO", "GR"]
+    column: str  # the tracker's column letter, found from the header row
+    row: int
+    now: str
+    to: str  # exactly what to paste, in the tracker's notation
+    title: str  # "GR Posted", "PR Became a PO": Title Case, a few words
+    why: str  # one or two plain sentences
+    next: str  # what happens after the change
+    sure: bool  # False: a suggestion to check first
+    confidence: Literal["High", "Medium", "Low"]
+    checks: list[Check] = []
+    po_numbers: list[str] = []  # into Snapshot.pos / .prs, the ones this change is about
+    gr_docs: list[str] = []  # the GR documents that settle it
+    printed: str = ""  # the words Claude read on the PDF that support it
+
+
+class Checked(M):
+    """An item marked Done, checked against the tracker or the folders as they are now."""
+
+    key: str
+    invoice_id: str
+    kind: Literal["change", "file", "gr_request"]
+    label: str
+    ok: bool
+    detail: str
+
+
+# -- purchase orders -----------------------------------------------------------------------
+class Queued(M):
+    invoice_id: str
+    amount: Money  # net of GST and QST
+    fits: bool = True  # the PO has room for this one, after the ones before it
+
+
+class PurchaseOrder(M):
+    number: str
+    company: str
+    vendor: str
+    vendor_id: str
+    status: str  # SAP's words, spelled properly
+    usable: bool
+    currency: str
+    text: str
+    owner: str  # who posts the GR
+    coding: str = ""
+    delivery_date: date | None = None
+    value: Money
+    received: Money
+    invoiced: Money
+    open_gr: Money  # received, not invoiced yet
+    left: Money  # value not invoiced yet
+    left_after: Money  # after every waiting invoice
+    lane: Literal["short", "low", "approval", "closed_wbs", "ok"]
+    note: str = ""  # "Room for about 1 more invoice"
+    grs: list[GrDoc] = []  # newest first
+    queue: list[Queued] = []  # the invoices waiting on it, oldest first
+
+
+class PurchaseRequest(M):
+    number: str
+    company: str
+    vendor: str
+    status: str
+    approved: bool
+    to_convert: bool  # approved requisition with no PO yet: a person converts it
+    currency: str
+    text: str
+    owner: str
+    value: Money
+    delivery_date: date | None = None
+    po: str = ""
+    note: str = ""
+    invoice_ids: list[str] = []  # named in the tracker
+    suggested_for: list[str] = []
+
+
+# -- files ---------------------------------------------------------------------------------
+class FileIssue(M):
+    key: str
+    invoice_id: str = ""  # empty: a PDF no tracker row explains
+    kind: Literal["move", "missing", "rename", "other"]
+    severity: Literal["high", "medium", "low"]
+    title: str
+    found: str
+    correct: str
+    what_to_do: str
+    detail: str = ""
+    file_id: str = ""  # opens in the viewer
+    correct_name: str = ""  # copy box: the file name to use
+    correct_folder: str = ""
+
+
+# -- shared invoices -----------------------------------------------------------------------
+class ShareLine(M):
+    item: str
+    account: str = ""
+    page: int | None = None
+    amount: Money
+
+
+class Share(M):
+    """One person's part of one shared invoice."""
+
+    key: str  # the mark key (…|GRREQ|group)
+    person: str
+    group: str
+    pos: list[str]
+    coding: str = ""
+    lines: list[ShareLine]
+    billed: Money
+    grs: list[GrDoc]  # amounts are what counts for this invoice
+    existing_gr: Money
+    to_post: Money
+    over: Money = 0
+    room: Money  # what the POs can still receive
+    short: Money = 0  # how much the POs are missing
+    notes: list[str] = []  # a new PR on the way, a GR to reverse
+
+
+class SharedInvoice(M):
+    invoice_id: str
+    period: str = ""
+    currency: str
+    total: Money
+    shares: list[Share]
+
+
+# -- invoices ------------------------------------------------------------------------------
+class Invoice(M):
+    id: str  # "<invoice #>|<vendor id>", with "|2" and so on when a pair repeats
+    row: int
+    company: str  # "1279"
+    vendor_id: str
+    vendor: str
+    number: str
+    invoice_date: date | None
+    received: date | None
+    currency: str
+    amount: Money
+    net: Money
+    requestor: str
+    description: str
+    prpo: str
+    gr: str
+    stage: Stage
+    next_step: str = ""
+    waiting_on: str = ""  # a person, or "You"
+    days: int | None = None  # since received (invoice date when blank), while open
+    date_recorded: date | None = None
+    payment_date: date | None = None
+    paid_by: str = ""
+    notes: str = ""
+    file_name: str = ""
+    file_id: str = ""  # empty: the PDF was not found
+    flags: list[str] = []
+    findings: list[str] = []
+    po_numbers: list[str] = []
+    shared: bool = False
+
+
+class Duplicate(M):
+    """Tracker rows that look like the same invoice entered twice: a risk of paying it twice.
+
+    ``key`` is ``invoice|vendor id|DUP|<how many rows>``. Marked "wrong" means a person said they
+    are not duplicates; the warning comes back when another row is added."""
+
+    key: str
+    vendor: str
+    number: str
+    invoice_ids: list[str]  # two or more, in tracker order
+    open: bool  # at least one is not paid yet
+    paid_twice: bool  # two or more have a payment date
+    same_amount: bool
+    detail: str  # one plain sentence
+
+
+# -- since last time, metrics ----------------------------------------------------------------
+class News(M):
+    kind: Literal["new_invoice", "sap", "tracker", "ready", "gone", "flag"]
+    invoice_id: str = ""
+    text: str
+
+
+class Money2(M):
+    currency: str
+    amount: Money
+
+
+class StageTotal(M):
+    stage: Stage
+    count: int
+    amounts: list[Money2]
+
+
+class MonthPoint(M):
+    month: str  # "2026-11"
+    received: int
+    recorded: int
+    paid: int
+    days_to_record: float | None  # median, from received to recorded, for those recorded that month
+    days_to_pay: float | None
+
+
+class NamedCount(M):
+    name: str
+    count: int
+    amounts: list[Money2] = []
+    oldest_days: int | None = None
+
+
+class DayPoint(M):
+    day: date
+    open: int
+    by_stage: dict[str, int]
+
+
+class Metrics(M):
+    stages: list[StageTotal] = []
+    months: list[MonthPoint] = []  # the last 12, oldest first
+    aging: list[NamedCount] = []  # "0 to 30 Days"… of open invoices
+    people: list[NamedCount] = []  # who open invoices wait on
+    vendors: list[NamedCount] = []  # most open
+    history: list[DayPoint] = []  # one a day, saved by the app
+
+
+# -- the whole ---------------------------------------------------------------------------------
+class RunInfo(M):
+    today: date
+    refreshed_at: datetime
+    tracker_saved_at: datetime | None = None
+    exports_date: date | None = None
+    exports_fresh: bool = True
+    claude_run_at: datetime | None = None  # None: no results from Claude's daily run found
+    # ok; kept: the newest file cannot be read, so earlier ones are used (``claude_run_at`` says
+    # from when); unreadable: there is a file but nothing to fall back on; none: never ran
+    claude_results: Literal["ok", "kept", "unreadable", "none"] = "ok"
+    held_suggestions: int = 0  # new ones only the rules found: they wait for Claude's next run
+    warnings: list[str] = []  # plain sentences
+    demo: bool = False
+
+
+class Review(M):
+    """What the engine works out."""
+
+    changes: list[Change] = []
+    checked: list[Checked] = []
+    pos: list[PurchaseOrder] = []
+    prs: list[PurchaseRequest] = []
+    files: list[FileIssue] = []
+    shared: list[SharedInvoice] = []
+    invoices: list[Invoice] = []  # every tracker row, paid ones too
+    news: list[News] = []
+    held: list[str] = []  # keys of suggestions not in Claude's run
+    warnings: list[str] = []
+
+
+class Snapshot(M):
+    run: RunInfo
+    changes: list[Change] = []
+    checked: list[Checked] = []
+    pos: list[PurchaseOrder] = []
+    prs: list[PurchaseRequest] = []
+    files: list[FileIssue] = []
+    shared: list[SharedInvoice] = []
+    invoices: list[Invoice] = []
+    news: list[News] = []
+    duplicates: list[Duplicate] = []  # made by the service from the invoices
+    metrics: Metrics = Field(default_factory=Metrics)
+    marks: dict[str, Mark] = {}
+
+
+# -- what the engine reads ------------------------------------------------------------------------
+class PdfFile(M):
+    id: str
+    folder: str  # full folder path
+    rel: str  # path under that folder, "/" between parts
+
+
+class SharedGroup(M):
+    """One person's part of a vendor's shared invoice. Real ones live in the data folder only."""
+
+    key: str
+    owner: str
+    po: str
+    coding: str = ""
+    accounts: list[str]
+
+
+class Setup(M):
+    """``ap-setup.json`` in the data folder: what the daily run and the app both need to know and
+    that must never be in the code (names, PO numbers, closed projects)."""
+
+    version: int = 1
+    closed_wbs: list[str] = []
+    current_wbs: list[str] = []
+    cloud_vendor_ids: list[str] = []  # vendors billed by linked account
+    cloud_groups: list[SharedGroup] = []
+
+
+class EngineInput(M):
+    tracker: str  # a private copy; never the live file
+    exports: str  # the "SAP Exports" folder, a dated folder, or a folder with the four files
+    today: date
+    # what earlier runs learned: refs and keywords read on PDFs, feedback, last rows
+    state: dict = {}
+    # the keys Claude's run offered; None: no run to compare with
+    claude_suggestions: list[str] | None = None
+    setup: Setup = Field(default_factory=Setup)
+    marks: dict[str, Mark] = {}
+    pdfs: list[PdfFile] = []
+    pdf_folders: list[str] = []  # every folder listed, also the empty ones

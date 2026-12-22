@@ -1,0 +1,426 @@
+"""What one run knows: the tracker, SAP, what was read on the PDFs and what the person marked.
+
+A new ``Context`` is made for every run, and nothing in it outlives the run.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import re
+from collections import defaultdict
+from dataclasses import dataclass, field
+
+from ap.model import Mark, Setup
+
+from .claims import Piece, Taker, open_pieces, use_up
+from .loading import Exports, Tracker
+from .notation import one_digit_away, split_key
+from .references import names, names_another, plain
+from .util import (
+    CENT,
+    as_date,
+    cell_text,
+    dup_key_parts,
+    fmt,
+    fmt_date,
+    money,
+    norm_ref,
+    person,
+    same_owner,
+    same_vendor_name,
+    total,
+    unique,
+)
+
+
+@dataclass
+class Note:
+    """One finding about an invoice: ``kind`` is what the rules look at, ``text`` what a person
+    reads."""
+
+    kind: str
+    text: str
+    po: str = ""
+    who: str = ""
+    ref: str = ""
+
+
+@dataclass
+class Split:
+    """What each PO carries of one invoice."""
+
+    shares: dict[str, float]
+    no_po: float
+    source: str  # "pdf", "cloud_pdf" or "sheet"
+    label: str = ""
+    credits: float = 0.0  # credit memos already taken off the shares
+    ties: bool = True  # the lines on the PDF add up to its total
+
+    def gap(self, r: dict) -> float:
+        """What the shares leave out of the invoice, or have too much."""
+        added = round(sum(self.shares.values()) + self.no_po + self.credits, 2)
+        gaps = [round(r["_net"] - added, 2), round(money(r.get("Amount")) - added, 2)]
+        return min(gaps, key=abs)
+
+
+@dataclass
+class Item:
+    """One tracker row being matched, with what was worked out on the way."""
+
+    row: dict
+    pos: list[str]
+    prs: list[tuple[str, dict | None]] = field(default_factory=list)
+    notes: list[Note] = field(default_factory=list)
+    split: Split | None = None
+    typos: dict[str, list[str]] = field(default_factory=dict)
+    pdf_refs: list[str] = field(default_factory=list)
+    alloc: dict[str, dict] = field(default_factory=dict)
+    pool: dict | None = None  # several POs and no split known
+    multi: dict | None = None  # the lines and groups of a shared cloud invoice
+    netted_with: dict | None = None  # the invoice row this credit memo is recorded with
+    credit_mates: list[dict] = field(default_factory=list)
+    unmatched_gr: bool = False
+    typo_guess: bool = False  # which PO a mistyped number means is not certain
+    unsure_gr: bool = False  # the GR may be this invoice's, for a person to check
+    twin: int | None = None  # the row of the same invoice, entered before this one
+    waits_on: list[str] = field(default_factory=list)  # the POs whose GR and room it may use
+    pr_swap: dict[str, str] = field(default_factory=dict)
+
+    @property
+    def number(self) -> str:
+        return cell_text(self.row.get("Invoice #")).strip()
+
+
+def _clean_words(text: str) -> str:
+    seen: set[str] = set()
+    out = []
+    for w in str(text).split():
+        if w.lower() not in seen:
+            seen.add(w.lower())
+            out.append(w)
+    return " ".join(out)
+
+
+class Context:
+    def __init__(
+        self,
+        exports: Exports,
+        tracker: Tracker,
+        today: dt.date,
+        *,
+        state: dict | None = None,
+        setup: Setup | None = None,
+        marks: dict[str, Mark] | None = None,
+    ):
+        state = state or {}
+        self.ex, self.tracker, self.today = exports, tracker, today
+        self.setup = setup or Setup()
+        self.marks = marks or {}
+        self.po = {k: dict(v) for k, v in exports.po.items()}  # a run changes a few amounts
+        self.pr = exports.pr
+        for p in self.po.values():
+            self._leave_out_closed_lines(p)
+        self.pieces: dict[str, list[Piece]] = {}  # the unused GR of each PO, shared out by the run
+        self.late: dict[str, list[tuple[str, float]]] = {}  # recorded after the exports were made
+        self.late_rows: set[int] = set()
+        self.takers: list[Taker] = []
+
+        # read on the PDFs, by invoice number
+        self.splits: dict[str, list[tuple[str, float | None, str]]] = {}
+        for inv, refs in (state.get("invoice_refs") or {}).items():
+            self.splits[inv] = [
+                (str(r[0]), None if r[1] is None else money(r[1]), str(r[2] or "")) for r in refs
+            ]
+        self.not_duplicates = [
+            x for k, m in self.marks.items() if m.status == "wrong" and (x := dup_key_parts(k))
+        ]
+        self.keywords = {k: _clean_words(v) for k, v in (state.get("keywords") or {}).items()}
+        self.items: dict[str, list[dict]] = dict(state.get("invoice_items") or {})
+        self.cloud_docs: dict[str, dict] = dict(state.get("aws_docs") or {})
+        self.emailed: dict[str, str] = dict(state.get("gr_emailed") or {})
+
+        # what the person said: Wrong hides an item for good, and rejects the number in it
+        self.feedback = {(str(i), str(r)): bool(v) for i, r, v in state.get("feedback") or []}
+        self.wrong = set(state.get("wrong_keys") or [])
+        self.wrong |= {k for k, m in self.marks.items() if m.status == "wrong"}
+        for key in self.wrong:
+            parts = split_key(key)
+            if parts and parts[2] in ("PR/PO", "GR"):
+                for ref in re.findall(r"(?:45|20)\d{8}", parts[3]):
+                    self.feedback.setdefault((parts[0], ref), False)
+
+        # learned from the tracker's recorded rows
+        self.alias: dict[str, set[int]] = defaultdict(set)  # vendor ID -> SAP suppliers used
+        self.history: dict[str, list[tuple[dt.date, str]]] = defaultdict(list)
+        for r in tracker.rows:
+            if r["_status"] != "Recorded":
+                continue
+            vid, pos = cell_text(r.get("Vendor ID")), r["_cell"].pos
+            if len(pos) == 1 and vid and pos[0] in self.po:
+                self.alias[vid].add(self.po[pos[0]]["supplier"])
+            when = as_date(r.get("Invoice Date"))
+            if when:
+                used = cell_text(r.get("PR/PO")).strip()
+                self.history[self._vendor_key(r)].append((when, used))
+        self.people = sorted(
+            {
+                n.strip()
+                for r in tracker.rows
+                if r["_ours"]
+                for n in cell_text(r.get("Requestor")).split(",")
+                if n.strip()
+            }
+        )
+
+        # filled by the run
+        self.gr_left: dict[str, float] = {}
+        self.val_left: dict[str, float] = {}
+        self.queue: dict[str, list[tuple[int, float]]] = {}
+        self.owned: dict[str, list[tuple[str, float]]] = {}
+        self.monthly: dict[str, bool] = {}
+        self.used_up: dict[str, list[tuple[str, str, set[str]]]] = {}
+        self.recorded_since: list[str] = []
+        self._replacements: dict[str, list[dict]] = {}
+
+    # -- vendors and people --------------------
+    @staticmethod
+    def _vendor_key(r: dict) -> str:
+        vid = cell_text(r.get("Vendor ID"))
+        return vid or cell_text(r.get("Vendor Name")).strip().lower()
+
+    def vendor_history(self, r: dict) -> Note | None:
+        seen = sorted(self.history.get(self._vendor_key(r), []), key=lambda x: x[0])
+        if not seen:
+            return None
+        last = seen[-6:]
+        if all(v.upper() == "N/A" for _, v in last):
+            n = len(last)
+            what = "last recorded invoice" if n == 1 else f"last {n} recorded invoices"
+            return Note("history_na", f"This vendor's {what} needed no PO (N/A).")
+        when, used = seen[-1]
+        return Note(
+            "history",
+            f"This vendor's last recorded invoice ({fmt_date(when)}) used {used or 'no PR or PO'}.",
+        )
+
+    def is_cloud(self, r: dict) -> bool:
+        return (
+            cell_text(r.get("Vendor ID")) in self.setup.cloud_vendor_ids
+            or cell_text(r.get("Vendor Name")).strip().upper() == "AWS"
+        )
+
+    def spelled(self, name: str) -> str:
+        """A SAP name in the tracker's spelling, where the tracker has the person."""
+        clean = person(name)
+        return next((n for n in self.people if clean and same_owner(n, clean)), clean)
+
+    def owner_for(self, po: str, default: str = "") -> str:
+        """Who posts the GR on a PO: the cloud sheet's owner, the given one, or SAP's receptor."""
+        if self.tracker.cloud:
+            for r in self.tracker.cloud["items"]:
+                if cell_text(r[self.tracker.cloud["po_col"]]).strip() == po and len(r) > 1:
+                    owner = cell_text(r[1]).strip()
+                    if owner:
+                        return owner
+        if default:
+            return default
+        p = self.po.get(po)
+        return self.spelled(p["receptor"].split(",")[0]) if p else ""
+
+    # -- POs --------------------
+    def _leave_out_closed_lines(self, p: dict) -> None:
+        """GR and room on a line with a closed WBS do not count. When every line is closed, the
+        whole PO is."""
+        closed = [x for x in p["lines"] if self.closed(x["wbs"])]
+        p["closed_lines"] = [x["line"] for x in closed]
+        if not closed or len(closed) == len(p["lines"]):
+            return
+        live = [x for x in p["lines"] if x not in closed]
+        p["lines"] = live
+        p["wbs"], p["cost_center"] = live[0]["wbs"], live[0]["cost_center"]
+        p["open_gr"] = total(max(x["open_gr"], 0) for x in live)
+        p["over_inv"] = total(-x["open_gr"] for x in live if x["open_gr"] < -CENT)
+        p["left"] = total(max(x["left"], 0) for x in live)
+
+    def room_to_post(self, p: dict) -> float:
+        """What can still be received on a PO, without its closed lines."""
+        if len(p["closed_lines"]) in (0, len(p["lines"])):
+            return round(p["N"] - p["D"], 2)
+        return total(max(x["N"] - x["D"], 0) for x in p["lines"])
+
+    def unused(self, po: str) -> list[Piece]:
+        """The GR lines that make up a PO's unused GR, with what is left of each."""
+        if po in self.pieces:
+            return self.pieces[po]
+        p, closed = self.po[po], set()
+        lines = {str(x["line"]): x["open_gr"] for x in p["lines"] if x["open_gr"] > CENT}
+        if not self.closed(p["wbs"]):
+            closed = {str(x) for x in p["closed_lines"]}
+        recorded = [
+            (cell_text(r.get("Invoice #")), r["_net"] if r["_cell"].pos == [po] else 0.0)
+            for r in self.tracker.recorded_on.get(po, [])
+            if r["_row"] not in self.late_rows
+        ]
+        rows = [x for x in self.ex.receipts.get(po, []) if x.line not in closed]
+        self.pieces[po] = open_pieces(
+            po, lines, rows, recorded, self.waiting_for(po, p["supplier"])
+        )
+        for number, amount in self.late.get(po, []):
+            use_up(self.pieces[po], number, amount)
+        return self.pieces[po]
+
+    def waiting_for(self, po: str, supplier) -> list[str]:
+        """The numbers of the vendor's open invoices, and of any other on the PO."""
+        return [
+            cell_text(r.get("Invoice #"))
+            for r in self.tracker.rows
+            if r["_status"] in ("Pending", "Ready to Record")
+            and (po in r["_cell"].pos or cell_text(r.get("Vendor ID")) == str(supplier))
+        ]
+
+    def free_gr(self, po: str, r: dict) -> float:
+        """The unused GR on a PO that no invoice took and that names no other one."""
+        number = cell_text(r.get("Invoice #"))
+        return total(p.left for p in self.unused(po) if not names_another(p.reference, number))
+
+    def fits(self, po: str, r: dict) -> bool:
+        """The PO can be this invoice's: the same company, vendor and currency."""
+        return not self.po_checks(po, r)[0]
+
+    def closed(self, wbs: str) -> bool:
+        return any(str(wbs or "").startswith(p) for p in self.setup.closed_wbs if p)
+
+    def current(self, wbs: str) -> bool:
+        return any(str(wbs or "").startswith(p) for p in self.setup.current_wbs if p)
+
+    def coding(self, po: str) -> str:
+        p = self.po.get(po)
+        if not p:
+            return ""
+        cc = f"CC {p['cost_center']}" if p["cost_center"] else ""
+        return " / ".join(x for x in (p["wbs"], cc) if x)
+
+    def po_checks(self, num: str, r: dict) -> tuple[list[Note], list[Note]]:
+        """(problems that rule the PO out, warnings) for using PO ``num`` on row ``r``."""
+        p = self.po[num]
+        probs, warns = [], []
+        cc = r["_cc"]
+        if cc and p["company"] != cc:
+            probs.append(
+                Note(
+                    "wrong_company",
+                    f"PO {num} is in company {p['company']}, but the invoice is in {cc}.",
+                    po=num,
+                )
+            )
+        vid, name = cell_text(r.get("Vendor ID")), r.get("Vendor Name")
+        if vid and str(p["supplier"]) != vid:
+            if same_vendor_name(name, p["vendor"]) or p["supplier"] in self.alias.get(vid, set()):
+                warns.append(
+                    Note(
+                        "supplier_id",
+                        f"PO {num} is on vendor ID {p['supplier']}, "
+                        f"the tracker has {vid}. Record the invoice under "
+                        f"{p['supplier']}.",
+                        po=num,
+                    )
+                )
+            else:
+                probs.append(
+                    Note(
+                        "wrong_supplier",
+                        f"PO {num} belongs to another vendor: {p['vendor']} ({p['supplier']}).",
+                        po=num,
+                    )
+                )
+        elif not vid and not same_vendor_name(name, p["vendor"]):
+            warns.append(
+                Note(
+                    "supplier_name",
+                    f"PO {num} is for {p['vendor']}. Check that it is this vendor.",
+                    po=num,
+                )
+            )
+        cur = cell_text(r.get("Currency")).upper()
+        if cur and p["currency"] and cur != p["currency"]:
+            probs.append(
+                Note(
+                    "wrong_currency",
+                    f"The invoice is in {cur}, PO {num} is in {p['currency']}.",
+                    po=num,
+                )
+            )
+        return probs, warns
+
+    def near_po_numbers(self, bad: str, r: dict) -> list[str]:
+        """Real POs of the same company that differ from a mistyped number by one digit."""
+        digits = re.sub(r"\D", "", bad)
+        vid, name = cell_text(r.get("Vendor ID")), r.get("Vendor Name")
+        out = [
+            n
+            for n, p in self.po.items()
+            if (not r["_cc"] or p["company"] == r["_cc"]) and one_digit_away(digits, n)
+        ]
+        out.sort(
+            key=lambda n: (
+                str(self.po[n]["supplier"]) != vid,
+                not same_vendor_name(name, self.po[n]["vendor"]),
+            )
+        )
+        return out[:3]
+
+    def grs_elsewhere(self, r: dict, own: set[str]) -> list[dict]:
+        """GRs whose reference names this invoice but that sit on another PO, in any company:
+        probably posted on the wrong one."""
+        number = cell_text(r.get("Invoice #"))
+        inv = norm_ref(number)
+        if len(inv) < 5:
+            return []
+        core = plain(number)
+        by_po = defaultdict(list)
+        for _, norm, x in self.ex.references:
+            if core in norm and x.po not in own and names(x.reference, number):
+                by_po[x.po].append(x)
+        # numbers AP makes up (rent, utilities, expenses) are shared by many vendors
+        generic = len(re.sub(r"\D", "", inv)) < 6 or bool(
+            re.search(r"RENT|ELEC|EXPENSE|UTIL|WATER", inv)
+        )
+        out = []
+        for po in sorted(by_po):
+            p = self.po.get(po)
+            same = p and (
+                str(p["supplier"]) == cell_text(r.get("Vendor ID"))
+                or same_vendor_name(r.get("Vendor Name"), p["vendor"])
+            )
+            if (len(inv) < 8 or generic) and not same:
+                continue
+            lines = [x for x in by_po[po] if abs(x.amount) > CENT]
+            if not lines:
+                continue
+            first = lines[0]
+            out.append(
+                {
+                    "po": po,
+                    "where": f"company {first.company}"
+                    if first.company
+                    else f"plant {first.plant}, not one of our companies",
+                    "amounts": " + ".join(fmt(x.amount, x.currency) for x in lines),
+                    "date": max(filter(None, (x.date for x in lines)), default=None),
+                    "by": person(first.user),
+                    "docs": unique(x.doc for x in lines),
+                }
+            )
+        return out
+
+    def elsewhere_notes(self, r: dict, own: set[str]) -> list[Note]:
+        return [
+            Note(
+                "gr_wrong_po",
+                f"{g['by'] or 'Someone'} posted a GR naming this invoice on PO {g['po']} "
+                f"({g['where']}): {g['amounts']} on {fmt_date(g['date'])}. That is probably the "
+                "wrong PO: reverse it and post it on the right one.",
+                po=g["po"],
+                who=g["by"],
+            )
+            for g in self.grs_elsewhere(r, own)
+        ]

@@ -1,1 +1,1 @@
-"""File, mail and tracker access behind small interfaces (swappable for Graph)."""
+"""Reading the AP folders, and writing the few files AP may write."""

@@ -1,4 +1,4 @@
-"""Open the AP window with pywebview (AP_Design.md §3.3, §7).
+"""Open the AP window with pywebview.
 
 - Frameless by default: Orion's title bar is the window's title bar. Dragging uses pywebview's
   drag region (``.pywebview-drag-region``), only on the bar's empty space, never its buttons.
@@ -13,21 +13,28 @@ pywebview is imported only inside ``open_window`` so the tests need no GUI.
 from __future__ import annotations
 
 import logging
-import os
 import sys
-from datetime import date
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from ap.app import services, workarea
-from ap.app.bridge import Api
+from ap.app import crashlog
 
 log = logging.getLogger(__name__)
 
 TITLE = "AP"
-MIN_SIZE = (1100, 700)
-START_SIZE = (1600, 960)
+MIN_SIZE = (1100, 700)  # the smallest the page is designed for
+START_SIZE = (1500, 940)
 DRAG_SELECTOR = ".pywebview-drag-region"
+WEBVIEW2_KEYS = (
+    r"SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}",
+    r"SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}",
+)
+NO_WEBVIEW2 = (
+    "AP needs Microsoft Edge WebView2 to draw its window, and it is not on this computer.\n\n"
+    'Install "WebView2 Runtime" from Microsoft (or ask IT to), then open AP again.'
+)
+FAILED = "AP could not start."
 
 
 def ui_root() -> Path:
@@ -44,27 +51,49 @@ def ui_root() -> Path:
 
 
 def storage_dir() -> Path:
-    """Where WebView2 keeps the page's own settings (the light or dark choice, pane widths).
-    Per user, outside the repo and the data folders."""
-    base = os.environ.get("LOCALAPPDATA") or str(Path.home() / ".local" / "share")
-    return Path(base) / "AP" / "webview"
+    """Where WebView2 keeps the page's own settings (the light or dark choice, pane widths)."""
+    return crashlog.local_dir() / "webview"
 
 
-def window_options(*, framed: bool = False) -> dict[str, Any]:
+def fit_size(screen: tuple[int, int] | None) -> dict[str, Any]:
+    """The window's size for a screen with this much room (without the taskbar, in the pixels
+    Windows scales). On a small screen AP starts maximized and may shrink below its usual
+    minimum, so that nothing is cut off."""
+    if not screen or screen[0] <= 0 or screen[1] <= 0:
+        return {"width": START_SIZE[0], "height": START_SIZE[1], "min_size": MIN_SIZE,
+                "maximized": False}
+    width, height = (min(a, b) for a, b in zip(START_SIZE, screen, strict=True))
+    smallest = tuple(min(a, b) for a, b in zip(MIN_SIZE, screen, strict=True))
+    small = screen[0] <= START_SIZE[0] or screen[1] <= START_SIZE[1]
+    return {"width": width, "height": height, "min_size": smallest, "maximized": small}
+
+
+def screen_room(webview: Any) -> tuple[int, int] | None:
+    """The working area of the main screen, in the units ``create_window`` takes."""
+    try:
+        screen = webview.screens[0]
+        area = getattr(screen, "frame", None)
+        scale = float(getattr(screen, "scale", 1) or 1)
+        if area is not None and hasattr(area, "Width"):  # WinForms working area
+            return int(area.Width / scale), int(area.Height / scale)
+        return int(screen.width), int(screen.height)
+    except Exception:
+        log.warning("Could not read the screen size", exc_info=True)
+        return None
+
+
+def window_options(*, framed: bool = False,
+                   screen: tuple[int, int] | None = None) -> dict[str, Any]:
     """The arguments for ``webview.create_window`` (without ``js_api``). Pure: tested."""
-    width, height = START_SIZE
     return {
         "title": TITLE,
         "url": str(ui_root() / "index.html"),
-        "width": width,
-        "height": height,
-        "min_size": MIN_SIZE,
+        **fit_size(screen),
         "frameless": not framed,
         "easy_drag": False,
         "text_select": True,  # Orion keeps chrome unselectable itself; content must select
         "zoomable": False,  # Ctrl+= and Ctrl+- belong to the PDF viewer
         "confirm_close": False,
-        "maximized": False,
     }
 
 
@@ -108,39 +137,88 @@ def widen_server_queue() -> None:
         WSGIServer.request_queue_size = SERVER_QUEUE
 
 
-def start_options(*, debug: bool = False) -> dict[str, Any]:
+def start_options(*, debug: bool = False, platform: str | None = None) -> dict[str, Any]:
     """The arguments for ``webview.start``. Pure: tested."""
-    return {
+    options: dict[str, Any] = {
         "http_server": True,  # pywebview's server: 127.0.0.1, random port, static files only
         "debug": debug,
         "private_mode": False,  # keep the page's localStorage (theme, widths) between runs
         "storage_path": str(storage_dir()),
     }
+    if (platform or sys.platform) == "win32":
+        options["gui"] = "edgechromium"  # never the old Internet Explorer engine
+    return options
+
+
+def webview2_version(read: Callable[[str, str], str] | None = None) -> str | None:
+    """The installed WebView2 Runtime, or None. ``read(hive, key)`` reads the ``pv`` value."""
+    if read is None:  # pragma: no cover - needs Windows
+        import winreg
+
+        def read(hive: str, key: str) -> str:
+            with winreg.OpenKey(getattr(winreg, hive), key) as handle:
+                return winreg.QueryValueEx(handle, "pv")[0]
+
+    for hive in ("HKEY_LOCAL_MACHINE", "HKEY_CURRENT_USER"):
+        for key in WEBVIEW2_KEYS:
+            try:
+                version = read(hive, key)
+            except OSError:
+                continue
+            if version and version != "0.0.0.0":
+                return version
+    return None
+
+
+def tell(text: str) -> None:
+    """A plain message box: for the problems that happen before there is a window."""
+    if sys.platform == "win32":  # pragma: no cover - needs Windows
+        import ctypes
+
+        ctypes.windll.user32.MessageBoxW(None, text, TITLE, 0x30)  # warning icon
+    else:
+        print(text, file=sys.stderr)
 
 
 def open_window(*, framed: bool = False, debug: bool = False, demo: bool = False) -> int:
     """Open the window and block until it closes."""
+    log_file = crashlog.setup()
+    try:
+        return _open(framed=framed, debug=debug, demo=demo)
+    except Exception:
+        log.critical("AP could not start", exc_info=True)
+        tell(f"{FAILED}\n\nThe details are in {log_file}." if log_file else FAILED)
+        return 1
+
+
+def _open(*, framed: bool, debug: bool, demo: bool) -> int:
+    from ap.app.instance import SingleInstance
+
+    # one name for both: the demo can switch to the real data, and the other way round
+    one = SingleInstance("AP")
+    if not one.first():
+        one.ask_to_show()
+        return 0
+    if sys.platform == "win32" and not webview2_version():  # pragma: no cover - needs Windows
+        log.error("WebView2 Runtime not found")
+        tell(NO_WEBVIEW2)
+        return 1
+
     import webview  # lazily: needs a GUI
 
+    from ap.app import workarea
+    from ap.app.bridge import Api
     from ap.app.events import wire_window_events
 
     webview.settings["DRAG_REGION_SELECTOR"] = DRAG_SELECTOR
     webview.settings["DRAG_REGION_DIRECT_TARGET_ONLY"] = True  # buttons in the bar never drag
-    if demo:
-        # Made-up data only: no config is read, no database is opened or created, no backup is made.
-        api = Api(frameless=not framed, demo=True)
-    else:
-        config = services.find_config()  # none: the app runs without data
-        store, notice = services.open_store(config)  # never creates a database
-        backup_notice = services.daily_backup(config, store, date.today())
-        notice = notice or backup_notice
-        if notice:
-            log.warning(notice)
-        api = Api(frameless=not framed, config=config, store=store, notice=notice)
-    window = webview.create_window(js_api=api, **window_options(framed=framed))
+    api = Api(frameless=not framed, demo=demo)
+    window = webview.create_window(
+        js_api=api, **window_options(framed=framed, screen=screen_room(webview)))
     api._attach(window)
     wire_window_events(window, api)
-    workarea.wire(window, api)
+    workarea.wire(window, frameless=not framed)
+    one.listen(lambda: one.bring_forward(window))
     storage_dir().mkdir(parents=True, exist_ok=True)
     fix_mime_types()
     widen_server_queue()

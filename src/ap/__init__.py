@@ -1,3 +1,3 @@
-"""AP Agent: accounts-payable clerical automation for Emovis NA."""
+"""AP: the helper that works beside the AP tracker."""
 
-__version__ = "0.0.1"
+__version__ = "1.0.0"

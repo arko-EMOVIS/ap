@@ -1,19 +1,17 @@
-"""Copy S4 Orion's built files into ui/vendor/orion/ from a checkout at a pinned commit.
+"""Copy Orion's built files into ui/vendor/orion/ from an unpacked Orion skill (``orion.skill``).
 
 Usage:
-    python scripts/update_orion.py --orion <path to s4-orion checkout> --commit <sha>
+    python scripts/update_orion.py --skill <folder with SKILL.md and assets/>
 
-It refuses to run unless the checkout's HEAD is that commit. It copies orion.css, orion.js,
-icons.js, m3color.js (for Medium contrast), inter-variable.woff2 (to assets/, where orion.css
-looks for it), shell-bridge.js and the LICENSES, regenerates brand.css with Orion's brand
-script (seed #ce0057, fidelity), and writes VERSION. The copied files are never edited
-afterwards (CLAUDE.md hard rule 9).
+It copies the minified full bundle, the icons, the colour engine (for the contrast settings) and
+the font, regenerates brand.css with that version's own brand script, and writes VERSION. The
+copied files are never edited afterwards (CLAUDE.md hard rule 8).
 """
 
 from __future__ import annotations
 
 import argparse
-import json
+import re
 import shutil
 import subprocess
 import sys
@@ -24,81 +22,49 @@ REPO = Path(__file__).resolve().parents[1]
 DEST = REPO / "ui" / "vendor" / "orion"
 SEED = "#ce0057"
 VARIANT = "fidelity"
-
-# (source inside the checkout, destination inside ui/vendor/orion)
 FILES = [
-    ("components/orion.css", "orion.css"),
-    ("components/orion.js", "orion.js"),
-    ("components/assets/icons.js", "icons.js"),
-    # Colour engine, loaded by orion.js only for Medium contrast (not in brand.css)
-    ("components/assets/m3color.js", "m3color.js"),
-    ("components/assets/inter-variable.woff2", "assets/inter-variable.woff2"),
-    ("examples/shell-bridge.js", "shell-bridge.js"),
+    "orion.min.css",
+    "orion.min.js",
+    "icons-solar.js",
+    "m3color.js",  # fetched only for the contrast settings
+    "inter-variable.woff2",
 ]
-
-
-def head_of(checkout: Path) -> str:
-    out = subprocess.run(
-        ["git", "-C", str(checkout), "rev-parse", "HEAD"],
-        check=True, capture_output=True, text=True,
-    )
-    return out.stdout.strip()
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--orion", required=True, type=Path, help="path to an s4-orion checkout")
-    ap.add_argument("--commit", required=True, help="the pinned commit (full or short sha)")
-    args = ap.parse_args(argv)
+    ap.add_argument("--skill", required=True, type=Path, help="the unpacked Orion skill")
+    skill = ap.parse_args(argv).skill.resolve()
 
-    checkout = args.orion.resolve()
-    head = head_of(checkout)
-    if not head.startswith(args.commit.lower()):
-        print(f"Refusing: the checkout is at {head[:12]}, not {args.commit}.", file=sys.stderr)
+    banner = (skill / "assets" / "orion.js").read_text("utf-8")
+    found = re.search(r"\bOrion (\d+\.\d+\.\d+)", banner)
+    if found is None:
+        print("No Orion version found in assets/orion.js", file=sys.stderr)
         return 1
+    version = found.group(1)
 
     DEST.mkdir(parents=True, exist_ok=True)
-    for src, dst in FILES:
-        target = DEST / dst
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(checkout / src, target)
-        print(f"copied  {src} -> {target.relative_to(REPO)}")
-    licences = DEST / "LICENSES"
-    licences.mkdir(exist_ok=True)
-    for f in sorted((checkout / "LICENSES").iterdir()):
-        if f.is_file():
-            shutil.copyfile(f, licences / f.name)
-            print(f"copied  LICENSES/{f.name}")
+    for name in FILES:
+        shutil.copyfile(skill / "assets" / name, DEST / name)
+        print(f"copied  {name}")
 
     brand = DEST / "brand.css"
-    # The skill folder was skill/s4-orion up to 1.1.0 and skill/orion afterwards.
-    skill = next(
-        (checkout / "skill" / n for n in ("orion", "s4-orion")
-         if (checkout / "skill" / n / "scripts" / "brand.mjs").is_file()),
-        None,
-    )
-    if skill is None:
-        print("brand.mjs not found under skill/orion or skill/s4-orion", file=sys.stderr)
-        return 1
     subprocess.run(
         ["node", str(skill / "scripts" / "brand.mjs"),
          "--seed", SEED, "--variant", VARIANT, "--out", str(brand)],
         check=True,
     )
-    text = brand.read_text(encoding="utf-8")
-    if f"--md-sys-color-primary-container:{SEED}" not in text:
+    if f"--md-sys-color-primary-container:{SEED}" not in brand.read_text(encoding="utf-8"):
         print(f"brand.css does not give primary-container {SEED}", file=sys.stderr)
         return 1
 
-    package = json.loads((checkout / "package.json").read_text(encoding="utf-8"))
     (DEST / "VERSION").write_text(
-        f"S4 Orion {package.get('version', '?')}\n"
-        f"commit {head}\n"
-        f"copied {date.today().isoformat()} by scripts/update_orion.py\n"
+        f"Orion {version}\n"
+        f"copied {date.today().isoformat()} by scripts/update_orion.py from the skill's assets\n"
         f"brand.css: brand.mjs --seed '{SEED}' --variant {VARIANT}\n",
         encoding="utf-8",
     )
-    print(f"Orion {package.get('version')} at {head[:7]} is in {DEST.relative_to(REPO)}")
+    print(f"Orion {version} is in {DEST.relative_to(REPO)}")
     return 0
 
 

@@ -1,0 +1,753 @@
+"""Who gets which unused GR: one ledger that every screen reads.
+
+A sure Yes needs an open GR that names this invoice, or one that equals it with no other reading
+possible, whatever the order of the invoices. Where two readings exist the answer is a suggestion.
+A GR that names another invoice is never used here, whether or not the tracker has it.
+
+Monthly services are the exception: a GR for one month may pay another month's invoice, so the
+oldest invoice takes it.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import re
+from collections import defaultdict
+from dataclasses import dataclass, field
+from itertools import combinations
+
+from .references import names, names_another, numbers, unclear
+from .util import CENT, cell_text, fmt_date, money, tolerance, unique, usage_month
+
+_MONTHLY = re.compile(
+    r"\b(month|monthly|rent|lease|hosting|licen[cs]e|subscription|maintenance|support|"
+    r"aws|cloud|retainer|recurring|annual|consult)",
+    re.I,
+)
+_PERIOD = re.compile(r"\d{1,2}/\d{1,2}/\d{2,4}\s*(to|-|–)\s*\d{1,2}/\d{1,2}/\d{2,4}|\bWE\s+\d")
+# a number that only says which month it is for: LEASE-01-2027
+_MONTH_NUMBER = re.compile(r"[A-Z]+(0[1-9]|1[0-2])20\d\d")
+
+# a claim's kind says how sure the match is
+REFERENCE, EQUAL, BATCH, ONLY_ONE, NO_MATCH, UNSURE, OTHER = (
+    "claim_reference",
+    "claim_equal",
+    "claim_batch",
+    "claim_only_one",
+    "claim_no_match",
+    "claim_unsure",
+    "claim_other",
+)
+
+# What is left of a GR after a shared invoice carries over to the next one only when it is at
+# least a tenth of that one; a smaller rest is a round amount posted a little over the bill.
+CARRY = 0.10
+
+
+@dataclass
+class Piece:
+    """What is still unused of one GR line. ``receipt`` is None for an amount that the PO list
+    has and Material Documents does not."""
+
+    po: str
+    receipt: object | None
+    amount: float
+    full: float
+    left: float = 0.0
+    kept: bool = False  # what is over an invoice whose month it names is not another one's
+    doubt: str = ""  # why it may not be the GR that is open; a match by its amount is not sure
+    undone: str = ""  # a reversal may have cancelled this one: nothing on it is sure
+
+    @property
+    def reference(self) -> str:
+        return self.receipt.reference if self.receipt else ""
+
+    @property
+    def date(self) -> dt.date:
+        return (self.receipt.date if self.receipt else None) or dt.date.min
+
+
+@dataclass
+class Used:
+    """A GR, or a part of one, that counts for an invoice."""
+
+    piece: Piece
+    amount: float
+    how: str  # "reference", "month", "amount", "batch", "only one" or "oldest first"
+
+
+@dataclass
+class Taker:
+    """An invoice waiting for GR on a PO, or on several when its split is not known."""
+
+    row: int
+    number: str
+    pos: list[str]
+    need: float  # what the GR has to cover: the net amount less its credit memos
+    credit: float = 0.0
+    ready: bool = False
+    shared: bool = False  # one share of an invoice that several POs carry
+    month: int | None = None
+    twin: int | None = None  # the row of the same invoice, entered before this one
+    got: list[Used] = field(default_factory=list)
+    notes: list[tuple[str, str, str]] = field(default_factory=list)  # kind, sentence, PO
+    unsure: bool = False
+    unmatched: bool = False
+    short_in_batch: bool = False  # the batch is a little short, within its tolerance
+    over: float = 0.0  # GR that names this invoice, over its amount
+
+    @property
+    def has(self) -> float:
+        return round(sum(u.amount for u in self.got), 2)
+
+    @property
+    def short(self) -> float:
+        return round(self.need - self.has, 2)
+
+    @property
+    def waits(self) -> bool:
+        return not self.short_in_batch and self.short > max(tolerance(self.need), CENT)
+
+    def take(self, piece: Piece, how: str, limit: float | None = None) -> None:
+        amount = round(min(piece.left, self.short if limit is None else limit), 2)
+        if amount > CENT:
+            piece.left = round(piece.left - amount, 2)
+            self.got.append(Used(piece, amount, how))
+
+    def say(self, kind: str, text: str) -> None:
+        if (kind, text, self.pos[0]) not in self.notes:
+            self.notes.append((kind, text, self.pos[0]))
+
+    def doubt(self, text: str) -> None:
+        if not self.ready:  # a person already matched it
+            self.unsure = True
+            self.say(UNSURE, text)
+
+
+def is_monthly(texts: str, rows: list[dict], recorded: list[dict]) -> bool:
+    """The PO's text or an invoice's description says so, the description has a service period, or
+    the PO has three or more recorded invoices within 15% of each other."""
+    if _MONTHLY.search(texts):
+        return True
+    said = [cell_text(r.get("Description")) for r in rows]
+    if any(_PERIOD.search(t) or _MONTHLY.search(t) for t in said):
+        return True
+    amounts = sorted(money(r.get("Amount")) for r in recorded)
+    return len(amounts) >= 3 and amounts[0] > 0 and amounts[-1] <= amounts[0] * 1.15
+
+
+# -- which GR lines are still unused --------------------
+def newest_first(rows: list) -> list:
+    return sorted(rows, key=lambda x: (x.date or dt.date.min, x.doc), reverse=True)
+
+
+def reversals(rows: list) -> tuple[set[int], set[int], set[int]]:
+    """(reversals, receipts they cancel, other receipts that may be the cancelled one), by id: the
+    same line and amount, posted before it. ``rows`` are newest first."""
+    back: set[int] = set()
+    gone: set[int] = set()
+    maybe: set[int] = set()
+    for i, x in enumerate(rows):
+        if x.amount >= 0:
+            continue
+        back.add(id(x))
+        same = [
+            y
+            for y in rows[i + 1 :] + [z for z in rows[:i] if z.date == x.date]
+            if y.line == x.line and abs(y.amount + x.amount) < CENT and id(y) not in gone
+        ]
+        if not same:
+            continue
+        digits = re.sub(r"\D", "", x.reference)
+        said = [y for y in same if y.reference == x.reference] or [
+            y for y in same if any(len(n) >= 3 and n in digits for n in _digits(y.reference))
+        ]
+        gone.add(id((said or same)[0]))
+        if not (said and digits) and len({y.reference for y in same}) > 1:
+            maybe |= {id(y) for y in same}
+    return back, gone, maybe - gone
+
+
+def _digits(reference: str) -> list[str]:
+    return [re.sub(r"\D", "", n) for n in numbers(reference)]
+
+
+def _invoiced(free: list[list], recorded: list[tuple[str, float]]) -> set[int]:
+    """The receipts that recorded invoices have used: the one that names it, or else one that
+    equals it, or one day's together. The oldest first, as SAP does."""
+    used: set[int] = set()
+    rest = []
+    for number, net in recorded:
+        named = [f for f in free if names(f[0].reference, number)]
+        used |= {id(f[0]) for f in named}
+        if not named and net > CENT:
+            rest.append((number, net))
+    for allowed in (lambda net: CENT, tolerance):  # the ones to the cent first
+        for number, net in list(rest):
+            mine = [
+                f
+                for f in free
+                if id(f[0]) not in used and not names_another(f[0].reference, number)
+            ]
+            mine.sort(key=lambda f: (f[0].date or dt.date.min, f[0].doc))
+            days: dict = defaultdict(list)
+            for f in mine:
+                days[f[0].date].append(f)
+            for group in [[f] for f in mine] + list(days.values()):
+                if abs(sum(f[1] for f in group) - net) <= allowed(net):
+                    used |= {id(f[0]) for f in group}
+                    rest.remove((number, net))
+                    break
+    return used
+
+
+def _sums(amounts: list[float], most: int) -> dict[int, list[tuple]]:
+    """What up to ``most`` of the amounts add up to, in cents, with the ones that do."""
+    out: dict[int, list[tuple]] = defaultdict(list)
+    cents = [round(a * 100) for a in amounts]
+    for n in range(1, most + 1):
+        for some in combinations(cents, n):
+            out[sum(some)].append(some)
+    return out
+
+
+def _replaceable(drawn: list[Piece], left: list[float]) -> list[Piece]:
+    """The pieces that may not be the open ones: some of the drawn lines and some of the others
+    add up to the same. A line of the same amount is no other reading. Up to three lines on
+    each side are tried. ``left``: the amounts of the lines that were not drawn."""
+    whole = [p for p in drawn if p.amount > p.full - CENT]
+    cut = next((p for p in drawn if p.amount <= p.full - CENT), None)
+    out = []
+    ways = [(0, _sums(left[:LINES], 3))]
+    if cut:  # without the part of a line that was drawn, that line may be open as a whole
+        ways.append((round(cut.amount * 100), _sums([cut.full, *left][:LINES], 3)))
+        if ways[1][0] in ways[1][1]:
+            out.append(cut)
+    for p in whole:
+        mine = round(p.amount * 100)
+        others = [round(x.amount * 100) for x in whole if x is not p][:LINES]
+        more = [0, *others, *(sum(x) for x in combinations(others, 2))]
+        if any(
+            mine not in some
+            for less, sums in ways
+            for x in more
+            for some in sums.get(less + mine + x, ())
+        ):
+            out.append(p)
+    return out
+
+
+def open_pieces(
+    po: str,
+    lines: dict[str, float],
+    receipts: list,
+    recorded: list[tuple[str, float]],
+    waiting: list[str],
+) -> list[Piece]:
+    """The GR lines that make up what each PO line has received and not invoiced (``lines``).
+
+    First the ones that name an invoice that waits (``waiting``: their numbers), then the newest,
+    because SAP invoices use up the oldest first, and last the ones that name or equal an invoice
+    already recorded (``recorded``: number and net amount). A reversal cancels the receipt of its
+    amount, or else the ones before it."""
+    rows = newest_first(receipts)
+    back, gone, maybe = reversals(rows)
+    free: list[list] = []
+    cancel: dict[str, float] = defaultdict(float)
+    paired: dict = {}
+    for x in rows:
+        if id(x) in gone:
+            paired[x.line, round(x.amount, 2)] = paired.get((x.line, round(x.amount, 2)), 0) + 1
+    for x in rows:
+        if id(x) in back:
+            k = (x.line, round(-x.amount, 2))
+            if paired.get(k):
+                paired[k] -= 1
+            else:
+                cancel[x.line] += -x.amount
+        elif id(x) not in gone and x.amount > 0:
+            cut = min(cancel[x.line], x.amount)
+            cancel[x.line] -= cut
+            if x.amount - cut > CENT:
+                free.append([x, round(x.amount - cut, 2)])
+    used = _invoiced(free, recorded)
+
+    def tier(x) -> int:
+        if id(x) in used:
+            return 2
+        return 0 if x.reference and any(names(x.reference, n) for n in waiting) else 1
+
+    free.sort(key=lambda f: tier(f[0]))
+    out: list[Piece] = []
+
+    def draw(need: float, line: str | None) -> float:
+        mine = [f for f in free if line is None or f[0].line == line]
+        for f in mine:
+            if need <= CENT:
+                break
+            if f[1] > CENT:
+                take = round(min(f[1], need), 2)
+                piece = Piece(po, f[0], take, f[1], take)
+                if id(f[0]) in maybe:
+                    piece.undone = (
+                        f"A GR of {{0}} on PO {po} was reversed, and SAP does not say which one. "
+                        "Check that this one still stands."
+                    )
+                out.append(piece)
+                f[1], need = round(f[1] - take, 2), round(need - take, 2)
+        drawn = [p for p in out if p.receipt and any(p.receipt is f[0] for f in mine)]
+        taken = {id(p.receipt) for p in drawn}
+        for level in {tier(p.receipt) for p in drawn}:
+            left = [f[1] for f in mine if id(f[0]) not in taken and tier(f[0]) == level]
+            for p in _replaceable([p for p in drawn if tier(p.receipt) == level], left):
+                p.doubt = (
+                    f"PO {po} has more GRs than are open, and SAP does not say which ones are. "
+                    "Check that this one is not invoiced yet."
+                )
+        return need
+
+    rest = round(sum(draw(need, line) for line, need in lines.items()), 2)
+    rest = draw(rest, None)
+    if rest > CENT:
+        out.append(Piece(po, None, rest, rest, rest))
+    merged: dict[int, Piece] = {}
+    for x in out:
+        same = merged.get(id(x.receipt))
+        if same and x.receipt:
+            same.amount = same.left = round(same.amount + x.amount, 2)
+        else:
+            merged[id(x.receipt)] = x
+    return list(merged.values())
+
+
+def use_up(pieces: list[Piece], number: str, amount: float) -> None:
+    """Takes an invoice that SAP's list does not show yet off the unused GR."""
+    order = sorted(
+        pieces,
+        key=lambda p: (
+            not names(p.reference, number),
+            names_another(p.reference, number),
+            abs(p.left - amount) > CENT,
+            p.date,
+        ),
+    )
+    for p in order:
+        take = round(min(p.left, amount), 2)
+        p.left, amount = round(p.left - take, 2), round(amount - take, 2)
+        p.amount = p.left
+        if amount <= CENT:
+            break
+
+
+# why another invoice on the PO is not in line for its GR
+UNKNOWN = "has no amount in the tracker"
+MISFIT = "is from another vendor, company or currency"
+
+
+LINES = 25  # how many lines are tried together, so that long lists stay quick
+
+
+# -- sharing out --------------------
+def share_out(
+    takers: list[Taker], pieces: list[Piece], monthly: bool, unknown: str, money_text
+) -> None:
+    """Gives the GR of POs that belong together to the invoices waiting on them. ``takers`` are in
+    their order: Ready to Record first, then the oldest. ``unknown``: what is wrong with
+    another invoice that is on these POs and not in line."""
+    by_month = monthly and not any(t.shared for t in takers)
+    _named(takers, pieces, by_month)
+    if by_month:
+        _oldest_first(takers, pieces)
+    else:
+        _month_named(takers, pieces)
+        if monthly:
+            _shared_oldest_first(takers, pieces)
+        else:
+            _one_delivery_each([t for t in takers if not t.twin], pieces, unknown, money_text)
+            _one_delivery_each([t for t in takers if t.twin], pieces, unknown, money_text)
+    for t in takers:
+        named = [p for p in pieces if p.left > CENT and names(p.reference, t.number)]
+        if named and not t.twin:
+            t.over = round(t.over + sum(p.left for p in named if p.po in t.pos), 2)
+        _say_what_is_named_otherwise(t, pieces, money_text)
+        _say_what_is_not_sure(t, money_text)
+
+
+def _named(takers: list[Taker], pieces: list[Piece], by_month: bool) -> None:
+    """A GR whose reference names the invoice."""
+    several: list[tuple[Taker, Piece]] = []
+    for t in sorted(takers, key=lambda t: t.twin is not None):
+        for p in pieces:
+            if by_month and _month_only(p):
+                continue  # January's rent may pay December's: the oldest takes it
+            if p.po in t.pos and names(p.reference, t.number):
+                had = t.has
+                t.take(p, "reference", limit=round(max(t.short, 0) + t.credit, 2))
+                if t.has > had and len(numbers(p.reference)) > 1:
+                    several.append((t, p))
+    for t, p in several:  # one GR for several invoices is sure when it covers them all
+        others = [x for x in takers if x.row != t.row and names(p.reference, x.number)]
+        strangers = len(numbers(p.reference)) > len({x.row for x in others}) + 1
+        if any(x.waits for x in others) or (
+            strangers and p.left <= CENT and p.amount >= p.full - CENT
+        ):
+            t.doubt(
+                f"The GR names several invoices ({p.reference}) and does not cover them all. "
+                "Check which one it is for."
+            )
+
+
+def _say_what_is_not_sure(t: Taker, money_text) -> None:
+    if not t.got:
+        return
+    if t.twin:
+        t.doubt(
+            f"Row {t.twin} has the same vendor and invoice number. Check that it is not the same "
+            "invoice entered twice."
+        )
+    for u in t.got:
+        if u.piece.undone:
+            t.doubt(u.piece.undone.format(money_text(u.piece.full)))
+        if u.piece.receipt is None:
+            t.doubt(
+                f"PO {u.piece.po} has {money_text(u.piece.full)} received, but Material Documents "
+                "has no GR line for it. Check it in SAP."
+            )
+        if u.how in ("amount", "batch", "only one") and unclear(u.piece.reference, t.number):
+            t.doubt(
+                f"The GR's reference is {u.piece.reference}, which does not clearly say that it is "
+                "for this invoice."
+            )
+
+
+def _free(t: Taker, pieces: list[Piece]) -> list[Piece]:
+    """Unused GR on the invoice's POs whose reference does not name another invoice."""
+    return [
+        p
+        for p in pieces
+        if p.left > CENT
+        and not p.kept
+        and p.po in t.pos
+        and not names_another(p.reference, t.number)
+    ]
+
+
+def _month_only(p: Piece) -> bool:
+    found = numbers(p.reference)
+    return bool(found) and all(_MONTH_NUMBER.fullmatch(x) for x in found)
+
+
+def _oldest_first(takers: list[Taker], pieces: list[Piece]) -> None:
+    waiting = [t.number for t in takers]
+    for t in takers:
+        if not t.waits:
+            continue
+
+        def last(p: Piece, t=t):
+            other = names_another(p.reference, t.number) and not _month_only(p)
+            return (
+                other,
+                other and any(names(p.reference, n) for n in waiting),
+                abs(p.left - t.short) > CENT,
+                p.date,
+            )
+
+        used = []
+        for p in sorted((p for p in pieces if p.left > CENT and p.po in t.pos), key=last):
+            if t.short <= CENT:
+                break
+            if last(p)[0] and not t.waits:
+                break
+            t.take(p, "oldest first")
+            if last(p)[0]:
+                used.append(p.reference)
+        if used:
+            t.doubt(
+                f"The GR names {', '.join(unique(used))}. On a monthly service the oldest invoice "
+                "takes it, so check that it may pay this one.",
+            )
+
+
+def _month_named(takers: list[Taker], pieces: list[Piece]) -> None:
+    for p in pieces:
+        if p.left <= CENT or not p.reference or numbers(p.reference):
+            continue
+        month = usage_month(p.reference)
+        hits = [t for t in takers if month and t.month == month and p.po in t.pos]
+        if len(hits) == 1:
+            hits[0].take(p, "month")
+            if p.left > CENT:
+                p.kept = True
+                hits[0].over = round(hits[0].over + p.left, 2)
+
+
+def _shared_oldest_first(takers: list[Taker], pieces: list[Piece]) -> None:
+    for t in takers:  # it equals the share
+        same = [p for p in _free(t, pieces) if abs(p.left - t.need) <= CENT]
+        if same and t.has < CENT:
+            t.take(same[0], "amount")
+    for p in sorted(pieces, key=lambda p: p.date):
+        able = [t for t in takers if t.waits and p in _free(t, pieces)]
+        for i, t in enumerate(able):
+            t.take(p, "oldest first")
+            later = able[i + 1] if i + 1 < len(able) else None
+            if p.left <= CENT:
+                break
+            if not later or p.left < CARRY * later.short:
+                t.over = round(t.over + p.left, 2)
+                break
+
+
+def _groups(pieces: list[Piece]) -> list[tuple[list[Piece], str]]:
+    """What may be one delivery: all the unused GR, one day's, or one line, largest first."""
+    if not pieces:
+        return []
+    out = [(pieces, "all")] if len(pieces) > 1 else []
+    days: dict[dt.date, list[Piece]] = defaultdict(list)
+    for p in pieces:
+        if p.receipt:
+            days[p.date].append(p)
+    out += [(g, "day") for g in days.values() if 1 < len(g) < len(pieces)]
+    out += [([p], "all" if len(pieces) == 1 else "line") for p in pieces]
+    return out
+
+
+def _equals(t: Taker, group: list[Piece]) -> float | None:
+    """How much of the group the invoice takes when they are equal, net or gross of its credit."""
+    amount = round(sum(p.left for p in group), 2)
+    for want in (t.short, round(t.short + t.credit, 2)):
+        if abs(amount - want) <= tolerance(want):
+            return min(amount, want) if want > t.short else min(amount, t.short)
+    return None
+
+
+def _one_delivery_each(takers, pieces, unknown, money_text) -> None:
+    for t in [t for t in takers if t.ready and t.waits]:  # a person already matched these
+        mine = _free(t, pieces)
+        exact = next((g for g, _ in reversed(_groups(mine)) if _equals(t, g) is not None), None)
+        for p in exact or sorted(mine, key=lambda p: p.date):
+            t.take(p, "amount" if exact else "oldest first")
+
+    waiting = [t for t in takers if t.waits]
+    unsettled = False  # a suggestion was made, so what is left may be somebody else's too
+    while _equal_amounts([t for t in waiting if t.waits], pieces, unsettled, money_text):
+        unsettled = any(t.unsure for t in waiting)
+    left = [t for t in waiting if t.waits]
+    if len(left) > 1 and len({tuple(sorted(t.pos)) for t in left}) == 1:
+        _batch(left, pieces, unknown, unsettled, money_text)
+        left = [t for t in left if t.waits]
+    for t in left:
+        mine = _free(t, pieces)
+        pool = round(sum(p.left for p in mine), 2)
+        if pool <= CENT:
+            continue
+        where = f"PO {', '.join(unique(p.po for p in mine))}"
+        on = {p.po for p in mine}
+        others = [x for x in waiting if x is not t and (x.waits or x.unsure) and set(x.pos) & on]
+        if not others and not unknown:
+            named = t.has > CENT
+            for p in sorted(mine, key=lambda p: p.date):
+                t.take(p, "only one")
+            what = "is more than this invoice" if pool > t.need else "is not this invoice's amount"
+            if named:
+                what = "does not name this invoice"
+            t.say(
+                ONLY_ONE,
+                f"{where} has {money_text(pool)} of unused GR, which {what}. This is the only "
+                "invoice waiting on the PO: check that the GR is for it.",
+            )
+        else:
+            t.unmatched = True
+            if any(x.unsure for x in others):
+                which = f"that may be for one of the {len(others) + 1} invoices waiting on it."
+            elif others:
+                which = f"that matches none of the {len(others) + 1} invoices waiting on it."
+            else:
+                which = f"and another invoice on it {unknown}."
+            t.say(
+                NO_MATCH,
+                f"{where} has {money_text(pool)} of unused GR {which} Check which one it is for.",
+            )
+
+
+@dataclass
+class _Match:
+    """An invoice and GR that equal each other."""
+
+    taker: Taker
+    group: list[Piece]
+    kind: str
+    ids: frozenset[int] = frozenset()
+
+    def __post_init__(self) -> None:
+        self.ids = frozenset(id(p) for p in self.group)
+
+
+def _matches(left: list[Taker], pieces: list[Piece]) -> dict[int, list[_Match]]:
+    out: dict[int, list[_Match]] = {}
+    for n, t in enumerate(left):
+        found = [_Match(t, g, k) for g, k in _groups(_free(t, pieces)) if _equals(t, g) is not None]
+        if found:
+            out[n] = found
+    return out
+
+
+def _several(t: Taker, pieces: list[Piece]) -> list[_Match]:
+    """Two or three GR lines of different days that equal the invoice together. That is no match,
+    but it makes the others' matches unsure."""
+    mine = _free(t, pieces)[:LINES]
+    return [
+        _Match(t, list(g), "several")
+        for n in (2, 3)
+        for g in combinations(mine, n)
+        if _equals(t, list(g)) is not None
+    ]
+
+
+def _other_reading(
+    me: int, own: list[_Match], matches: dict[int, list[_Match]]
+) -> list[_Match] | None:
+    """A way to give the GR to the other invoices that leaves none for this one. It is searched
+    for whatever the order of the invoices, so a sure answer does not depend on it."""
+    mine = [m.ids for m in own]
+    apart: list[frozenset] = []  # this many matches of others are needed, at least
+    for g in sorted(mine, key=len):
+        if not any(g & x for x in apart):
+            apart.append(g)
+    rivals = {
+        n: found
+        for n, ms in matches.items()
+        if n != me and (found := [m for m in ms if any(m.ids & g for g in mine)])
+    }
+    if all(len(m.ids) == 1 for ms in rivals.values() for m in ms) and len(rivals) < len(apart):
+        return None
+    steps = 0
+
+    def look(taken: frozenset, used: frozenset, path: list[_Match]) -> list[_Match] | None:
+        nonlocal steps
+        steps += 1
+        still = next((g for g in mine if not g & taken), None)
+        if still is None or steps > 3000:  # too many ways to tell is not sure either
+            return path
+        tried = set()
+        for n, found in rivals.items():
+            if n in used:
+                continue
+            for m in found:
+                kind = (m.ids, frozenset(x.ids for x in found))  # equal invoices are alike here
+                if kind in tried or not m.ids & still or m.ids & taken:
+                    continue
+                tried.add(kind)
+                if way := look(taken | m.ids, used | {n}, [*path, m]):
+                    return way
+        return None
+
+    return look(frozenset(), frozenset(), [])
+
+
+def _equal_amounts(left: list[Taker], pieces: list[Piece], unsettled: bool, money_text) -> bool:
+    """All the unused GR, one day's or one line equals an invoice. True when one was found."""
+    matches = _matches(left, pieces)
+    maybe = matches | {
+        n: found for n, t in enumerate(left) if n not in matches and (found := _several(t, pieces))
+    }
+    ways = {n: _other_reading(n, matches[n], maybe) for n in matches}
+    for n, found in matches.items():
+        t = found[0].taker
+        m = next((m for m in found if all(p.left > CENT for p in m.group)), None)
+        amount = _equals(t, m.group) if m else None
+        if amount is None:  # an older invoice took it
+            continue
+        where = f"PO {', '.join(unique(p.po for p in m.group))}"
+        day = fmt_date(max(p.date for p in m.group))
+        had = t.has
+        for p in m.group:
+            t.take(p, "amount", limit=round(amount + had - t.has, 2))
+        for p in m.group:  # a few cents over, within the tolerance
+            if p.left <= tolerance(t.need):
+                p.left = 0.0
+        this = "this invoice's share" if t.shared else "this invoice"
+        doubt = next((p.doubt for p in m.group if p.doubt), "") if m.kind != "all" else ""
+        if ways[n]:
+            also = ", ".join(unique(x.taker.number for x in ways[n])[:3])
+            t.doubt(
+                f"The unused GR on {where} equals {this}, but it or a part of it may also be for "
+                f"{also}, and it does not name one. The oldest invoice is suggested: check which "
+                "one it is for."
+            )
+        elif unsettled:
+            t.doubt(
+                f"The unused GR on {where} equals {this} only if the other suggestions on the PO "
+                "are right."
+            )
+        elif doubt:
+            t.doubt(f"The GR posted {day} equals {this}. {doubt}")
+        elif t.credit > CENT and t.has < t.need + t.credit - tolerance(t.need):
+            t.say(EQUAL, f"The unused GR on {where} equals {this} less its credit memo.")
+        elif m.kind == "all":
+            t.say(EQUAL, f"The unused GR on {where} equals {this}.")
+        else:
+            t.say(EQUAL, f"The GR posted {day} on {where} equals {this}.")
+    return bool(matches)
+
+
+def _can(t: Taker, group: list[Piece]) -> bool:
+    return all(p.po in t.pos and not names_another(p.reference, t.number) for p in group)
+
+
+def _batch(left: list[Taker], pieces: list[Piece], unknown: str, unsettled, money_text) -> None:
+    """The unused GR equals all the invoices still waiting, before or after their credit memos."""
+    mine = [p for p in _free(left[0], pieces) if all(_can(t, [p]) for t in left)]
+    pool = round(sum(p.left for p in mine), 2)
+    net = round(sum(t.short for t in left), 2)
+    gross = round(net + sum(t.credit for t in left), 2)
+    want = next((x for x in (net, gross) if x > CENT and abs(pool - x) <= tolerance(x)), None)
+    if want is None or pool <= CENT:
+        return
+    where = f"PO {', '.join(unique(p.po for p in mine))}"
+    what = f"One GR of {money_text(pool)}" if len(mine) == 1 else f"{len(mine)} GRs, together "
+    what += "" if len(mine) == 1 else f"{money_text(pool)},"
+    covers = "covers" if len(mine) == 1 else "cover"
+    text = f"{what} on {where} {covers} all {len(left)} invoices waiting."
+    if pool > net + tolerance(net):
+        text += (
+            f" It is {money_text(pool - net)} more than the invoices less their credit memos, so "
+            "part of the GR may need cancelling."
+        )
+    for t in left:
+        for p in sorted(mine, key=lambda p: p.date):
+            t.take(p, "batch")
+        t.short_in_batch = t.short > CENT
+        t.say(BATCH, text)
+        if unknown:
+            t.doubt(f"Another invoice on the PO {unknown}. Check that the GR is not for it.")
+        elif unsettled:
+            t.doubt("That is only so if the other suggestions on the PO are right.")
+        elif want - pool >= min(x.need for x in left):
+            t.doubt(
+                f"It is {money_text(want - pool)} short, as much as one of the invoices. Check "
+                "which ones it covers."
+            )
+    for p in mine:
+        if p.left <= tolerance(want):
+            p.left = 0.0
+
+
+def _say_what_is_named_otherwise(t: Taker, pieces: list[Piece], money_text) -> None:
+    if not t.waits:
+        return
+    others = [
+        p
+        for p in pieces
+        if p.left > CENT and p.po in t.pos and names_another(p.reference, t.number)
+    ]
+    if not others:
+        return
+    first = others[0]
+    more = f" (and {len(others) - 1} more)" if len(others) > 1 else ""
+    t.say(
+        OTHER,
+        f"PO {first.po} has {money_text(first.left)} of unused GR with the reference "
+        f"{first.reference}{more}. That names another invoice, so it does not count for this one.",
+    )
+    t.unmatched |= any(abs(p.left - t.short) <= tolerance(t.short) for p in others)
