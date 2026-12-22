@@ -16,8 +16,9 @@ import re
 from collections import defaultdict
 from dataclasses import dataclass, field, replace
 from itertools import combinations, product
+from typing import NamedTuple
 
-from .references import names, names_another, numbers, unclear
+from .references import credit_names, is_credit_for, names, names_another, numbers, unclear
 from .util import CENT, cell_text, fmt_date, money, tolerance, unique, usage_month
 
 _MONTHLY = re.compile(
@@ -30,7 +31,7 @@ _PERIOD = re.compile(r"\d{1,2}/\d{1,2}/\d{2,4}\s*(to|-|–)\s*\d{1,2}/\d{1,2}/\d
 _MONTH_NUMBER = re.compile(r"[A-Z]+(0[1-9]|1[0-2])20\d\d")
 
 # a claim's kind says how sure the match is
-REFERENCE, EQUAL, BATCH, ONLY_ONE, NO_MATCH, UNSURE, OTHER, GIVEN = (
+REFERENCE, EQUAL, BATCH, ONLY_ONE, NO_MATCH, UNSURE, OTHER, GIVEN, LEANS = (
     "claim_reference",
     "claim_equal",
     "claim_batch",
@@ -39,10 +40,10 @@ REFERENCE, EQUAL, BATCH, ONLY_ONE, NO_MATCH, UNSURE, OTHER, GIVEN = (
     "claim_unsure",
     "claim_other",
     "claim_given",
+    "claim_leans",
 )
 
 READINGS = 200  # the most ways of reading the credit memos on a PO that are all looked at
-UNREVERSED = 40  # and of what the recorded ones left, each with all of those
 
 # What is left of a GR after a shared invoice carries over to the next one only when it is at
 # least a tenth of that one; a smaller rest is a round amount posted a little over the bill.
@@ -64,6 +65,7 @@ class Piece:
     undone: str = ""  # a reversal may have cancelled this one: nothing on it is sure
     wanted: bool = False  # a Ready to Record invoice waits for GR too, but another one fits it
     fits: int | None = None  # the row of the invoice that it equals less a nameless credit memo
+    spent: bool = False  # it is as much as a recorded invoice, which has probably used it
 
     @property
     def reference(self) -> str:
@@ -72,6 +74,17 @@ class Piece:
     @property
     def date(self) -> dt.date:
         return (self.receipt.date if self.receipt else None) or dt.date.min
+
+
+class Memo(NamedTuple):
+    """A recorded credit memo. ``seen``: SAP's list has it, or was made before it (False), or on
+    the same day (None: nobody knows)."""
+
+    number: str
+    amount: float
+    day: dt.date | None
+    booked: dt.date
+    seen: bool | None
 
 
 @dataclass
@@ -191,47 +204,146 @@ def _digits(reference: str) -> list[str]:
     return [re.sub(r"\D", "", n) for n in numbers(reference)]
 
 
-def _invoiced(free: list[list], recorded: list[tuple], waiting: list[tuple]) -> set[int]:
+@dataclass
+class _Booked:
+    """What the recorded invoices have used of a PO's GR lines, each less its credit memos."""
+
+    spent: dict[int, int] = field(default_factory=dict)  # receipt: the place of its invoice
+    rest: dict[int, float] = field(default_factory=dict)  # invoices with no GR found, and how much
+    borrowed: set[int] = field(default_factory=set)  # receipts that name an invoice that waits
+    settled: list[tuple[Memo, int | None]] = field(default_factory=list)  # and their invoice
+    left: list[Memo] = field(default_factory=list)  # their GR is still on the PO
+    maybe: list[Memo] = field(default_factory=list)  # the same, but there is another reading
+
+
+def _invoiced(free: list[list], recorded: list[tuple], memos: list[Memo], back: list[Memo],
+              last: int, waiting: list[tuple]) -> _Booked:  # fmt: skip
     """The receipts that recorded invoices have used: the one that names it, or else one that
-    equals it, or one day's together. The oldest first, as SAP does. ``waiting`` is given on a
-    monthly PO: when the amount is the same every month, an older invoice may have been recorded
-    with the GR that names a newer one."""
-    used: set[int] = set()
-    rest = []
-    for number, net, day in recorded:
+    equals it, or one day's together. The oldest first, as SAP does. A credit memo makes an
+    invoice's GR that much smaller when it was posted less the credit, never posted, or reversed
+    (``back``). Another one's GR waits for its reversal.
+
+    ``waiting`` is given on a monthly PO: when the amount is the same every month, an older invoice
+    (one of the first ``last``) may have been recorded with the GR that names a newer one."""
+    out = _Booked()
+    spent, rest = out.spent, out.rest
+    short: dict[int, float] = {}
+    for n, (number, net, *_) in enumerate(recorded):
         named = [f for f in free if names(f[0].reference, number)]
-        used |= {id(f[0]) for f in named}
-        if not named and net > CENT:
-            rest.append((number, net, day))
-    for allowed in (lambda net: CENT, tolerance):  # the ones to the cent first
-        for number, net, day in list(rest):
+        spent |= {id(f[0]): n for f in named}
+        if named:
+            short[n] = round(net - sum(f[1] for f in named), 2)
+        elif net > CENT:
+            rest[n] = net
+
+    def able(n: int, until: dt.date | None) -> list[list]:
+        mine = [
+            f
+            for f in free
+            if id(f[0]) not in spent
+            and not names_another(f[0].reference, recorded[n][0])
+            and (until is None or not f[0].date or f[0].date <= until)
+        ]
+        first, day = dt.date.min, recorded[n][2]
+
+        def key(f):  # with credit memos it matters whose is whose: the nearest to its own date
+            far = abs((f[0].date - day).days) if memos and day and f[0].date else 0
+            return far, f[0].date or first, f[0].doc
+
+        return sorted(mine, key=key)
+
+    def find(n: int, net: float, allowed, until: dt.date | None = None) -> list | None:
+        mine = able(n, until)
+        days: dict = defaultdict(list)
+        for f in mine:
+            days[f[0].date].append(f)
+        groups = [[f] for f in mine] + list(days.values())
+        return next((g for g in groups if abs(sum(f[1] for f in g) - net) <= allowed(net)), None)
+
+    def there(n: int, net: float, until: dt.date) -> bool:
+        """Up to three GR lines add up to it, as they are or as they were posted."""
+        few = able(n, until)[:LINES]
+        some = [x for k in (1, 2, 3) for x in combinations(few, k)]
+        return any(
+            _near(sum(f[1] for f in x), net) or _near(sum(f[0].amount for f in x), net)
+            for x in some
+        )
+
+    def equal(some: list[int], early: bool = False) -> None:
+        for allowed in (lambda net: CENT, tolerance):  # the ones to the cent first
+            for n in some:
+                until = recorded[n][3] if early else None
+                if n in rest and (group := find(n, rest[n], allowed, until)):
+                    spent.update({id(f[0]): n for f in group})
+                    del rest[n]
+
+    theirs = {
+        m: [n for n, x in enumerate(recorded) if is_credit_for(m.number, x[0])] for m in memos
+    }
+    named = {n for some in theirs.values() for n in some}
+    equal([n for n in rest if n not in named], early=True)  # posted when it was recorded
+    units = [[m for m in memos if theirs[m] == [n]] for n in sorted(named)]
+    units = [u for u in units if len(u) > 1] + [[m] for m in memos]
+
+    def surest(u: list[Memo]) -> tuple:  # a memo that names its invoice, then a reversed one
+        waits = not all(m in back for m in u)
+        return not theirs[u[0]], -len(u), waits, -sum(m.amount for m in u), u[0].number
+
+    units.sort(key=surest)
+    done: list[Memo] = []
+    known, loose = ([u for u in units if bool(theirs[u[0]]) == x] for x in (True, False))
+    turns = [(u, bare) for u in known for bare in (False, True)]
+    turns += [(u, bare) for bare in (False, True) for u in loose]  # a GR says more than none
+    for unit, bare in turns:
+        if any(m in done for m in unit):
+            continue
+        less, until = round(sum(m.amount for m in unit), 2), max(m.booked for m in unit)
+        may = theirs[unit[0]]
+        if not may and not credit_names(unit[0].number):
+            may = list(range(len(recorded)))
+        for allowed, n in product((lambda net: CENT, tolerance), may):
+            if n in short and abs(short[n] - less) <= CENT and not bare:
+                group, whole = [], False
+                del short[n]
+            elif n in rest and rest[n] - less >= -CENT and bare == (rest[n] - less <= CENT):
+                net = round(rest[n] - less, 2)
+                group = [] if bare else find(n, net, allowed, until)
+                early = min(until, recorded[n][3] or until)
+                if group is None or (
+                    not group and there(n, rest[n], early) and not all(m in back for m in unit)
+                ):
+                    continue
+                spent.update({id(f[0]): n for f in group})
+                # the GR of the whole invoice is there too, or the part that the memo would leave
+                whole = there(n, rest[n], early if group else until) or there(n, less, early)
+                del rest[n]
+            else:
+                continue
+            done += unit
+            out.settled += [(m, n) for m in unit]
+            out.maybe += [m for m in unit if whole and m not in back]
+            break
+    equal(sorted(named))
+    equal(sorted(rest))
+    out.settled += [(m, None) for m in memos if m not in done and m in back]
+    out.left = [m for m in memos if m not in done and m not in back]
+    paid = [net for _, net, *_ in recorded[:last] if net > CENT]
+    if waiting and rest and paid and _alike(paid):
+        old = [(recorded[n][2], recorded[n][0], n) for n in rest if n < last and recorded[n][2]]
+        for day, _, n in sorted(old):
+            net = rest[n]
             mine = [
                 f
                 for f in free
-                if id(f[0]) not in used and not names_another(f[0].reference, number)
-            ]
-            mine.sort(key=lambda f: (f[0].date or dt.date.min, f[0].doc))
-            days: dict = defaultdict(list)
-            for f in mine:
-                days[f[0].date].append(f)
-            for group in [[f] for f in mine] + list(days.values()):
-                if abs(sum(f[1] for f in group) - net) <= allowed(net):
-                    used |= {id(f[0]) for f in group}
-                    rest.remove((number, net, day))
-                    break
-    paid = [net for _, net, _ in recorded if net > CENT]
-    if waiting and rest and _alike(paid):
-        for _, net, day in sorted((x for x in rest if x[2]), key=lambda x: (x[2], x[0])):
-            mine = [
-                f
-                for f in free
-                if id(f[0]) not in used
+                if id(f[0]) not in spent
                 and abs(f[1] - net) <= tolerance(net)
-                and any(d and d > day and names(f[0].reference, n) for n, d in waiting)
+                and any(d and d > day and names(f[0].reference, x) for x, d in waiting)
             ]
             if mine:
-                used.add(id(min(mine, key=lambda f: (f[0].date or dt.date.min, f[0].doc))[0]))
-    return used
+                used = id(min(mine, key=lambda f: (f[0].date or dt.date.min, f[0].doc))[0])
+                spent[used] = n
+                out.borrowed.add(used)
+    return out
 
 
 def _sums(amounts: list[float], most: int) -> dict[int, list[tuple]]:
@@ -270,29 +382,95 @@ def _replaceable(drawn: list[Piece], left: list[float]) -> list[Piece]:
     return out
 
 
+def _own_reversals(rows: list, memos: list[Memo], recorded: list[tuple], waiting: list[tuple]):
+    """The reversals that were posted for a recorded credit memo, when it is clear which receipt
+    they make smaller: one that is as much as an invoice that the memo may be for, the nearest to
+    that one's date. Returns the reversals (id), how much comes off each receipt (id), and those
+    memos."""
+    back: set[int] = set()
+    cut: dict[int, float] = {}
+    done: list[Memo] = []
+    first = dt.date.min
+    theirs = {m: [x for x in recorded if is_credit_for(m.number, x[0])] for m in memos}
+    named = [m for m in memos if theirs[m]]
+    loose = [m for m in memos if not theirs[m] and not credit_names(m.number)]
+    for some, x in product((named, loose), rows[::-1]):  # the ones whose invoice is known first
+        if id(x) in back:
+            continue
+        same = [m for m in some if m not in done and abs(x.amount + m.amount) <= CENT]
+        said = [m for m in same if names(x.reference, m.number)]
+        late = [m for m in same if m.day and x.date and x.date >= m.day]
+        found = None
+        for m in said or sorted(late, key=lambda m: (m.booked, m.number)):
+            for number, net, day, *_ in theirs[m] or recorded:
+                for y in rows:
+                    if (
+                        abs(y.amount - net) <= CENT
+                        and net >= m.amount - CENT
+                        and id(y) not in cut
+                        and y.line == x.line
+                        and (y.date or first) <= (x.date or dt.date.max)
+                        and not names_another(y.reference, number)
+                        and not any(names(y.reference, n) for n, _ in waiting)
+                    ):
+                        far = abs(((y.date or first) - (day or first)).days)
+                        key = (not names(y.reference, number), far, y.date or first, y.doc)
+                        if found is None or key < found[0]:
+                            found = (key, y)
+            if found:
+                back.add(id(x))
+                cut[id(found[1])] = m.amount
+                done.append(m)
+                break
+    return back, cut, done
+
+
+@dataclass
+class Opened:
+    """The unused GR of a PO: what is open, and the other ways to read it."""
+
+    pieces: list[Piece]
+    late: list[tuple[str, float]]  # recorded since the exports: what each one takes off it
+    others: dict[str, list[Piece]] = field(default_factory=dict)  # LEFT and TAKEN
+    left: list[Memo] = field(default_factory=list)  # whose GR may still wait for its reversal
+    seen: float = 0.0  # what SAP's list has of the credit memos of the day of the exports
+
+
+LEFT, TAKEN = "left", "taken"  # by a recorded credit memo, and by a recorded invoice
+
+
 def open_pieces(
     po: str,
     lines: dict[str, float],
     receipts: list,
-    recorded: list[tuple[str, float, dt.date | None]],
+    recorded: list[tuple[str, float, dt.date | None, dt.date | None]],
     waiting: list[tuple[str, dt.date | None]],
     monthly: bool,
-) -> list[Piece]:
+    memos: list[Memo] = (),
+    late: list[tuple[str, float]] = (),
+) -> Opened:
     """The GR lines that make up what each PO line has received and not invoiced (``lines``).
 
     First the ones that name an invoice that waits (``waiting``: number and date), then the newest,
     because SAP invoices use up the oldest first, and last the ones that name or equal an invoice
-    already recorded (``recorded``: number, net amount and date). A reversal cancels the receipt
-    of its amount, or else the ones before it."""
+    already recorded (``recorded``: number, net amount, its date and when it was recorded). A
+    reversal cancels the receipt of its amount, or else the ones before it.
+
+    ``memos``: the recorded credit memos. An invoice has used what it is less its own. What one of
+    them left on the PO is no waiting invoice's: the reading without it is in ``others``. ``late``
+    are the invoices recorded since the exports, which SAP's list does not have."""
     rows = newest_first(receipts)
-    back, gone, maybe = reversals(rows)
+    every = [*recorded, *((number, amount, None, None) for number, amount in late)]
+    own, cuts, undone = _own_reversals(rows, memos, every, waiting)
+    others = [x for x in rows if id(x) not in own]
+    back, gone, maybe = reversals([x for x in others if id(x) not in cuts])
     free: list[list] = []
     cancel: dict[str, float] = defaultdict(float)
     paired: dict = {}
     for x in rows:
         if id(x) in gone:
             paired[x.line, round(x.amount, 2)] = paired.get((x.line, round(x.amount, 2)), 0) + 1
-    for x in rows:
+    for x in others:
         if id(x) in back:
             k = (x.line, round(-x.amount, 2))
             if paired.get(k):
@@ -300,28 +478,127 @@ def open_pieces(
             else:
                 cancel[x.line] += -x.amount
         elif id(x) not in gone and x.amount > 0:
-            cut = min(cancel[x.line], x.amount)
+            has = round(x.amount - cuts.get(id(x), 0.0), 2)
+            cut = min(cancel[x.line], has)
             cancel[x.line] -= cut
-            if x.amount - cut > CENT:
-                free.append([x, round(x.amount - cut, 2)])
-    used = _invoiced(free, recorded, waiting if monthly else [])
+            if has - cut > CENT:
+                free.append([x, round(has - cut, 2)])
+    still = unreversed(others, [m for m in memos if m not in undone])
+    booked = _invoiced(
+        free,
+        every,
+        memos,
+        [m for m in memos if m not in still],
+        len(recorded),
+        waiting if monthly else [],
+    )
+
+    takes, full = [amount for _, amount in late], [amount for _, amount in late]
+    unseen = []  # SAP's list may not know yet that these made a recorded invoice smaller
+    for m, n in booked.settled:
+        if m.seen:
+            continue
+        if n is None or n < len(recorded):
+            unseen.append(m)
+            continue
+        takes[n - len(recorded)] = round(takes[n - len(recorded)] - m.amount, 2)
+        if m not in booked.maybe:
+            full[n - len(recorded)] = takes[n - len(recorded)]
+    has = round(sum(f[1] for f in free if id(f[0]) not in booked.spent), 2)
+    want = round(sum(lines.values()) - sum(takes), 2)
+    loose = bool(booked.rest) or any(abs(net) <= CENT for _, net, *_ in recorded)
+    over = None if loose or booked.borrowed else round(has - want, 2)
+    left, gives, sure, inside = _account(booked, unseen, over)
+    short = min(sum(x for x in lines.values() if x < 0), 0)
+    more = max(round(sum(m.amount for m in gives) + short, 2), 0.0)
+    less = max(round(sum(m.amount for m in gives if m in sure) + short, 2), 0.0)
+    waits = [n for n, _ in waiting]
+    newer = [number for number, _ in late]
+    late = [x for x in zip(newer, takes, strict=True) if x[1] > CENT]
+
+    def draw(spent, extra: float) -> list[Piece]:
+        return _draw(po, lines, free, spent, extra, waits, maybe)
+
+    used = {x for x, n in booked.spent.items() if n < len(recorded)}
+    out = Opened(draw(used, more), late, left=left)
+    out.seen = round(sum(m.amount for m in memos if inside and m.seen is None), 2)
+    trial = [replace(p) for p in out.pieces]
+    for number, take in late:
+        use_up(trial, number, take, waits)
+    mine = {id(p.receipt): p for p in trial}
+    lent = any(
+        mine[id(p.receipt)].left < p.left - CENT
+        and any(names(p.reference, n) for n in waits)
+        and not any(names(p.reference, number) for number, _ in late)
+        for p in out.pieces
+    )
+    if booked.borrowed or lent:
+        out.others[TAKEN] = draw(used - booked.borrowed, more)
+    if left or less < more or full != takes:
+        out.others[LEFT] = draw(used, less)
+        for m in left:
+            _without(out.others[LEFT], m, waits, loose)
+    for kind, pieces in out.others.items():
+        for number, take in zip(newer, full, strict=True) if kind == LEFT else late:
+            use_up(pieces, number, take, waits, keep=True)
+    return out
+
+
+def _account(booked: _Booked, gives: list[Memo], over: float | None) -> tuple:
+    """Which recorded credit memos left GR on the PO, which of ``gives`` SAP's list still lacks, and
+    the ones of those that are certain, and whether SAP's list has the credit memos of the day of
+    the exports for sure. ``over``: how much more GR there is than SAP has open, when
+    each recorded invoice's GR is known. The one reading that makes it exact is the right one:
+    the credit memos of the day of the exports are all in SAP's list, or none is."""
+    ways = []
+    for inside in (True, False):
+        mine = [m for m in gives if m.seen is False or not inside]
+        left = [m for m in booked.left if m.seen or (inside and m.seen is None)]
+        also = [m for m in booked.maybe if m.seen or (inside and m.seen is None)]
+        rest = -1.0 if over is None else round(over - sum(m.amount for m in mine), 2)
+        ways += [(rest + sum(m.amount for m in x), x + also, mine, inside) for x in (left, [])]
+    if over is not None:
+        for off, left, mine, inside in (ways[0], ways[2], ways[1], ways[3]):
+            if abs(off) <= CENT:
+                return left, mine, [m for m in mine if m not in booked.maybe], inside
+    left = [m for m in [*booked.left, *booked.maybe] if m.seen is not False]
+    return left, gives, [], False
+
+
+def _without(pieces: list[Piece], memo: Memo, waits: list[str], loose: bool) -> None:
+    """Takes off what a recorded credit memo left: GR posted before it was recorded, that names no
+    waiting invoice. A later one too when a recorded invoice may have used the older ones."""
+    need = memo.amount
+    for p in sorted(pieces, key=lambda p: (not p.spent, p.date)):
+        if any(names(p.reference, n) for n in waits):
+            continue
+        if p.receipt and p.date > memo.booked and not p.spent and not loose:
+            continue
+        take = round(min(p.left, need), 2)
+        p.left, need = round(p.left - take, 2), round(need - take, 2)
+        p.amount = p.left
+    pieces[:] = [p for p in pieces if p.left > CENT]
+
+
+def _draw(po: str, lines, free, spent, extra: float, waits, maybe) -> list[Piece]:
+    """The open GR lines, and ``extra`` of the ones that no recorded invoice has used."""
 
     def tier(x) -> int:
-        if id(x) in used:
+        if id(x) in spent:
             return 2
-        return 0 if x.reference and any(names(x.reference, n) for n, _ in waiting) else 1
+        return 0 if x.reference and any(names(x.reference, n) for n in waits) else 1
 
-    free.sort(key=lambda f: tier(f[0]))
+    free = sorted(([x, left] for x, left in free), key=lambda f: tier(f[0]))
     out: list[Piece] = []
 
-    def draw(need: float, line: str | None) -> float:
+    def draw(need: float, line: str | None, most: int = 2) -> float:
         mine = [f for f in free if line is None or f[0].line == line]
         for f in mine:
             if need <= CENT:
                 break
-            if f[1] > CENT:
+            if f[1] > CENT and tier(f[0]) <= most:
                 take = round(min(f[1], need), 2)
-                piece = Piece(po, f[0], take, f[1], take)
+                piece = Piece(po, f[0], take, f[1], take, spent=tier(f[0]) == 2)
                 if id(f[0]) in maybe:
                     piece.undone = (
                         f"A GR of {{0}} on PO {po} was reversed, and SAP does not say which one. "
@@ -340,10 +617,12 @@ def open_pieces(
                 )
         return need
 
-    rest = round(sum(draw(need, line) for line, need in lines.items()), 2)
+    rest = round(sum(draw(need, line) for line, need in lines.items() if need > CENT), 2)
     rest = draw(rest, None)
     if rest > CENT:
         out.append(Piece(po, None, rest, rest, rest))
+    if extra > CENT:
+        draw(extra, None, 1)
     merged: dict[int, Piece] = {}
     for x in out:
         same = merged.get(id(x.receipt))
@@ -354,18 +633,29 @@ def open_pieces(
     return list(merged.values())
 
 
-def use_up(pieces: list[Piece], number: str, amount: float) -> None:
-    """Takes an invoice that SAP's list does not show yet off the unused GR."""
+def use_up(
+    pieces: list[Piece], number: str, amount: float, waits: list[str] = (), keep: bool = False
+) -> None:
+    """Takes an invoice that SAP's list does not show yet off the unused GR. A GR that names a
+    waiting invoice (``waits``) goes last, or not at all (``keep``)."""
+
+    def theirs(p: Piece) -> bool:
+        return not names(p.reference, number) and any(names(p.reference, n) for n in waits)
+
     order = sorted(
         pieces,
         key=lambda p: (
             not names(p.reference, number),
+            theirs(p),
+            not p.spent,
             names_another(p.reference, number),
             abs(p.left - amount) > CENT,
             p.date,
         ),
     )
     for p in order:
+        if keep and theirs(p):
+            continue
         take = round(min(p.left, amount), 2)
         p.left, amount = round(p.left - take, 2), round(amount - take, 2)
         p.amount = p.left
@@ -373,135 +663,32 @@ def use_up(pieces: list[Piece], number: str, amount: float) -> None:
             break
 
 
-def unreversed(receipts: list, memos: list[tuple[str, float, dt.date | None]]) -> list[float]:
-    """The amounts of the recorded credit memos (``memos``: number, amount and date) whose GR was
-    not reversed, as far as the GR lines show. SAP then has more received than invoiced, and that
-    GR is no other invoice's. A reversal of the same amount is the memo's own when it names it,
-    when it was posted since the memo's date, or when it cancels no receipt of that amount."""
+def unreversed(receipts: list, memos: list[Memo]) -> list[Memo]:
+    """The recorded credit memos whose GR was not reversed, as far as the GR lines show. A reversal
+    of the same amount is the memo's own when it names it, when it was posted since the memo's
+    date, or when it cancels no receipt of that amount."""
     rows = newest_first(receipts)
     _, gone, _ = reversals(rows)
     cancelled = [(x.line, x.amount) for x in rows if id(x) in gone]
     back = [x for x in rows if x.amount < 0]
     out = []
-    for number, amount, day in memos:
+    for m in memos:
         mine = [
             x
             for x in back
-            if abs(x.amount + amount) <= CENT
+            if abs(x.amount + m.amount) <= CENT
             and (
-                names(x.reference, number)
-                or (day and x.date and x.date >= day)
-                or not any(n == x.line and abs(a - amount) <= CENT for n, a in cancelled)
+                names(x.reference, m.number)
+                or (m.day and x.date and x.date >= m.day)
+                or not any(n == x.line and abs(a - m.amount) <= CENT for n, a in cancelled)
             )
         ]
         if mine:
             back.remove(mine[0])
         else:
-            out.append(amount)
+            out.append(m)
     rest = sum(-x.amount for x in back if (x.line, -x.amount) not in cancelled)
-    return [] if out and abs(rest - sum(out)) <= CENT else out
-
-
-def posted_net(
-    receipts: list,
-    memos: list[tuple[str, float, dt.date | None]],
-    recorded: list[tuple[str, float, dt.date | None]],
-    waiting: list[tuple[str, dt.date | None]],
-) -> list[tuple[str, float, dt.date | None]]:
-    """The recorded credit memos of a monthly service whose GR was posted less the credit: the GR of
-    a recorded invoice's own month is as much as that invoice less the memo, no other GRs are as
-    much as the memo, and no invoice of that month or before it still waits. Nothing is left to
-    reverse for these."""
-
-    def month(day):
-        return (day.year, day.month)
-
-    out, used = [], set()
-    if any(day is None for _, day in waiting):
-        return out
-    oldest = min((month(day) for _, day in waiting), default=(9999, 1))
-    sums = _whole_sums(receipts)
-    for memo in memos:
-        if sums is None or any(y > CENT and _near(y, memo[1]) for y in sums):
-            continue
-        for x in receipts:
-            if id(x) in used or not x.date or month(x.date) >= oldest:
-                continue
-            if any(
-                amount > memo[1] + CENT
-                and day
-                and month(day) == month(x.date)
-                and abs(amount - memo[1] - x.amount) <= CENT
-                for _, amount, day in recorded
-            ):
-                used.add(id(x))
-                out.append(memo)
-                break
-    return out
-
-
-def without_reversal(
-    lines: dict[str, float], pieces: list[Piece], receipts: list, memos: list[float], waiting
-) -> list[dict[str, float]] | None:
-    """The other readings of a PO's unused GR (``lines``), each without what one or more of the
-    recorded credit memos (``memos``) left there: what each line then has. A GR that names a waiting
-    invoice is not theirs. When the unused GR is whole GRs, what remains has to be whole GRs too,
-    or that reading is not possible: so an old memo that was settled does not count for ever.
-    None: there are too many to look at."""
-    theirs: dict[str, float] = {}
-    for line, has in lines.items():
-        named = sum(
-            p.left
-            for p in pieces
-            if p.receipt
-            and str(p.receipt.line) == line
-            and p.reference
-            and any(names(p.reference, n) for n, _ in waiting)
-        )
-        theirs[line] = round(max(has - named, 0), 2)
-    other = sum(  # on a line that the PO list numbers another way
-        p.left
-        for p in pieces
-        if p.reference
-        and str(p.receipt.line) not in lines
-        and any(names(p.reference, n) for n, _ in waiting)
-    )
-    most = round(max(sum(theirs.values()) - other, 0), 2)
-    if not memos or most <= CENT:
-        return []
-    sums = {0.0}
-    for amount in memos:
-        sums |= {round(min(x + amount, most), 2) for x in sums}
-        if len(sums) > READINGS:
-            return None
-    if all(p.receipt and p.full - p.amount <= max(tolerance(p.full), CENT) for p in pieces):
-        whole = _whole_sums(receipts)
-        has = sum(lines.values())
-        if whole is not None:
-            sums = {x for x in sums if any(_near(w, round(has - x, 2)) for w in whole)}
-    out: list[dict[str, float]] = []
-    for x in sorted(sums - {0.0}):
-        for first in lines:
-            left, rest = dict(lines), x
-            for line in sorted(lines, key=lambda n: (n != first, -theirs[n])):
-                take = min(rest, theirs[line])
-                left[line], rest = round(left[line] - take, 2), round(rest - take, 2)
-            if left not in out:
-                out.append(left)
-            if len(out) > UNREVERSED:
-                return None
-    return out
-
-
-def _whole_sums(receipts: list) -> set[float] | None:
-    """What some of the GR lines add up to, or None when there are too many. With and without each
-    reversal: which GR one is for is only known when it says so."""
-    out = {0.0}
-    for x in receipts:
-        out |= {round(y + x.amount, 2) for y in out}
-        if len(out) > 5000:
-            return None
-    return out
+    return [] if out and abs(rest - sum(m.amount for m in out)) <= CENT else out
 
 
 # why another invoice on the PO is not in line for its GR
@@ -522,8 +709,7 @@ def share_out(
     money_text,
     paid: list[float],
     unshown: float,
-    others: list[list[Piece]] | None = (),
-    why: str = "",
+    others: list[tuple[list[Piece], str]] = (),
 ) -> dict[int, int]:
     """Gives the GR of POs that belong together to the invoices waiting on them. ``takers`` are in
     their order: Ready to Record first, then the oldest. ``unknown``: what is wrong with
@@ -540,9 +726,8 @@ def share_out(
     PO, and with none on another PO. While it is not known whose it is, only a Yes that is clear
     without it is sure.
 
-    ``others``: the GR of these POs without what a recorded credit memo left there, in every way
-    that may be, or None when there are too many. An answer that does not hold in all of them is a
-    suggestion, for the reason ``why``."""
+    ``others``: the other ways to read the GR of these POs, each with the reason. An answer that
+    does not hold in all of them is a suggestion."""
     # a third invoice changes nothing for the others, so this looks at all of them
     same = not unknown and _alike([_full(t) for t in takers] + paid)
     args = (monthly, unknown, money_text, paid, unshown, same)
@@ -552,25 +737,24 @@ def share_out(
         _give_credits(takers, to)
     _with_credits(takers, pieces, args)
     _in_every_reading(takers, start, args)
-    _without_what_is_left(takers, start[0], others, args, why)
+    _in_other_readings(takers, start[0], others, args)
     return to
 
 
-def _without_what_is_left(takers: list[Taker], start: list[Taker], others, args, why: str) -> None:
-    """A credit memo that is recorded while its GR is not reversed leaves GR on the PO that is no
-    invoice's. An answer that needs that GR is a suggestion, also a Partial."""
-    if others is None:
-        for t in takers:
-            if any(u.how != "reference" for u in t.got):
-                t.doubt(why)
-    for pieces in others or ():
+def _in_other_readings(takers: list[Taker], start: list[Taker], others, args) -> None:
+    """What a recorded credit memo left on the PO is no invoice's, and a GR that names an invoice is
+    not another one's. An answer that needs that is a suggestion, also a Partial."""
+    for pieces, why in others:
         trial, copies = _copies(start, pieces)
         share_out(trial, copies, *args[:-1])
         for t, u in zip(takers, trial, strict=True):
             if not t.got or t.unsure:
                 continue
-            less = u.waits or u.unsure_yes if not t.waits else u.has < t.has - CENT
-            if u.unsure or less:
+            other = u.waits or u.unsure_yes if not t.waits else abs(u.has - t.has) > CENT
+            if t.ready and other:  # a person said Yes: that stays, but it has to be checked
+                t.unsure = t.waits
+                t.say(UNSURE if t.waits else LEANS, why)
+            elif u.unsure or other:
                 t.doubt(why)
 
 
@@ -848,7 +1032,7 @@ def _share(
         named = [p for p in pieces if p.left > CENT and names(p.reference, t.number)]
         if named and not t.twin:
             t.over = round(t.over + sum(p.left for p in named if p.po in t.pos), 2)
-        _say_what_is_named_otherwise(t, pieces, money_text)
+        _say_what_is_knownotherwise(t, pieces, money_text)
         _say_what_is_not_sure(t, money_text)
 
 
@@ -1333,7 +1517,7 @@ def _batch(left: list[Taker], pieces: list[Piece], unknown: str, unsettled, mone
             p.left = 0.0
 
 
-def _say_what_is_named_otherwise(t: Taker, pieces: list[Piece], money_text) -> None:
+def _say_what_is_knownotherwise(t: Taker, pieces: list[Piece], money_text) -> None:
     if not t.waits:
         return
     others = [

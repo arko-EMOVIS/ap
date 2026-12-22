@@ -24,7 +24,7 @@ from ap.model import (
 from .audit import KINDS, Audit, audit_pdfs
 from .candidates import _cancelled, replacements
 from .changes import Asked, ChangeMaker
-from .claims import SUGGESTED
+from .claims import LEANS, SUGGESTED
 from .context import Context
 from .decisions import NO_AMOUNT, Decision, Step, next_step
 from .evidence import Evidence, status_words
@@ -320,7 +320,8 @@ def _invoices(run: Run, asked: Asked) -> list[Invoice]:
         elif d:
             stage = _stage(d, by_row)
             step, who = d.step.what, d.step.who
-            if stage == "ready" and d.step.kind != "ok" and not d.note("needs_memo", "room_unsure"):
+            own = d.note("needs_memo", "room_unsure", LEANS)  # what a person has to check first
+            if stage == "ready" and d.step.kind != "ok" and not own:
                 step, who = "Ready to record in SAP", ""
             if stage == "ready" or not who:
                 who = "You"

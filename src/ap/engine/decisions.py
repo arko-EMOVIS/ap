@@ -15,7 +15,7 @@ from .candidates import (
     replacements,
     usual_po,
 )
-from .claims import NO_MATCH, OTHER
+from .claims import LEANS, NO_MATCH, OTHER
 from .context import Context, Item, Note
 from .references import names_another
 from .util import (
@@ -58,6 +58,7 @@ NO_AMOUNT = "Amount missing in the tracker"
 NAMES_NONE = "Credit memo names no invoice"
 BOOKED = "GR not Yes but recorded"
 NEEDS_MEMO = "Needs a credit memo"
+LEFT_OVER = "GR may be from a credit memo"
 
 
 @dataclass
@@ -622,6 +623,8 @@ def _with_reference(w: _Working) -> Decision:
         pass
     elif gr == "Yes" and not new_po_needed and not blocked and _needs_a_guess(w):
         w.flags.append(NEEDS_MEMO)
+    elif gr == "Yes" and not new_po_needed and not blocked and w.has(LEANS):
+        w.flags.append(LEFT_OVER)
     elif gr == "Yes" and not new_po_needed and not blocked:
         w.flags.append("Ready to Record")
     elif gr == "Partial":
@@ -1129,6 +1132,10 @@ def next_step(d: Decision) -> Step:
         memo = d.note("needs_memo").ref
         what = f"Check that credit memo {memo} is for this invoice before recording it"
         return Step(what, "check", asked)
+    if LEFT_OVER in f:
+        return Step(
+            "Check in SAP that the GR is for this invoice before recording it", "check", asked
+        )
     if NAMES_NONE in f and (note := d.note("credit_guess")):
         return Step(f"Check that the credit memo is for invoice {note.ref}", "check", asked)
     if NAMES_NONE in f:

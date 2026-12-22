@@ -23,6 +23,7 @@ OURS = {
     "Older invoice first", "GR on wrong PO", "Unmatched GR on PO", "GR names another invoice",
     "Entered twice", "Netted with invoice", "PO Used Up", "PO Running Low", "New PO Needed",
     "Credit memo names no invoice", "GR not Yes but recorded", "Needs a credit memo",
+    "GR may be from a credit memo",
 }  # fmt: skip
 GR_DAYS = 60  # how far back a run saves the GR documents it saw
 DONE_DAYS = 7  # how long a Done mark is still checked once nothing asks for it any more

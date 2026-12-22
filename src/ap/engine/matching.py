@@ -7,7 +7,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field, replace
 
 from .candidates import Candidate, gr_suggestions
-from .claims import MISFIT, UNKNOWN, UNREVERSED, UNSURE, Piece, Taker, is_monthly, share_out
+from .claims import LEFT, MISFIT, TAKEN, UNKNOWN, UNSURE, Memo, Piece, Taker, is_monthly, share_out
 from .context import Context, Item, Note, Split
 from .decisions import Decision, decide
 from .lines import give_lines
@@ -420,31 +420,36 @@ def _unshown(ctx: Context, pos: list[str]) -> float:
         return 0.0  # how much of an invoice on several POs is on this one is not known
     recorded = total(r["_net"] for po in pos for r in ctx.tracker.recorded_on.get(po, []))
     recorded -= total(-r["_net"] for r in ctx.booked_rows if r["_cell"].pos[0] in pos)
-    return round(recorded - sum(ctx.po[po]["I"] for po in pos), 2)
+    twice = sum(ctx.opened(po).seen for po in pos)  # taken off with those recorded since
+    return round(recorded - sum(ctx.po[po]["I"] for po in pos) - twice, 2)
 
 
-def _left_by_memos(ctx: Context, pos: list[str]) -> tuple[list[list[Piece]] | None, str]:
-    """The other readings of the GR on these POs, without what recorded credit memos left there
-    whose GR is not reversed, and that in words."""
-    ways: list[list[Piece]] | None = [[]]
-    left = [po for po in pos if ctx.unreversed(po)]
-    if not left:
-        return [], ""
-    for po in pos:
-        found = ctx.without_reversal(po)
-        if found is None or ways is None or len(ways) * (len(found) + 1) > UNREVERSED + 1:
-            ways = None
-            break
-        ways = [w + x for w in ways for x in [[replace(p) for p in ctx.unused(po)], *found]]
-    named = unique(n for po in left for n, a, *_ in ctx.booked[po] if a in ctx.unreversed(po))
-    what = "Credit memo" if len(named) == 1 else "Credit memos"
-    more = f" and {len(named) - 3} more" if len(named) > 3 else ""
-    be = "is" if len(named) == 1 else "are"
-    why = (
-        f"{what} {', '.join(named[:3])}{more} on PO {', '.join(left)} {be} recorded, but the GR is "
-        "not reversed. This GR may be what is left of that: check that it is for this one."
-    )
-    return ways[1:] if ways else ways, why
+def _other_readings(ctx: Context, pos: list[str]) -> list[tuple[list[Piece], str]]:
+    """The other ways to read the GR on these POs, each with the reason in words."""
+    out = []
+    for kind in (LEFT, TAKEN):
+        on = [po for po in pos if kind in ctx.opened(po).others]
+        if not on:
+            continue
+        where = f"PO {', '.join(on)}"
+        if kind == TAKEN:
+            why = (
+                f"An invoice that is recorded on {where} may have used a GR that names one that "
+                "waits. Check in SAP which GR is still open for this one."
+            )
+        else:
+            named = unique(m.number for po in on for m in ctx.opened(po).left)
+            named = named or unique(m.number for po in on for m in ctx.booked[po] if not m.seen)
+            what = "Credit memo" if len(named) == 1 else "Credit memos"
+            more = f" and {len(named) - 3} more" if len(named) > 3 else ""
+            be = "is" if len(named) == 1 else "are"
+            why = (
+                f"{what} {', '.join(named[:3])}{more} on {where} {be} recorded, but the GR is not "
+                "reversed. This GR may be what is left of that: check that it is for this one."
+            )
+        read = (ctx.opened(po).others.get(kind, ctx.unused(po)) for po in pos)
+        out.append(([replace(p) for pieces in read for p in pieces], why))
+    return out
 
 
 def _find_monthly(ctx: Context, items: dict[int, Item], takers: list[Taker]) -> None:
@@ -498,7 +503,7 @@ def _share_out(ctx: Context, items: dict[int, Item]) -> None:
                 if r["_net"] > CENT
             ],
             _unshown(ctx, pos),
-            *_left_by_memos(ctx, pos),
+            _other_readings(ctx, pos),
         )
     if to:
         credit = _net_credits(ctx, memos, to)
@@ -617,15 +622,11 @@ def _find_booked(ctx: Context, items: dict[int, Item], late: set[int]) -> None:
                 late.add(r["_row"])
             if len(r["_cell"].pos) == 1:
                 ctx.booked_rows.append(r)
-        if day <= ctx.exports_day:
-            for po in item.pos if item else r["_cell"].pos:
-                memo = (
-                    cell_text(r.get("Invoice #")),
-                    -r["_net"],
-                    as_date(r.get("Invoice Date")),
-                    day < ctx.exports_day,
-                )
-                ctx.booked.setdefault(po, []).append(memo)
+        seen = None if day == ctx.exports_day else day < ctx.exports_day
+        when = as_date(r.get("Invoice Date"))
+        for po in item.pos if item else r["_cell"].pos:
+            memo = Memo(cell_text(r.get("Invoice #")), -r["_net"], when, day, seen)
+            ctx.booked.setdefault(po, []).append(memo)
         if day == ctx.exports_day and item:
             for po in item.pos[-1:]:
                 ctx.maybe_room[po] = round(ctx.maybe_room.get(po, 0.0) - r["_net"], 2)

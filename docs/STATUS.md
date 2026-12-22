@@ -95,9 +95,15 @@ Numbering carries on from the first app (1 to 55 are in `docs/archive/app_v1/STA
         exports, so they give no room back and lower no invoice. The ones since the exports give their room back once.
         On the day of the exports itself nobody knows, so an answer that only fits with that room is a suggestion.
         When its GR is not Yes, its own row says so and asks to check it; AP changes nothing in it.
-      - While its GR is not reversed, the GR that it left on the PO is no proof for another invoice: a Yes or a Partial
-        that needs it is a suggestion. This does not count when SAP shows the reversal, or on a monthly PO when that
-        month's GR was posted less the credit. Whole GRs that cannot be what the memo left stay sure.
+      - A recorded invoice has used what it is less its own recorded memos. A GR that names a waiting invoice is that
+        invoice's: AP gives it to another one, or to a recorded one, only as a suggestion.
+      - While a memo's GR is not reversed, the GR that it left on the PO is no proof for another invoice: a Yes or a
+        Partial that needs it is a suggestion. Only GR posted before the memo was recorded, that names no waiting
+        invoice, can be such GR. A memo left nothing when SAP shows the reversal, when the invoice's GR was posted less
+        the credit, or when the invoice never had a GR. When what SAP has open is exactly the GR that no recorded invoice
+        used, nothing was left either. So an old settled memo weakens nothing.
+      - A GR cell that already says Yes, with only GR that a memo may have left, stays Yes with the flag *GR may be from a
+        credit memo*. The next step is to check in SAP that the GR is for this invoice.
       - The room of a waiting memo is the same in Today, Shared Invoices and Reminders. Also a memo that names an invoice
         gives room: what does not lower that invoice belongs to the PO. A blank Vendor ID counts as the same vendor when
         the names match. What SAP has invoiced above the PO's value comes off the room first.

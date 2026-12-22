@@ -12,7 +12,7 @@ from dataclasses import dataclass, field, replace
 
 from ap.model import LineRule, Mark, Setup
 
-from .claims import Piece, Taker, open_pieces, posted_net, unreversed, use_up, without_reversal
+from .claims import Memo, Opened, Piece, Taker, open_pieces, use_up
 from .loading import Exports, Tracker
 from .notation import one_digit_away, split_key
 from .references import credit_names, is_credit_for, names, names_another, plain
@@ -204,9 +204,8 @@ class Context:
         self.used_up: dict[str, list[tuple[str, str, set[str]]]] = {}
         self.recorded_since: list[str] = []
         self.memo_room: dict[str, float] = {}  # PO -> what its waiting credit memos give back
-        # recorded credit memos that SAP's list may have, by PO: number, amount, date, and
-        # whether they are from before the exports
-        self.booked: dict[str, list[tuple[str, float, dt.date | None, bool]]] = {}
+        self.booked: dict[str, list[Memo]] = {}  # the recorded credit memos, by PO
+        self._opened: dict[str, Opened] = {}
         self.booked_rows: list[dict] = []  # the ones whose row is not Recorded, on one PO
         self.in_sap: set[str] = set()  # the numbers of the ones from before the exports
         self.exports_day = today
@@ -308,18 +307,20 @@ class Context:
         no invoice has."""
         po = p["po"]
         waiting = round(self.memo_room.get(po, 0.0) + self.late_memos.get(po, 0.0), 2)
-        in_sap = self.unreversed(po, before=True)
-        free = min(sum(in_sap), self.gr_left.get(po, p["open_gr"]))
+        in_sap = sum(m.amount for m in self.opened(po).left if m.seen)
+        free = min(in_sap, self.gr_left.get(po, p["open_gr"]))
         return round(max(waiting - p["over_inv"], 0) + max(free, 0), 2)
 
     def unused(self, po: str) -> list[Piece]:
         """The GR lines that make up a PO's unused GR, with what is left of each."""
         if po in self.pieces:
             return self.pieces[po]
-        pieces = self.pieces[po] = self._open(po, self._open_lines(po))
-        for number, amount in self.late.get(po, []):
+        found = self.opened(po)
+        pieces = self.pieces[po] = found.pieces
+        waits = [n for n, _ in self.waiting_for(po, self.po[po]["supplier"])]
+        for number, amount in found.late:
             before = self._nameless(pieces, number)
-            use_up(pieces, number, amount)
+            use_up(pieces, number, amount, waits)
             if po in self.may_late and self._nameless(pieces, number) < before - CENT:
                 self.doubted[po] = number
         maybe = [replace(p) for p in pieces]  # what may be used is only doubted, never taken
@@ -334,66 +335,42 @@ class Context:
                 self.doubted[po] = number
         return pieces
 
-    def _open_lines(self, po: str) -> dict[str, float]:
-        """What each line of the PO has received and not invoiced."""
-        return {str(x["line"]): x["open_gr"] for x in self.po[po]["lines"] if x["open_gr"] > CENT}
-
     def _receipts(self, po: str) -> list:
         p, closed = self.po[po], set()
         if not self.closed(p["wbs"]):
             closed = {str(x) for x in p["closed_lines"]}
         return [x for x in self.ex.receipts.get(po, []) if x.line not in closed]
 
-    def _recorded(self, po: str) -> list[tuple[str, float, dt.date | None]]:
-        """What SAP invoiced on the PO as the tracker has it. The amount is 0 when it is on others
-        too."""
+    def _recorded(self, po: str) -> list[tuple]:
+        """The invoices that SAP has on the PO, as the tracker has them. The amount is 0 when it is
+        on others too."""
         found = [
             (
                 cell_text(r.get("Invoice #")),
                 r["_net"] if r["_cell"].pos == [po] else 0.0,
                 as_date(r.get("Invoice Date")),
+                as_date(r.get("Date Recorded")),
             )
             for r in self.tracker.recorded_on.get(po, [])
-            if r["_row"] not in self.late_rows
+            if r["_net"] >= 0 and r["_row"] not in self.late_rows
         ]  # in an order of their own, so that sorting the tracker changes no answer
         return sorted(found, key=lambda x: (x[2] or dt.date.max, x[0], x[1]))
 
-    def _open(self, po: str, lines: dict[str, float]) -> list[Piece]:
-        return open_pieces(
-            po,
-            lines,
-            self._receipts(po),
-            self._recorded(po),
-            self.waiting_for(po, self.po[po]["supplier"]),
-            self.monthly.get(po, False),
-        )
-
-    def unreversed(self, po: str, *, before: bool = False) -> list[float]:
-        """The recorded credit memos on the PO whose GR is not reversed, as far as SAP shows."""
-        memos = [m[:3] for m in self.booked.get(po, []) if not before or m[3]]
-        if not memos:
-            return []
-        receipts = self._receipts(po)
-        if self.monthly.get(po):
-            waiting = self.waiting_for(po, self.po[po]["supplier"])
-            for memo in posted_net(receipts, memos, self._recorded(po), waiting):
-                memos.remove(memo)
-        return unreversed(receipts, memos)
-
-    def without_reversal(self, po: str) -> list[list[Piece]] | None:
-        """The unused GR of a PO without what those left there, in each way that may be."""
-        memos, lines = self.unreversed(po), self._open_lines(po)
-        if not memos or not lines:
-            return []
-        waiting = self.waiting_for(po, self.po[po]["supplier"])
-        ways = without_reversal(lines, self._open(po, lines), self._receipts(po), memos, waiting)
-        if ways is None:
-            return None
-        out = [self._open(po, {k: v for k, v in x.items() if v > CENT}) for x in ways]
-        for pieces in out:
-            for number, amount in self.late.get(po, []):
-                use_up(pieces, number, amount)
-        return out
+    def opened(self, po: str) -> Opened:
+        """The unused GR of a PO before it is shared out, and the other ways to read it."""
+        if po not in self._opened:
+            p = self.po[po]
+            self._opened[po] = open_pieces(
+                po,
+                {str(x["line"]): x["open_gr"] for x in p["lines"]},
+                self._receipts(po),
+                self._recorded(po),
+                self.waiting_for(po, p["supplier"]),
+                self.monthly.get(po, False),
+                sorted(self.booked.get(po, []), key=lambda m: (m.booked, m.number, m.amount)),
+                self.late.get(po, []),
+            )
+        return self._opened[po]
 
     def doubt_on(self, row: int, pos: list[str] | None = None) -> str:
         """Why AP cannot tell how much GR the row has (on these POs), or nothing."""

@@ -3,14 +3,18 @@
 from __future__ import annotations
 
 import datetime as dt
+import time
 
 import pytest
 
 from ap.engine import posting
+from ap.model import RunInfo, Snapshot
+from ap.reminders import Saved, build_list
 
 from .test_credit_memos import A, B, C, asks_for_a_po
+from .test_lines import PRIYA, cloud, consultants
+from .test_lines import A as PO_A
 from .test_lines import B as PO_B
-from .test_lines import consultants
 from .test_who_gets_the_gr import MAYBE, YES, answers, findings
 from .world import ORCHARD, TODAY, change, invoice
 
@@ -286,3 +290,206 @@ def test_a_recorded_memo_with_no_po_in_its_cell(world, cell):
     rev = world.run()
     assert not rev.changes
     assert invoice(rev, MEMO).next_step.startswith("Check the GR in the tracker")
+
+
+# -- what a recorded invoice has used is what it is less its credit memo --------------------
+PART = ("Partial", True)
+APR, MAY = dt.date(2026, 4, 9), dt.date(2026, 5, 20)
+
+
+def po_with(world, *grs, seen, text="Fiber parts"):
+    """``grs``: amount, day and reference. ``seen``: what SAP's list has as invoiced."""
+    world.po(PO, 90000, sum(x[0] for x in grs), seen, text=text)
+    for amount, day, *ref in grs:
+        world.gr(PO, amount, day=day, ref=ref[0] if ref else "")
+
+
+@pytest.mark.parametrize("text", ["Fiber parts", "Monthly lease"])
+@pytest.mark.parametrize("cell", ["Yes", "No"])
+@pytest.mark.parametrize("name", [MEMO, NAMED])
+@pytest.mark.parametrize("back", [False, True])
+@pytest.mark.parametrize("own", [250, 0])
+def test_a_gr_that_names_a_waiting_invoice_stays_its_own(world, text, cell, name, back, own):
+    """R's GR is 400, less its credit memo. The 500 names B."""
+    first = [(500, APR), (-100, MAY)] if back else [(400, APR)]
+    mine = [(own, dt.date(2026, 10, 9))] if own else []
+    po_with(world, *first, *mine, (500, dt.date(2026, 11, 10), B), seen=400, text=text)
+    world.inv(R, 500, str(PO), "Yes", date=APR, recorded=dt.date(2026, 4, 30), text=text)
+    world.inv(name, -100, str(PO), cell, date=dt.date(2026, 4, 20), recorded=MAY, text=text)
+    world.inv(A, 500, str(PO), date=dt.date(2026, 10, 8), text=text)
+    world.inv(B, 500, str(PO), date=dt.date(2026, 11, 4), text=text)
+    got = answers(world.run())
+    if own:
+        assert got == {A: PART, B: YES}
+    elif text == "Fiber parts":
+        assert got == {B: YES}
+    else:  # the same every month: B's GR is offered to A, as without a credit memo
+        assert got == {A: MAYBE}
+
+
+@pytest.mark.parametrize("day", [dt.date(2026, 10, 17), dt.date(2026, 11, 17)])
+@pytest.mark.parametrize("memo", [50, 500])
+@pytest.mark.parametrize("name", [MEMO, NAMED])
+@pytest.mark.parametrize("text", ["Fiber parts", "Monthly lease"])
+def test_a_memo_that_left_nothing_weakens_nothing(world, day, memo, name, text):
+    """R was received less its credit memo, or not at all. The GR of 500 is A's own."""
+    grs = [(500 - memo, APR)] if memo < 500 else []
+    po_with(world, *grs, (500, day), seen=500 - memo, text=text)
+    world.inv(R, 500, str(PO), "Yes", date=APR, recorded=dt.date(2026, 4, 30), text=text)
+    world.inv(name, -memo, str(PO), "Yes", date=dt.date(2026, 5, 1), recorded=MAY, text=text)
+    world.inv(A, 500, str(PO), date=dt.date(2026, 10, 8), text=text)
+    assert answers(world.run()) == {A: YES}
+
+
+@pytest.mark.parametrize("memo", [100, 500])
+def test_a_yes_in_the_cell_that_rests_on_what_a_memo_left(world, memo):
+    po_with(world, (500, APR), *([(400, NOV)] if memo == 100 else []), seen=500 - memo)
+    world.inv(R, 500, str(PO), "Yes", date=APR, recorded=dt.date(2026, 4, 30))
+    world.inv(MEMO, -memo, str(PO), "Yes", date=dt.date(2026, 5, 1), recorded=MAY)
+    world.inv(A, 500, str(PO), "Yes", date=dt.date(2026, 10, 5))
+    rev = world.run()
+    mine = invoice(rev, A)
+    assert answers(rev) == {}
+    assert mine.next_step == "Check in SAP that the GR is for this invoice before recording it"
+    assert "not reversed" in findings(rev, A) and mine.stage == "ready"
+
+
+@pytest.mark.parametrize("name", [MEMO, NAMED])
+@pytest.mark.parametrize("other", ["X-CR79", R + "-CR2"])
+@pytest.mark.parametrize("left, back", [(450, 50), (250, 250), (250, 100)])
+def test_one_of_two_memos_is_not_reversed(world, name, other, left, back):
+    """What the first one left of R's GR is not A's, although the other one is reversed."""
+    po_with(
+        world,
+        (500, APR),
+        (-back, dt.date(2026, 6, 2)),
+        (500 - left, NOV, A),
+        seen=500 - left - back,
+    )
+    world.inv(R, 500, str(PO), "Yes", date=APR, recorded=dt.date(2026, 4, 30))
+    world.inv(name, -left, str(PO), "Yes", date=dt.date(2026, 5, 1), recorded=MAY)
+    world.inv(other, -back, str(PO), "Yes", date=dt.date(2026, 5, 1), recorded=MAY)
+    world.inv(A, 500, str(PO), date=dt.date(2026, 10, 5))
+    (got,) = answers(world.run()).values()
+    assert got != YES, got
+
+
+def test_what_a_memo_left_of_a_gr_in_two_parts(world):
+    """R was received in two parts. The reversal is another credit memo's, and A has no GR."""
+    po_with(world, (300, APR), (200, MAY), (-100, NOV), seen=0)
+    world.inv(R, 500, str(PO), "Yes", date=APR, recorded=dt.date(2026, 5, 30))
+    world.inv(MEMO, -500, str(PO), "Yes", date=dt.date(2026, 6, 1), recorded=OCT)
+    world.inv("X-CR80", -100, str(PO), "No", date=OCT)
+    world.inv(A, 300, str(PO), date=dt.date(2026, 10, 5))
+    assert answers(world.run()).get(A) != YES
+
+
+def test_a_gr_less_the_credit_says_more_than_no_gr(world):
+    """R's 900 was posted less the credit of 100. The 1,000 is not R's because R has no GR."""
+    text = "Monthly lease"
+    po_with(world, (1000, APR), (900, MAY), (500, OCT), seen=1900, text=text)
+    for number, day in (("R-1", APR), (R, MAY)):
+        when = day + dt.timedelta(20)
+        world.inv(number, 1000, str(PO), "Yes", date=day, recorded=when, text=text)
+    world.inv(MEMO, -100, str(PO), "Yes", date=dt.date(2026, 6, 14), recorded=SEP, text=text)
+    world.inv("X-CR80", -1000, str(PO), "Yes", date=dt.date(2026, 8, 11), recorded=TODAY, text=text)
+    world.inv(A, 1000, str(PO), date=dt.date(2026, 10, 5), text=text)
+    world.inv(B, 1000, str(PO), "Yes", date=dt.date(2026, 11, 8), text=text)
+    assert invoice(world.run(), B).next_step != "Ready to record in SAP"
+
+
+# -- recorded on the day of the exports or since --------------------
+@pytest.mark.parametrize("when", [TODAY, TODAY + dt.timedelta(1)])
+@pytest.mark.parametrize("name", [MEMO, NAMED])
+@pytest.mark.parametrize("cell", ["Yes", "No"])
+def test_an_invoice_and_its_memo_recorded_together(world, when, name, cell):
+    """R used the 800, and the 500 is A's own."""
+    po_with(world, (800, NOV), (500, DEC), seen=0)
+    world.inv(R, 1000, str(PO), "Yes", date=OCT, recorded=when)
+    world.inv(name, -200, str(PO), cell, date=NOV, recorded=when)
+    world.inv(A, 500, str(PO), date=DEC)
+    assert answers(world.run()) == {A: YES}
+
+
+@pytest.mark.parametrize("when", [TODAY, TODAY + dt.timedelta(1)])
+@pytest.mark.parametrize("ref", ["", A])
+@pytest.mark.parametrize("back", [False, True])
+@pytest.mark.parametrize("seen", [False, True])
+def test_a_reversal_that_is_posted_before_its_memo_is_recorded(world, when, ref, back, seen):
+    if seen and when > TODAY:
+        return
+    first = [(1000, APR), (-100, MAY)] if back else [(900, APR)]
+    po_with(world, *first, (1000, OCT, ref), seen=900 if seen else 1000)
+    world.inv(R, 1000, str(PO), "Yes", date=APR, recorded=dt.date(2026, 4, 30))
+    world.inv(MEMO, -100, str(PO), "Yes", date=dt.date(2026, 4, 25), recorded=when)
+    world.inv(A, 1000, str(PO), date=OCT)
+    assert answers(world.run()) == {A: YES}
+
+
+def test_an_invoice_recorded_since_takes_what_the_memos_left(world):
+    """R3 is 400 more than the GR that names it: what the two credit memos left. W keeps its own."""
+    names_ = ("R-1001", "R-2002", "R-3003", "W-4004")
+    days = [dt.date(2026, 8 + n, 5) for n in range(4)]
+    grs = [(3600, day, name) for day, name in zip(days, names_, strict=True)]
+    po_with(world, *grs, seen=7200 - 400)
+    for number, amount, day in zip(names_, (3600, 3600, 4000), days, strict=False):
+        when = TODAY if number == "R-3003" else day + dt.timedelta(9)
+        world.inv(number, amount, str(PO), "Yes", date=day, recorded=when)
+    for n, amount in ((1, 150), (2, 250)):
+        world.inv(f"X-CR{n}", -amount, str(PO), "Yes", date=SEP, recorded=OCT)
+    world.inv("W-4004", 5000, str(PO), date=days[3])
+    rev = world.run()
+    assert answers(rev) == {"W-4004": PART}
+    assert "not reversed" not in findings(rev, "W-4004")
+
+
+# -- a credit memo of a shared cloud invoice --------------------
+@pytest.mark.parametrize("cell", ["Yes", "No"])
+@pytest.mark.parametrize("back", [None, "", "CM-1"])
+def test_a_cloud_memo_recorded_before_its_invoice(world, cell, back):
+    """Billed 500.05 and received 300. SAP has the credit of 50 already, and it counts for this
+    invoice until its GR is reversed."""
+    cloud(world, credit=50)
+    if back is not None:
+        world.gr(PO_A, -50, ref=back, day=dt.date(2026, 12, 14), user="PRIYA NAIR (PNAIR)")
+    memo = next(i for i in world.invoices if i["Invoice #"] == "CM-1")
+    memo |= {"GR": cell, "Date Recorded": dt.date(2026, 12, 12)}
+    world.pos[0]["Invoiced amount"] = -50
+    world.pos[0]["Delivered amount"] = 300 if back is None else 250
+    world.pos[0]["Amount to invoice"] = 5050
+    rev = world.run()
+    post = 150.05 if back is None else 200.05
+    mine = next(s for x in rev.shared for s in x.shares if s.person == PRIYA)
+    assert (mine.billed, mine.to_post, mine.short) == (500.05, post, 0)
+    now = dt.datetime(2026, 12, 18, 15, tzinfo=dt.UTC)
+    shown = {k: getattr(rev, k) for k in ("invoices", "changes", "shared", "pos")}
+    found = build_list(
+        Snapshot(run=RunInfo(today=TODAY, refreshed_at=now), **shown), Saved(), TODAY, now
+    )
+    (hers,) = [p for p in found.people if p.person.name == PRIYA]
+    assert [(r.missing, r.amount) for r in hers.rows] == [("GR", post)]
+
+
+# -- quick --------------------
+def test_many_memos_are_quick(world):
+    for q in range(4):
+        po, total = PO + q, 0
+        for n in range(8):
+            day = dt.date(2026, 1 + n, 3 + n)
+            world.gr(po, 1000 + 37 * n, day=day)
+            world.inv(f"R{q}-{1000 + n}", 1000 + 37 * n, str(po), "Yes", date=day, recorded=day)
+            total += 1000 + 37 * n
+        for n, amount in enumerate((51.3, 78.1, 105.7, 36.9, 65.7)):
+            world.inv(f"X{q}-CR{n}", -amount, str(po), "Yes", date=MAY, recorded=MAY)
+            total -= amount
+        for n in range(13):
+            world.inv(f"W{q}-{3000 + n}", 1000 + n, str(po), date=dt.date(2026, 10, 1 + n))
+            world.gr(po, 500, day=dt.date(2026, 11, 1 + n))
+            world.gr(po, 500 + n, day=dt.date(2026, 11, 2 + n))
+        for n in range(2):
+            world.inv(f"P{q}-CR{n}", -(20 + n), str(po), date=DEC)
+        got = sum(g["Amount DC"] for g in world.grs if g["Purchase order"] == po)
+        world.po(po, 9000000, got, round(total, 2))
+    start = time.process_time()
+    world.run()
+    assert time.process_time() - start < 3
