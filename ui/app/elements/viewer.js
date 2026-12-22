@@ -1,10 +1,7 @@
-/* PDF viewer (.ap-viewer, AP_Design.md §6.6).
-   PDF.js renders each page to a canvas with its text layer, so text can be selected, searched and copied. The bytes
-   come from Python (AP.api.pdf(docId), base64), never from a file URL. The paper stays white in both themes (a
-   scoped light theme on each page); the PDF is never inverted. Rotation is for viewing only.
-
-   AP.viewer.mount(el, { docId }) → a viewer; viewer.load(docId), viewer.loadFile(file), .zoom(mode | factor), .rotate(), .find(), .openExternal().
-   AP.viewer.active() → the viewer on screen, if any (the commands use it). */
+/* The PDF viewer (.am-viewer).
+   PDF.js draws each page to a canvas with its text layer, so text can be selected, found and copied. The bytes come from
+   Python (AP.api.pdf(fileId), base64), never from a file address. The paper stays white in both themes; rotation is for
+   viewing only. AP.viewer.mount(el) returns the viewer: .load(fileId, find), .zoom('width' | 'page' | factor), .find(). */
 (function () {
   var AP = window.AP = window.AP || {};
   var CSS_UNITS = 96 / 72;           /* PDF points to CSS pixels: "100%" means the paper's real size */
@@ -26,8 +23,10 @@
     return libPromise;
   }
   function bytes(b64) { var s = atob(b64), a = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; }
+  function complain(r) { if (AP.isError(r)) AP.say(r.error.message); }
+  var TITLES = { not_found: 'PDF Not Found', cloud_only: 'Still in the Cloud' };
   function esc(t) { return String(t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
-  /* the viewer is its own pane: only .ap-viewer-pages scrolls. Scroll that element by hand (never scrollIntoView, which
+  /* the viewer is its own pane: only .am-viewer-pages scrolls. Scroll that element by hand (never scrollIntoView, which
      would also move the hidden-overflow panes around it) so that `el` lands `place` ('start' or 'center') in the pane */
   function reveal(area, el, place) {
     var a = area.getBoundingClientRect(), r = el.getBoundingClientRect();
@@ -36,44 +35,47 @@
     if (place === 'center' && (r.left < a.left || r.right > a.right)) area.scrollLeft += (r.left + r.width / 2) - (a.left + a.width / 2);
   }
 
+  function button(act, icon, label, tip) {
+    return '<button class="s4-icon-button" type="button" data-act="' + act + '" aria-label="' + label + '" data-tooltip="' + (tip || label) + '"><span class="s4-icon" data-icon="' + icon + '"></span></button>';
+  }
+  /* one toolbar; the small viewer beside the proof (data-compact) leaves out what CSS hides */
   var BAR =
-    '<div class="ap-viewer-bar" role="toolbar" aria-label="PDF">' +
-      '<button class="s4-icon-button" type="button" data-act="prev" aria-label="Previous Page" data-tooltip="Previous Page (Page Up)"><span class="s4-icon" data-icon="chevron-up"></span></button>' +
-      '<span class="ap-viewer-pageno" aria-live="polite">Page – of –</span>' +
-      '<button class="s4-icon-button" type="button" data-act="next" aria-label="Next Page" data-tooltip="Next Page (Page Down)"><span class="s4-icon" data-icon="chevron-down"></span></button>' +
-      '<span class="ap-viewer-gap"></span>' +
-      '<div class="s4-button-group" data-connected data-select="single" data-fit="content" aria-label="Zoom">' +
+    '<div class="am-viewer-bar" role="toolbar" aria-label="PDF">' +
+      '<span class="am-viewer-pager">' + button('prev', 'chevron-up', 'Previous Page', 'Previous Page (Page Up)') +
+      '<span class="am-viewer-pageno" aria-live="polite"></span>' +
+      button('next', 'chevron-down', 'Next Page', 'Next Page (Page Down)') + '</span>' +
+      '<span class="am-viewer-zoomer">' + button('zoom-out', 'minus', 'Zoom Out', 'Zoom Out (Ctrl+−)') +
+      '<span class="am-viewer-zoom" aria-live="polite"></span>' +
+      button('zoom-in', 'plus', 'Zoom In', 'Zoom In (Ctrl+=)') + '</span>' +
+      '<div class="s4-button-group am-viewer-wide" data-connected data-select="single" data-fit="content" aria-label="Zoom">' +
         '<button class="s4-button" type="button" value="width" aria-pressed="true">Fit Width</button>' +
         '<button class="s4-button" type="button" value="page">Fit Page</button>' +
-        '<button class="s4-button" type="button" value="actual">100%</button>' +
       '</div>' +
-      '<button class="s4-icon-button" type="button" data-act="zoom-out" aria-label="Zoom Out" data-tooltip="Zoom Out (Ctrl+−)"><span class="s4-icon" data-icon="ap-zoom-out"></span></button>' +
-      '<span class="ap-viewer-zoom" aria-live="polite">100%</span>' +
-      '<button class="s4-icon-button" type="button" data-act="zoom-in" aria-label="Zoom In" data-tooltip="Zoom In (Ctrl+=)"><span class="s4-icon" data-icon="ap-zoom-in"></span></button>' +
-      '<button class="s4-icon-button" type="button" data-act="rotate" aria-label="Rotate View" data-tooltip="Rotate (view only, never saved)"><span class="s4-icon" data-icon="ap-rotate"></span></button>' +
-      '<span class="ap-viewer-grow"></span>' +
-      '<div class="s4-search" role="search"><span class="s4-icon" data-icon="search"></span>' +
-        '<input class="s4-search-input" type="search" placeholder="Search PDF" aria-label="Search in the PDF" data-act="search">' +
+      '<span class="am-viewer-wide">' + button('rotate', 'redo', 'Rotate the View') + '</span>' +
+      '<span class="am-viewer-grow"></span>' +
+      '<span class="am-viewer-hits am-viewer-wide" aria-live="polite"></span>' +
+      '<div class="s4-search am-viewer-wide" role="search"><span class="s4-icon" data-icon="search"></span>' +
+        '<input class="s4-search-input" type="search" placeholder="Find in This PDF" aria-label="Find in this PDF" data-act="search">' +
       '</div>' +
-      '<span class="ap-viewer-hits" aria-live="polite"></span>' +
-      '<button class="s4-button" data-variant="text" type="button" data-act="external" aria-label="Open in Acrobat" data-tooltip="Open in Acrobat (Ctrl+Shift+O)"><span class="s4-icon" data-icon="export"></span><span class="ap-viewer-label">Open in Acrobat</span></button>' +
+      '<span class="am-viewer-small">' + button('large', 'window-maximize', 'Open Large') + '</span>' +
+      button('folder', 'folder', 'Show in Folder') + button('external', 'export', 'Open in Your PDF App') +
     '</div>' +
-    '<div class="ap-viewer-pages" tabindex="0" aria-label="Pages"></div>';
+    '<div class="am-viewer-pages" tabindex="0" role="region" aria-label="Pages"></div>';
 
   function Viewer(el, opts) {
     var v = this;
-    v.el = el; v.docId = null; v.doc = null; v.pages = []; v.pageEls = []; v.mode = 'width'; v.scale = CSS_UNITS;
+    v.el = el; v.fileId = null; v.doc = null; v.pages = []; v.pageEls = []; v.mode = 'width'; v.scale = CSS_UNITS;
     v.rotation = 0; v.current = 1; v.hits = []; v.hit = -1; v.token = 0; v.width = 0;
     v.query = ''; v.searchToken = 0; v.hitToken = 0; v.near = new Set(); v.idle = []; v.active = 0; v.gen = 0; v.tops = null; v.shown = 0;
-    el.classList.add('ap-viewer');
+    el.classList.add('am-viewer');
     el.innerHTML = BAR;
-    v.bar = el.querySelector('.ap-viewer-bar');
-    v.area = el.querySelector('.ap-viewer-pages');
-    v.pageNo = el.querySelector('.ap-viewer-pageno');
-    v.zoomText = el.querySelector('.ap-viewer-zoom');
+    v.bar = el.querySelector('.am-viewer-bar');
+    v.area = el.querySelector('.am-viewer-pages');
+    v.pageNo = el.querySelector('.am-viewer-pageno');
+    v.zoomText = el.querySelector('.am-viewer-zoom');
     v.group = el.querySelector('.s4-button-group');
     v.search = el.querySelector('[data-act="search"]');
-    v.hitsText = el.querySelector('.ap-viewer-hits');
+    v.hitsText = el.querySelector('.am-viewer-hits');
     S4.init(el);
 
     v.bar.addEventListener('click', function (e) {
@@ -85,6 +87,8 @@
       else if (a === 'zoom-out') v.zoom(1 / STEP);
       else if (a === 'rotate') v.rotate();
       else if (a === 'external') v.openExternal();
+      else if (a === 'folder') AP.api.show_in_folder(v.fileId).then(complain);
+      else if (a === 'large') AP.open('pdf', v.fileId, b);
     });
     v.group.addEventListener('s4-change', function (e) { if (e.detail && e.detail.value) v.zoom(e.detail.value); });
     var typing;
@@ -107,11 +111,11 @@
     }).observe(v.area);
     v.setEnabled(false);
     all.push(v);
-    if (opts && opts.docId) v.load(opts.docId);
+    if (opts && opts.fileId) v.load(opts.fileId);
   }
 
   Viewer.prototype.setEnabled = function (on) {
-    this.bar.querySelectorAll('button, input').forEach(function (b) { if (b.dataset.act !== 'external') b.disabled = !on; });
+    this.bar.querySelectorAll('button, input').forEach(function (b) { if (!/^(external|folder|large)$/.test(b.dataset.act)) b.disabled = !on; });
   };
 
   Viewer.prototype.state = function (html, busy) {
@@ -125,12 +129,12 @@
     var v = this, token = ++v.token;
     var old = v.doc; v.teardown(); if (old && old.destroy) old.destroy().catch(function () {});
     v.doc = null; v.pages = []; v.pageEls = []; v.rotation = 0; v.hits = []; v.hit = -1; v.textsFor = null;
-    v.setEnabled(false); v.pageNo.textContent = 'Page – of –'; v.hitsText.textContent = '';
-    v.state('<div class="s4-skeleton ap-viewer-skeleton" aria-hidden="true"></div>', true);
+    v.setEnabled(false); v.pageNo.textContent = ''; v.hitsText.textContent = '';
+    v.state('<div class="s4-skeleton am-viewer-skeleton" aria-hidden="true"></div>', true);
     return Promise.all([source, pdfjs()]).then(function (res) {
       if (token !== v.token) return;
       var r = res[0], lib = res[1];
-      if (AP.isError(r)) return v.broken(r.error.code === 'not_found' ? 'This Document Is Missing' : 'This PDF Can’t Be Shown', r.error.message);
+      if (AP.isError(r)) return v.broken(TITLES[r.error.code] || 'This PDF Can’t Be Shown', r.error.message, r.error.code);
       return lib.getDocument({ data: r.data, standardFontDataUrl: base() + 'standard_fonts/', wasmUrl: base() + 'wasm/', isEvalSupported: false, enableXfa: false }).promise
         .then(function (doc) {
           if (token !== v.token) return;
@@ -140,38 +144,35 @@
             if (v.search.value.trim()) v.highlight(false);
             return v.whenIdle(); }, function () {
             /* another PDF was shown meanwhile and this one was closed ("Transport destroyed"): nothing to say */
-            if (token === v.token) v.broken('This PDF Can’t Be Shown', 'It may be damaged or not a PDF. Try opening it in Acrobat.');
+            if (token === v.token) v.broken('This PDF Can’t Be Shown', 'It may be damaged. Try it in your PDF app.');
           });
         }, function (e) {
           if (token !== v.token) return;
           var pw = e && e.name === 'PasswordException';
-          v.broken(pw ? 'This PDF Has a Password' : 'This PDF Can’t Be Shown', pw ? 'It is password-protected. Open it in Acrobat to read it.' : 'It may be damaged or not a PDF. Try opening it in Acrobat.');
+          v.broken(pw ? 'This PDF Has a Password' : 'This PDF Can’t Be Shown', pw ? 'Open it in your PDF app to type the password.' : 'It may be damaged. Try it in your PDF app.');
         });
     }, function () {
-      if (token === v.token) v.broken('The Viewer Didn’t Start', 'PDF.js could not load. Restart AP; if it keeps happening, tell Claude.');
+      if (token === v.token) v.broken('The Viewer Didn’t Start', 'Restart AP, then try again.');
     });
   };
 
-  /* a document AP holds (the bytes come from Python) */
-  Viewer.prototype.load = function (docId) {
-    this.docId = docId; this.local = false; this.bar.querySelector('[data-act="external"]').hidden = false;
-    return this.show(AP.api.pdf(docId).then(function (r) { return AP.isError(r) ? r : { name: r.name, data: bytes(r.data_base64) }; }));
+  /* fileId comes from the snapshot; `find` is a word to mark once the page is drawn (what Claude read on it) */
+  Viewer.prototype.load = function (fileId, find) {
+    if (this.fileId === fileId && this.doc) return Promise.resolve();
+    this.fileId = fileId; this.search.value = find || '';
+    return this.show(AP.api.pdf(fileId).then(function (r) { return AP.isError(r) ? r : { name: r.name, data: bytes(r.data) }; }));
   };
 
-  /* a PDF a person picked or dropped: shown from the File in the page. View only: nothing is read by Python,
-     copied, stored or sent. There is no document id, so Open in Acrobat has nothing to open. */
-  Viewer.prototype.loadFile = function (file) {
-    this.docId = null; this.local = true; this.bar.querySelector('[data-act="external"]').hidden = true;
-    return this.show(file.arrayBuffer().then(function (buf) { return { name: file.name, data: new Uint8Array(buf) }; },
-      function () { return { error: { code: 'unreadable', message: 'AP could not read that file. It may be open in another program.' } }; }));
-  };
-
-  Viewer.prototype.broken = function (title, text) {
+  Viewer.prototype.broken = function (title, text, code) {
     this.setEnabled(false);
-    this.state('<div class="s4-empty ap-viewer-state"><span class="s4-empty-icon"><span class="s4-icon" data-icon="document"></span></span>' +
-      '<h2 class="s4-empty-title">' + esc(title) + '</h2><p class="s4-empty-text">' + esc(text) + '</p>' +
-      (this.local ? '' : '<button class="s4-button" data-variant="tonal" type="button" data-broken-external>Open in Acrobat</button>') + '</div>', false);
-    var v = this, b = this.area.querySelector('[data-broken-external]'); if (b) b.addEventListener('click', function () { v.openExternal(); });
+    this.state('<div class="s4-empty am-viewer-state"><span class="s4-empty-icon"><span class="s4-icon" data-icon="' + (code === 'cloud_only' ? 'cloud' : 'document') + '"></span></span>' +
+      '<h3 class="s4-empty-title">' + esc(title) + '</h3><p class="s4-empty-text">' + esc(text) + '</p><div class="s4-row">' +
+      (code === 'not_found' ? '' : '<button class="s4-button" data-variant="tonal" data-color="neutral" type="button" data-broken="external">Open in Your PDF App</button>') +
+      '<button class="s4-button" data-variant="text" data-color="neutral" type="button" data-broken="again">Try Again</button></div></div>', false);
+    var v = this;
+    this.area.querySelectorAll('[data-broken]').forEach(function (b) {
+      b.addEventListener('click', function () { if (b.dataset.broken === 'external') v.openExternal(); else { var id = v.fileId; v.fileId = null; v.load(id, v.search.value); } });
+    });
   };
 
   /* the scale for the zoom mode, from the first page (invoices are one size throughout) */
@@ -232,7 +233,7 @@
     var frag = document.createDocumentFragment();
     v.pages.forEach(function (page, i) {
       var box = document.createElement('div');
-      box.className = 'ap-viewer-page'; box.dataset.theme = 'light'; box.dataset.pdfPage = i + 1;
+      box.className = 'am-viewer-page'; box.dataset.theme = 'light'; box.dataset.pdfPage = i + 1;
       box.setAttribute('aria-label', 'Page ' + (i + 1));
       /* PDF.js sizes its text layer from these (pdf_viewer.css sets them on its own pages) */
       box.style.setProperty('--scale-round-x', '1px'); box.style.setProperty('--scale-round-y', '1px');
@@ -309,7 +310,7 @@
     while (v.active < CONCURRENT && need.length) v.draw(need.shift());
     v.evict();
     if (!v.active && !need.length && v.idle.length) { var f = v.idle; v.idle = []; f.forEach(function (fn) { fn(); }); }
-    if (!v.active && !need.length && !v.announced) { v.announced = true; AP.emit('viewer-rendered', { docId: v.docId, pages: v.pages.length }); }
+    if (!v.active && !need.length && !v.announced) { v.announced = true; AP.emit('viewer-rendered', { fileId: v.fileId, pages: v.pages.length }); }
   };
 
   Viewer.prototype.evict = function () {
@@ -331,7 +332,7 @@
     canvas.width = Math.floor(vp.width * out); canvas.height = Math.floor(vp.height * out);
     canvas.style.width = Math.floor(vp.width) + 'px'; canvas.style.height = Math.floor(vp.height) + 'px';
     canvas.setAttribute('aria-hidden', 'true');
-    var text = document.createElement('div'); text.className = 'ap-viewer-text';
+    var text = document.createElement('div'); text.className = 'am-viewer-text';
     /* see-through text over the drawn page: the contrast checker reads the canvas, not this layer */
     text.setAttribute('data-s4-skip', '');
     var task = v.pages[i].render({ canvasContext: canvas.getContext('2d'), canvas: canvas, viewport: vp, transform: out !== 1 ? [out, 0, 0, out, 0, 0] : null });
@@ -411,9 +412,8 @@
   Viewer.prototype.find = function () { this.search.focus(); this.search.select(); };
 
   Viewer.prototype.openExternal = function () {
-    if (this.local) { S4.snackbar({ text: 'This PDF is only shown here. Open it from its own folder in Acrobat.' }); return; }
-    if (!this.docId) return;
-    AP.api.open_external(this.docId).then(function (r) { if (AP.isError(r)) S4.snackbar({ text: r.error.message }); });
+    if (!this.fileId) return;
+    AP.api.open_file(this.fileId).then(complain);
   };
 
   /* search: the text of every page is read once (getTextContent, no drawing), so a match is found and scrolled to on a
@@ -429,7 +429,7 @@
       var t = originals.get(s), lower = t.toLowerCase();
       if (!q || lower.indexOf(q) < 0) { if (s.querySelector('mark')) s.textContent = t; return; }
       var html = '', from = 0, at;
-      while ((at = lower.indexOf(q, from)) >= 0) { html += esc(t.slice(from, at)) + '<mark class="ap-hit">' + esc(t.slice(at, at + q.length)) + '</mark>'; from = at + q.length; }
+      while ((at = lower.indexOf(q, from)) >= 0) { html += esc(t.slice(from, at)) + '<mark class="am-hit">' + esc(t.slice(at, at + q.length)) + '</mark>'; from = at + q.length; }
       s.innerHTML = html + esc(t.slice(from));
     });
   }
@@ -472,7 +472,7 @@
     var v = this, h = v.hits[v.hit];
     v.area.querySelectorAll('mark[data-current]').forEach(function (m) { m.removeAttribute('data-current'); });
     if (!h || !v.pageEls[h.page]) return null;
-    var marks = v.pageEls[h.page].querySelectorAll('mark.ap-hit'), m = marks[Math.min(h.k, marks.length - 1)];
+    var marks = v.pageEls[h.page].querySelectorAll('mark.am-hit'), m = marks[Math.min(h.k, marks.length - 1)];
     if (m) m.toggleAttribute('data-current', true);
     return m || null;
   };
@@ -492,7 +492,7 @@
   };
 
   AP.viewer = {
-    mount: function (el, opts) { return el._apViewer || (el._apViewer = new Viewer(el, opts)); },
+    mount: function (el, opts) { return el._amViewer || (el._amViewer = new Viewer(el, opts)); },
     active: function () { return all.filter(function (v) { return v.el.isConnected && v.el.getClientRects().length; })[0] || null; }
   };
 })();

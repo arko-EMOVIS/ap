@@ -1,0 +1,102 @@
+/* AP.store: the snapshot, the marks laid over it, and quick ways to look things up.
+   Emits 'data' (a new snapshot, or marks changed) and 'state' (first run, loading, refreshing, failed). */
+(function () {
+  var AP = window.AP;
+  var S = AP.store = {
+    info: {}, setup: null, snap: null, marks: {}, inv: {}, po: {}, pr: {}, change: {},
+    phase: 'starting',          /* starting, first-run, loading, ready, failed (no data at all) */
+    refreshing: false, step: null, error: '', acked: {}
+  };
+  S.OPEN = ['no_po', 'approval', 'waiting_gr', 'ready', 'to_pay'];
+  S.STAGE = { no_po: 'No PO', approval: 'In Approval', waiting_gr: 'Waiting for GR', ready: 'Ready to Record', to_pay: 'To Be Paid', paid: 'Paid', na: 'Not Tracked' };
+
+  function index(list, by) { var o = {}; list.forEach(function (x) { o[x[by]] = x; }); return o; }
+  function take(snap) {
+    S.snap = snap; S.marks = Object.assign({}, snap.marks); S.acked = {};
+    S.inv = index(snap.invoices, 'id'); S.po = index(snap.pos, 'number'); S.pr = index(snap.prs, 'number'); S.change = index(snap.changes, 'key');
+    S.today = snap.run.today; S.phase = 'ready'; S.error = '';
+  }
+
+  /* ---------- loading and refreshing ---------- */
+  S.start = function () {
+    return AP.api.app_info().then(function (i) {
+      if (!AP.isError(i)) S.info = i;
+      return AP.api.setup_status();
+    }).then(function (s) {
+      S.setup = AP.isError(s) ? { ready: false, folder: null, problems: [s.error.message] } : s;
+      if (!S.setup.ready) { S.phase = 'first-run'; AP.emit('state'); return; }
+      return S.load();
+    });
+  };
+  S.load = function () {
+    return AP.api.snapshot().then(function (r) {
+      if (r.snapshot) { take(r.snapshot); AP.emit('data'); } else S.phase = 'loading';
+      S.refreshing = !!r.refreshing; AP.emit('state');
+      if (!S.refreshing) return S.refresh(true);
+    });
+  };
+  S.refresh = function (quiet) {
+    if (S.refreshing) return Promise.resolve();
+    S.refreshing = true; S.quiet = !!quiet; S.step = null; S.error = '';
+    if (!S.snap) S.phase = 'loading';
+    AP.emit('state');
+    return AP.api.refresh().then(function (r) { if (AP.isError(r)) AP.emit('refresh_failed', { message: r.error.message }); });
+  };
+  AP.on('progress', function (p) { S.refreshing = true; S.step = p; AP.emit('state'); });
+  AP.on('snapshot', function (p) {
+    var quiet = S.quiet !== false && S.snap;
+    S.refreshing = false; S.quiet = true; S.step = null;
+    take(p.snapshot); AP.emit('data'); AP.emit('state');
+    if (!quiet) AP.emit('fresh');
+  });
+  AP.on('refresh_failed', function (p) {
+    S.refreshing = false; S.step = null; S.error = p.message;
+    if (!S.snap) S.phase = 'failed';
+    AP.emit('state');
+  });
+
+  /* ---------- marks ---------- */
+  S.mark = function (key, status, note) {
+    var before = S.marks[key];
+    S.marks[key] = { status: status, note: note || '', at: S.today + 'T' + new Date().toTimeString().slice(0, 8), label: '' };
+    S.acked[key] = true;
+    AP.emit('data');
+    return AP.api.set_mark(key, status, note || '').then(function (r) {
+      if (AP.isError(r)) { if (before) S.marks[key] = before; else delete S.marks[key]; delete S.acked[key]; AP.emit('data'); AP.say(r.error.message); return false; }
+      if (r.mark) S.marks[key] = r.mark;
+      return true;
+    });
+  };
+  /* Undo. `back` is the mark there was before, when there was one */
+  S.unmark = function (key, back) {
+    var now = S.marks[key];
+    if (back) S.marks[key] = back; else delete S.marks[key];
+    delete S.acked[key];
+    AP.emit('data');
+    return (back ? AP.api.set_mark(key, back.status, back.note || '') : AP.api.clear_mark(key)).then(function (r) {
+      if (AP.isError(r)) { S.marks[key] = now; AP.emit('data'); AP.say(r.error.message); }
+    });
+  };
+  S.field = function (key) { var p = key.split('|'); return p[p.length - 2]; };
+
+  /* ---------- lists the screens and the badges share ---------- */
+  function settled(key) { var m = S.marks[key]; return m && (m.status === 'done' || m.status === 'wrong'); }
+  /* marked done, but the tracker (or the folder) does not show it: until it is marked again */
+  S.late = function (kind) { return S.snap.checked.filter(function (c) { return !c.ok && c.kind === kind && S.marks[c.key] && !S.acked[c.key]; }); };
+  S.pending = function () { return S.snap.changes.filter(function (c) { return !settled(c.key); }); };
+  S.doneToday = function (fields) {
+    return Object.keys(S.marks).filter(function (k) { var m = S.marks[k]; return m.status !== 'emailed' && m.at.slice(0, 10) === S.today && fields.indexOf(S.field(k)) >= 0; }).length;
+  };
+  S.files = function () { return S.snap.files.filter(function (f) { return !settled(f.key); }); };
+  S.owing = function (s) { return s.shares.filter(function (p) { return p.to_post > 0; }); };
+  S.amount = function (i) { return AP.money(i.amount, i.currency); };
+  /* POs and PRs in one list, in the order they need a person */
+  S.LANES = [
+    ['short', 'PO Short'], ['closed_wbs', 'Closed Project'], ['convert', 'PRs to Convert'], ['low', 'Running Low'], ['approval', 'In Approval'], ['ok', 'Nothing to Do']
+  ];
+  S.orders = function () {
+    return S.snap.pos.map(function (p) { return { no: p.number, lane: p.lane, o: p }; }).concat(S.snap.prs.filter(function (p) { return !p.po; }).map(function (p) {
+      return { no: p.number, pr: true, lane: p.to_convert ? 'convert' : p.approved ? 'ok' : 'approval', o: p };
+    }));
+  };
+})();
