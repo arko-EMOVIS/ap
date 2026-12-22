@@ -112,6 +112,7 @@ class PurchaseOrder(M):
     open_gr: Money  # received, not invoiced yet
     left: Money  # value not invoiced yet
     left_after: Money  # after every waiting invoice
+    room: Money = 0  # what can still be received, without closed lines
     lane: Literal["short", "low", "approval", "closed_wbs", "ok"]
     note: str = ""  # "Room for about 1 more invoice"
     grs: list[GrDoc] = []  # newest first
