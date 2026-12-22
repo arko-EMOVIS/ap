@@ -77,6 +77,7 @@ class Decision:
     gr_unsure: bool = False  # the GR may be another invoice's: a person has to say
     guess: bool = False  # the answer rests on a suggestion that a person has to confirm
     gr_people: list[str] = field(default_factory=list)
+    gr_short: list[str] = field(default_factory=list)  # those whose own PO cannot take their GR
     step: Step = field(default_factory=lambda: Step("", "ok"))
 
     def __post_init__(self) -> None:
@@ -1028,6 +1029,10 @@ def next_step(d: Decision) -> Step:
         return Step("Ready to record in SAP", "ok")
     if "Split does not add up" in f:
         return Step("Check the amounts per PO on the invoice", "check", asked)
+    others = [n for n in d.gr_people if n not in d.gr_short]
+    if d.gr_short and others and "New PO Needed" in f:  # only some of them need a new PO
+        what = f"New PR or PO for {', '.join(d.gr_short)}, GR from {', '.join(others)}"
+        return Step(f"{what}, see Shared Invoices", "chase", ", ".join(d.gr_people))
     if d.gr_people:
         what = (
             "Raise a new PR or PO"

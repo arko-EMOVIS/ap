@@ -50,7 +50,7 @@
     var before = S.marks[f.key], id = f.key;
     q.acted = true;
     q.leave(function () { S.mark(f.key, status, note).then(function (ok) { if (!ok) return; lastAct = undo; AP.say(f.title + (status === 'done' ? ': done' : ': marked wrong'), 'Undo', undo); }); });
-    function undo() { lastAct = null; S.unmark(f.key, before).then(function () { q.select(id); }); }
+    function undo() { lastAct = null; S.unmark(f.key, before).then(function () { q.select(id, true); }); }
   }
   function copy() { var b = AP.$('files-copy'); if (b) S4.copy.write(b.dataset.value, {}).then(function () { AP.say(b.textContent.indexOf('Folder') >= 0 ? 'Folder copied' : 'Name copied'); }); }
   function render() {

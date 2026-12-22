@@ -232,6 +232,22 @@ class MarkStore:
             )
         return _with_note(ours, theirs, "in the workbook")
 
+    def still_wrong(self, keys: dict[str, str]) -> dict[str, str]:
+        """The Wrong marks only Claude's run remembers (from before the app, or typed in the
+        workbook), with the moment it learned each. What a person did to the item in AP after that
+        counts instead: put back, or marked Done. When that moment is not known, AP's counts."""
+        raw = self.doc.read()
+        now = _when(self.now())
+        out = {}
+        for key, at in keys.items():
+            mark = raw["marks"].get(key)
+            wrong = isinstance(mark, dict) and mark.get("status") == "wrong"
+            said = LONG_AGO if wrong else self._latest(raw, key)
+            learned = _when(at) if at else LONG_AGO
+            if said == LONG_AGO or said < learned <= now:
+                out[key] = at
+        return out
+
     @property
     def warnings(self) -> list[str]:
         out = list(self.doc.kept)

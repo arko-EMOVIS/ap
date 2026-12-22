@@ -159,6 +159,20 @@ def test_a_folder_dated_after_today_is_left_out(root):
     assert found.day == TODAY and "12 21 2027" in found.warnings[0]
 
 
+@pytest.mark.parametrize(
+    ("name", "said"), [("Tuesday", "has no date AP knows"), ("12 25 2026", "dated after today")]
+)
+def test_an_exports_folder_with_an_odd_name_is_named(root, name, said):
+    exports = root / "SAP Exports"
+    folders = sorted(p for p in exports.iterdir() if p.is_dir())
+    folders[-1].rename(exports / name)
+    for p in folders[:-1]:
+        shutil.rmtree(p)
+    with pytest.raises(APError, match=said) as e:
+        sources.find_exports(exports, TODAY)
+    assert name in e.value.message
+
+
 def test_no_exports(root):
     with pytest.raises(APError, match="was not found"):
         sources.find_exports(root / "nothing", TODAY)

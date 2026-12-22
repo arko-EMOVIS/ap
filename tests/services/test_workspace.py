@@ -289,3 +289,96 @@ def test_a_pdf_that_moved_or_is_not_there_yet(make_ws, root):
     assert e.value.code == "pdf_missing"
 
 
+def test_a_wrong_mark_from_before_the_app_is_listed_and_can_be_put_back(make_ws, root):
+    seen = []
+
+    def engine(inp, progress):
+        seen.append(inp.state)
+        return fake_engine(inp, progress)
+
+    old, other = "77120|900001|PR/PO|PR2000000001", "OS-9|900002|GR|NO"
+    state = {
+        "run_date": "2026-12-22",
+        "wrong_keys": [old, other],
+        "feedback": [["77120", "2000000001", False], ["OS-9", "4599000002", True]],
+    }
+    save_workbook(root / "AP Matching.xlsx", state=state)
+    ws = make_ws(engine=engine)
+    ws.refresh_now()
+    assert ws.snapshot().marks[old].status == "wrong"
+    assert make_ws(engine=engine).snapshot().marks[old].status == "wrong"  # at the next start too
+    ws.clear_mark(old)
+    assert old not in ws.snapshot().marks and other in ws.snapshot().marks
+    ws.refresh_now()
+    assert seen[-1]["wrong_keys"] == [other]
+    assert seen[-1]["feedback"] == [["OS-9", "4599000002", True]]
+    ws.marks.set(old, "wrong")
+    assert ws.snapshot().marks[old].status == "wrong"
+
+
+OLD = "77120|900001|PR/PO|PR2000000001"
+
+
+def old_wrong(root, **state):
+    save_workbook(
+        root / "AP Matching.xlsx",
+        state={"run_date": "2026-12-22", "wrong_keys": [OLD], "feedback": [], **state},
+    )
+
+
+def test_put_back_holds_when_claudes_run_lands_after_it(make_ws, root):
+    old_wrong(root, run_at="2026-12-22T07:00:00-05:00")
+    ws = make_ws()
+    ws.refresh_now()
+    ws.clear_mark(OLD)
+    # a run that read the marks before that, and one whose clock is ahead
+    for at in ("2026-12-23T07:00:00-05:00", "2030-01-01T07:00:00-05:00"):
+        old_wrong(root, run_at=at)
+        ws.refresh_now()
+        assert OLD not in ws.snapshot().marks
+
+
+def test_put_back_then_done_is_done(make_ws, root):
+    seen = []
+
+    def engine(inp, progress):
+        seen.append(inp.state)
+        return fake_engine(inp, progress)
+
+    old_wrong(root)
+    ws = make_ws(engine=engine)
+    ws.refresh_now()
+    ws.clear_mark(OLD)
+    ws.marks.set(OLD, "done")
+    ws.refresh_now()
+    assert ws.snapshot().marks[OLD].status == "done"
+    assert seen[-1]["wrong_keys"] == []
+
+
+def test_a_wrong_claudes_run_learned_after_the_put_back_counts(make_ws, root):
+    old_wrong(root)
+    ws = make_ws()
+    ws.refresh_now()
+    ws.clear_mark(OLD)
+    at = ws.marks.now()
+    ws.marks.now = lambda: at + timedelta(days=1)
+    old_wrong(root, wrong_at={OLD: (at + timedelta(hours=1)).isoformat()})
+    ws.refresh_now()
+    assert ws.snapshot().marks[OLD].status == "wrong"
+
+
+def test_a_tracker_that_is_suddenly_empty_keeps_the_last_result(make_ws):
+    empty = []
+
+    def engine(inp, progress):
+        review = fake_engine(inp, progress)
+        many = [review.invoices[0]] * 21
+        return review.model_copy(update={"invoices": [] if empty else many})
+
+    ws = make_ws(engine=engine)
+    ws.refresh_now()
+    empty.append(1)
+    with pytest.raises(APError) as e:
+        ws.refresh_now()
+    assert e.value.code == "empty_tracker"
+    assert len(ws.snapshot().invoices) == 21

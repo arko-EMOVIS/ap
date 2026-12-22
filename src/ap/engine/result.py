@@ -80,13 +80,18 @@ def analyse(
     m = match(ctx)
     ledgers = shared_ledgers(ctx, m.items)
     owe: dict[str, list[str]] = {}
+    short: dict[str, list[str]] = {}
     for led in ledgers:
         for part in led.parts:
             people = owe.setdefault(part.item.number, [])
             if part.to_post > CENT and led.owner not in people:
                 people.append(led.owner)
+            needs = short.setdefault(part.item.number, [])
+            if part.to_post > CENT and led.short and led.owner not in needs:
+                needs.append(led.owner)
     for d in m.decisions:
         d.gr_people = owe.get(d.invoice, [])
+        d.gr_short = short.get(d.invoice, [])
         d.step = next_step(d)
     say("Checking the PDFs")
     previous = previous_run(inp.state, inp.today)
@@ -100,11 +105,6 @@ def analyse(
 
 def _warnings(ctx: Context) -> list[str]:
     out = []
-    old = unique(d for d in ctx.ex.file_dates.values() if d and d != ctx.today)
-    if old:
-        out.append(
-            f"The SAP exports are from {' and '.join(fmt_date(d) for d in sorted(old))}, not today."
-        )
     if ctx.ex.md_latest and (ctx.today - ctx.ex.md_latest).days > 3:
         out.append(f"The newest GR in {EXPORTS['md']} is from {fmt_date(ctx.ex.md_latest)}.")
     if ctx.recorded_since:

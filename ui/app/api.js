@@ -65,6 +65,15 @@
   document.addEventListener('s4-window', function (e) {
     AP.api.window_action(e.detail.action).then(function (r) { if (AP.isError(r)) AP.say(r.error.message); });
   });
+  /* the title bar's empty space, as in any Windows app: double-click to maximize, and again to go back */
+  function bar(e) { return e.button === 0 && e.target.matches && e.target.matches('.pywebview-drag-region') && AP.store.info.frameless; }
+  document.addEventListener('dblclick', function (e) {
+    if (bar(e)) AP.api.window_action('toggle').then(function (r) { if (AP.isError(r)) AP.say(r.error.message); });
+  });
+  /* a maximized window stays put: dragging it would leave it full size and half off the screen */
+  document.addEventListener('mousedown', function (e) {
+    if (bar(e) && /maximized/.test(document.documentElement.dataset.windowState || '')) e.stopPropagation();
+  }, true);
   AP.on('window', function (s) {
     var root = document.documentElement, words = [s.fullscreen && 'fullscreen', s.maximized && 'maximized'].filter(Boolean);
     root.toggleAttribute('data-window-blurred', s.focused === false);

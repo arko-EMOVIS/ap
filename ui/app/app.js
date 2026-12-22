@@ -10,11 +10,11 @@
     app.querySelectorAll('.s4-nav-rail, .s4-app-body, .s4-statusbar').forEach(function (x) { x.inert = on; });
     if (!on) return;
     if (S.phase === 'first-run') {
-      var bad = s.folder && (s.problems || []).length;
+      var bad = (s.folder || s.refused) && (s.problems || []).length;
       if (bad && (s.missing || /not there/i.test(s.problems[0]))) return void AP.draw(el, h`<div class="am-finish"><span class="am-mark">${AP.icon('folder')}</span><h2 class="s4-headline-medium">The Folder Is Not There</h2><p class="am-path">${s.folder}</p>${s.problems.map(function (p) { return h`<p class="am-muted">${p}</p>`; })}
         <div class="s4-row"><button class="s4-button" data-size="m" type="button" data-again>Try Again</button><button class="s4-button" data-size="m" data-variant="tonal" data-color="neutral" type="button" data-choose>Choose Folder</button></div></div>`);
       AP.draw(el, h`<div class="am-finish"><span class="am-mark">${AP.icon('folder')}</span><h2 class="s4-headline-medium">${bad ? 'That Is Not the Folder' : 'Choose Your Accounts Payable Folder'}</h2>
-        ${bad ? h`<p class="am-path">${s.folder}</p>${s.problems.map(function (p) { return h`<p class="am-muted">${p}</p>`; })}` : h`<p class="am-muted">It holds the tracker, the SAP exports and the invoice PDFs.<br>AP only reads them. Nothing in it is changed.</p>`}
+        ${bad ? h`${s.folder ? h`<p class="am-path">${s.folder}</p>` : ''}${s.problems.map(function (p) { return h`<p class="am-muted">${p}</p>`; })}` : h`<p class="am-muted">It holds the tracker, the SAP exports and the invoice PDFs.<br>AP only reads them. Nothing in it is changed.</p>`}
         <button class="s4-button" data-size="m" type="button" data-choose>Choose Folder</button></div>`);
     } else if (S.phase === 'lost') {
       AP.draw(el, h`<div class="am-finish"><span class="am-mark">${AP.icon('warning')}</span><h2 class="s4-headline-medium">AP Did Not Start Properly</h2><p class="am-muted">Close AP and open it again. Nothing was changed.</p></div>`);
@@ -69,7 +69,7 @@
     badge('today', AP.today.left(), 'to change');
     badge('orders', S.orders().filter(function (x) { return x.lane === 'short' || x.lane === 'convert' || x.lane === 'closed_wbs'; }).length, 'need you');
     badge('files', AP.filesView.list().length, 'to fix');
-    badge('shared', S.snap.shared.filter(function (s) { return S.owing(s).some(function (p) { var m = S.marks[p.key]; return !m || m.status !== 'emailed'; }); }).length, 'to email');
+    badge('shared', S.snap.shared.filter(function (s) { return S.owing(s).length; }).length, 'with a GR to post');
     status(); S4.commands.refresh();
   });
   AP.on('state', function () {

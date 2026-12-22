@@ -11,6 +11,7 @@ import hashlib
 import json
 import logging
 import math
+import re
 import threading
 import time
 from collections.abc import Callable
@@ -27,7 +28,7 @@ from ap.export_check import Counts
 from ap.folders import Folders
 from ap.history import History
 from ap.io.safe import WriteArea, read_steady
-from ap.marks import MarkStore, Typed
+from ap.marks import LONG_AGO, MarkStore, Typed
 from ap.model import EngineInput, Invoice, Mark, Review, RunInfo, Snapshot
 
 log = logging.getLogger(__name__)
@@ -71,6 +72,28 @@ def _replace_bad_numbers(value: Any) -> tuple[Any, int]:
     return value, 0
 
 
+def _without(state: dict[str, Any], keys: set[str]) -> dict[str, Any]:
+    """Claude's memory without the Wrong marks put back in AP, and without what they rejected."""
+    if not keys:
+        return state
+    left = [k for k in state.get("wrong_keys") or [] if k not in keys]
+
+    def rejected(some) -> set[tuple[str, str]]:
+        parts = [str(k).split("|", 3) for k in some]
+        return {
+            (p[0], ref)
+            for p in parts
+            if len(p) == 4 and p[2] in ("PR/PO", "GR")
+            for ref in re.findall(r"(?:45|20)\d{8}", p[3])
+        }
+
+    gone = rejected(keys) - rejected(left)
+    feedback = [
+        f for f in state.get("feedback") or [] if f[2] or (str(f[0]), str(f[1])) not in gone
+    ]
+    return {**state, "wrong_keys": left, "feedback": feedback}
+
+
 class Workspace:
     def __init__(
         self,
@@ -102,6 +125,7 @@ class Workspace:
         self._paths: dict[str, str] = {}
         self._found: dict[str, Path] = {}  # paid invoices' PDFs already looked for
         self._workbook_marks: dict[str, Typed] = {}
+        self._old_wrong: dict[str, str] = {}  # only Claude's run remembers: since when
         self._signature: Any = None  # of the files the snapshot was made from
         self._tried: Any = None
         self._waiting: Any = None
@@ -124,6 +148,7 @@ class Workspace:
                 k: Typed(Mark.model_validate(v), datetime.fromisoformat(since), bool(again))
                 for k, (v, since, again) in raw["workbook_marks"].items()
             }
+            self._old_wrong = {str(k): str(at) for k, at in raw.get("old_wrong", {}).items()}
             self._signature = raw["signature"]
         except FileNotFoundError:
             pass
@@ -146,6 +171,7 @@ class Workspace:
                         k: [t.mark.model_dump(mode="json"), t.since.isoformat(), t.carried]
                         for k, t in self._workbook_marks.items()
                     },
+                    "old_wrong": self._old_wrong,
                     "signature": self._signature,
                 },
             )
@@ -154,8 +180,11 @@ class Workspace:
 
     def current_marks(self) -> dict[str, Mark]:
         with self._lock:
-            workbook = self._workbook_marks
-        return self.marks.load(workbook)
+            workbook, old = self._workbook_marks, self._old_wrong
+        marks = self.marks.load(workbook)
+        for key in self.marks.still_wrong(old):
+            marks.setdefault(key, Mark(status="wrong", at=LONG_AGO))
+        return marks
 
     def clear_mark(self, key: str) -> None:
         with self._lock:
@@ -272,6 +301,15 @@ class Workspace:
         setup, setup_notes = claude_run.load_setup(self.folders, self.sleep)
         self.marks.absorb()
         marks = self.marks.load(run.marks)
+        since = run.state.get("wrong_at")
+        since = since if isinstance(since, dict) else {}
+        old = {
+            str(k): str(since.get(k) or "")
+            for k in run.state.get("wrong_keys") or []
+            if len(str(k).split("|")) >= 4
+        }
+        kept = self.marks.still_wrong(old)
+        state = _without(run.state, set(old) - set(kept))
 
         self._step(4)
         paid = self.copies.paid_rows(tracker, today, run.last_run, run.state)
@@ -283,7 +321,7 @@ class Workspace:
                 tracker=str(tracker),
                 exports=str(exports_copy),
                 today=today,
-                state=run.state,
+                state=state,
                 claude_suggestions=run.suggestions,
                 setup=setup,
                 marks=marks,
@@ -293,6 +331,14 @@ class Workspace:
             lambda label: self._step(5, str(label)),
         )
 
+        with self._lock:
+            before = self._snapshot
+        if before and len(before.invoices) > 20 and not review.invoices:
+            raise APError(
+                "empty_tracker",
+                "The tracker has no invoices in it now. AP kept its last result. Check the tracker "
+                "in Excel, then refresh.",
+            )
         self._step(6)
         raw, bad = _replace_bad_numbers(review.model_dump(mode="json"))
         notes = [
@@ -331,6 +377,7 @@ class Workspace:
             self._paths = {p.id: str(Path(p.folder) / p.rel) for p in pdfs.files}
             self._found = {}
             self._workbook_marks = run.marks
+            self._old_wrong = old
             self._signature = signature
             self._save_cache()
         self.counts.keep()

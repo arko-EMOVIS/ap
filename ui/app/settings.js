@@ -22,7 +22,7 @@
     return AP.api.choose_folder().then(function (r) {
       if (AP.isError(r)) return AP.say(r.error.message);
       if (r.cancelled) return;
-      S.setup = r; render();
+      r.refused = !r.ready; S.setup = r; render();
       if (r.ready) { S.snap = null; S.phase = 'loading'; AP.emit('state'); return S.load(); }
       if (S.phase === 'first-run') AP.emit('state'); else AP.say(r.problems[0] || 'That folder does not have what AP needs.');
     });

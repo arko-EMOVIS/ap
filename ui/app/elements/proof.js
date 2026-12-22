@@ -130,7 +130,7 @@
     return bare(no) && bare(ref).slice(-bare(no).length) === bare(no) ? ref + label.slice(k) : ref + ', for ' + label;
   }
   /* every GR on it: which invoice each one is for. mark: the documents that settle the open change */
-  P.grs = function (grs, invoiceId, mark) {
+  P.grs = function (grs, invoiceId, mark, certain) {
     var doc = function (d) { return d.replace(/^\d{4}\//, ''); };      /* SAP's year in front is not part of the number */
     if (!grs.length) return h`<p class="am-muted">No GR on this PO yet.</p>`;
     mark = mark || [];
@@ -138,20 +138,20 @@
       <th scope="col">GR</th><th scope="col">Posted</th><th scope="col">Reference</th><th scope="col" class="s4-num">Amount</th></tr></thead><tbody>
       ${grs.map(function (g) {
         var sure = !!invoiceId && g.counts_for === invoiceId, mine = sure || mark.indexOf(g.doc) >= 0;
-        var ref = g.reference || 'Blank', what = sure ? ref + ', this invoice' : mine ? ref + ', maybe this invoice' : used(ref, g.counts_label);
+        var ref = g.reference || 'Blank', what = sure ? ref + ', this invoice' : mine ? ref + (certain ? ', used for this invoice' : ', maybe this invoice') : used(ref, g.counts_label);
         return h`<tr data-mine="${mine}"><td data-copy-value="${doc(g.doc)}">${doc(g.doc)}</td><td data-copy-value="${AP.date(g.date)}">${AP.date(g.date)}<small>${g.posted_by}</small></td><td data-copy-value="${g.reference}">${what}</td><td class="s4-num" data-copy-value="${AP.plain(g.amount)}">${AP.money(g.amount, g.currency)}</td></tr>`;
       })}</tbody></table></div>`;
   };
 
   /* beside a change: just enough of the PO to believe it */
-  P.po = function (no, invoiceId, mark) {
+  P.po = function (no, invoiceId, mark, certain) {
     var p = S.po[no], pr = S.pr[no];
     if (pr) return h`<section class="s4-pane" aria-label="PR ${no}"><div class="am-line"><h3 class="s4-pane-title am-grow">${AP.link('order', no, 'PR ' + no)}</h3>${AP.status(pr.status)}</div>
       <p>${pr.text}</p><dl class="am-facts">${P.fact('Value', AP.money(pr.value, pr.currency))}${P.fact('Vendor', pr.vendor || 'Not assigned yet')}${P.fact('Owner', pr.owner)}</dl></section>`;
     if (!p) return h`<section class="s4-pane" aria-label="PO ${no}"><h3 class="s4-pane-title">PO ${no}</h3><p class="am-muted">This number is not in the SAP exports.</p></section>`;
     return h`<section class="s4-pane" aria-label="PO ${no}">
       <div class="am-line"><div class="am-grow"><h3 class="s4-pane-title">${AP.link('order', no, 'PO ' + no)}</h3><p class="am-muted">${p.text}</p></div>${AP.status(p.status, tone(p))}</div>
-      ${P.fuel(p, invoiceId)}${P.grs(p.grs, invoiceId, mark)}</section>`;
+      ${P.fuel(p, invoiceId)}${P.grs(p.grs, invoiceId, mark, certain)}</section>`;
   };
 
   /* the whole PO or PR: its page, and the pane beside the list */

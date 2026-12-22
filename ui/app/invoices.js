@@ -71,11 +71,16 @@
   AP.$('stages').addEventListener('click', function (e) { var b = e.target.closest('.am-stage'); if (!b) return; stage = stage === b.value ? '' : b.value; twice = false; twins(); strip(); apply(); });
   find.addEventListener('input', apply);
   AP.$('invoices-clear').addEventListener('click', function () { find.value = ''; stage = ''; twice = false; twins(); strip(); apply(); });
-  AP.$('invoices-group').addEventListener('click', function (e) { var b = e.target.closest('[value]'); if (b) { group = b.value; apply(); } });
+  AP.$('invoices-group').addEventListener('click', function (e) { var b = e.target.closest('[value]'); if (b) { group = b.value; if (table) table.sort(null); apply(); } });
   AP.invoicesView = {
     ids: function () { return table ? table.view.map(function (n) { return table.rows[n].id; }) : []; },
     show: function (k, q) { AP.go('invoices'); stage = k || ''; twice = false; twins(); find.value = q || ''; strip(); apply(); },
-    search: function () { AP.go('invoices'); find.focus(); find.select(); }
+    search: function () {
+      var view = find.closest('.s4-view'), to = function () { find.focus(); find.select(); };
+      /* Orion puts the focus on a screen once it has come in: it goes on to the field from there */
+      if (view.hidden) view.addEventListener('focus', to, { once: true });
+      AP.go('invoices'); if (!view.hidden) to();
+    }
   };
   AP.on('data', render);
 
