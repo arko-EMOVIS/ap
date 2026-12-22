@@ -61,7 +61,7 @@ def order(number: str, value: float, received: float = 0, **kw) -> PurchaseOrder
         "number": number, "company": "1391", "vendor": "Nimbus Cloud", "vendor_id": "900101",
         "status": "Approved", "usable": True, "currency": "USD", "text": "", "owner": "Priya Nair",
         "value": value, "received": received, "invoiced": 0, "open_gr": 0, "left": value,
-        "left_after": 0, "lane": "ok",
+        "left_after": 0, "lane": "ok", "room": round(value - received, 2),
     }  # fmt: skip
     return PurchaseOrder(**base | kw)
 
@@ -239,14 +239,14 @@ def one_part(room, pos, orders, amount=700.0):
 
 def test_the_room_is_the_engines_when_a_po_has_closed_lines():
     # value less received says 500; the closed line took more than its value, so 1,000 is open
-    m, part = one_part(1000, [MAIN], [order(MAIN, 1100, 600)])
+    m, part = one_part(1000, [MAIN], [order(MAIN, 1100, 600, room=1000)])
     assert part[f"Post on PO {MAIN}"] == "$700.00" and "new PO" not in m.text
     # less is open than value less received
-    m, part = one_part(400, [MAIN], [order(MAIN, 900)])
+    m, part = one_part(400, [MAIN], [order(MAIN, 900, room=400)])
     assert part[f"Post on PO {MAIN}"] == "$400.00" and part["Needs a new PO"] == "$300.00"
-    # and which of two POs has it is not known
-    m, part = one_part(1000, [MAIN, SECOND], [order(MAIN, 1100, 600), order(SECOND, 50)])
-    assert part[f"Post on PO {MAIN} or {SECOND}"] == "$700.00" and "new PO" not in m.text
+    # one PO received more than its value: that takes nothing from the other
+    m, part = one_part(700, [MAIN, SECOND], [order(MAIN, 100, 150), order(SECOND, 700)])
+    assert part[f"Post on PO {SECOND}"] == "$700.00" and "new PO" not in m.text
 
 
 def test_a_po_that_is_not_in_the_exports_is_not_called_a_new_po():

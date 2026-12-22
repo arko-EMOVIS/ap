@@ -20,7 +20,6 @@ from ap.model import (
     Attachment,
     Invoice,
     Message,
-    PurchaseOrder,
     ReminderPerson,
     ReminderRow,
     ReminderSettings,
@@ -317,32 +316,6 @@ class Part:
     unknown: list[str] = field(default_factory=list)  # not in the exports: their room is not known
 
 
-def _room(parts: list[Part], pos: dict[str, PurchaseOrder]) -> tuple[dict[str, float], dict]:
-    """What each PO can still receive, from the engine's own number for each group: value less
-    received is wrong when a PO has closed lines. Where a group's number cannot be split between
-    its POs, they share one: "A or B". Returns the room, and the shared name of a PO."""
-    room = {n: max(round(p.value - p.received, 2), 0) for n, p in pos.items() if not p.usable}
-    groups: dict[tuple[str, ...], float] = {}
-    for p in parts:
-        usable = tuple(po for po in p.share.pos if po in pos and pos[po].usable)
-        groups.setdefault(usable, p.share.room)
-    plain = {n: max(round(p.value - p.received, 2), 0) for n, p in pos.items() if p.usable}
-    todo = {g: total for g, total in groups.items() if g}
-    for g, total in list(todo.items()):
-        if abs(sum(plain[po] for po in g) - total) <= 2 * CENT:
-            room |= {po: plain[po] for po in g}
-            del todo[g]
-    names: dict[str, str] = {}
-    for g, total in sorted(todo.items(), key=lambda kv: len(kv[0])):
-        left = [po for po in g if po not in room and po not in names]
-        known = sum(room[x] for x in dict.fromkeys(names.get(po, po) for po in g if po not in left))
-        if left:
-            name = " or ".join(left)
-            names |= {po: name for po in left}
-            room[name] = max(round(total - known, 2), 0)
-    return room, names
-
-
 def split_by_po(snapshot: Snapshot) -> dict[str, Part]:
     """Every GR to post, set against the room on its POs: the oldest invoice first, its main PO
     first. The room is used up across all of them, ticked or not, as the engine counts it."""
@@ -355,17 +328,18 @@ def split_by_po(snapshot: Snapshot) -> dict[str, Part]:
         if s.invoice_id in invoices
     ]
     parts.sort(key=lambda p: (p.invoice.invoice_date or date.max, p.invoice.number))
-    room, names = _room(parts, pos)
+    room = {n: max(p.room, 0) for n, p in pos.items()}
     group_room: dict[tuple[str, str], float] = {}
     for p in parts:
         group, need = (p.invoice.vendor_id, p.share.group), p.share.to_post
         group_room.setdefault(group, p.share.room)
-        for po in dict.fromkeys(names.get(x, x) for x in p.share.pos if x in pos and pos[x].usable):
-            take = round(min(need, room[po], group_room[group]), 2)
-            if take > CENT:
-                p.on[po], need = take, round(need - take, 2)
-                room[po] = round(room[po] - take, 2)
-                group_room[group] = round(group_room[group] - take, 2)
+        for po in p.share.pos:
+            if po in pos and pos[po].usable:
+                take = round(min(need, room[po], group_room[group]), 2)
+                if take > CENT:
+                    p.on[po], need = take, round(need - take, 2)
+                    room[po] = round(room[po] - take, 2)
+                    group_room[group] = round(group_room[group] - take, 2)
         for po in p.share.pos:
             if po in pos and not pos[po].usable and pos[po].lane == "approval":
                 take = round(min(need, room[po]), 2)

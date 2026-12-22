@@ -28,7 +28,7 @@ tracker's Notes; untick what to skip; then go through the people one by one and 
 - **CC manager:** a click per person; the directory holds the manager and whether to always copy.
 - **No email preview** (Arko): one person's screen shows the same information in the app's own look. The email itself is
   seen in Outlook.
-- **The room on a PO** is the engine's. When it cannot be told apart between two POs, the email says "Post on PO A or B".
+- **The room on a PO** is the engine's (`PurchaseOrder.room`, without closed lines), not value less received.
 - **Sending:** Open in Outlook (classic, COM) shows a finished message with the PDFs attached. A person presses Send.
   AP never sends. It counts as sent when it is found in Sent Items, or when the person says so. A person's
   word is about the last message AP opened for them (30 days), never an older one.
