@@ -111,12 +111,19 @@ def gr_claims(ctx: Context, po: str, ready: list[dict], waiting: list[dict]):
 
     # 4. one invoice left waiting: probably its GR, for a person to confirm
     if pool > CENT and len(left) == 1:
-        claims[left[0]["_row"]] = pool
+        only, credit = left[0], ctx.credit_on_po.get(po, 0)
+        due = round(only["_net"] - credit, 2)
+        if credit > CENT and abs(due - pool) <= tolerance(due):  # the GR covers the net
+            claims[only["_row"]] = only["_net"]
+            text = f"The unused GR on PO {po} equals this invoice less its credit memo."
+            notes[only["_row"]] = (EQUAL, text)
+            return claims, notes
+        claims[only["_row"]] = pool
         text = (
             f"PO {po} has {fmt(pool, cur)} of unused GR, which is not this invoice's amount. "
             "This is the only invoice waiting on the PO: check that the GR is for it."
         )
-        notes[left[0]["_row"]] = (ONLY_ONE, text)
+        notes[only["_row"]] = (ONLY_ONE, text)
     elif pool > CENT:
         text = (
             f"PO {po} has {fmt(pool, cur)} of unused GR that matches none of the {len(left)} "
@@ -125,4 +132,7 @@ def gr_claims(ctx: Context, po: str, ready: list[dict], waiting: list[dict]):
         for r in left:
             claims[r["_row"]] = 0.0
             notes[r["_row"]] = (NO_MATCH, text)
+    else:  # every GR has its invoice, so an older one waiting on the PO does not take it
+        for r in left:
+            claims[r["_row"]] = 0.0
     return claims, notes

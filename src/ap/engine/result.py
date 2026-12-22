@@ -123,6 +123,7 @@ def build(inp: EngineInput, run: Run, say: Callable[[str], None] = lambda _: Non
     for d in m.decisions:
         _hide_held(d, asked)
         _respect_wrong(ctx, d)
+        _not_yet_ready(d)
     invoices = _invoices(run, asked)
     pos = _purchase_orders(run, ev, asked, invoices)
     return Review(
@@ -168,6 +169,13 @@ def _hide_held(d: Decision, asked: Asked) -> None:
         d.flags.remove("PR number may be wrong")
     if "PO number looks wrong" not in d.flags:
         d.step = next_step(d)
+
+
+def _not_yet_ready(d: Decision) -> None:
+    """An answer that rests on a suggested PO makes nothing ready until a person accepts it."""
+    if d.guess and d.step.kind == "ok" and d.prpo_changed:
+        number = d.prpo if d.prpo.startswith("PR") else f"PO {d.prpo}"
+        d.step = Step(f"Confirm {number}", "check", d.requestor)
 
 
 def _respect_wrong(ctx: Context, d: Decision) -> None:
