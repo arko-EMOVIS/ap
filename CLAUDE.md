@@ -8,7 +8,7 @@ facts. It is a pywebview window drawn in Arko's Orion design language.
 
 ## Where things are
 
-Read `docs/STATUS.md` first and update it before you finish.
+Read `docs/STATUS.md` before changing anything, and update it when a decision or the state of the work changed.
 
 - `docs/PLAN.md`: what the app does, who writes which file, each screen, what comes later.
 - `src/ap/model.py`: the contract between the engine, the services and the page.
@@ -18,7 +18,7 @@ Read `docs/STATUS.md` first and update it before you finish.
 
 ## Hard rules
 
-If a task seems to need one broken, stop and ask.
+If a task seems to need one broken, leave that part, ask Arko, and carry on with the rest.
 
 1. **The app writes only in its data folder** (`AP Matching Data`) and its own cache. It never writes, saves, renames,
    moves or deletes the tracker, an SAP export, a PDF or anything else in the AP folders.
@@ -40,114 +40,77 @@ If a task seems to need one broken, stop and ask.
 
 ## Commands
 
+On Arko's Windows computer:
+
 ```
 py -m venv .venv
 .venv\Scripts\python -m pip install -e ".[dev,e2e]"
 .venv\Scripts\python -m ruff check .
 .venv\Scripts\python -m pytest -q -n auto
+.venv\Scripts\python -m pytest -q tests/engine/test_readings.py    # one file
 .venv\Scripts\python -m ap            # opens the app
 .venv\Scripts\python -m ap --demo     # with made-up data
 ```
 
-Run ruff and pytest before every commit. GitHub Actions runs both on Windows, then builds the installer.
+In a cloud session (Linux) the window and Excel do not run, and two tests are Windows-only. With the test packages in a
+virtual environment outside the repo, use `PYTHONPATH=src python -m pytest -q -n auto` and `python -m ruff check .`.
+
+Run ruff and pytest before every commit, each as its own command: piping them into `tail` hides a failure. GitHub
+Actions runs both on Windows for every PR and push to `main`, then builds the installer (`packaging/`). Only that run
+proves the Windows parts, and nothing but Arko's computer proves Go to Cell with real Excel.
+
+In Git Bash on Arko's computer, long heredocs break and `sed` mangles Windows paths and `$` in amounts: write a script to
+a file and run it, and change files with the Edit tool.
 
 ## Code
 
-- `src/ap/engine/`: the matching rules, taken from the `ap-matching` skill. Its answers must stay the same as the
-  skill's; a rule changes in both. It computes in floats rounded to cents at each step, like the skill.
-- `src/ap/` services: sources, marks, metrics, Excel, export. `src/ap/app/`: the window and the bridge.
-- `ui/`: the page (Orion, PDF.js, `ui/app/`). Every action is a tested Python function first. Data goes only through
-  the pywebview bridge, never over a network port.
-- `src/ap/demo/`: a made-up world of real file formats, used by `--demo` and by the tests.
+What reading the code does not tell you:
+
+- The engine (`src/ap/engine/`) and the `ap-matching` skill must give the same answers, so a rule changes in both. That
+  is also why it computes in floats rounded to cents at each step.
+- Every action in the page is a tested Python function first. Data goes only through the pywebview bridge, never over a
+  network port.
+- The tests and `--demo` share one made-up company, `src/ap/demo/`, written as real file formats.
 - Paths have spaces and `&`: use `pathlib`. OneDrive files can be cloud-only or locked: retry, then say so.
-- Tests first for arithmetic, marks, and anything that writes a file.
+- Write the test first for arithmetic, marks, and anything that writes a file.
 
 ## Working with Arko
 
-- Arko is the AP lead and product owner, not a software engineer. Explain
-  results in plain terms; show examples from the data rather than code.
-- Small commits on a feature branch. A milestone may be several PRs, one
-  per piece that stands on its own (tests pass, nothing half-wired).
-- Questions for Arko: ask them together, numbered, each with the choice
-  Claude would make and why, so he can answer in one message. Do not stop
-  the build for a question whose answer only changes a later piece; build
-  the cautious reading, list it in `docs/STATUS.md` under Decisions as
-  "Claude's reading, not confirmed", and carry on.
-- **Keep GitHub current.** At the start of every session run `git pull`
-  on `main` before anything else. Push after every commit, not just at the
-  end, so the GitHub copy always matches the laptop. Before finishing a
-  session, confirm `git status` is clean and nothing is unpushed. If a
-  pull or push fails (conflict, sign-in), stop and tell Arko; never
+- Arko is the AP lead and product owner, not a software engineer. Explain results in plain terms, with examples from
+  the data rather than code.
+- Ask questions together, numbered, each with the choice you would make and why, so one message answers them all. If
+  the answer only changes a later piece, build the cautious reading, list it in `docs/STATUS.md` as "Claude's reading,
+  not confirmed", and carry on.
+- When the real data contradicts the plan, ask; do not silently pick one.
+- Show Arko any new custom visual piece before treating it as settled.
+- On a long build, send an update about every 30 minutes: percentages, and screenshots made with the made-up company.
+- In a report, say what changed, what was not tested, and what was assumed.
+
+## Git
+
+- Approved, no need to ask: committing and pushing to a feature branch, opening a PR, and merging Claude's own PR in this
+  repo once ruff and the tests pass and the review below is done. Tell Arko what was merged.
+- Start from the latest `main` and work in small commits. A PR is one piece that stands on its own, nothing half-wired.
+- Push after every commit: a cloud session's files disappear with it, so GitHub is the only copy that lasts.
+- Try a failed push or pull again when it is the network. On a conflict or a sign-in problem, stop and tell Arko. Never
   force-push `main`.
-- Arko has authorized Claude to merge its own PRs in this repo (November
-  14, 2026). Merge only when tests and ruff pass, and tell Arko what was
-  merged. This covers the repo only; the hard rules above still apply.
-- When the real data contradicts the plan, do not silently pick one: ask.
 
-## How sessions work
+## Subagents and usage
 
-The session Arko talks to is the **orchestrator**. Its job is the part that
-needs the best judgment: reading the plan, deciding the design, writing
-the brief and the tests that define "done", checking what comes back, and
-talking to Arko. It hands the rest down.
+Approved, no need to ask: subagents and side sessions, when they make the work better or faster. Usage is limited, and a
+long build can use it up.
 
-Arko has authorized Claude to use subagents and side sessions whenever it
-judges they make the work better or faster (November 14, 2026). No need to
-ask each time.
-
-- **Review (required).** Before a PR merges, an independent reviewer
-  checks anything with arithmetic, file safety, or that touches marks,
-  Go to Cell or updates. The reviewer gets the code and the plan section,
-  not Claude's conclusion, and changes nothing. Act on what it finds
-  before merging.
-- **Building.** Pieces that do not depend on each other are built in
-  parallel, each by its own subagent or side session in its own worktree
-  and branch. Two writers never edit the same files. The orchestrator
-  settles shared contracts (`src/ap/model.py`, screen patterns) first, so the
-  pieces fit.
-- **Searching, profiling, running checks.** Hand these down; keep only the
-  conclusion.
-- **Keep usage down** (Arko, November 14, 2026: M2 cost about a week of
-  usage on the top model). The orchestrator stays on the top model, and:
-  - **One piece per session.** Start a fresh session for each piece or
-    small group of pieces; a long session re-reads its whole history at
-    every step. End by saving state in `docs/STATUS.md`, so the next
-    session needs nothing from this one.
-  - **One review pass per piece,** on the top model, only for arithmetic,
-    file safety, marks and Go to Cell. Give the reviewer every
-    planned change at once. A second pass only if the first found a wrong
-    GR = Yes or a file-safety fault, and then on the fix alone.
-  - **Keep the orchestrator's own reading small:** hand searches, file
-    profiles and long outputs to a cheap subagent and keep the conclusion.
-  - Builders run on Sonnet (Opus only when the brief involves subtle
-    arithmetic); searches, profiling and test runs on Haiku or Sonnet.
-- **Which model.** Pick per task, the cheapest that does it well:
-  - the session's model: orchestration, design that is still open, and
-    independent review of arithmetic and file safety
-  - Opus or Sonnet: building a piece that has a clear brief and tests
-  - Sonnet or Haiku: searches, counts, profiling real files, running
-    pytest and ruff, mechanical edits
-- **Limits.** Every subagent and side session is bound by the hard rules
-  above; say so in its brief, with the sandbox path if it needs real
-  files. None reads the live folders or the live tracker. The
-  orchestrator checks a result itself (reads the diff, runs the tests)
-  before reporting or merging it. Business-rule questions still go to
-  Arko.
-
-A brief names the files to read, the files it may change, what "done"
-looks like, and what is already decided. A subagent knows nothing else.
-
-## Shell notes (this laptop)
-
-Learned the hard way; they save a failed command each.
-
-- Run `pytest` and `ruff check` as their own commands and read the result
-  before committing. Piping them into `tail` hides a failure from `&&`.
-- For a script longer than a few lines, write it to a file with the Write
-  tool and run the file. Long heredocs break in Git Bash.
-- Edit files with the Edit tool, not `sed`: Windows paths and `$` in
-  amounts get mangled.
-- "Tests pass" means run locally on the branch head, and again on `main`
-  after the merge. Since P1, GitHub Actions also runs ruff and pytest on
-  Windows in the *Windows installer* workflow (every PR and push to `main`),
-  then builds the installer (`packaging/`) as the run's artifact.
+- **Use one when the work splits:** independent pieces with a clear brief, or a search or profile whose output is long.
+  Do small things yourself. Each builder gets its own worktree and branch, and two never edit the same file. Settle
+  shared contracts (`src/ap/model.py`, screen patterns) first.
+- **The brief is all it knows:** the files to read, the files it may change, what done looks like, what is decided, and
+  the hard rules above. It never reads the live folders or the live tracker; give it the sandbox path if it needs real
+  files. Check its result yourself (read the diff, run the tests) before reporting or merging it.
+- **Review before merging (required)** for arithmetic, file safety, marks, Go to Cell and updates: one independent
+  reviewer, who gets the code and the plan section but not your conclusion, and changes nothing. Ask for faults that
+  give a wrong answer or lose data, not for style. One pass per piece. A second only if the first found a wrong
+  GR = Yes or a file-safety fault, and then on the fix alone.
+- **Models:** the session's model for open design and for that review; Sonnet for building, Opus when the brief has
+  subtle arithmetic; Haiku or Sonnet for searches, counts, test runs and mechanical edits.
+- **One piece, or a small group, per session.** A long session re-reads its history at every step. End by saving the
+  state in `docs/STATUS.md`, so the next session needs nothing from this one.
