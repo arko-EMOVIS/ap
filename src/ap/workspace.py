@@ -37,7 +37,7 @@ from ap.reminders import ReminderStore, build_list, starts_unticked
 log = logging.getLogger(__name__)
 
 Engine = Callable[[EngineInput, Callable[[str], None]], Review]
-CACHE_VERSION = 3
+CACHE_VERSION = 4
 STEPS = (
     "Reading the tracker",
     "Reading the SAP exports",
@@ -353,6 +353,7 @@ class Workspace:
             setup=setup,
             marks=marks,
             line_rules=self.lines.load(),
+            undone_rules=self.lines.undone,
             pdfs=pdfs.files,
             pdf_folders=pdfs.folders,
         )

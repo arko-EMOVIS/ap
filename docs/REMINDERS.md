@@ -54,10 +54,14 @@ The engine's part is `src/ap/engine/lines.py`, the file is `src/ap/lines.py`; th
   line counts again.
 - The rule keeps the PO the line was on (`from_po`). It decides only when the invoice has that name on several POs. When
   the name is on one PO, the rule applies whatever that PO is, because POs are renewed every year.
-- **An invoice recorded since the exports.** Nobody can know which split it was recorded with. Every line that a rule is
-  about uses up GR on its own PO and on every PO a rule names. When the invoice's cell has a PO that the split does not
-  have (as after an Undo), the whole invoice uses up GR there too. A Yes or Partial on those POs that another split
-  would change is only a suggestion, until the next exports.
+- **An invoice recorded since the exports.** Nobody can know which split it was recorded with. AP takes its split of
+  today off the GR, and shows and asks for what is left after that. The invoice may have used more: a line that a rule is
+  about, also a rule that was taken back, on its own PO and on every PO a rule names; the whole invoice on a PO that its
+  cell has and its split does not; a cloud account with no PO on each of its POs. A GR answer on those POs that this may
+  change is only a suggestion, until the next exports. The share says so (`Share.doubt`, `Invoice.doubt`), and its row
+  in Reminders starts unticked with that as the warning.
+- When the GRs that name the recorded invoice are its split of today, on each PO to the cent, that split is proven and
+  nothing is in doubt.
 - **Marks and ticks on a person's part** keep the amount billed then (`Mark.amount`, and `amount` in
   `ap-reminders.json`). An Emailed, Done or Wrong mark, or a tick, counts only while the same amount is billed, to the
   cent. One without an amount is from before this: it counts unless a given line is in the part or was taken out of it.
@@ -84,3 +88,4 @@ Claude's reading, not confirmed:
 7. A PR that became a PO only in part can be saved, but the share asks to choose the PO.
 8. A GR that names a waiting invoice stays a sure match beside an invoice recorded since the exports, as long as that
    one could have used other GR on the PO.
+9. A GR that the tracker has and AP does not find is not taken back for sure either, while that doubt is there.

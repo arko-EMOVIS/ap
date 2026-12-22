@@ -88,8 +88,7 @@ def split_cloud_invoices(ctx: Context, items: dict[int, Item]) -> None:
         for d in [doc, *credits]:
             for account, x in d["lines"].items():
                 was = key = group_of.get(account)
-                rules = rules_for(ctx, item, account, str(x["id"] or ""))
-                rule = rule_for(ctx, item, rules)
+                rule = rule_for(ctx, item, rules_for(ctx, item, account, str(x["id"] or "")))
                 if rule:
                     key = group_for(rule, now_on(ctx, rule.po), owners)
                 label = account if d is doc else f"{account}, credit memo {d['number']}"
@@ -105,7 +104,8 @@ def split_cloud_invoices(ctx: Context, items: dict[int, Item]) -> None:
                         "from_po": owners[was][0] if was else "",
                     }
                 )
-                may_be_on(ctx, item, lines[-1], lines[-1]["from_po"], rules)
+                po = lines[-1]["from_po"]
+                may_be_on(ctx, item, lines[-1], po, account, str(x["id"] or ""))
                 if key:
                     billed[key] = round(billed[key] + x["amount"], 2)
                 else:

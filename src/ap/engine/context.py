@@ -8,7 +8,7 @@ from __future__ import annotations
 import datetime as dt
 import re
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from ap.model import LineRule, Mark, Setup
 
@@ -119,12 +119,14 @@ class Context:
         setup: Setup | None = None,
         marks: dict[str, Mark] | None = None,
         line_rules: list[LineRule] | None = None,
+        undone_rules: list[LineRule] | None = None,
     ):
         state = state or {}
         self.ex, self.tracker, self.today = exports, tracker, today
         self.setup = setup or Setup()
         self.marks = marks or {}
         self.line_rules = line_rules or []
+        self.undone_rules = undone_rules or []
         self.given_pos: set[str] = set()  # the PRs and POs that a line was given to
         self.po = {k: dict(v) for k, v in exports.po.items()}  # a run changes a few amounts
         self.pr = exports.pr
@@ -132,9 +134,10 @@ class Context:
             self._leave_out_closed_lines(p)
         self.pieces: dict[str, list[Piece]] = {}  # the unused GR of each PO, shared out by the run
         self.late: dict[str, list[tuple[str, float]]] = {}  # recorded after the exports were made
-        self.may_late: dict[str, list[tuple[str, float]]] = {}  # the same, if it was on this PO
+        self.may_late: dict[str, list[tuple[str, float]]] = {}  # how much more it may have used
         self.doubted: dict[str, str] = {}  # PO: the invoice that may have used its GR, or not
         self.all_doubted: set[str] = set()  # also a GR there that names an invoice
+        self.doubts: dict[tuple[int, str], str] = {}  # (row, PO): that, in words
         self.late_rows: set[int] = set()
         self.takers: list[Taker] = []
 
@@ -294,16 +297,22 @@ class Context:
             use_up(pieces, number, amount)
             if po in self.may_late and self._nameless(pieces, number) < before - CENT:
                 self.doubted[po] = number
+        maybe = [replace(p) for p in pieces]  # what may be used is only doubted, never taken
         for number, amount in self.may_late.get(po, []):
-            free = [p for p in pieces if not names_another(p.reference, number)]
+            free = [p for p in maybe if not names_another(p.reference, number)]
             before = self._nameless(free, number)
+            if amount > total(p.left for p in free) + CENT:  # then it used one that names another
+                self.doubted[po] = number
+                self.all_doubted.add(po)
             use_up(free, number, amount)
             if self._nameless(free, number) < before - CENT:
                 self.doubted[po] = number
-            if total(p.left for p in free) <= CENT:  # it may even have used one that names another
-                self.doubted[po] = number
-                self.all_doubted.add(po)
         return pieces
+
+    def doubt_on(self, row: int, pos: list[str] | None = None) -> str:
+        """Why AP cannot tell how much GR the row has (on these POs), or nothing."""
+        return next((x for (r, po), x in self.doubts.items()
+                     if r == row and (pos is None or po in pos)), "")  # fmt: skip
 
     @staticmethod
     def _nameless(pieces: list[Piece], number: str) -> float:

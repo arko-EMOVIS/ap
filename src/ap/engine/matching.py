@@ -12,7 +12,7 @@ from .context import Context, Item, Note, Split
 from .decisions import Decision, decide
 from .lines import give_lines
 from .notation import update_key
-from .references import credit_names, is_credit_for, is_placeholder, names, plain
+from .references import credit_names, is_credit_for, is_placeholder, names, names_another, plain
 from .shared import shared_period, split_cloud_invoices, split_from_sheet
 from .util import (
     CENT,
@@ -147,17 +147,31 @@ def _take_recorded_since(ctx: Context, item: Item) -> None:
 
 def _may_have_used(ctx: Context, item: Item) -> None:
     """The POs that an invoice recorded since the exports may have used as well: those its given
-    lines may be on, and one that its cell has and its split does not (as after an Undo)."""
-    may, shares = dict(item.may_use), item.split.shares
-    more = [po for po in item.row["_cell"].pos if po not in shares and po not in may]
-    if more:  # any of its lines may have been there
+    lines may be on, one that its cell has and its split does not (as after an Undo), and for a
+    cloud account with no PO each of them. Nothing when the GRs that name it prove its split."""
+    may, split = dict(item.may_use), item.split
+    shares, cell = split.shares, item.row["_cell"].pos
+    loose = max(split.no_po, 0) if split.source != "pdf" else 0.0
+    more = [po for po in cell if po not in shares and po not in may]
+    if more or loose > CENT:  # any of its lines may have been there
         may = {po: 0.0 for po in shares} | may
         may |= {po: total(max(a, 0) for a in shares.values()) for po in more}
+        may = {po: round(a + loose, 2) for po, a in may.items()}
+    if loose <= CENT and _proven(ctx, item, unique([*shares, *cell, *may])):
+        return
     for po, amount in may.items():
-        if po in ctx.po:
-            p = ctx.po[po]
-            p["open_gr"] = round(max(p["open_gr"] - max(amount, 0), 0), 2)
-            ctx.may_late.setdefault(po, []).append((item.number, max(amount, 0)))
+        ctx.may_late.setdefault(po, []).append((item.number, max(amount, 0)))
+
+
+def _proven(ctx: Context, item: Item, pos: list[str]) -> bool:
+    """The GRs that name the invoice, and no other, are its split to the cent."""
+    for po in pos:
+        mine = [x for x in ctx.ex.receipts.get(po, []) if names(x.reference, item.number)]
+        if any(names_another(x.reference, item.number) for x in mine):
+            return False
+        if abs(total(x.amount for x in mine) - item.split.shares.get(po, 0.0)) >= CENT:
+            return False
+    return True
 
 
 def _doubt(ctx: Context, takers: list[Taker]) -> None:
@@ -171,11 +185,11 @@ def _doubt(ctx: Context, takers: list[Taker]) -> None:
             named = 0.0
         if po and t.need - named > max(tolerance(t.need), CENT):
             t.unsure = True
-            t.say(
-                UNSURE,
+            ctx.doubts[t.row, po] = (
                 f"Invoice {ctx.doubted[po]} was recorded after the exports, and AP cannot tell "
-                f"how much of the GR on PO {po} it used. Check it in SAP.",
+                f"how much of the GR on PO {po} it used. Check it in SAP."
             )
+            t.say(UNSURE, ctx.doubts[t.row, po])
 
 
 def _credit_memos(ctx: Context, items: dict[int, Item]) -> list[tuple[Item, list[Item], bool]]:

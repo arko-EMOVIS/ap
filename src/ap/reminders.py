@@ -354,6 +354,8 @@ def _rows(snapshot: Snapshot) -> Iterable[tuple[str | None, bool, ReminderRow]]:
                 yield None, False, _check_row(i, warning)
             continue
         warning, settled = _today_says(i, missing, theirs)
+        if i.doubt and missing == "GR" and not settled:
+            warning, settled = i.doubt, True
         yield (
             i.requestor,
             i.amount < 0,
@@ -406,6 +408,8 @@ def _share_row(i: Invoice, share: Share, snapshot: Snapshot, changes: list[Chang
         on, warning = False, "You marked this GR request Done. SAP does not show the GR yet."
     elif missing == "GR" and _absent(share, snapshot):
         on, warning = False, "The PO is not in the SAP exports. Check it first."
+    elif share.doubt and missing == "GR":
+        on, warning = False, share.doubt
     elif partly:
         warning = "The PO does not have enough room. The email asks for a new PO."
     return ReminderRow(

@@ -61,11 +61,13 @@ def same_text(a, b) -> bool:
 
 
 def rules_for(
-    ctx: Context, item: Item, name: str, account: str = "", on: str = ""
+    ctx: Context, item: Item, name: str, account: str = "", on: str = "", undone: bool = False
 ) -> list[LineRule]:
     """Every rule about this line, the one that counts last: one for this invoice before one from
     now on, then the newest. An account number in the rule decides, else the line's name
-    (``line_name``). ``on``: the line's PO, when the invoice has its name on several."""
+    (``line_name``). ``on``: the line's PO, when the invoice has its name on several. ``undone``:
+    also the ones that were taken back."""
+    rules = [*ctx.line_rules, *(ctx.undone_rules if undone else [])]
 
     def fits(x: LineRule) -> bool:
         if x.vendor_id.strip() != cell_text(item.row.get("Vendor ID")):
@@ -83,7 +85,7 @@ def rules_for(
         return x.since is not None and day is not None and day >= x.since
 
     found = [(bool(x.invoice.strip()), x.at.timestamp(), k, x)
-             for k, x in enumerate(ctx.line_rules) if fits(x)]  # fmt: skip
+             for k, x in enumerate(rules) if fits(x)]  # fmt: skip
     return [x[3] for x in sorted(found, key=lambda x: x[:3])]
 
 
@@ -100,14 +102,17 @@ def waiting(item: Item) -> bool:
     return item.row["_status"] in ("Pending", "Ready to Record")
 
 
-def may_be_on(ctx: Context, item: Item, x: dict, was: str, rules: list[LineRule]) -> None:
+def may_be_on(
+    ctx: Context, item: Item, x: dict, was: str, name: str, account: str = "", on: str = ""
+) -> None:
     """A line of an invoice recorded since the exports: nobody knows which rule counted then. So
-    it may have used the GR of its own PO and of every PO a rule names."""
-    refs = unique([was, *(now_on(ctx, r.po) for r in rules)])
-    if waiting(item) or len(refs) < 2:
+    it may have used the GR of its own PO and of every PO a rule names, also an undone one."""
+    if waiting(item):
         return
+    rules = rules_for(ctx, item, name, account, on, undone=True)
+    refs = unique([was, *(now_on(ctx, r.po) for r in rules)])
     now = now_on(ctx, x["rule"].po) if x["rule"] else was
-    for po in filter(is_po, refs):
+    for po in filter(is_po, refs if len(refs) > 1 else []):
         item.may_use[po] = round(item.may_use.get(po, 0.0) + (x["amount"] if po != now else 0), 2)
 
 
@@ -219,18 +224,35 @@ def _lines(ctx: Context, item: Item) -> list[dict]:
     return out
 
 
+def _may_be_whole(ctx: Context, item: Item, lines: list[dict]) -> None:
+    """The same for a share that a rule moved as a whole and now is seen by its lines, or the
+    other way round."""
+    known = ctx.items.get(item.number) or []
+    for po, amount in item.split.shares.items():
+        whole = f"Share on PO {po}"
+        as_one = next((x for x in lines if x["item"] == whole), None)
+        if not as_one:
+            may_be_on(ctx, item, {"amount": amount, "rule": None}, po, whole)
+        for x in known if as_one else []:
+            if now_on(ctx, x.get("ref") or "") == po:
+                line = {"amount": x["amount"], "rule": as_one["rule"]}
+                may_be_on(ctx, item, line, po, x["item"] or f"PO {po}")
+
+
 def give_lines(ctx: Context, item: Item, period: str) -> bool:
     """Moves the lines of an invoice split by PO (consultants) that a rule gives to someone else.
     False when no rule is about it, and then nothing changed."""
     split = item.split
-    if not split or not ctx.line_rules:
+    if not split or not (ctx.line_rules or (ctx.undone_rules and not waiting(item))):
         return False
     lines = _lines(ctx, item)
     for x in lines:
         same = {y["on"] for y in lines if line_name(y["item"]) == line_name(x["item"])}
-        rules = rules_for(ctx, item, x["item"], on=x["on"] if len(same) > 1 else "")
-        x["rule"], x["was"], x["from_po"] = rule_for(ctx, item, rules), x["on"], x["on"]
-        may_be_on(ctx, item, x, x["on"], rules)
+        on = x["on"] if len(same) > 1 else ""
+        x["rule"] = rule_for(ctx, item, rules_for(ctx, item, x["item"], on=on))
+        x["was"] = x["from_po"] = x["on"]
+        may_be_on(ctx, item, x, x["on"], x["item"], on=on)
+    _may_be_whole(ctx, item, lines)
     given = [x for x in lines if x["rule"]]
     if not given:
         return False

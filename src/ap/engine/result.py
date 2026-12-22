@@ -86,6 +86,7 @@ def analyse(
         setup=inp.setup,
         marks=inp.marks,
         line_rules=inp.line_rules,
+        undone_rules=inp.undone_rules,
     )
     say("Matching invoices")
     m = match(ctx)
@@ -366,6 +367,7 @@ def _invoices(run: Run, asked: Asked) -> list[Invoice]:
                 findings=findings,
                 po_numbers=numbers,
                 shared=r["_row"] in shared,
+                doubt=run.ctx.doubt_on(r["_row"]),
             )
         )
     return out
@@ -739,6 +741,7 @@ def _share(ctx: Context, ev: Evidence, led: Ledger, part, key: str) -> Share:
         room=led.room,
         short=led.short if part.to_post > CENT else 0,
         moved=part.moved,
+        doubt=ctx.doubt_on(part.item.row["_row"], led.pos) if part.to_post > CENT else "",
         notes=notes,
     )
 

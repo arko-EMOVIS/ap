@@ -703,3 +703,12 @@ def test_a_part_on_a_pr_that_became_two_pos_is_a_check():
     found = listed(s)
     assert found.people == [] and found.left_out == 0
     assert [(r.id, r.warning, r.amount) for r in found.check] == [(part.key, note, 350)]
+
+
+def test_a_gr_that_may_be_posted_already_starts_unticked():
+    why = "Invoice X was recorded after the exports. Check it in SAP."
+    _, s = one_part(doubt=why, notes=[why])
+    (p,) = listed(s).people
+    assert (p.rows[0].on, p.rows[0].warning, p.rows[0].amount) == (False, why, 350)
+    (p,) = listed(snap(inv(doubt=why))).people
+    assert (p.rows[0].on, p.rows[0].warning) == (False, why)

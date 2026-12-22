@@ -38,6 +38,7 @@ class World:
         self.marks: dict[str, Mark] = {}
         self.state: dict = {}
         self.rules: list[LineRule] = []
+        self.undone: list[LineRule] = []  # rules that were taken back
         self.setup = Setup()
         self.pdfs: list[PdfFile] = []
         self.folders: list[str] = []
@@ -168,6 +169,7 @@ class World:
             tracker=tracker, exports=exports, today=TODAY, state=self.state, setup=self.setup,
             marks=self.marks, pdfs=self.pdfs, pdf_folders=self.folders,
             claude_suggestions=self.suggestions, line_rules=self.rules,
+            undone_rules=self.undone,
         )  # fmt: skip
 
     def run(self) -> Review:

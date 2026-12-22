@@ -106,6 +106,7 @@ class LineStore:
             area, folder / NAME, backups, section="rules", kind=list,
             what="The file with whose each line is", now=now,
         )  # fmt: skip
+        self.undone: list[LineRule] = []  # what was taken back, as of the last load
         self._odd = 0
         self._aimless: list[LineRule] = []  # with neither an invoice nor a date
         self._copies: list[str] = []
@@ -153,6 +154,7 @@ class LineStore:
         """The rules now, oldest first."""
         raw = self.doc.read()
         self._merge_conflicts(raw)
+        self.undone = self._removed(raw)
         rules = [_rule(x) for x in raw["rules"]]
         self._odd = rules.count(None)  # they stay in the file as they are
         found = sorted((x for x in rules if x), key=lambda x: x.at.timestamp())

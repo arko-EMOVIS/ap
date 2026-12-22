@@ -403,8 +403,80 @@ def test_a_recorded_cloud_invoice_may_have_used_the_gr_of_both(world):
     world.inv("C-90012", 1000, f"{A}/{B}", vendor=NIMBUS)
     mine = rule("mail", THEO, B, account="102", since=day)
     by, _ = shares(world, mine, number="C-90012")
-    assert {n: x.to_post for n, x in by.items()} == {PRIYA: 300, THEO: 700}
-    assert any("C-90011 was recorded after the exports" in n for n in by[PRIYA].notes)
+    assert {n: x.to_post for n, x in by.items()} == {PRIYA: 100, THEO: 700}  # after its split now
+    assert "C-90011 was recorded after the exports" in by[PRIYA].doubt
+    assert by[PRIYA].doubt in by[PRIYA].notes
+    assert sure_gr(world, "C-90012") == []
+
+
+def recorded_cloud(world, a, b, ref="", cell=f"{A}/{B}", more=()):
+    """C-90011 was recorded today with these GRs; C-90012 has only data, 200 on B."""
+    world.share((PRIYA, A, ["web", "mail"]), (THEO, B, ["data"]))
+    for po, who, amount in ((A, PRIYA, a), (B, THEO, b), (C, DANA, 0)):
+        world.po(po, 9000, vendor=NIMBUS, owner=who.upper())
+        if amount:
+            world.gr(po, amount, ref=ref, user=who.upper())
+    lines = [("web", "101", 300.0), ("mail", "102", 200.0), ("data", "103", 500.0), *more]
+    day = dt.date(2026, 11, 1)
+    world.state["aws_docs"] = {
+        "C-90011": doc("C-90011", lines),
+        "C-90012": doc("C-90012", [("data", "103", 200.0)]),
+    }
+    total = sum(x for *_, x in lines)
+    world.inv("C-90011", total, cell, "Yes", vendor=NIMBUS, date=day, recorded=TODAY)
+    world.inv("C-90012", 200, B, vendor=NIMBUS)
+    return rule("mail", THEO, B, account="102", since=day)
+
+
+def test_an_undone_rule_may_have_counted_when_it_was_recorded(world):
+    world.undone = [recorded_cloud(world, 300, 700)]
+    delivered(world)
+    assert sure_gr(world, "C-90012") == []
+    world.undone = []
+    assert sure_gr(world, "C-90012") == ["Yes"]
+
+
+def test_an_undone_rule_of_a_consultant_may_have_counted(world):
+    two_months(world)
+    world.gr(A, 750, user="PRIYA NAIR (P)")
+    world.gr(B, 250, user="THEO LINDQVIST (T)")
+    delivered(world)
+    world.inv("BC-10001", 1000, f"{A}/{B}", "Yes", vendor=ORCHARD, date=DAY, recorded=TODAY)
+    world.inv("BC-10003", 350, A, vendor=ORCHARD, who=PRIYA, date=dt.date(2026, 12, 3))
+    world.undone = [rule("Ines", PRIYA, A, vendor=ORCHARD, since=DAY)]
+    assert sure_gr(world, "BC-10003") == []
+
+
+@pytest.mark.parametrize("cell", [f"{A}/{B}", f"{A}, {B}, {C}"])
+def test_grs_that_name_the_recorded_invoice_prove_its_split(world, cell):
+    mine = recorded_cloud(world, 300, 700, ref="C-90011", cell=cell)
+    world.rules = [mine]
+    world.gr(B, 200, user="THEO LINDQVIST (T)")
+    delivered(world)
+    assert sure_gr(world, "C-90012") == ["Yes"]
+    world.grs[1]["Reference"] = None
+    assert sure_gr(world, "C-90012") == []
+
+
+def test_one_po_too_many_in_the_cell_keeps_a_gr_that_names_the_waiting_one(world):
+    recorded_cloud(world, 500, 500, cell=f"{A}, {B}, {C}")
+    world.gr(B, 200, ref="C-90012", user="THEO LINDQVIST (T)")
+    delivered(world)
+    assert sure_gr(world, "C-90012") == ["Yes"]
+
+
+def test_an_account_with_no_po_may_have_been_on_any_of_them(world):
+    recorded_cloud(world, 500, 700, more=[("lab", "109", 200.0)])
+    delivered(world)
+    rev = world.run()
+    (one,) = [i for i in rev.invoices if i.number == "C-90012"]
+    assert sure_gr(world, "C-90012") == [] and "C-90011 was recorded" in one.doubt
+
+
+def test_a_gr_that_may_be_there_is_not_taken_back_for_sure(world):
+    world.rules = [recorded_cloud(world, 500, 700)]
+    world.invoices[-1]["GR"] = "Yes"
+    delivered(world)
     assert sure_gr(world, "C-90012") == []
 
 

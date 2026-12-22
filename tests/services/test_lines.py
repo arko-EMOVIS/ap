@@ -153,3 +153,10 @@ def test_the_po_a_line_came_from(store):
     assert store.load()[0].from_po == "4599990002"
     with pytest.raises(APError):
         store.add(NEW | {"from_po": "somewhere"})
+
+
+def test_what_was_taken_back_is_read_too(store):
+    rule = store.add(NEW)
+    assert store.load() and store.undone == []
+    store.remove(rule.model_dump(mode="json"))
+    assert store.load() == [] and store.undone == [rule]

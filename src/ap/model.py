@@ -194,6 +194,7 @@ class Share(M):
     post_on: dict[str, Money] = {}  # what to post on which PO, own POs first
     in_approval: dict[str, Money] = {}  # the same on POs that wait for approval
     needs_new: Money = 0  # what no PO has room for: only this needs a new PO
+    doubt: str = ""  # why AP cannot tell how much of this is posted already; also in the notes
     notes: list[str] = []  # a new PR on the way, a GR to reverse
 
 
@@ -237,6 +238,7 @@ class Invoice(M):
     findings: list[str] = []
     po_numbers: list[str] = []
     shared: bool = False
+    doubt: str = ""  # why AP cannot tell how much of its GR is posted already
 
 
 class Duplicate(M):
@@ -491,5 +493,6 @@ class EngineInput(M):
     setup: Setup = Field(default_factory=Setup)
     marks: dict[str, Mark] = {}
     line_rules: list[LineRule] = []
+    undone_rules: list[LineRule] = []  # only for what a recorded invoice may have used
     pdfs: list[PdfFile] = []
     pdf_folders: list[str] = []  # every folder listed, also the empty ones

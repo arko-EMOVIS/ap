@@ -506,6 +506,8 @@ def _with_reference(w: _Working) -> Decision:
             "A credit memo on the PO does not say which invoice it is for. Check that it is not "
             "for this one.",
         )
+    if gr == "No" and cell_text(r.get("GR")).strip() in ("Yes", "Partial"):
+        unsure_gr = unsure_gr or bool(ctx.doubt_on(r["_row"]))
     if several and gr == "Partial" and not pool:
         w.say(
             "covered_part",
