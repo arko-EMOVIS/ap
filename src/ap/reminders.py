@@ -71,6 +71,8 @@ def missing_for(prpo: str, gr: str) -> tuple[Missing | None, bool]:
         return None, False
     if re.search(r"(?<![A-Z])PRS?(?![A-Z])|-\s*PA\b", po):  # not the PR in "Apr" or "approved"
         return "PA", False
+    if re.search(r"\b20\d{8}\b", po) and not re.search(r"\b45\d{8}\b", po):
+        return "PA", False  # a PR written without "PR"
     return "GR", False
 
 

@@ -47,6 +47,7 @@ ROW = "INV-1|900001"
         ("No", "No", ("PO", False)),
         ("no ", "", ("PO", False)),
         ("4599000001/ ", "No", ("PO", True)),
+        ("2099000001", "No", ("PA", False)),
         ("4599000001/", "Partial", ("PO", True)),  # "/" beats Partial
         ("N/A", "No", (None, False)),
         ("4599000001", "Yes", (None, False)),
