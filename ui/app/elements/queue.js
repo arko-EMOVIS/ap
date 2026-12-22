@@ -14,7 +14,17 @@
   }
 
   AP.queue = function (o) {
-    var q = { current: null, order: [], off: false }, list = AP.$(o.list);
+    var q = { current: null, order: [], off: false, acted: false, took: false }, list = AP.$(o.list), split = list.closest('.am-split'), shown = null;
+    /* open the item, and keep the keyboard somewhere: drawing the pane again throws away the button that had the focus. After an
+       act it goes to the open row, so the next key works on the next item; after a refresh, back to the same button */
+    q.show = function (id, from) {
+      var a = from || document.activeElement, inside = split.contains(a) && !list.contains(a), aid = a.id, same = id === shown && !q.acted;
+      q.acted = false; shown = id; o.open(id);
+      q.took = inside && document.activeElement === document.body;
+      if (!q.took) return;
+      var to = (same && aid && AP.$(aid)) || q.el() || split.querySelector('[data-not-twins]');
+      if (to && to.getClientRects().length) { to.focus({ preventScroll: true }); q.took = document.activeElement === document.body; }
+    };
 
     q.visible = function () {
       return !list.closest('.s4-view').hidden && !S4.pages.current(AP.app()) && !document.querySelector('dialog[open]') && AP.store.phase === 'ready';
@@ -29,12 +39,12 @@
         q.current = after.filter(function (id) { return order.indexOf(id) >= 0; })[0] || order[0] || null;
       }
       q.order = order;
-      var had = list.contains(document.activeElement), top = list.scrollTop;
+      var from = document.activeElement, had = list.contains(from), top = list.scrollTop;
       var changed = AP.draw(list, h`${secs.map(function (s) {
         return h`<li class="s4-list-subheader">${s.title} <span class="am-sub">${s.items.length}</span></li>${s.items.map(function (x) { return row(x, x.id === q.current); })}`;
       })}${!order.length && o.none ? h`<li class="am-none" role="none">${o.none()}</li>` : ''}`);
       if (changed) { list.scrollTop = top; var el = q.el(); if (el) { if (had) el.focus({ preventScroll: true }); AP.reveal(el); } }
-      o.open(q.current);
+      q.show(q.current, from);
     };
     q.el = function () { return list.querySelector('[aria-selected="true"]'); };
     q.select = function (id, focus) {
@@ -43,7 +53,7 @@
       list.querySelectorAll('[role="option"]').forEach(function (x) { var on = x.dataset.value === id; x.setAttribute('aria-selected', String(on)); x.tabIndex = on ? 0 : -1; });
       list._apHtml = null;                       /* the marks on screen moved without a redraw */
       var el = q.el(); if (focus && el) el.focus({ preventScroll: true });
-      AP.reveal(el); o.open(id);
+      AP.reveal(el); q.show(id);
       return true;
     };
     /* nothing in the list is open: the pane shows something of its own (Today's double entries) */
@@ -109,5 +119,11 @@
     var f = (e.ctrlKey || e.metaKey) && e.key === 'Enter' && e.target.closest('form[data-wrong]');
     if (f) { e.preventDefault(); f.requestSubmit(); }
   });
+  /* the note folds away: back to the button it came from */
+  function back(form) {
+    var box = form.closest('.s4-expand'), b = AP.$(box.id.replace('-wrong', '-bad'));
+    setTimeout(function () { var a = document.activeElement; if (b && b.isConnected && (a === document.body || box.contains(a))) b.focus({ preventScroll: true }); }, 0);
+  }
+  document.addEventListener('s4-close', function (e) { var f = e.target.querySelector && e.target.querySelector(':scope > form[data-wrong]'); if (f) back(f); });
   AP.draft = { take: function (key) { var d = drafts[key] || ''; delete drafts[key]; return d.trim(); } };
 })();

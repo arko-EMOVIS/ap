@@ -266,12 +266,24 @@ def build() -> Snapshot:  # noqa: PLR0915 - one made-up world, told top to botto
                    check("Text", "Support renewal", "Server support, second half", "check")])
 
     # -- more POs and the invoices on them ---------------------------------------------------
-    nc = w.inv("Nimbus Cloud", "5530917", 29023.96, 16, "waiting_gr", "4599990015", shared=True)
+    nc = w.inv("Nimbus Cloud", "5530917", 29281.08, 16, "waiting_gr", "4599990015", shared=True,
+               requestor="Priya Nair, Marcus Hale, Elena Voss, Theo Lindqvist, Dana Whitlock, Ines Okoro, Callum Reyes")
     w.po("4599990015", "Nimbus Cloud", 60000.0, 51000.0, "short", "Cloud hosting, media", queue=[nc], note="Needs another PO")
-    w.pos["4599990015"].queue = [Queued(invoice_id=nc.id, amount=10543.08)]
-    w.pos["4599990015"].left_after = -1543.08
+    w.pos["4599990015"].queue = [Queued(invoice_id=nc.id, amount=10650.4)]
+    w.pos["4599990015"].left_after = -1650.4
+    full = w.po("4599990016", "Nimbus Cloud", 2140.0, 815.3, "short", "Cloud hosting, media, first half", queue=[nc],
+                note="$1,650.40 short for the GRs still to post. On the way: PR 2099990588.")
+    full.queue, full.left_after = [Queued(invoice_id=nc.id, amount=1324.7)], 0.0
+    full.received, full.open_gr = 2140.0, 1324.7
     cl2 = w.inv("Corvane Legal", "1179-A", 2875.0, 38, "waiting_gr", "4599989910")
     w.po("4599989910", "Corvane Legal", 20000.0, 19200.0, "short", "Legal advice, 2026", queue=[cl2], note="Needs another PO")
+    ql = w.inv("Quill & Marrow LLP", "40531", 3100.0, 4, "waiting_gr", "4599990095", "Partial")
+    old = w.inv("Quill & Marrow LLP", "40466", 2800.0, 58, "paid", "4599990095", "Yes", payment_date=ago(22), paid_by="AP Team", days=None)
+    w.po("4599990095", "Quill & Marrow LLP", 16000.0, 2800.0, "ok", "Trademark filings", queue=[ql], note="Room for about 3 more invoices.", grs=[
+        w.gr(ql, 1500.0, 1, "Elena Voss", ref="INV#40531", label="40531, waiting"),
+        w.gr(old, 2000.0, 30, "Elena Voss", ref="INV. 40466", label="40466, paid"),
+        w.gr(old, 800.0, 29, "Elena Voss", ref="Trademark filing", label="40466, paid"),
+        w.gr(None, 240.0, 12, "Elena Voss", ref="", label="Not used yet")])
     ht1 = w.inv("Harbor Telecom", "88-20461", 3445.0, 9, "waiting_gr", "4599989950", shared=True)
     ht2 = w.inv("Harbor Telecom", "88-20398", 3445.0, 40, "waiting_gr", "4599989950", shared=True)
     w.po("4599989950", "Harbor Telecom", 14160.0, 10620.0, "low", "Circuits, 2026", queue=[ht2, ht1], note="Nothing left after these")
@@ -317,7 +329,7 @@ def build() -> Snapshot:  # noqa: PLR0915 - one made-up world, told top to botto
         grs = [w.gr(inv, a, d, person, inv.currency) for a, d in existing]
         have = round(sum(a for a, _ in existing), 2)
         post = round(max(0.0, billed - have), 2)
-        return Share(key=f"{inv.number}|{inv.vendor_id}|GRREQ|{group.upper()}", person=person, group=group, pos=[po], coding=f"WBS 9-{group[:3].upper()}-01",
+        return Share(key=f"{inv.number}|{inv.vendor_id}|GRREQ|{group.upper()}", person=person, group=group, pos=po.split("/"), coding=f"WBS 9-{group[:3].upper()}-01",
                      lines=[ShareLine(item=i, account=a, page=p, amount=m) for i, a, p, m in lines], billed=billed, grs=grs,
                      existing_gr=have, to_post=post, over=round(max(0.0, have - billed), 2), room=room,
                      short=round(max(0.0, post - room), 2), notes=notes or [])
@@ -329,15 +341,16 @@ def build() -> Snapshot:  # noqa: PLR0915 - one made-up world, told top to botto
         return f"9410 2207 {1100 + n}"
 
     nim = [
-        share("Theo Lindqvist", "media", "4599990015", [("media-prod", acct(83), 3, 9120.4), ("media-staging", acct(90), 3, 1422.68)],
+        share("Theo Lindqvist", "media", "4599990015/4599990016", [("media-prod", acct(83), 3, 9120.4), ("media-staging", acct(90), 3, 1530.0)],
               [(9000.0, 13)], nc, 0.0, ["The PO has nothing left. A new PR is needed before the GR."]),
-        share("Dana Whitlock", "innovation", "4599990033", [("innovation-lab", acct(4), 4, 1232.38)], [], nc),
-        share("Priya Nair", "tolling", "4599989990", [("tolling-core", acct(17), 2, 8168.82)], [(8168.82, 4)], nc),
+        share("Dana Whitlock", "labs-east", "4599990033", [("labs-east", acct(4), 4, 940.15)], [], nc),
+        share("Dana Whitlock", "labs-west", "4599990034", [("labs-west", acct(5), 4, 370.1)], [], nc),
+        share("Priya Nair", "tolling", "4599989990", [("tolling-core", acct(17), 2, 8240.75)], [(8240.75, 4)], nc),
         share("Marcus Hale", "data", "4599990002", [("data-warehouse", acct(52), 2, 5310.1)], [(5310.1, 7)], nc),
         share("Elena Voss", "shared", "4599990041", [("shared-services", acct(60), 3, 3769.58)], [(3900.0, 7)], nc,
               notes=["GR 5099771442 is $130.42 too much. Reverse it and post the right amount."]),
     ]
-    shared = [SharedInvoice(invoice_id=nc.id, period="November 2026", currency="USD", total=nc.amount, shares=nim)]
+    shared = [SharedInvoice(invoice_id=nc.id, period="November 1 - November 30, 2026", currency="USD", total=nc.amount, shares=nim)]
     extra = ["Ines Okoro", "Callum Reyes", "Mirela Dunn", "Joaquín Østergaard-Fitzwilliam", "Sana Petrov", "Hugo Lang", "Wren Castellan"]
     big = w.inv("Nimbus Cloud", "5498120", 48211.37, 45, "waiting_gr", "4599990015", shared=True)
     left, parts = 48211.37, []
@@ -384,6 +397,7 @@ def build() -> Snapshot:  # noqa: PLR0915 - one made-up world, told top to botto
                 w.inv(v, number, amount, age, stage, po, "Yes" if stage != "waiting_gr" else "No", **extra_kw)
     w.inv("Halden Fiber", "HF-CR-114", -640.0, 7, "to_pay", "4599989931", "Yes", description="Credit for a missed service window",
           flags=["Credit Memo"])
+    w.inv("Brightline Consulting", "BC-UK-07", 18240.0, 12, "to_pay", "4599990061", "Yes", currency="GBP", net=18240.0)
     w.inv("Orchard Staffing", "EXP-0612", 86.4, None, "ready", "N/A", "N/A", invoice_date=None, description="Employee expense",
           flags=["No Vendor ID"], findings=["The tracker has no invoice date and no received date."], days=None, file_id="", file_name="")
     big.findings = ["Three people still have a GR to post.", "The PDF total equals the tracker."]
@@ -428,27 +442,30 @@ def build() -> Snapshot:  # noqa: PLR0915 - one made-up world, told top to botto
                          invoice_id=inv.id if inv else "", kind=kind, severity=sev, title=title, found=found, correct=correct,
                          what_to_do=what, **{"file_id": inv.file_id if inv and kind != "missing" else "", **kw})
 
+    def folder(company: str, stage: str) -> str:
+        return f"C:\\Users\\sample\\Finance\\{company} - Sample Services\\Accounts Payable\\Vendors' Invoices {stage}"
+
     ready = [i for i in w.invoices if i.stage == "to_pay" and i.file_id]
     files = [
-        issue(bs1, "move", "high", "Wrong Company", "1279/Not Recorded", "1320/Not Recorded", "Move the PDF to the 1320 folder.",
-              correct_folder="1320 - Québec/Accounts Payable/Not Recorded", detail="The tracker and the bill-to address both say 1320."),
-        issue(fs2, "missing", "high", "PDF Not Found", "Looked in 10 folders", "1391/Not Recorded", "Save the invoice from the email into this folder.",
-              correct_name=fs2.file_name, correct_folder="1391 - Services/Accounts Payable/Not Recorded"),
-        issue(ready[0], "move", "medium", "Recorded, Not Moved", f"{ready[0].company}/Not Recorded", f"{ready[0].company}/Awaiting Payment",
-              "Move the PDF to Awaiting Payment.", correct_folder=f"{ready[0].company} - Services/Accounts Payable/Awaiting Payment",
+        issue(bs1, "move", "high", "Wrong Company", f"1279, Not Recorded In SAP\n{bs1.file_name}", f"1320, Not Recorded In SAP\n{bs1.file_name}", "Move the PDF to the 1320 folder.",
+              correct_folder=folder("1320", "Not Recorded in SAP"), detail="The tracker and the bill-to address both say 1320."),
+        issue(fs2, "missing", "high", "PDF Not Found", "Looked in 10 folders", f"1391, Not Recorded In SAP\n{fs2.file_name}", "Save the invoice from the email into this folder.",
+              correct_name=fs2.file_name, correct_folder=folder("1391", "Not Recorded in SAP")),
+        issue(ready[0], "move", "medium", "Recorded, Not Moved", f"{ready[0].company}, Not Recorded In SAP\n{ready[0].file_name}", f"{ready[0].company}, Awaiting Payment\n{ready[0].file_name}",
+              "Move the PDF to Awaiting Payment.", correct_folder=folder(ready[0].company, "Recorded in SAP Awaiting Payment"),
               detail=f"It was recorded on {ready[0].date_recorded:%B %-d}."),
-        issue(ready[1], "move", "medium", "Recorded, Not Moved", f"{ready[1].company}/Not Recorded", f"{ready[1].company}/Awaiting Payment",
-              "Move the PDF to Awaiting Payment.", correct_folder=f"{ready[1].company} - Services/Accounts Payable/Awaiting Payment"),
+        issue(ready[1], "move", "medium", "Recorded, Not Moved", f"{ready[1].company}, Not Recorded In SAP\n{ready[1].file_name}", f"{ready[1].company}, Awaiting Payment\n{ready[1].file_name}",
+              "Move the PDF to Awaiting Payment.", correct_folder=folder(ready[1].company, "Recorded in SAP Awaiting Payment")),
         issue(ps1, "rename", "medium", "Amount Differs in the Name", ps1.file_name.replace("412.18", "421.18"), ps1.file_name,
               "Rename the file. The invoice itself says $412.18.", correct_name=ps1.file_name),
         issue(hf1, "rename", "low", "Date Differs in the Name", hf1.file_name.replace("-2026 ", "-2025 "), hf1.file_name,
               "Rename the file.", correct_name=hf1.file_name),
         issue(cl2, "rename", "low", "Name Not in the House Format", "scan0042 corvane.pdf", cl2.file_name, "Rename the file.", correct_name=cl2.file_name),
-        issue(ct2, "missing", "medium", "Only in the Cloud Folder List", "Looked in 10 folders", "1279/Awaiting Payment", "Find the PDF and save it here.",
-              correct_name=ct2.file_name, correct_folder="1279 - Operations/Accounts Payable/Awaiting Payment"),
-        issue(None, "other", "low", "Not in the Tracker", "1280/Not Recorded/Harbor Telecom Inv. 88-20502 12-18-2026 $3,445.00.pdf", "A tracker row, or another folder",
+        issue(ct2, "missing", "medium", "Only in the Cloud Folder List", "Looked in 10 folders", f"1279, Awaiting Payment\n{ct2.file_name}", "Find the PDF and save it here.",
+              correct_name=ct2.file_name, correct_folder=folder("1279", "Recorded in SAP Awaiting Payment")),
+        issue(None, "other", "low", "Not in the Tracker", "1280, Not Recorded In SAP\nHarbor Telecom Inv. 88-20502 12-18-2026 $3,445.00.pdf", "A tracker row, or another folder",
               "Add the invoice to the tracker, or file the PDF where it belongs.", file_id="pdf-x1"),
-        issue(None, "other", "low", "Not in the Tracker", "1391/Not Recorded/Statement December.pdf", "Outside the invoice folders",
+        issue(None, "other", "low", "Not in the Tracker", "1391, Not Recorded In SAP\nStatement December.pdf", "Outside the invoice folders",
               "It looks like a statement, not an invoice.", file_id="pdf-x2"),
     ]
 
@@ -459,7 +476,7 @@ def build() -> Snapshot:  # noqa: PLR0915 - one made-up world, told top to botto
     marks = {
         late_key: Mark(status="done", at=datetime(2026, 12, 21, 9, 12), label=f"{late.vendor} {late.number}, GR to Yes"),
         "TP-3290|917418|GRREQ|DOORSIGNS": Mark(status="emailed", at=datetime(2026, 12, 18, 10, 2), label="Tessera Print TP-3290, GR request to Dana Whitlock"),
-        f"{nc.number}|{nc.vendor_id}|GRREQ|INNOVATION": Mark(status="emailed", at=datetime(2026, 12, 21, 15, 40), label="Nimbus Cloud 5530917, GR request to Dana Whitlock"),
+        f"{nc.number}|{nc.vendor_id}|GRREQ|LABS-EAST": Mark(status="emailed", at=datetime(2026, 12, 21, 15, 40), label="Nimbus Cloud 5530917, GR request to Dana Whitlock"),
         f"{by['CT-7719'].number}|917311|GR|YES": Mark(status="done", at=seven, label="Copperline Travel CT-7719, GR to Yes"),
     }
     late.gr = "No"
@@ -516,7 +533,7 @@ def metrics(invoices: list[Invoice]) -> Metrics:
         rows = [i for i in still if lo <= (i.days or 0) <= hi]
         aging.append(NamedCount(name=name, count=len(rows), amounts=money(rows), oldest_days=max((i.days or 0 for i in rows), default=None)))
     record = [21, 19, 20, 18, 17, 19, 16, 17, 15, 15, 14, 11]
-    pay = [38, 37, 39, 35, 34, 36, 33, 31, 32, 30, 29, 27]
+    pay = [36, 25, 31, 19, 29, 40, 17, 33, 21, 26, 30, 14]
     received = [96, 88, 104, 99, 107, 112, 118, 104, 109, 112, 97, 83]
     months = []
     for n in range(12):

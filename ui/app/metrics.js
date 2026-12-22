@@ -20,7 +20,7 @@
     var faster = firstM.days_to_record != null && lastM.days_to_record != null ? firstM.days_to_record - lastM.days_to_record : 0;
 
     if (AP.draw(el, h`
-      <section class="s4-pane am-lead" aria-label="Key numbers"><div class="s4-stat-row">
+      <section class="s4-pane am-lead" aria-label="Key numbers"><div class="s4-stat-row" data-many="${cur.length > 2}">
         <div class="s4-stat" data-size="hero"><span class="s4-stat-label">Open Invoices</span><span class="s4-stat-value">${open}</span><span class="s4-stat-meta">${mine} are ready for you</span></div>
         ${cur.map(function (c) { return h`<div class="s4-stat"><span class="s4-stat-label">Open in ${c}</span><span class="s4-stat-value">${AP.short(by[c], c)}</span><span class="s4-stat-meta">${AP.n(S.snap.invoices.filter(function (i) { return S.OPEN.indexOf(i.stage) >= 0 && i.currency === c; }).length, 'invoice')}</span></div>`; })}
         ${lastM.days_to_record != null ? h`<div class="s4-stat"><span class="s4-stat-label">Days to Record</span><span class="s4-stat-value">${lastM.days_to_record}</span><span class="s4-stat-meta">${faster > 0 ? AP.n(faster, 'day') + ' faster than in ' + AP.month(firstM.month) : faster < 0 ? AP.n(-faster, 'day') + ' slower than in ' + AP.month(firstM.month) : 'Median, ' + AP.month(lastM.month)}</span></div>` : ''}
@@ -30,7 +30,7 @@
       ${others.length ? fig('m-people', 'bar', 'Open Invoices by Person', 'Waiting On: ' + others[0].name + ' Has the Most, ' + others[0].count) : ''}
       ${M.aging.length ? fig('m-age', 'bar', 'Open Invoices by Age', deep ? 'Age: ' + AP.n(deep.count, 'Invoice') + ' at ' + deep.name : 'Nothing Is Open') : ''}
       ${mo.length ? fig('m-flow', 'column', 'Received and Recorded by Month', 'Received and Recorded: ' + (rec >= 0 ? 'Keeping Up' : AP.n(-rec, 'Invoice') + ' Behind This Year'), h`data-legend="toggle"`) : ''}
-      ${mo.length ? fig('m-days', 'line', 'Median Days to Record and to Pay', 'Days to Record: ' + (faster ? (faster > 0 ? 'Down' : 'Up') + ' from ' + firstM.days_to_record + ' to ' + lastM.days_to_record : 'Steady'), h`data-legend="toggle"`) : ''}
+      ${mo.length ? fig('m-days', 'column', 'Median Days to Record and to Pay', 'Days to Record: ' + (faster ? (faster > 0 ? 'Down' : 'Up') + ' from ' + firstM.days_to_record + ' to ' + lastM.days_to_record : 'Steady'), h`data-legend="toggle"`) : ''}
       ${hist.length > 1 ? fig('m-trend', 'area', 'Open Invoices by Day', 'Open Invoices: ' + (dh ? Math.abs(dh) + (dh < 0 ? ' Fewer' : ' More') + ' Than on ' : 'The Same as on ') + AP.monthDay(hist[0].day)) : ''}`)) {
       el._due = true;
     }

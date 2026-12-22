@@ -17,6 +17,7 @@
     /* SAP writes vendor names in capitals; the tracker's spelling is the one people read */
     var name = {}; snap.invoices.forEach(function (i) { if (i.vendor_id) name[i.vendor_id] = i.vendor; });
     snap.pos.forEach(function (p) { if (name[p.vendor_id]) p.vendor = name[p.vendor_id]; });
+    snap.shared.forEach(function (s) { s.period = AP.period(s.period); });
     S.today = snap.run.today; S.phase = 'ready'; S.error = '';
   }
 
@@ -90,13 +91,33 @@
   S.late = function (kind) { return S.snap.checked.filter(function (c) { return !c.ok && c.kind === kind && S.marks[c.key] && !S.acked[c.key]; }); };
   S.pending = function () { return S.snap.changes.filter(function (c) { return !settled(c.key); }); };
   S.doneToday = function (fields) {
-    return Object.keys(S.marks).filter(function (k) { var m = S.marks[k]; return m.status !== 'emailed' && AP.local(m.at).slice(0, 10) === S.today && fields.indexOf(S.field(k)) >= 0; }).length;
+    /* one the tracker does not show yet is back on the list: it counts as left, not as done */
+    var back = S.late('change').map(function (c) { return c.key; });
+    return Object.keys(S.marks).filter(function (k) { if (back.indexOf(k) >= 0) return false; var m = S.marks[k]; return m.status !== 'emailed' && AP.local(m.at).slice(0, 10) === S.today && fields.indexOf(S.field(k)) >= 0; }).length;
   };
   S.files = function () { return S.snap.files.filter(function (f) { return !settled(f.key); }); };
   /* the same invoice in the tracker more than once: a risk of paying it twice. Until a person says it is not */
   S.twins = function (id) { return (S.snap.duplicates || []).filter(function (d) { return !settled(d.key) && (!id || d.invoice_ids.indexOf(id) >= 0); }); };
   S.owing = function (s) { return s.shares.filter(function (p) { return p.to_post > 0; }); };
   S.amount = function (i) { return AP.money(i.amount, i.currency); };
+  /* how much a PO is missing: for the invoices waiting on it, or for the GRs its people still have to post */
+  S.short = function (p) {
+    if (p.left_after < 0) return -p.left_after;
+    if (p.lane !== 'short') return 0;
+    return S.snap.shared.reduce(function (most, s) { return s.shares.reduce(function (m, x) { return x.to_post > 0 && x.pos.indexOf(p.number) >= 0 ? Math.max(m, x.short) : m; }, most); }, 0);
+  };
+  /* is the PO short for this one invoice? Its own check says so, or its place in the line: what a later invoice still needs is
+     not this one's problem. The engine lets a PO be short by 0.5%, up to 25.00 */
+  S.shortFor = function (p, i, c) {
+    var room = ((c && c.checks) || []).filter(function (x) { return /^Room on the POs?$/.test(x.label); })[0], s = S.snap.shared.filter(function (x) { return x.invoice_id === i.id; })[0];
+    if (room) return room.result !== 'ok';
+    if (s) return s.shares.some(function (x) { return x.to_post > 0 && x.short > 0 && x.pos.indexOf(p.number) >= 0; });
+    var left = p.left, at = p.queue.findIndex(function (q) { return q.invoice_id === i.id; });
+    if (at < 0) return false;
+    p.queue.slice(0, at + 1).forEach(function (q) { left -= q.amount; });
+    return left < -Math.max(0.01, Math.min(Math.abs(p.queue[at].amount) * 0.005, 25));
+  };
+  S.people = function (s) { return S.owing(s).map(function (p) { return p.person; }).filter(function (n, k, a) { return a.indexOf(n) === k; }); };
   /* POs and PRs in one list, in the order they need a person */
   S.LANES = [
     ['short', 'PO Short'], ['closed_wbs', 'Closed Project'], ['convert', 'PRs to Convert'], ['low', 'Running Low'], ['approval', 'In Approval'], ['ok', 'Nothing to Do']

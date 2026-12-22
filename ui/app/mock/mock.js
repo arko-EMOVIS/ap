@@ -1,4 +1,4 @@
-/* The made-up answers for a plain browser. ?state=first-run|loading|empty|stale|failed|no-run|error&frameless */
+/* The made-up answers for a plain browser. ?state=first-run|loading|empty|stale|failed|no-run|error|big|finished|unsaved|unreadable&frameless */
 (function () {
   var q = new URLSearchParams(location.search), state = q.get('state') || '', snap = AP.mockSnapshot;
   var wait = function (v, ms) { return new Promise(function (r) { setTimeout(function () { r(v); }, ms == null ? 60 : ms); }); };
@@ -8,7 +8,16 @@
 
   if (state === 'empty') Object.assign(snap, { duplicates: [], changes: [], checked: [], files: [], shared: [], news: [], marks: {}, pos: [], prs: [], invoices: [], metrics: { stages: [], months: [], aging: [], people: [], vendors: [], history: [] } });
   if (state === 'done') Object.assign(snap, { duplicates: [], changes: [], checked: [], files: [] });
-  if (state === 'stale') { snap.run.exports_date = '2026-12-18'; snap.run.exports_fresh = false; snap.run.warnings = ['The newest SAP exports are from Friday.']; }
+  /* nothing to change, but the double entries and the rest of the work are still there */
+  if (state === 'finished') { snap.changes = []; snap.checked = []; Object.keys(snap.marks).forEach(function (k) { if (snap.marks[k].status === 'done') delete snap.marks[k]; }); }
+  /* one stage holds most of the invoices, so the others are slivers */
+  if (state === 'big') {
+    var pay = snap.invoices.filter(function (i) { return i.stage === 'to_pay'; });
+    for (var k = 1; k < 12; k++) pay.forEach(function (i) { snap.invoices.push(Object.assign({}, i, { id: i.id + '|' + k, number: i.number + '-' + k })); });
+    snap.metrics.stages.forEach(function (s) { if (s.stage === 'to_pay') { s.count = pay.length * 12; s.amounts.forEach(function (a) { a.amount *= 12; }); } });
+  }
+  if (state === 'unreadable') { snap.run.claude_run_at = null; snap.run.warnings = ['Claude’s results file could not be read. Suggestions here come only from the rules.', 'The SAP Exports folder could not be read in full.']; }
+  if (state === 'stale') { snap.run.exports_date = '2026-12-18'; snap.run.exports_fresh = false; snap.run.warnings = ['The SAP exports are from Friday, December 18. Today’s files still have to be saved.', 'Claude’s daily run is from Friday, December 18, not today.', '1 invoice was recorded after the SAP exports were saved, so its GR still shows as unused: 40466.']; }
   if (state === 'no-run') { snap.run.claude_run_at = null; snap.changes = snap.changes.filter(function (c) { return c.sure; }); snap.run.held_suggestions = 6; }
 
   function run() {
@@ -21,6 +30,8 @@
       busy = false;
       if (state === 'failed' || state === 'error') return AP.emit('refresh_failed', { message: 'The tracker could not be read. OneDrive may still be syncing it.' });
       var fresh = JSON.parse(JSON.stringify(snap)); fresh.run.refreshed_at = '2026-12-22T09:41:00'; fresh.run.demo = demo;
+      /* marked done, but nobody saved the tracker: a refresh brings them back */
+      if (state === 'unsaved') snap.changes.forEach(function (c) { var m = snap.marks[c.key]; if (m && m.status === 'done' && !fresh.checked.some(function (x) { return x.key === c.key; })) fresh.checked.push({ key: c.key, invoice_id: c.invoice_id, kind: 'change', label: c.field + ' to ' + c.to, ok: false, detail: 'Marked done today, but the tracker still says ' + c.now + '.' }); });
       AP.emit('snapshot', { snapshot: fresh });
     });
     return true;

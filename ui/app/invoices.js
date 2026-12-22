@@ -37,7 +37,7 @@
     var el = AP.$('stages'), had = el.contains(document.activeElement) && document.activeElement.value;
     AP.draw(el, h`${S.OPEN.concat(['paid']).map(function (k) {
       var t = totals(k);
-      return h`<button class="am-stage" type="button" value="${k}" aria-pressed="${k === stage}" data-you="${k === 'ready' || k === 'to_pay'}" style="--am-part: ${k === 'paid' ? 0 : (t.n / most).toFixed(3)}">${k === 'paid' || !t.n ? '' : h`<i></i>`}<span>${S.STAGE[k]}</span><b>${t.n}</b><span class="am-muted">${k === 'paid' ? 'This year' : t.money.join(' + ') || 'None'}</span></button>`;
+      return h`<button class="am-stage" type="button" value="${k}" aria-pressed="${k === stage}" data-you="${k === 'ready' || k === 'to_pay'}" style="--am-part: ${k === 'paid' ? 0 : (t.n / most).toFixed(3)}">${k === 'paid' || !t.n ? '' : h`<i></i>`}<span>${S.STAGE[k]}</span><b>${t.n.toLocaleString('en-US')}</b><span class="am-muted">${k === 'paid' ? 'This year' : t.money.length ? t.money.map(function (m, n) { return h`${n ? ' ' : ''}<span>${n ? '+ ' : ''}${m}</span>`; }) : 'None'}</span></button>`;
     })}`);
     if (had) { var b = el.querySelector('[value="' + had + '"]'); if (b) b.focus(); }
   }

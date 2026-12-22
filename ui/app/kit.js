@@ -74,8 +74,8 @@
   /* ---------- small pieces ---------- */
   AP.icon = function (name) { return h`<span class="s4-icon" data-icon="${name}"></span>`; };
   /* a value people paste: value is shown, paste is what goes to the clipboard when it differs */
-  AP.copy = function (label, value, paste) {
-    return h`<button class="s4-copy" type="button" data-copy-value="${paste == null ? value : paste}"><span class="s4-copy-label">${label}</span><span class="s4-copy-value">${value}</span></button>`;
+  AP.copy = function (label, value, paste, tip) {
+    return h`<button class="s4-copy" type="button" ${tip ? h`data-tooltip="${tip}" ` : ''}data-copy-value="${paste == null ? value : paste}"><span class="s4-copy-label">${label}</span><span class="s4-copy-value">${value}</span></button>`;
   };
   AP.status = function (text, tone) { return h`<span class="s4-status" data-tone="${tone || ''}">${text}</span>`; };
   AP.kbd = function (k) { return h`<kbd class="s4-kbd" aria-hidden="true">${k}</kbd>`; };
@@ -96,9 +96,11 @@
   /* typing in a field: the screens' own keys stay out of the way */
   AP.typing = function (e) { return !!(e.target.closest && e.target.closest('input, textarea, select, [contenteditable]')); };
 
-  /* what differs between two names or folders, word by word: [[text, isDifferent], …] for each side */
-  AP.diff = function (a, b) {
-    var bits = /\.pdf$|[^\s/]+?(?=\.pdf$|[\s/]|$)|[\s/]+/g, x = a.match(bits) || [], y = b.match(bits) || [], L = [];
+  /* what differs between two names or two folders, one phrase at a time: [[text, isDifferent], …] for each side.
+     whole: everything from the first difference to the last is one phrase (a folder is one thing, a file name is several) */
+  AP.diff = function (a, b, whole) {
+    function bits(t) { return t.split(/(\s+|\/|,(?=\s)|\.pdf$)/i).filter(Boolean); }
+    var x = bits(a), y = bits(b), L = [];
     for (var i = x.length; i >= 0; i--) { L[i] = []; for (var j = y.length; j >= 0; j--) L[i][j] = i === x.length || j === y.length ? 0 : x[i] === y[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]); }
     var A = [], B = []; i = 0; j = 0;
     while (i < x.length || j < y.length) {
@@ -106,7 +108,30 @@
       else if (j >= y.length || (i < x.length && L[i + 1][j] >= L[i][j + 1])) A.push([x[i++], true]);
       else B.push([y[j++], true]);
     }
-    return [A, B];
+    return [phrases(A, whole), phrases(B, whole)];
   };
-  AP.marked = function (parts) { return parts.map(function (p) { return p[1] && p[0].trim() ? h`<mark class="am-diff">${p[0]}</mark>` : h`${p[0]}`; }); };
+  function phrases(parts, whole) {
+    var word = function (p) { return p[1] && /[^\s,/]/.test(p[0]); }, on = parts.map(word), first = on.indexOf(true), last = on.lastIndexOf(true), out = [];
+    parts.forEach(function (p, k) {
+      var hit = on[k] || (k > first && k < last && first >= 0 && (whole || (!p[0].trim() && on[k - 1] && on[k + 1]))), end = out[out.length - 1];
+      if (end && end[1] === hit) end[0] += p[0]; else out.push([p[0], hit]);
+    });
+    return out;
+  }
+  AP.marked = function (parts) { return parts.map(function (p) { return p[1] ? h`<mark class="am-diff">${p[0]}</mark>` : h`${p[0]}`; }); };
+  /* "1279, Awaiting Payment", then the file's name on a line of its own; either half can be missing */
+  AP.place = function (text) {
+    var l = String(text || '').split('\n'), name = /\.pdf$/i.test(l[l.length - 1]) ? l.pop() : '';
+    return { folder: l.join(', '), name: name };
+  };
+  /* a folder a person can recognise: its company and its own name. The whole path is what gets copied */
+  AP.folder = function (path) {
+    var p = String(path || '').split(/[\\/]/).filter(Boolean), co = p.filter(function (x) { return /^\d{4}\b/.test(x); })[0];
+    return p.length < 2 ? path : (co && co !== p[p.length - 1] ? co.slice(0, 4) + ', ' : '') + p[p.length - 1];
+  };
+  /* "November 1 - November 30, 2026" is November 2026. Any other span stays as it is written */
+  AP.period = function (t) {
+    var m = /^([A-Z][a-z]+) 1(?:, (\d{4}))? ?[-–] ?(?:([A-Z][a-z]+) )?(\d\d?), (\d{4})$/.exec(t || ''), k = m ? MONTHS.indexOf(m[1]) : -1;
+    return k >= 0 && (!m[2] || m[2] === m[5]) && (!m[3] || m[3] === m[1]) && +m[4] === new Date(+m[5], k + 1, 0).getDate() ? m[1] + ' ' + m[5] : t || '';
+  };
 })();

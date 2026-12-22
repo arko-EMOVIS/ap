@@ -5,7 +5,8 @@
     var p = x.o;
     if (x.pr) return [AP.money(p.value, p.currency), p.to_convert ? 'to convert' : p.approved ? 'approved' : 'in approval'];
     if (p.left_after >= 0 && !p.usable) return [AP.money(p.value, p.currency), 'in approval'];
-    return p.left_after < 0 ? [AP.money(-p.left_after, p.currency), 'short', 'error'] : [AP.money(p.left_after, p.currency), 'left'];
+    var gap = S.short(p);
+    return gap ? [AP.money(gap, p.currency), 'short', 'error'] : [AP.money(p.left_after, p.currency), p.lane === 'short' ? 'left, not enough' : 'left', p.lane === 'short' ? 'error' : ''];
   }
   function sections() {
     var hit = AP.matcher(find.value), all = S.orders().filter(function (x) { var p = x.o; return hit([x.no, p.vendor, p.owner, p.text, p.company].join(' ')); });

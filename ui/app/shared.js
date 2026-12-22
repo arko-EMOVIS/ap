@@ -4,6 +4,7 @@
   var AP = window.AP, h = AP.h, S = AP.store, P = AP.proof, find = AP.$('shared-find'), q, who = {}, last = null;
   var emailed = function (s) { var m = S.marks[s.key]; return m && m.status === 'emailed' ? m : null; };
   function get(id) { return S.snap.shared.filter(function (s) { return s.invoice_id === id; })[0]; }
+  function group(p) { return /^\d{10}$/.test(p.group) ? 'PO ' + p.group : p.group; }
   function first(name) { return name.split(' ')[0]; }
 
   function sections() {
@@ -11,8 +12,8 @@
       var i = S.inv[s.invoice_id]; return hit([i.vendor, i.number, s.period, s.shares.map(function (p) { return p.person + ' ' + p.group; }).join(' ')].join(' '));
     });
     function one(s) {
-      var i = S.inv[s.invoice_id], o = S.owing(s), m = o.filter(emailed).length;
-      return { id: s.invoice_id, title: i.vendor, text: s.period || i.number, amount: AP.money(s.total, s.currency), note: !o.length ? i.number : o.length > 1 ? o.length + ' people left' + (m ? ', ' + m + ' emailed' : '') : first(o[0].person) + (m ? ' was emailed' : ' is left') };
+      var i = S.inv[s.invoice_id], o = S.owing(s), who = S.people(s), m = o.filter(emailed).length;
+      return { id: s.invoice_id, title: i.vendor, text: s.period || i.number, amount: AP.money(s.total, s.currency), note: !o.length ? i.number : who.length > 1 ? who.length + ' people left' + (m ? ', ' + m + ' emailed' : '') : first(o[0].person) + (m ? ' was emailed' : ' is left') };
     }
     var owing = all.filter(function (s) { return S.owing(s).length; });
     return [
@@ -25,10 +26,13 @@
 
   /* the split: each person's piece of the invoice; press one to open it */
   function split(s, me) {
-    return h`<div class="am-share" role="group" aria-label="Who owes what">${s.shares.map(function (p) {
+    var many = s.shares.length > 14, times = {}; s.shares.forEach(function (p) { times[p.person] = (times[p.person] || 0) + 1; });
+    return h`<div class="am-share" role="group" aria-label="Who owes what" data-many="${many}">${s.shares.map(function (p) {
+      /* someone with two parts: the part's own name tells them apart */
+      var short = p.person.split(' ').map(function (w) { return w[0]; }).slice(0, 2).join(''), twice = times[p.person] > 1, said = p.person + (twice ? ', ' + group(p) : '');
       var part = p.billed ? Math.min(1, p.existing_gr / p.billed) : 1;
-      return h`<button type="button" class="am-slice" data-share="${p.key}" aria-pressed="${p === me}" data-most="${part >= 0.5 ? 'posted' : 'left'}" style="flex-grow: ${Math.max(p.billed, 0.01)}; --am-part: ${part.toFixed(3)}" aria-label="${p.person}, ${AP.money(p.billed, s.currency)}, ${state(p)[0]}" data-tooltip="${p.person}, ${AP.money(p.billed, s.currency)}">
-        <span class="am-slice-name">${first(p.person)}</span><span class="am-slice-short">${p.person.split(' ').map(function (w) { return w[0]; }).slice(0, 2).join('')}</span></button>`;
+      return h`<button type="button" class="am-slice" data-share="${p.key}" aria-pressed="${p === me}" data-most="${part >= 0.5 ? 'posted' : 'left'}" style="flex-grow: ${Math.max(p.billed, 0.01)}; --am-part: ${part.toFixed(3)}" data-twice="${twice}" aria-label="${said}, ${AP.money(p.billed, s.currency)}, ${state(p)[0]}" data-tooltip="${said}, ${AP.money(p.billed, s.currency)}">
+        <span class="am-slice-name">${first(p.person)}</span><span class="am-slice-short">${short}${twice ? ', ' + group(p) : ''}</span></button>`;
     })}</div>`;
   }
   function table(s, p) {
@@ -63,11 +67,11 @@
     AP.draw(el, h`
       <header class="am-head"><div class="am-grow"><h2 class="s4-headline-small">${i.vendor}</h2><p class="am-muted">${P.under(i)}${s.period ? ', ' + s.period : ''}</p></div>${i.file_id ? h`<button class="s4-button" data-variant="tonal" data-color="neutral" type="button" data-page-open="pdf" data-page-id="${i.file_id}">${AP.icon('document')}View PDF</button>` : ''}</header>
       <section class="s4-pane" aria-label="The split">
-        <div class="am-line"><div class="am-hero am-grow"><b>${left > 0 ? AP.money(left, s.currency) : AP.money(s.total, s.currency)}</b><span>${left > 0 ? 'GR Still to Post, of ' + AP.money(s.total, s.currency) : 'Every GR Is In'}</span></div><span class="am-muted">${s.shares.length - o.length} of ${s.shares.length} posted</span></div>
+        <div class="am-line"><div class="am-hero am-grow"><b>${left > 0 ? AP.money(left, s.currency) : AP.money(s.total, s.currency)}</b><span>${left > 0 ? 'GR Still to Post, of ' + AP.money(s.total, s.currency) : 'Every GR Is In'}</span></div><span class="am-muted">${s.shares.length - o.length} of ${s.shares.length} GRs posted</span></div>
         ${split(s, me)}</section>
       <div class="am-shared">
         <ul class="s4-list am-people" data-style="segmented" aria-label="People">${s.shares.map(function (p) {
-          var t = state(p); return h`<li><button class="s4-list-item am-person" type="button" data-share="${p.key}" aria-pressed="${p === me}"><span class="s4-list-content"><span class="s4-list-headline">${p.person}</span><span class="s4-list-supporting">${/^\d{10}$/.test(p.group) ? 'PO ' + p.group : p.group}</span></span><span class="s4-list-trailing"><span class="s4-list-amount">${AP.money(p.to_post > 0 ? p.to_post : p.billed, s.currency)}</span><span class="am-note" data-tone="${p.to_post > 0 && !emailed(p) ? 'warning' : ''}">${t[0]}</span></span></button></li>`;
+          var t = state(p); return h`<li><button class="s4-list-item am-person" type="button" data-share="${p.key}" aria-pressed="${p === me}"><span class="s4-list-content"><span class="s4-list-headline">${p.person}</span><span class="s4-list-supporting">${group(p)}</span></span><span class="s4-list-trailing"><span class="s4-list-amount">${AP.money(p.to_post > 0 ? p.to_post : p.billed, s.currency)}</span><span class="am-note" data-tone="${p.to_post > 0 && !emailed(p) ? 'warning' : ''}">${t[0]}</span></span></button></li>`;
         })}</ul>
         <section class="s4-pane" aria-label="${me.person}">
           <div class="am-line"><div class="am-grow"><h3 class="s4-title-large">${me.person}</h3><p class="am-muted">${me.pos.map(function (n, k) { return h`${k ? ', ' : ''}PO ${AP.link('order', n, n)}`; })}${me.coding ? ', ' + me.coding : ''}</p></div>${AP.status(st[0], st[1])}</div>
@@ -89,8 +93,8 @@
     if (b.dataset.sharedOpen) { var x = get(b.dataset.sharedOpen); who[x.invoice_id] = S.owing(x).filter(function (p) { return p.person === b.dataset.person; })[0].key; find.value = ''; q.render(); q.select(x.invoice_id); return; }
     var p = person(s);
     if (b.id === 'shared-copy') { var m = mail(s, p); S4.copy.write(m.text, { html: m.html }).then(function () { AP.say('Table for ' + p.person + ' copied. Paste it into the email.'); }); }
-    else if (b.id === 'shared-mail') { who[s.invoice_id] = null; S.mark(p.key, 'emailed').then(function (ok) { if (ok) AP.say(p.person + ': emailed', 'Undo', function () { S.unmark(p.key); }); }); }
-    else if (b.id === 'shared-unmail') { who[s.invoice_id] = p.key; S.unmark(p.key); }
+    else if (b.id === 'shared-mail') { who[s.invoice_id] = null; q.acted = true; S.mark(p.key, 'emailed').then(function (ok) { if (ok) AP.say(p.person + ': emailed', 'Undo', function () { S.unmark(p.key); }); }); }
+    else if (b.id === 'shared-unmail') { who[s.invoice_id] = p.key; q.acted = true; S.unmark(p.key); }
   });
   AP.sharedView = { mail: mail, open: function (id) { AP.go('shared'); find.value = ''; q.render(); q.select(id); } };
   q = AP.queue({ list: 'shared-list', sections: sections, open: open, none: function () { return find.value ? AP.empty('search', 'Nothing Found', 'Try another word.') : AP.empty('people', 'Nothing Here', 'No shared invoices right now.'); }, keys: { Enter: function () { var b = AP.$('shared-copy'); if (b) b.click(); } } });

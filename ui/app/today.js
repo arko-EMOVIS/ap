@@ -53,12 +53,13 @@
   }
   function open(id) {
     twins();
+    if (!items().length) { last = null; AP.draw(AP.$('today-work'), h``); return; }      /* finished() has the screen */
     var x = item(); if (!id && S.twins().length) return openTwins(); if (!id || !x) return;
-    var i = x.inv, c = x.changes[0], both = x.changes[1], cell = (c.column || (c.field === 'GR' ? 'O' : 'N')) + i.row, done = step.is(c.key);
+    var i = x.inv, c = x.changes[0], both = x.changes[1], cell = (c.column || (c.field === 'GR' ? 'O' : 'N')) + i.row, done = step.is(c.key), low = x.changes.some(function (y) { return y.po_numbers.some(function (n) { return S.po[n] && S.po[n].lane === 'low'; }); });
     AP.drawWithNote(AP.$('today-work'), h`
       <header class="am-head"><div class="am-grow"><h2 class="s4-headline-small">${i.vendor}</h2><p class="am-muted">${P.under(i)}</p></div>${P.pdfButton(i.file_id)}</header>
       <section class="s4-pane am-act" aria-label="The change">
-        <div class="am-line"><div class="am-grow"><h3 class="s4-title-large">${c.title}</h3>${c.late ? h`<p>${c.late}</p>` : c.why || c.next ? h`<p class="am-muted">${c.why} ${both ? '' : c.next}</p>` : ''}</div>${c.late ? AP.status('Not in the Tracker Yet', 'warning') : c.sure ? '' : AP.status('Suggestion, ' + c.confidence, 'info')}</div>
+        <div class="am-line"><div class="am-grow"><h3 class="s4-title-large">${c.title}</h3>${c.late ? h`<p>${c.late}</p>` : c.why || c.next ? h`<p class="am-muted">${c.why} ${both ? '' : c.next}</p>` : ''}</div><span class="am-tags">${c.late ? AP.status('Not in the Tracker Yet', 'warning') : c.sure ? '' : AP.status('Suggestion, ' + c.confidence, 'info')}${low ? AP.status('PO Running Low', 'warning') : ''}</span></div>
         ${P.change(x.changes, c)}
         <div class="s4-row am-buttons">
           ${done ? h`${button('today-done', 'Done', 'D', true)}${button('today-copy', 'Copy Again', 'Enter')}` : h`${button('today-copy', 'Copy and Go to ' + cell, 'Enter', true)}${button('today-done', 'Done', 'D')}`}
@@ -80,7 +81,7 @@
       return AP.api.go_to_cell(i.id, c.field);
     }).then(function (r) {
       step.copied(c.key);
-      if (active() && active().key === c.key) open(q.current);
+      if (active() && active().key === c.key) { q.acted = true; q.show(q.current); }
       if (!AP.isError(r)) return AP.say(r.hidden ? c.to + ' copied. ' + (r.message || 'A filter hides that row in Excel.') : c.to + ' copied. Paste it in ' + r.cell + '.');
       if (r.error.code === 'tracker_not_open') return AP.say(c.to + ' copied. The tracker is not open.', 'Open Tracker', AP.openTracker);
       AP.say(c.to + ' copied. ' + r.error.message);
@@ -89,6 +90,7 @@
   function settle(status, note) {
     var x = item(), c = x && x.changes[0]; if (!c) return;
     var before = S.marks[c.key], name = x.inv.vendor + ' ' + x.inv.number, id = q.current;
+    q.acted = true;
     function save() {
       S.mark(c.key, status, note).then(function (ok) {
         if (!ok) return;
@@ -109,7 +111,7 @@
   };
   document.addEventListener('click', function (e) {
     var b = e.target.closest('button'); if (!b) return;
-    if (b.closest('#today-work .am-change[data-on="true"]')) { var now = active(); if (now && !step.is(now.key)) { step.copied(now.key); setTimeout(function () { open(q.current); }, 1200); } }
+    if (b.closest('#today-work .am-change[data-on="true"]')) { var now = active(); if (now && !step.is(now.key)) { step.copied(now.key); setTimeout(function () { q.acted = true; q.show(q.current); }, 1200); } }
     if (b.id === 'today-twins-open') { q.clear(); var again = AP.$('today-twins-open'); if (again) again.focus({ preventScroll: true }); }
     else if (b.id === 'today-copy') copy(); else if (b.id === 'today-done') settle('done'); else if (b.id === 'today-bad') AP.askWrong(WRONG);
   });
@@ -144,21 +146,44 @@
     AP.$('today-companies')._apHtml = null; q.render();
   });
 
-  /* ---------- nothing left: a small reward, and where the work goes on ---------- */
-  function finished() {
-    var el = AP.$('today-finished'), none = !items().length && !S.twins().length; AP.$('today-split').hidden = none; el.hidden = !none; if (!none) { el._was = false; return; }
-    var done = S.doneToday(FIELDS), r = S.snap.invoices.filter(function (i) { return i.stage === 'ready'; }).length, f = S.files().length, g = S.snap.shared.filter(function (s) { return S.owing(s).length; }).length;
-    var next = [['invoices', 'bills', AP.n(r, 'Invoice') + ' Ready to Record', r], ['files', 'folder', AP.n(f, 'File') + ' to Fix', f], ['shared', 'people', AP.n(g, 'Shared Invoice') + ' Need a GR', g]].filter(function (x) { return x[3]; });
-    AP.draw(el, h`<div class="am-finish"><span class="s4-done-mark" data-size="l"></span><h2 class="s4-headline-medium">${done ? 'All Caught Up' : 'Nothing to Change'}</h2>
-      <p class="am-muted">${done ? 'You made ' + AP.n(done, 'change') + ' today. The tracker matches SAP.' : 'The tracker already matches the newest SAP exports.'}${S.snap.run.held_suggestions ? ' ' + AP.n(S.snap.run.held_suggestions, 'suggestion') + ' needs another look by Claude.'.replace('needs', S.snap.run.held_suggestions === 1 ? 'needs' : 'need') : ''}</p>
-      ${next.length ? h`<ul class="s4-list am-onward" data-style="segmented">${next.map(function (x) { return h`<li><button class="s4-list-item" type="button" data-go="${x[0]}">${AP.icon(x[1])}<span class="s4-list-content"><span class="s4-list-headline">${x[2]}</span></span>${AP.icon('chevron-right')}</button></li>`; })}</ul>` : ''}
-      ${S.snap.news.length ? h`<h3 class="s4-group-title">Since Yesterday</h3>${newsList()}` : ''}</div>`);
-    if (!el._was) { el._was = true; S4.reward.done(el.querySelector('.s4-done-mark')); }
+  /* ---------- nothing left: a plain page that says so, what is worth doing next, and what changed since yesterday ---------- */
+  var peek = false;          /* the double entries, opened from here */
+  function next() {
+    var ask = {}; S.snap.shared.forEach(function (s) { S.owing(s).forEach(function (p) { var m = S.marks[p.key]; if (!m || m.status !== 'emailed') ask[p.person] = 1; }); });
+    return [
+      ['twins', S.twins().length, 'Duplicate', 'Duplicates', 'To check in SAP'],
+      ['orders', S.snap.pos.filter(function (p) { return p.lane === 'short'; }).length, 'PO Short', 'POs Short', 'Need another PO'],
+      ['shared', Object.keys(ask).length, 'Person to Email', 'People to Email', 'For a GR'],
+      ['files', AP.filesView.list().length, 'File to Fix', 'Files to Fix', 'Name or folder'],
+      ['ready', S.snap.invoices.filter(function (i) { return i.stage === 'ready'; }).length, 'Invoice Ready', 'Invoices Ready', 'To record in SAP']
+    ].filter(function (x) { return x[1]; });
   }
+  function finished() {
+    var el = AP.$('today-finished'), none = !items().length; AP.$('today-split').hidden = none; el.hidden = !none; if (!none) { peek = false; return; }
+    /* what had the focus is gone, so the first thing here takes it */
+    var lost = q.took || !!(el.contains(document.activeElement) && document.activeElement.closest('[data-not-twins]')); q.took = false;
+    if (lost) setTimeout(function () {
+      var to = document.activeElement === document.body && el.querySelector('[data-not-twins], [data-next], h2'); if (!to) return;
+      if (to.tagName === 'H2') { to.tabIndex = -1; to.dataset.focusHere = ''; }
+      to.focus({ preventScroll: true });
+    }, 0);
+    if (peek && !S.twins().length) peek = false;
+    if (peek) return void AP.draw(el, h`<div class="am-main am-peek"><header class="am-head"><button class="s4-icon-button" type="button" id="today-peek-back" aria-label="Back to Today" data-tooltip="Back to Today">${AP.icon('back')}</button><div class="am-grow"><h2 class="s4-headline-small">${AP.n(S.twins().length, 'Possible Duplicate')}</h2><p class="am-muted">The same vendor and invoice number is in the tracker more than once.</p></div></header>${S.twins().map(function (x) { return P.twins(x); })}</div>`);
+    var done = S.doneToday(FIELDS), r = S.snap.run, held = r.held_suggestions, go = next();
+    AP.draw(el, h`<div class="am-finish am-done"><div><h2 class="s4-display-small">${done ? 'All Caught Up' : 'Nothing to Change'}</h2>
+      <p>${done ? 'You made ' + AP.n(done, 'change') + ' today. ' : ''}${held ? AP.n(held, 'suggestion') + (held === 1 ? ' waits' : ' wait') + ' for Claude’s next run.' : S.snap.changes.length ? done ? 'The next refresh checks them against the tracker.' : 'What is left was marked wrong.' : 'The tracker matches ' + (r.exports_fresh || !r.exports_date ? 'SAP' : 'the SAP exports from ' + AP.monthDay(r.exports_date)) + '.'}</p></div>
+      ${go.length ? h`<section class="am-onward" aria-labelledby="today-next"><h3 class="s4-group-title" id="today-next">Worth Doing Next</h3><div class="am-onward-row">${go.map(function (x) { return h`<button class="am-stage" type="button" data-next="${x[0]}"><b>${x[1]}</b><span>${x[1] === 1 ? x[2] : x[3]}</span><span class="am-muted">${x[4]}</span>${AP.icon('chevron-right')}</button>`; })}</div></section>` : ''}
+      ${S.snap.news.length ? h`<section class="am-onward" aria-labelledby="today-since"><h3 class="s4-group-title" id="today-since">Changed Since Yesterday</h3>${newsList()}</section>` : ''}</div>`);
+  }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-next], #today-peek-back'); if (!b) return;
+    if (b.dataset.next === 'twins' || b.id) { peek = !b.id; finished(); var to = AP.$('today-finished').querySelector(peek ? '#today-peek-back' : '[data-next="twins"]'); if (to) to.focus({ preventScroll: true }); AP.$('today-finished').scrollTop = 0; }
+    else if (b.dataset.next === 'ready') AP.invoicesView.show('ready'); else AP.go(b.dataset.next);
+  });
   function render() { top(); if (q.off && !S.twins().length) q.off = false; q.render(); finished(); }
 
   side = P.side(AP.$('today-side'));
-  q = AP.queue({ above: function () { var b = AP.$('today-twins-open'); if (b) b.click(); }, list: 'today-list', sections: sections, open: open, none: function () { return AP.empty('tick', 'Nothing to Change', company ? 'No changes for this company.' : 'The tracker matches the newest SAP exports.'); }, keys: {
+  q = AP.queue({ above: function () { var b = AP.$('today-twins-open'); if (b) b.click(); }, list: 'today-list', sections: sections, open: open, none: function () { return AP.empty('tick', 'Nothing to Change', company ? 'No changes for this company.' : 'No changes are waiting.'); }, keys: {
     Enter: function () { var c = active(); if (!c) return; if (step.is(c.key)) doneIt(); else copy(); }, d: function () { settle('done'); }, w: function () { if (active()) AP.askWrong(WRONG); }, u: function () { AP.today.undo(); }
   } });
   AP.on('data', render);
