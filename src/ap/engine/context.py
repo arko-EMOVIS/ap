@@ -246,8 +246,9 @@ class Context:
         p["left"] = total(max(x["left"], 0) for x in live)
 
     def room_to_post(self, p: dict) -> float:
-        """What can still be received on a PO, without its closed lines."""
-        if len(p["closed_lines"]) in (0, len(p["lines"])):
+        """What can still be received on a PO, without its closed lines. ``lines`` has those only
+        when every line is closed: then the whole PO is, and it counts as one."""
+        if not p["closed_lines"] or self.closed(p["lines"][0]["wbs"]):
             return round(p["N"] - p["D"], 2)
         return total(max(x["N"] - x["D"], 0) for x in p["lines"])
 
