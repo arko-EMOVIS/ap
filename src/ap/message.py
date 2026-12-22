@@ -15,6 +15,7 @@ from datetime import date
 from html import escape
 from urllib.parse import quote
 
+from ap.errors import APError
 from ap.model import (
     Attachment,
     Invoice,
@@ -26,6 +27,7 @@ from ap.model import (
     ShareLine,
     Snapshot,
 )
+from ap.reminders import clean_email
 
 CENT = 0.005
 SUBJECT = "Action Required: Invoices Missing {missing} ({summary})"
@@ -104,8 +106,9 @@ def _pending(prpo: str) -> Cell:
     lines, grey, parts = [], set(), _numbers(prpo)
     for part in parts:
         upper = part.upper()
-        if "PR" in upper:
-            part = f"PR {part[upper.index('PR') + 2 :].strip()}"
+        named = re.search(r"(?<![A-Z])PRS?(?![A-Z])", upper)
+        if named or re.fullmatch(r"20\d{8}", part):
+            part = f"PR {part[named.end() if named else 0 :].strip()}"
         elif "-PA" in upper:
             part = part[: upper.index("-PA")].strip()
         elif len(parts) > 1:
@@ -283,7 +286,8 @@ def _invoice_table(asked: list[Asked], missing: str) -> Table:
         if described:
             row.append(Cell([_clean(i.description)], wrap=True))
         if missing == "PA":
-            row.append(_pending(i.prpo))
+            own = all(r.id == r.invoice_id for r in a.rows)  # a part names its own POs
+            row.append(_pending(i.prpo) if own else Cell(a.pos(), "right"))
         elif po_head:
             named = missing == "GR" or any(r.partly for r in a.rows)
             row.append(Cell(a.pos() if named else [], "right"))
@@ -309,6 +313,7 @@ class Part:
     on: dict[str, float] = field(default_factory=dict)  # PO: amount to post on it
     approval: dict[str, float] = field(default_factory=dict)  # it waits for that PO's approval
     new: float = 0.0  # no PO has room for it
+    unknown: list[str] = field(default_factory=list)  # not in the exports: their room is not known
 
 
 def split_by_po(snapshot: Snapshot) -> dict[str, Part]:
@@ -323,7 +328,7 @@ def split_by_po(snapshot: Snapshot) -> dict[str, Part]:
         if s.invoice_id in invoices
     ]
     parts.sort(key=lambda p: (p.invoice.invoice_date or date.max, p.invoice.number))
-    room = {n: max(round(p.value - p.received, 2), 0) for n, p in pos.items()}
+    room = {n: max(p.room, 0) for n, p in pos.items()}
     group_room: dict[tuple[str, str], float] = {}
     for p in parts:
         group, need = (p.invoice.vendor_id, p.share.group), p.share.to_post
@@ -341,7 +346,12 @@ def split_by_po(snapshot: Snapshot) -> dict[str, Part]:
                 if take > CENT:
                     p.approval[po], need = take, round(need - take, 2)
                     room[po] = round(room[po] - take, 2)
-        p.new = need if need > CENT else 0.0
+        if need > CENT:
+            absent = [po for po in p.share.pos if po not in pos]
+            if absent:
+                p.unknown = absent
+            else:
+                p.new = need
     return {p.share.key: p for p in parts}
 
 
@@ -439,6 +449,12 @@ def _shared_blocks(parts: list[Part]) -> list[Para | Table]:
 
 
 # -- the message ---------------------------------------------------------------------------------
+def _first(name: str) -> str:
+    """The first name, also of "Nair, Priya"."""
+    last, _, first = name.partition(",")
+    return (first.split() or last.split() or [""])[0]
+
+
 def _contact(settings: ReminderSettings) -> Para:
     people = [(_clean(c.name or c.email), _clean(c.email)) for c in settings.contacts[:2]]
     people = [(name, email) for name, email in people if name]
@@ -464,10 +480,17 @@ def _signature(settings: ReminderSettings) -> list[Para]:
     return [Para("\n".join(lines), "10pt 0 0 0", inner="<br>".join(html))]
 
 
+def _manager(person: ReminderPerson) -> str:
+    try:
+        return clean_email(person.person.manager_email)
+    except APError:
+        return ""
+
+
 def _copies(person: ReminderPerson, settings: ReminderSettings, manager: bool) -> str:
     found = re.split(r"[;,\r\n]", settings.cc)
     if manager:
-        found.append(person.person.manager_email)
+        found.append(_manager(person))
     seen, out = {_clean(person.person.email).casefold(), ""}, []
     for address in map(_clean, found):
         if address.casefold() not in seen:
@@ -537,6 +560,11 @@ def compose(
     for p in parts:
         if p.new or p.approval:
             warnings += [f"{_clean(p.invoice.number)}: {_clean(n)}" for n in p.share.notes]
+        if p.unknown:
+            warnings.append(
+                f"{_clean(p.invoice.number)}: PO {_clean(', '.join(p.unknown))} is not in the SAP "
+                "exports."
+            )
     if not rows:
         return Message(
             name=_clean(person.person.name),
@@ -548,6 +576,8 @@ def compose(
         )
     if cc_manager and not _clean(person.person.manager_email):
         warnings.append("The manager has no email address in the directory.")
+    elif cc_manager and not _manager(person):
+        warnings.append("The manager's email address is not valid, so they are not copied.")
 
     asks_po = bool(po or pa or any(p.new or p.approval for p in parts))
     missing = " / ".join(["PO"] * asks_po + ["GR"] * bool(gr))
@@ -556,7 +586,7 @@ def compose(
 
     name = _clean(person.person.name)
     blocks: list[Para | Table] = [
-        Para(GREETING.format(first=name.split(" ")[0])),
+        Para(GREETING.format(first=_first(name))),
         Para(INTRO.format(missing=missing) + (SEE_ATTACHED if files else "")),
     ]
     if po:
