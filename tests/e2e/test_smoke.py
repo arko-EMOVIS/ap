@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+from openpyxl import load_workbook
 
 from ap.app.selftest import refresh_once
 
@@ -47,3 +48,33 @@ def test_python_that_arrives_late_is_still_used(browser, app):
     page.add_script_tag(path=str(SHIM))
     page.wait_for_function("AP.backend === 'python'", timeout=10_000)
     context.close()
+
+
+def test_export_to_excel_writes_the_rows_on_screen(app, page):
+    """It once saved headings only on four screens: the page sent an empty list for "all"."""
+    snapshot = refresh_once(app.api)
+    page.goto(app.url)
+    page.wait_for_function("window.AP && AP.store.phase === 'ready'", timeout=30_000)
+    have = {
+        "today": snapshot["changes"],
+        "orders": snapshot["pos"],
+        "files": snapshot["files"],
+        "shared": snapshot["shared"],
+        "invoices": snapshot["invoices"],
+        "metrics": snapshot["metrics"]["people"],
+    }
+    folder = app.api._current().folders.data / "Exports"
+    for view, rows in have.items():
+        assert rows, view
+        before = set(folder.glob("*.xlsx"))
+        page.evaluate("v => AP.go(v)", view)
+        page.wait_for_timeout(500)
+        page.evaluate("document.querySelector('[data-cmd=export]').click()")
+        for _ in range(50):
+            if new := set(folder.glob("*.xlsx")) - before:
+                break
+            page.wait_for_timeout(100)
+        assert len(new) == 1, view
+        book = load_workbook(new.pop())
+        assert book.worksheets[0].max_row > 1, view
+        assert book.worksheets[0]["A2"].value, view

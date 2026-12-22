@@ -116,7 +116,9 @@ def test_a_failure_keeps_the_last_result(make_ws, root):
     (root / "2026 Accounts Payable.xlsx").write_bytes(whole[:200])
     ws.refresh()
     ws.wait(20)
-    assert seen[-1] == ("refresh_failed", {"message": "The tracker is not complete yet."})
+    name, data = seen[-1]
+    assert name == "refresh_failed"
+    assert data["message"].startswith("The tracker is not complete yet. It may still be saving")
     assert len(ws.snapshot().invoices) == 4 and not ws.refreshing
     (root / "2026 Accounts Payable.xlsx").write_bytes(whole)
 

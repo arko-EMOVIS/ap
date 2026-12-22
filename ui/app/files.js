@@ -66,7 +66,7 @@
   document.addEventListener('submit', function (e) { var f = e.target.closest('#' + WRONG + ' form'); if (f) { e.preventDefault(); settle('wrong', AP.draft.take(f.dataset.wrong)); } });
   AP.filesView = { list: list };
   side = P.side(AP.$('files-side'));
-  q = AP.queue({ list: 'files-list', sections: sections, open: open, keys: { Enter: function () { if (AP.$('files-copy')) copy(); }, d: function () { settle('done'); }, w: function () { AP.askWrong(WRONG); }, u: function () { if (lastAct) lastAct(); else AP.say('There is nothing to undo.'); } } });
+  q = AP.queue({ list: 'files-list', sections: sections, open: open, keys: { Enter: function () { if (AP.$('files-copy')) copy(); }, d: function () { settle('done'); }, w: function () { AP.askWrong(WRONG); }, u: function () { if (lastAct) { AP.unsay(); lastAct(); } else AP.say('There is nothing to undo.'); } } });
   AP.on('data', render);
   document.addEventListener('s4-change', function (e) { if (e.detail && e.detail.view === 'files' && S.snap) render(); });
 })();

@@ -82,7 +82,7 @@ def _orion_version() -> str:
         from ap.app.window import ui_root
 
         text = (ui_root() / "vendor" / "orion" / "VERSION").read_text(encoding="utf-8")
-        return text.split()[0]
+        return text.splitlines()[0].removeprefix("Orion").strip()  # "Orion 2.2.1"
     except Exception:  # only shown in Settings
         return ""
 

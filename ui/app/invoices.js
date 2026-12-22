@@ -18,8 +18,20 @@
        (CAD$41,280.75), so money was cut off. Size it from what is shown, once, when the table is first on screen. */
     var cols = S4.tableColumns(AP.$('invoices-table')), raw = cols.texts;
     cols.texts = function (f) { return f === 'amount' ? table.view.map(function (n) { var r = table.rows[n]; return AP.money(r.amount, r.currency); }) : raw.call(cols, f); };
-    var seen = new ResizeObserver(function () { if (!table.view.length || !AP.$('invoices-table').getClientRects().length) return; seen.disconnect(); requestAnimationFrame(function () { cols.fit('amount'); }); });
-    seen.observe(AP.$('invoices-table'));
+    /* The columns that never fold (a long name in each) can together be wider than the window: then Days was cut off. They
+       give way here, for as long as the window is that narrow, and their text wraps. */
+    var fitted = false, box = cols.wrap;
+    function room() {
+      var kept = cols.cols.filter(function (c) { return !c.hidden && !c.prio; }), over = kept.reduce(function (n, c) { return n + c.width; }, 0) - box.clientWidth;
+      [['number', 180], ['waiting', 160], ['vendor', 200]].forEach(function (x) {
+        var c = cols.col(x[0]), cut = c && !c.hidden ? Math.min(over, c.width - x[1]) : 0;
+        if (cut > 0) { cols.width(x[0], c.width - cut, true); over -= cut; }
+      });
+    }
+    new ResizeObserver(function () {
+      if (!table.view.length || !box.clientWidth) return;
+      requestAnimationFrame(function () { if (!fitted) { fitted = true; cols.fit('amount'); } room(); });
+    }).observe(box);
   }
   function rows() {
     return S.snap.invoices.map(function (i) {

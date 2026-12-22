@@ -255,7 +255,11 @@ def read_steady(
     if problem == "was not found":
         raise APError("file_missing", f"{what} was not found.")
     if problem in ("is empty", "is not complete yet"):
-        raise FileBroken(f"{what} {problem}.")
+        what_now = {
+            "is empty": "Check the file, then refresh.",
+            "is not complete yet": "It may still be saving: wait a minute, then refresh.",
+        }[problem]
+        raise FileBroken(f"{what} {problem}. {what_now}")
     raise FileBusy(f"{what} {problem}. Try again in a moment.")
 
 

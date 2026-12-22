@@ -96,7 +96,7 @@
     else if (b.id === 'shared-mail') { who[s.invoice_id] = null; q.acted = true; S.mark(p.key, 'emailed').then(function (ok) { if (ok) AP.say(p.person + ': emailed', 'Undo', function () { S.unmark(p.key); }); }); }
     else if (b.id === 'shared-unmail') { who[s.invoice_id] = p.key; q.acted = true; S.unmark(p.key); }
   });
-  AP.sharedView = { mail: mail, open: function (id) { AP.go('shared'); find.value = ''; q.render(); q.select(id); } };
+  AP.sharedView = { mail: mail, ids: function () { return find.value.trim() ? q.order.slice() : null; }, open: function (id) { AP.go('shared'); find.value = ''; q.render(); q.select(id); } };
   q = AP.queue({ list: 'shared-list', sections: sections, open: open, none: function () { return find.value ? AP.empty('search', 'Nothing Found', 'Try another word.') : AP.empty('people', 'Nothing Here', 'No shared invoices right now.'); }, keys: { Enter: function () { var b = AP.$('shared-copy'); if (b) b.click(); } } });
   find.addEventListener('input', function () { q.render(); });
   AP.on('data', q.render);

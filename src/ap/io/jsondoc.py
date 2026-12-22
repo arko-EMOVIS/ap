@@ -139,10 +139,11 @@ class JsonDoc:
             except (FileBusy, FileBroken) as exc:
                 good = self._from_backup()
                 state = "cannot be read" if isinstance(exc, FileBroken) else "is in use"
-                self.problem = f"{self.what} {state}. " + (
-                    "AP is showing its own copy of it." if good is not None else ""
-                )
-                self.problem = self.problem.strip()
+                shown = " AP is showing its own copy of it." if good is not None else ""
+                then = ""
+                if isinstance(exc, FileBroken):
+                    then = " Nothing to do: at the next save AP keeps it beside a new one."
+                self.problem = f"{self.what} {state}.{shown}{then}"
                 return good if good is not None else self._empty()
 
     # -- writing -----------------------------------------------------------------------------

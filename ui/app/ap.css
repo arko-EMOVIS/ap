@@ -167,7 +167,8 @@ p.am-next { color: var(--md-sys-color-on-surface-variant); }
 .am-change-new .s4-copy-value { font-size: var(--md-sys-typescale-title-large-size); line-height: var(--md-sys-typescale-title-large-line-height); font-weight: var(--md-sys-typescale-emphasized-title-large-weight); overflow-wrap: break-word; }
 .am-change[data-on="true"] > .am-change-new { background: var(--md-sys-color-inverse-surface); color: var(--md-sys-color-inverse-on-surface); }
 .am-change[data-on="true"] > .am-change-new :is(.s4-icon, .s4-copy-value) { color: inherit; }
-.am-change[data-on="true"] .s4-copy-value { font-size: var(--md-sys-typescale-headline-medium-size); line-height: var(--md-sys-typescale-headline-medium-line-height); letter-spacing: var(--md-sys-typescale-headline-medium-tracking); font-weight: var(--md-sys-typescale-emphasized-headline-medium-weight); }
+/* a PO number is never broken in two: where the card is narrow it is smaller instead */
+@container am-detail (width >= 480px) { .am-change[data-on="true"] .s4-copy-value { font-size: var(--md-sys-typescale-headline-medium-size); line-height: var(--md-sys-typescale-headline-medium-line-height); letter-spacing: var(--md-sys-typescale-headline-medium-tracking); font-weight: var(--md-sys-typescale-emphasized-headline-medium-weight); } }
 .am-change[data-long="true"] .s4-copy-value { font-size: var(--md-sys-typescale-title-large-size); line-height: var(--md-sys-typescale-title-large-line-height); letter-spacing: normal; }
 
 /* 2. three-way match: invoice, PO and GR, and a joint between each pair */

@@ -249,7 +249,7 @@ def load_run(folders: Folders, sleep, today: date, area: WriteArea, home: Path) 
         if lost:
             run.status = "kept"
             warnings.append(
-                f"Until it is complete, AP uses Claude's results from {day}, {at:%H:%M}."
+                f"For now AP uses Claude's results from {day}, {at:%H:%M}."
             )
         elif run.day != today:
             warnings.append(

@@ -10,8 +10,10 @@
   S4.commands.add([
     { id: 'refresh', label: 'Refresh', group: 'AP', icon: 'refresh', shortcut: 'f5', keywords: 'reload update read tracker exports', enabled: function () { return !!S.setup && S.setup.ready && !S.refreshing; }, run: function () { S.refresh(); } },
     { id: 'export', label: 'Export to Excel', group: 'AP', icon: 'export', keywords: 'spreadsheet save download', enabled: function () { return ready() && EXPORT.indexOf(view()) >= 0 && !S4.pages.current(AP.app()); }, run: function () {
-      var v = view();
-      AP.api.export_excel(v, v === 'invoices' ? AP.invoicesView.ids() : []).then(function (r) {
+      /* the rows on screen: a list when something narrows them, null for all */
+      var v = view(), from = { today: AP.today, orders: AP.ordersView, shared: AP.sharedView, invoices: AP.invoicesView }[v], ids = from ? from.ids() : null;
+      if (ids && !ids.length) return AP.say('There is nothing in this list to export.');
+      AP.api.export_excel(v, ids).then(function (r) {
         if (AP.isError(r)) return AP.say(r.error.message);
         AP.say(r.name + ' saved', 'Open', function () { AP.api.open_export(r.name).then(say); });
       });

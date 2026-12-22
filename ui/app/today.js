@@ -104,8 +104,10 @@
   var lastAct = null;
   function doneIt() { if (step.ready()) settle('done'); }
   AP.today = {
+    /* what Export to Excel writes: every change with its mark, for the company picked */
+    ids: function () { return company ? S.snap.changes.filter(function (c) { return S.inv[c.invoice_id].company === company; }).map(function (c) { return c.key; }) : null; },
     copy: copy, done: doneIt, wrong: function () { if (active()) AP.askWrong(WRONG); },
-    undo: function () { if (lastAct) { S4.snackbar.dismiss && S4.snackbar.dismiss(); lastAct(); } else AP.say('There is nothing to undo.'); },
+    undo: function () { if (lastAct) { AP.unsay(); lastAct(); } else AP.say('There is nothing to undo.'); },
     any: function () { return S.phase === 'ready' && !!active(); }, canUndo: function () { return !!lastAct; }, left: left,
     open: function (invoiceId) { AP.go('today'); company = ''; render(); items().some(function (x) { return x.inv.id === invoiceId && q.select(x.id); }); }
   };

@@ -28,9 +28,13 @@
   };
   AP.$ = function (id) { return document.getElementById(id); };
   AP.app = function () { return document.querySelector('.s4-app'); };
+  var said = null;
   AP.say = function (text, action, onAction) {
-    return S4.snackbar(action ? { text: text, action: action, onAction: onAction } : { text: text });
+    said = S4.snackbar(action ? { text: text, action: action, onAction: onAction } : { text: text });
+    return said;
   };
+  /* what the last message offered was done another way (U): take it off the screen */
+  AP.unsay = function () { if (said) said.dismiss(); said = null; };
 
   /* ---------- numbers and dates ---------- */
   var SIGN = { USD: '$', CAD: 'CAD$', EUR: '€', MXN: 'MXN$', GBP: '£' };

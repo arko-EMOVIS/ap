@@ -20,7 +20,8 @@
     var el = AP.$('orders-work');
     AP.draw(el, id ? P.order(id) : AP.empty('cart', 'No Purchase Orders', 'POs and PRs from the SAP exports show up here.'));
     if (last !== id) el.scrollTop = 0; last = id;
-  }, none: function () { return find.value ? AP.empty('search', 'Nothing Found', 'Try another word.') : AP.empty('cart', 'Nothing Here', 'No POs in the exports.'); } });
+  }, none: function () { return find.value ? AP.empty('search', 'Nothing Found', 'Try another word.') : AP.empty('cart', 'Nothing Here', 'No PO or PR is in use.'); } });
+  AP.ordersView = { ids: function () { return find.value.trim() ? q.order.slice() : null; } };
   find.addEventListener('input', function () { q.render(); });
   AP.on('data', q.render);
 
