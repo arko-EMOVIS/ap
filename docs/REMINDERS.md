@@ -48,9 +48,23 @@ account number decides when there is one.
 
 The engine's part is `src/ap/engine/lines.py`, the file is `src/ap/lines.py`; the skill has the same (`--lines`).
 
-- A rule applies from the date of the invoice it was made on. An invoice with no date gets no rule with a date.
+- A rule applies from the date of the invoice it was made on. An invoice with no date gets no rule with a date. A
+  saved rule with neither an invoice nor a date is never used, and a warning names it.
 - Undo takes back exactly that rule (`removed` remembers it, for OneDrive's conflict copies); an older rule for the same
   line counts again.
+- The rule keeps the PO the line was on (`from_po`). It decides only when the invoice has that name on several POs. When
+  the name is on one PO, the rule applies whatever that PO is, because POs are renewed every year.
+- **An invoice recorded since the exports.** Nobody can know which split it was recorded with. Every line that a rule is
+  about uses up GR on its own PO and on every PO a rule names. When the invoice's cell has a PO that the split does not
+  have (as after an Undo), the whole invoice uses up GR there too. A Yes or Partial on those POs that another split
+  would change is only a suggestion, until the next exports.
+- **Marks and ticks on a person's part** keep the amount billed then (`Mark.amount`, and `amount` in
+  `ap-reminders.json`). An Emailed, Done or Wrong mark, or a tick, counts only while the same amount is billed, to the
+  cent. One without an amount is from before this: it counts unless a given line is in the part or was taken out of it.
+- **What to post where** (`Share.post_on`, `in_approval`, `needs_new`, from `src/ap/engine/posting.py`): a person's own
+  POs first, then the ones they share. The email reads it and does no sum of its own.
+- A part on a PR that is not a PO yet is Pending Approval in Reminders. A PR that became several POs is under the
+  checks, with the part's own note, until someone chooses the PO. Such a PR cannot be saved in a new rule.
 - `Share.lines[].rule` is the rule that put a line there. `SharedInvoice.unassigned` has the cloud accounts with no PO.
 
 Claude's reading, not confirmed:
@@ -65,3 +79,8 @@ Claude's reading, not confirmed:
 5. Without an account number the name decides, without case, accents, spaces, and hours, days, a quantity or a date in
    brackets: "Name (72 h)" is the same line as "Name (80 h)". Other text in brackets stays, also a number alone, since
    it may tell two lines apart. Two lines that match one rule both move.
+6. After an Undo, an older rule for the same line applies again, and what was marked or ticked at that amount counts
+   again.
+7. A PR that became a PO only in part can be saved, but the share asks to choose the PO.
+8. A GR that names a waiting invoice stays a sure match beside an invoice recorded since the exports, as long as that
+   one could have used other GR on the PO.

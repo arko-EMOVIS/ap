@@ -107,6 +107,7 @@ class LineStore:
             what="The file with whose each line is", now=now,
         )  # fmt: skip
         self._odd = 0
+        self._aimless: list[LineRule] = []  # with neither an invoice nor a date
         self._copies: list[str] = []
 
     # -- reading -----------------------------------------------------------------------------
@@ -154,7 +155,9 @@ class LineStore:
         self._merge_conflicts(raw)
         rules = [_rule(x) for x in raw["rules"]]
         self._odd = rules.count(None)  # they stay in the file as they are
-        return sorted((x for x in rules if x), key=lambda x: x.at.timestamp())
+        found = sorted((x for x in rules if x), key=lambda x: x.at.timestamp())
+        self._aimless = [x for x in found if not x.invoice and not x.since]
+        return [x for x in found if x not in self._aimless]
 
     @property
     def warnings(self) -> list[str]:
@@ -164,6 +167,11 @@ class LineStore:
         if self._odd:
             what = "line" if self._odd == 1 else "lines"
             out.append(f"{self._odd} {what} in {NAME} could not be understood and does not count.")
+        for x in self._aimless:
+            out.append(
+                f"AP does not use what was saved for {x.item} (to {x.person}): it has neither an "
+                "invoice nor a date. Give the line away again."
+            )
         for name in self._copies:
             out.append(f"OneDrive kept a second file, “{name}”, that AP could not read.")
         return out

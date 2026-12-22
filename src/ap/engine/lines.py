@@ -60,15 +60,12 @@ def same_text(a, b) -> bool:
     return "".join(str(a or "").split()).casefold() == "".join(str(b or "").split()).casefold()
 
 
-def rule_for(
+def rules_for(
     ctx: Context, item: Item, name: str, account: str = "", on: str = ""
-) -> LineRule | None:
-    """The rule that decides this line: one for this invoice before one from now on, then the
-    newest. An account number in the rule decides, else the line's name (``line_name``).
-    ``on``: the line's PO, when the invoice has its name on several. A recorded invoice only
-    follows a rule that its own PR/PO cell shows: it was recorded with the POs in there."""
-    done = item.row["_status"] not in ("Pending", "Ready to Record")
-    cell = cell_text(item.row.get("PR/PO"))
+) -> list[LineRule]:
+    """Every rule about this line, the one that counts last: one for this invoice before one from
+    now on, then the newest. An account number in the rule decides, else the line's name
+    (``line_name``). ``on``: the line's PO, when the invoice has its name on several."""
 
     def fits(x: LineRule) -> bool:
         if x.vendor_id.strip() != cell_text(item.row.get("Vendor ID")):
@@ -80,16 +77,38 @@ def rule_for(
             return False
         if on and x.from_po and now_on(ctx, x.from_po) != on:
             return False
-        if done and x.po not in cell and now_on(ctx, x.po) not in cell:
-            return False
         if x.invoice.strip():
             return x.invoice.strip() == item.number
         day = as_date(item.row.get("Invoice Date"))
-        return x.since is None or (day is not None and day >= x.since)
+        return x.since is not None and day is not None and day >= x.since
 
     found = [(bool(x.invoice.strip()), x.at.timestamp(), k, x)
              for k, x in enumerate(ctx.line_rules) if fits(x)]  # fmt: skip
-    return max(found, key=lambda x: x[:3])[3] if found else None
+    return [x[3] for x in sorted(found, key=lambda x: x[:3])]
+
+
+def rule_for(ctx: Context, item: Item, rules: list[LineRule]) -> LineRule | None:
+    """The one of ``rules_for`` that counts. A recorded invoice only follows one that its own
+    PR/PO cell shows; which split it was recorded with stays a guess (``may_be_on``)."""
+    if not waiting(item):
+        cell = cell_text(item.row.get("PR/PO"))
+        rules = [x for x in rules if x.po in cell or now_on(ctx, x.po) in cell]
+    return rules[-1] if rules else None
+
+
+def waiting(item: Item) -> bool:
+    return item.row["_status"] in ("Pending", "Ready to Record")
+
+
+def may_be_on(ctx: Context, item: Item, x: dict, was: str, rules: list[LineRule]) -> None:
+    """A line of an invoice recorded since the exports: nobody knows which rule counted then. So
+    it may have used the GR of its own PO and of every PO a rule names."""
+    refs = unique([was, *(now_on(ctx, r.po) for r in rules)])
+    if waiting(item) or len(refs) < 2:
+        return
+    now = now_on(ctx, x["rule"].po) if x["rule"] else was
+    for po in filter(is_po, refs):
+        item.may_use[po] = round(item.may_use.get(po, 0.0) + (x["amount"] if po != now else 0), 2)
 
 
 def now_on(ctx: Context, ref: str) -> str:
@@ -188,7 +207,7 @@ def _lines(ctx: Context, item: Item) -> list[dict]:
 
     for po, amount in item.split.shares.items():
         whole = f"Share on PO {po}"
-        mine = [] if rule_for(ctx, item, whole) else [x for x in known if x["on"] == po]
+        mine = [] if rules_for(ctx, item, whole) else [x for x in known if x["on"] == po]
         for x in mine:
             add(x["item"] or f"PO {po}", x["page"], x["amount"], po)
         rest = round(amount - total(x["amount"] for x in mine), 2)
@@ -209,8 +228,9 @@ def give_lines(ctx: Context, item: Item, period: str) -> bool:
     lines = _lines(ctx, item)
     for x in lines:
         same = {y["on"] for y in lines if line_name(y["item"]) == line_name(x["item"])}
-        x["from_po"] = x["on"] if len(same) > 1 else ""
-        x["rule"], x["was"] = rule_for(ctx, item, x["item"], on=x["from_po"]), x["on"]
+        rules = rules_for(ctx, item, x["item"], on=x["on"] if len(same) > 1 else "")
+        x["rule"], x["was"], x["from_po"] = rule_for(ctx, item, rules), x["on"], x["on"]
+        may_be_on(ctx, item, x, x["on"], rules)
     given = [x for x in lines if x["rule"]]
     if not given:
         return False

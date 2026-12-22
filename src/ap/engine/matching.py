@@ -7,12 +7,12 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 
 from .candidates import Candidate, gr_suggestions
-from .claims import MISFIT, UNKNOWN, Taker, is_monthly, share_out
+from .claims import MISFIT, UNKNOWN, UNSURE, Taker, is_monthly, share_out
 from .context import Context, Item, Note, Split
 from .decisions import Decision, decide
 from .lines import give_lines
 from .notation import update_key
-from .references import credit_names, is_credit_for, is_placeholder, plain
+from .references import credit_names, is_credit_for, is_placeholder, names, plain
 from .shared import shared_period, split_cloud_invoices, split_from_sheet
 from .util import (
     CENT,
@@ -24,6 +24,7 @@ from .util import (
     money,
     no_amount,
     norm_words,
+    tolerance,
     total,
     unique,
     usage_month,
@@ -139,7 +140,42 @@ def _take_recorded_since(ctx: Context, item: Item) -> None:
             p["left"] = round(p["left"] - amount, 2)
             if amount > 0:
                 ctx.late.setdefault(po, []).append((item.number, amount))
+    if item.split:
+        _may_have_used(ctx, item)
     ctx.recorded_since.append(f"{cell_text(item.row.get('Vendor Name'))} {item.number}".strip())
+
+
+def _may_have_used(ctx: Context, item: Item) -> None:
+    """The POs that an invoice recorded since the exports may have used as well: those its given
+    lines may be on, and one that its cell has and its split does not (as after an Undo)."""
+    may, shares = dict(item.may_use), item.split.shares
+    more = [po for po in item.row["_cell"].pos if po not in shares and po not in may]
+    if more:  # any of its lines may have been there
+        may = {po: 0.0 for po in shares} | may
+        may |= {po: total(max(a, 0) for a in shares.values()) for po in more}
+    for po, amount in may.items():
+        if po in ctx.po:
+            p = ctx.po[po]
+            p["open_gr"] = round(max(p["open_gr"] - max(amount, 0), 0), 2)
+            ctx.may_late.setdefault(po, []).append((item.number, max(amount, 0)))
+
+
+def _doubt(ctx: Context, takers: list[Taker]) -> None:
+    """On a PO whose GR a recorded invoice may have used, only a GR that names an invoice is sure,
+    and only while there is enough other GR for the recorded one: with another split of that one,
+    the answer would be another."""
+    for t in takers:
+        po = next((x for x in t.pos if x in ctx.doubted), None)
+        named = total(u.amount for u in t.got if names(u.piece.reference, t.number))
+        if po in ctx.all_doubted:
+            named = 0.0
+        if po and t.need - named > max(tolerance(t.need), CENT):
+            t.unsure = True
+            t.say(
+                UNSURE,
+                f"Invoice {ctx.doubted[po]} was recorded after the exports, and AP cannot tell "
+                f"how much of the GR on PO {po} it used. Check it in SAP.",
+            )
 
 
 def _credit_memos(ctx: Context, items: dict[int, Item]) -> list[tuple[Item, list[Item], bool]]:
@@ -374,6 +410,7 @@ def _share_out(ctx: Context, items: dict[int, Item]) -> None:
         )
     if to:
         credit = _net_credits(memos, to)
+    _doubt(ctx, takers)
     ctx.takers = takers
     by_row: dict[int, list[Taker]] = defaultdict(list)
     for t in takers:

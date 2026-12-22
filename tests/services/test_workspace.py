@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from ap.errors import APError
-from ap.model import PurchaseRequest, Review, Snapshot
+from ap.model import Review, Share, SharedInvoice, Snapshot
 from ap.workspace import LATER, STEPS
 
 from .conftest import (
@@ -414,14 +414,28 @@ def test_a_line_does_not_go_to_a_pr_that_became_two_pos(make_ws):
     ws = make_ws()
     ws.refresh()
     ws.wait(20)
-    pr = PurchaseRequest(
-        number="2000000777", company="1391", vendor="", status="Approved", approved=True,
-        to_convert=False, currency="USD", text="", owner="", value=0,
-        po="4599000001, 4599000002",
-    )  # fmt: skip
-    ws._snapshot = ws._snapshot.model_copy(update={"prs": [pr]})
+    split = {"2000000777": ["4599000001", "4599000002"]}
+    ws._snapshot = ws._snapshot.model_copy(update={"split_prs": split})
     line = {"vendor_id": "900001", "item": "Web", "person": "Dana Whitlock", "since": "2026-12-01"}
     with pytest.raises(APError, match="became POs 4599000001 and 4599000002. Choose one."):
-        ws.give_line(line | {"po": pr.number})
+        ws.give_line(line | {"po": "2000000777"})
     assert ws.lines.load() == []
     assert ws.give_line(line | {"po": "4599000002"}).po == "4599000002"
+
+
+def test_a_mark_and_a_tick_on_a_part_remember_what_was_billed(make_ws, root):
+    ws = make_ws()
+    ws.refresh()
+    ws.wait(20)
+    key = "77120|900001|GRREQ|WEB"
+    part = Share(key=key, person="Priya Nair", group="WEB", pos=[], lines=[], billed=350.1, grs=[],
+                 existing_gr=0, to_post=350.1, room=0)  # fmt: skip
+    one = SharedInvoice(invoice_id="77120|900001", currency="USD", total=900, shares=[part])
+    ws._snapshot = ws._snapshot.model_copy(update={"shared": [one]})
+    assert ws.set_mark(key, "emailed", "").amount == 350.1
+    assert ws.set_mark(KEY, "done", "").amount is None
+    ws.set_ticks([key, "77120|900001"], False)
+    saved = json.loads((root / "AP Matching Data" / "ap-reminders.json").read_text())
+    assert saved["ticks"][key]["amount"] == 350.1
+    assert "amount" not in saved["ticks"]["77120|900001"]
+    assert ws.reminder_store.load().amounts == {key: 350.1}

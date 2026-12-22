@@ -664,3 +664,42 @@ def test_an_import_does_not_pair_a_manager_with_another_address(store):
     new = Person(name="Priya Nair", manager="Dana Whitlock", manager_email="dana@example.com")
     store.merge_import([new], [])
     assert store.load().people[0].manager_email == ""
+
+
+# -- a line of a shared invoice given to someone else --------------------------------------------
+def one_part(**kw):
+    part = share("Theo Lindqvist", "WEB", 350.0).model_copy(update=kw)
+    whole = SharedInvoice(invoice_id=ROW, currency="USD", total=350, shares=[part])
+    one = inv(amount=350, net=350, shared=True)
+    return part, snap(one, shared=[whole], pos=[order("4599000001")])
+
+
+@pytest.mark.parametrize(
+    ("amount", "moved", "counts"),
+    [(350, True, True), (350, False, True), (349.99, False, False), (None, False, True),
+     (None, True, False)],
+)  # fmt: skip
+def test_what_was_said_about_another_amount_does_not_count(amount, moved, counts):
+    part, s = one_part(moved=moved)
+    known = {} if amount is None else {part.key: amount}
+    (p,) = listed(s, ticks={part.key: False}, amounts=known).people
+    assert p.rows[0].on is not counts
+    for status in ("done", "wrong"):
+        s.marks = {part.key: Mark(status=status, at=NOW, amount=amount)}
+        (p,) = listed(s).people
+        assert p.rows[0].on is not counts and ("You marked" in p.rows[0].warning) is counts
+
+
+def test_a_part_on_a_pr_waits_for_approval():
+    part, s = one_part(pos=["2099000001"], room=0)
+    assert listed(s).people == [] and listed(s).left_out == 1
+    (p,) = listed(s, settings=ReminderSettings(pending_approval=True)).people
+    assert (p.rows[0].missing, p.rows[0].pos, p.rows[0].on) == ("PA", ["2099000001"], True)
+
+
+def test_a_part_on_a_pr_that_became_two_pos_is_a_check():
+    note = "PR 2099000001 became POs 4599000001 and 4599000002. Choose one."
+    part, s = one_part(pos=["2099000001"], room=0, notes=[note])
+    found = listed(s)
+    assert found.people == [] and found.left_out == 0
+    assert [(r.id, r.warning, r.amount) for r in found.check] == [(part.key, note, 350)]

@@ -11,6 +11,7 @@ import pytest
 import ap.engine
 from ap.app.bridge import Api
 from ap.demo import build_world
+from ap.engine.posting import where_to_post
 from ap.message import compose, deadline, money, split_by_po
 from ap.model import (
     Invoice,
@@ -71,10 +72,18 @@ def snapshot(invoices, shared=(), pos=()) -> Snapshot:
     return Snapshot(run=run, invoices=list(invoices), shared=list(shared), pos=list(pos))
 
 
+def placed(snap: Snapshot) -> Snapshot:
+    """The room on the POs shared out, as the engine does it."""
+    days = {i.id: (i.invoice_date or date.max, i.number) for i in snap.invoices}
+    turns = sorted(snap.shared, key=lambda s: days[s.invoice_id])
+    where_to_post([x for s in turns for x in s.shares], snap.pos)
+    return snap
+
+
 def send(rows, snap, settings=None, cc_manager=False, person=PRIYA, today=TODAY):
     who = ReminderPerson(person=person, rows=rows)
     return compose(
-        who, snap, settings or ReminderSettings(), cc_manager=cc_manager, today=today
+        who, placed(snap), settings or ReminderSettings(), cc_manager=cc_manager, today=today
     )
 
 
@@ -183,7 +192,7 @@ def test_every_split_adds_up_and_stays_inside_the_room():
         for x in snap.shared:
             x.shares[0].room = po_room
         snap.pos = [order(MAIN, po_room / 3), order(SECOND, po_room)]
-        parts = split_by_po(snap).values()
+        parts = split_by_po(placed(snap)).values()
         for p in parts:
             assert round(sum(p.on.values()) + p.new, 2) == p.share.to_post
         posted = round(sum(sum(p.on.values()) for p in parts), 2)

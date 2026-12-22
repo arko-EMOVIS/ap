@@ -18,9 +18,11 @@ from .lines import (
     add_group,
     first_last,
     group_for,
+    may_be_on,
     now_on,
     problems,
     rule_for,
+    rules_for,
     say_given,
 )
 from .references import names
@@ -86,7 +88,8 @@ def split_cloud_invoices(ctx: Context, items: dict[int, Item]) -> None:
         for d in [doc, *credits]:
             for account, x in d["lines"].items():
                 was = key = group_of.get(account)
-                rule = rule_for(ctx, item, account, str(x["id"] or ""))
+                rules = rules_for(ctx, item, account, str(x["id"] or ""))
+                rule = rule_for(ctx, item, rules)
                 if rule:
                     key = group_for(rule, now_on(ctx, rule.po), owners)
                 label = account if d is doc else f"{account}, credit memo {d['number']}"
@@ -99,8 +102,10 @@ def split_cloud_invoices(ctx: Context, items: dict[int, Item]) -> None:
                         "group": key or UNMAPPED,
                         "rule": rule,
                         "was": was,
+                        "from_po": owners[was][0] if was else "",
                     }
                 )
+                may_be_on(ctx, item, lines[-1], lines[-1]["from_po"], rules)
                 if key:
                     billed[key] = round(billed[key] + x["amount"], 2)
                 else:
@@ -208,7 +213,7 @@ class Part:
     each: dict[str, float] = field(default_factory=dict)  # what it has on each PO
     notes: list[str] = field(default_factory=list)  # why a GR may not be this one's
     unassigned: list[dict] = field(default_factory=list)  # the invoice's lines with no PO
-    changed: dt.datetime | None = None  # when a rule last changed what is billed here
+    moved: bool = False  # a rule put a line in or took one out
     existing: float = 0.0
     over: float = 0.0
     to_post: float = 0.0
@@ -286,6 +291,7 @@ def _parts_of(ctx: Context, item: Item):
                         "page": x["page"],
                         "amount": x["amount"],
                         "group": po,
+                        "from_po": po,
                     }
                 )
         period = shared_period(item)
@@ -407,9 +413,7 @@ def shared_ledgers(ctx: Context, items: dict[int, Item]) -> list[Ledger]:
             part.unassigned = [x for x in lines if x["group"] == UNMAPPED]
             for ref in unique(now_on(ctx, x["rule"].po) for x in mine if x.get("rule")):
                 part.notes += problems(ctx, item, ref)
-            moved = [x["rule"].at for x in lines
-                     if x.get("rule") and (x["group"] == key) != (x["was"] == key)]  # fmt: skip
-            part.changed = max(moved, key=lambda at: at.timestamp(), default=None)
+            part.moved = any(x.get("rule") and key in (x["group"], x["was"]) for x in lines)
             ledger.parts.append(part)
     left: dict[int, list[Used]] = {}
     used: dict[str, float] = defaultdict(float)

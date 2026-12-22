@@ -2,7 +2,7 @@
    much GR is in SAP and how much is left to post. */
 (function () {
   var AP = window.AP, h = AP.h, S = AP.store, P = AP.proof, find = AP.$('shared-find'), q, last = null;
-  var emailed = function (s) { var m = S.marks[s.key]; return m && m.status === 'emailed' && !(s.changed && new Date(m.at) <= new Date(s.changed)) ? m : null; };   /* an email before a line moved had another amount */
+  var emailed = function (s) { var m = S.marks[s.key]; return m && m.status === 'emailed' && (m.amount == null ? !s.moved : Math.abs(m.amount - s.billed) < 0.005) ? m : null; };   /* an email with another amount does not count */
   function get(id) { return S.snap.shared.filter(function (s) { return s.invoice_id === id; })[0]; }
   function group(p) { return /^\d{10}$/.test(p.group) ? 'PO ' + p.group : p.group; }
   function first(name) { return name.split(' ')[0]; }

@@ -23,11 +23,22 @@ class M(BaseModel):
 
 
 # -- marks: what the person said about an item ---------------------------------------------
+def same_part(amount: float | None, billed: float, moved: bool) -> bool:
+    """What was said about a person's part when ``amount`` was billed still counts."""
+    return not moved if amount is None else round(amount, 2) == round(billed, 2)
+
+
 class Mark(M):
     status: MarkStatus
     note: str = ""
     at: datetime
     label: str = ""  # the item in words, so the file can be read by a person and by Claude
+    amount: Money | None = None  # what was billed, for a person's part of a shared invoice
+
+    def is_about(self, billed: float, moved: bool) -> bool:
+        """The mark is on this part as it is now. One that was made when another amount was billed
+        is not; one from before marks had an amount is, unless a line was given away since."""
+        return same_part(self.amount, billed, moved)
 
 
 # -- evidence ------------------------------------------------------------------------------
@@ -160,7 +171,7 @@ class ShareLine(M):
     page: int | None = None
     amount: Money
     rule: LineRule | None = None  # a person gave this line to who has it here
-    from_po: str = ""  # for a new rule's ``from_po``: the invoice has this name on several POs
+    from_po: str = ""  # the PO or PR it is on without a rule, for a new rule's ``from_po``
 
 
 class Share(M):
@@ -179,7 +190,10 @@ class Share(M):
     over: Money = 0
     room: Money  # what the POs can still receive
     short: Money = 0  # how much the POs are missing
-    changed: datetime | None = None  # a rule changed the amount then; an older mark is about less
+    moved: bool = False  # a rule put a line in or took one out
+    post_on: dict[str, Money] = {}  # what to post on which PO, own POs first
+    in_approval: dict[str, Money] = {}  # the same on POs that wait for approval
+    needs_new: Money = 0  # what no PO has room for: only this needs a new PO
     notes: list[str] = []  # a new PR on the way, a GR to reverse
 
 
@@ -337,7 +351,7 @@ class LineRule(M):
     po: str
     invoice: str = ""  # only this invoice number; empty: every invoice from now on
     since: date | None = None  # "from now on": invoices dated on or after this one
-    from_po: str = ""  # the PO or PR it was on, when the invoice has the name on several
+    from_po: str = ""  # the PO or PR the line was on, for an invoice with the name on several
     at: datetime
 
 
@@ -413,6 +427,7 @@ class Review(M):
     checked: list[Checked] = []
     pos: list[PurchaseOrder] = []
     prs: list[PurchaseRequest] = []
+    split_prs: dict[str, list[str]] = {}  # PRs that became several POs
     files: list[FileIssue] = []
     shared: list[SharedInvoice] = []
     invoices: list[Invoice] = []  # every tracker row, paid ones too
@@ -427,6 +442,7 @@ class Snapshot(M):
     checked: list[Checked] = []
     pos: list[PurchaseOrder] = []
     prs: list[PurchaseRequest] = []
+    split_prs: dict[str, list[str]] = {}  # PRs that became several POs
     files: list[FileIssue] = []
     shared: list[SharedInvoice] = []
     invoices: list[Invoice] = []

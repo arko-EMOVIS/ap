@@ -317,41 +317,23 @@ class Part:
 
 
 def split_by_po(snapshot: Snapshot) -> dict[str, Part]:
-    """Every GR to post, set against the room on its POs: the oldest invoice first, its main PO
-    first. The room is used up across all of them, ticked or not, as the engine counts it."""
+    """Every GR to post with its POs, as the engine worked it out; the oldest invoice first."""
     invoices = {i.id: i for i in snapshot.invoices}
-    pos = {p.number: p for p in snapshot.pos}
+    known = {p.number for p in snapshot.pos}
     parts = [
-        Part(invoices[s.invoice_id], share, s.period, s.currency)
+        Part(
+            invoices[s.invoice_id], share, s.period, s.currency,
+            on=share.post_on, approval=share.in_approval, new=share.needs_new,
+        )
         for s in snapshot.shared
         for share in s.shares
         if s.invoice_id in invoices
-    ]
+    ]  # fmt: skip
     parts.sort(key=lambda p: (p.invoice.invoice_date or date.max, p.invoice.number))
-    room = {n: max(p.room, 0) for n, p in pos.items()}
-    group_room: dict[tuple[str, str], float] = {}
     for p in parts:
-        group, need = (p.invoice.vendor_id, p.share.group), p.share.to_post
-        group_room.setdefault(group, p.share.room)
-        for po in p.share.pos:
-            if po in pos and pos[po].usable:
-                take = round(min(need, room[po], group_room[group]), 2)
-                if take > CENT:
-                    p.on[po], need = take, round(need - take, 2)
-                    room[po] = round(room[po] - take, 2)
-                    group_room[group] = round(group_room[group] - take, 2)
-        for po in p.share.pos:
-            if po in pos and not pos[po].usable and pos[po].lane == "approval":
-                take = round(min(need, room[po]), 2)
-                if take > CENT:
-                    p.approval[po], need = take, round(need - take, 2)
-                    room[po] = round(room[po] - take, 2)
-        if need > CENT:
-            absent = [po for po in p.share.pos if po not in pos]
-            if absent:
-                p.unknown = absent
-            else:
-                p.new = need
+        placed = sum(p.on.values()) + sum(p.approval.values()) + p.new
+        if round(p.share.to_post - placed, 2) > CENT:
+            p.unknown = [po for po in p.share.pos if po not in known and po.startswith("45")]
     return {p.share.key: p for p in parts}
 
 
