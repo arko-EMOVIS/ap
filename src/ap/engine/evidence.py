@@ -252,7 +252,7 @@ class Evidence:
             label="Vendor ID",
             invoice=vid or "Blank",
             sap=str(supplier),
-            result="check" if same else "wrong",
+            result="check" if same or not vid else "wrong",
             note=note,
         )
 
