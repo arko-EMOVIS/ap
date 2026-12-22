@@ -67,7 +67,7 @@
       <td><span class="am-cut">${i.vendor}</span><small class="am-cut am-rem-under">${text}</small></td>
       <td><span class="am-cut"><button class="am-link" type="button" data-k="i:${r.id}" data-page-open="invoice" data-page-id="${r.invoice_id}">${i.number}</button></span></td>
       <td class="am-rem-text"><span class="am-cut">${text}</span></td><td class="s4-num"><span class="am-cut">${AP.money(r.amount, r.currency)}</span></td><td>${pos(r)}</td>${short ? '' : h`<td>${MISSING[r.missing] || r.missing}</td>`}<td class="s4-num">${age(r.days)}</td>
-      <td class="am-rem-note" data-two="${!!(r.warning && r.notes)}">${r.warning ? h`<span class="am-warn">${AP.icon('warning')}<span class="am-cut">${r.warning}</span></span>` : ''}${r.notes ? h`<span class="am-cut">${r.notes}</span>` : ''}</td></tr>`;
+      <td class="am-rem-note" data-two="${!!(r.warning && r.notes)}">${r.warning ? h`<span class="am-warn">${AP.icon('warning')}<span class="am-cut">${r.warning}</span></span>` : ''}${r.notes ? h`<span class="am-cut">${r.notes}</span>` : ''}</td></tr>${short && (r.warning || r.notes) ? h`<tr class="am-rem-below"><td></td><td colspan="6">${r.warning ? warn(r.warning) : ''}${r.notes ? h`<p class="am-muted">${r.notes}</p>` : ''}</td></tr>` : ''}`;
   }
   function chip(p, k) {
     return h`<button class="s4-chip" data-type="filter" type="button" data-k="${k}:${p.person.name}" data-cc="${p.person.name}" aria-pressed="${copies(p)}" aria-label="Copy ${manager(p)} on the message to ${p.person.name}"><span class="am-cut">CC ${manager(p)}</span></button>`;
@@ -200,6 +200,7 @@
     box.addEventListener('mousedown', function (e) { if (e.shiftKey && e.target.closest('.s4-checkbox')) e.preventDefault(); });
     box.addEventListener('click', function (e) {
       var b = e.target; if (!b.matches(BOXES)) return;
+      b.focus({ preventScroll: true });                             /* Shift+click selects a range, and so did not move the focus */
       if (b.dataset.all) {
         var g = shown.filter(function (x) { return x.p && x.p.person.name === b.dataset.all; })[0];
         /* partly ticked becomes all ticked, all ticked becomes none */
@@ -300,7 +301,7 @@
   function section(p, kind, title, note) {
     var list = p.rows.filter(function (r) { return r.missing === kind && !share(r); }); if (!list.length) return '';
     return h`<section class="s4-pane am-rem-sec" aria-label="${title}"><h3 class="s4-pane-title">${title} <span class="am-sub">${tally(list)}</span>${note ? h`<span class="am-grow"></span><span class="am-muted">${note}</span>` : ''}</h3>
-      <div class="s4-table-wrap" data-layout="scroll"><table class="s4-table am-rem-table" aria-label="${title}"><colgroup><col data-c="tick"><col data-c="vendor"><col data-c="number"><col data-c="text"><col data-c="amount"><col data-c="po"><col data-c="days"><col></colgroup>
+      <div class="s4-table-wrap" data-layout="scroll"><table class="s4-table am-rem-table am-rem-short" aria-label="${title}"><colgroup><col data-c="tick"><col data-c="vendor"><col data-c="number"><col data-c="text"><col data-c="amount"><col data-c="po"><col data-c="days"><col></colgroup>
       <thead><tr><th scope="col"><span class="s4-visually-hidden">Include</span></th><th scope="col">Vendor</th><th scope="col">Invoice #</th><th scope="col" class="am-rem-text">Description</th><th scope="col" class="s4-num">Amount</th><th scope="col">PR/PO</th><th scope="col" class="s4-num">Days</th><th scope="col">Notes</th></tr></thead>
       <tbody>${list.map(function (r) { return line(r, true, true); })}</tbody></table></div></section>`;
   }
@@ -313,8 +314,9 @@
         <div class="s4-table-wrap am-split-table am-rem-split" data-layout="scroll"><table class="s4-table"><thead><tr><th scope="col"><span class="s4-visually-hidden">Include</span></th><th scope="col">Line</th><th scope="col">PO</th><th scope="col" class="s4-num">Page</th><th scope="col" class="s4-num">Billed</th><th scope="col" class="s4-num">GR in SAP</th><th scope="col" class="s4-num">GR to Post</th></tr></thead>
         ${list.map(function (x) {
           var a = x.p, short = a.short > 0 ? 'New PO needed. This one is ' + m(a.short) + ' short.' : '', words = [short].concat(a.notes.filter(function (n) { return !short || !/new P[OR]|nothing left|short/i.test(n); }), x.r.warning, x.r.notes).filter(Boolean);
-          return h`<tbody data-on="${x.r.on}"><tr class="am-owner"><td>${tickbox(x.r)}</td><th scope="rowgroup">${a.group}</th><td>${a.pos.length ? a.pos.map(function (n) { return h`<span class="am-po">${AP.link('order', n, n)}</span>`; }) : h`<span class="am-muted">None</span>`}</td><td></td><td class="s4-num">${m(a.billed)}</td><td class="s4-num">${a.existing_gr ? m(a.existing_gr) : h`<span class="am-muted">None</span>`}</td><td class="s4-num"><b class="am-post">${m(a.to_post)}</b></td></tr>
-            ${a.lines.map(function (l) { return h`<tr class="am-part"><td></td><td>${l.item}${l.account ? h`<small>${l.account}</small>` : ''}</td><td>${a.pos.length === 1 ? a.pos[0] : ''}</td><td class="s4-num">${l.page || ''}</td><td class="s4-num">${m(l.amount)}</td><td></td><td></td></tr>`; })}
+          var one = a.lines.length === 1 && a.lines[0];                    /* one line says it all: no second row that repeats it */
+          return h`<tbody data-on="${x.r.on}"><tr class="am-owner"><td>${tickbox(x.r)}</td><th scope="rowgroup">${one ? one.item : a.group}${one && one.account ? h`<small>${one.account}</small>` : ''}</th><td>${a.pos.length ? a.pos.map(function (n) { return h`<span class="am-po">${AP.link('order', n, n)}</span>`; }) : h`<span class="am-muted">None</span>`}</td><td class="s4-num">${(one && one.page) || ''}</td><td class="s4-num">${m(a.billed)}</td><td class="s4-num">${a.existing_gr ? m(a.existing_gr) : h`<span class="am-muted">None</span>`}</td><td class="s4-num"><b class="am-post">${m(a.to_post)}</b></td></tr>
+            ${(one ? [] : a.lines).map(function (l) { return h`<tr class="am-part"><td></td><td>${l.item}${l.account ? h`<small>${l.account}</small>` : ''}</td><td>${a.pos.length === 1 ? a.pos[0] : ''}</td><td class="s4-num">${l.page || ''}</td><td class="s4-num">${m(l.amount)}</td><td></td><td></td></tr>`; })}
             ${words.map(function (t) { return h`<tr class="am-part"><td></td><td colspan="6">${t === x.r.notes ? t : warn(t)}</td></tr>`; })}</tbody>`;
         })}</table></div></section>`;
     });
