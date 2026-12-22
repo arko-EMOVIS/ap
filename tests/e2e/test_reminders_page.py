@@ -153,6 +153,8 @@ def test_email_added_where_it_is_missing(reminders):
 def test_one_person_after_the_other_to_the_end(reminders):
     page = reminders()
     page.locator("#rem-review").click()
+    page.locator("#behind [data-close=go-on]").click()  # the tracker is behind SAP
+    page.locator("#rem-head h2").wait_for()
     head, parts = page.locator("#rem-head"), page.locator("#rem-parts")
     assert "Dana Whitlock" in head.inner_text()
     assert "rosa.lindgren@example.com" in head.inner_text()
@@ -257,6 +259,83 @@ def test_settings_save_only_what_changed(reminders):
         {"sender": "ap@example.com"}, {"contacts": [{"name": "Ada Test", "email": ""}]}]
 
 
+def test_unticking_a_person_moves_nobody(browser, tmp_path, monkeypatch):
+    """On the real ``Api``, which makes the list anew after every tick."""
+    from ap.app.bridge import Api
+    from ap.app.selftest import refresh_once
+
+    from .harness import SHIM, Harness
+
+    for name in ("LOCALAPPDATA", "HOME", "USERPROFILE"):
+        monkeypatch.setenv(name, str(tmp_path / "person"))
+    api = Api(frameless=True, demo=True)
+    with Harness(api, UI) as app:
+        refresh_once(api)
+        page = browser.new_page()
+        page.add_init_script(path=str(SHIM))
+        page.goto(app.url)
+        page.wait_for_function("window.AP && AP.store.phase === 'ready' && !AP.store.refreshing")
+        page.locator('.s4-nav-rail [data-view="reminders"]').click()
+        page.locator("#rem-table [data-all]").first.wait_for()
+        names = """[...document.querySelectorAll('#rem-table [data-all]')]
+            .map(x => x.dataset.all)"""
+        before = page.evaluate(names)
+        for _ in range(2):  # a mixed box ticks all first, then none
+            page.locator("#rem-table [data-all]").first.click()
+            page.wait_for_timeout(400)
+            assert page.evaluate(names) == before
+        assert not any(r["on"] for r in next(
+            p for p in api.reminders()["reminders"]["people"]
+            if p["person"]["name"] == before[0])["rows"])
+        page.close()
+
+
+def behind(page):
+    return page.evaluate("document.querySelector('#rem-behind-open b')?.textContent || ''")
+
+
+def test_the_tracker_first_bar_and_question(reminders):
+    page = reminders()
+    before = behind(page)
+    assert before.startswith("Update the Tracker for ")
+    page.locator("#rem-review").click()
+    box = page.locator("#behind")
+    box.wait_for()
+    assert box.locator("li").count() >= 1 and " to " in box.locator("li span").first.inner_text()
+    page.keyboard.press("Escape")  # no answer: still on the list
+    page.wait_for_function("!document.getElementById('behind').open")
+    assert page.locator("#rem-list").is_visible()
+    page.locator("#rem-review").click()  # asked once for the same invoices
+    page.locator("#rem-send").wait_for()
+    page.locator("#rem-back").click()
+    assert behind(page) == before  # the bar stays
+    page.locator("#rem-behind-open").click()
+    page.locator('[data-view="today"]#today, section[data-view="today"]').first.wait_for()
+    first = page.evaluate("AP.$('today-list').querySelector('[aria-selected=true]').dataset.value")
+    assert first
+
+
+def test_the_question_leads_on_or_to_today(reminders):
+    page = reminders()
+    page.locator("#rem-review").click()
+    page.locator("#behind [data-close=go-on]").click()
+    page.locator("#rem-send").wait_for()
+    page = reminders()
+    page.reload()
+    page.locator('.s4-nav-rail [data-view="reminders"]').click()
+    page.locator("#rem-table tbody").first.wait_for()
+    page.locator("#rem-review").click()
+    page.locator("#behind [data-close=today]").click()
+    page.locator('section[data-view="today"]').wait_for()
+
+
+def test_the_bar_goes_once_the_changes_are_done(reminders):
+    page = reminders()
+    page.evaluate("""async () => { for (const c of AP.store.pending().filter(c => c.sure))
+        await AP.store.mark(c.key, 'done'); }""")
+    page.wait_for_function("document.getElementById('rem-behind').hidden")
+
+
 def test_on_the_real_demo_world(browser, tmp_path, monkeypatch):
     """The page on the real ``Api`` in demo mode: ticks and people are kept, Outlook stays shut."""
     from ap.app.bridge import Api
@@ -306,6 +385,8 @@ def test_on_the_real_demo_world(browser, tmp_path, monkeypatch):
                 .find(b => b.dataset.to === n).click()""", name)
         else:
             page.locator("#rem-review").click()
+        if page.locator("#behind").is_visible():  # the tracker is behind SAP
+            page.locator("#behind [data-close=go-on]").click()
         page.locator("#rem-open").click()
         page.get_by_text("AP does not open Outlook here").wait_for()
         assert page.locator("#rem-open").inner_text() == "Open in Outlook"

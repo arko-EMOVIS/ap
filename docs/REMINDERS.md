@@ -22,6 +22,10 @@ tracker's Notes; untick what to skip; then go through the people one by one and 
 - **Already in SAP:** when Today has a sure change that would settle it, the row starts unticked, with a warning.
   A suggestion only warns. A part whose PO is not in today's exports starts unticked as well, and the email never asks
   for a new PO because of it.
+- **The tracker first** (Arko, December 22, 2026: "there should be a pop up or reminder or something to tell me to update
+  the spreadsheet"): while a sure change is open in Today for an invoice here, also one left out as pending approval, a
+  bar above the list says for how many and leads to Today. Review and Send, or a person's arrow, asks once for the same
+  invoices ("Update the tracker first?") and never blocks. Marked Done or Wrong in Today, an invoice no longer counts.
 - **A tick is remembered** until it is changed (`ap-reminders.json`), so a skipped invoice stays skipped tomorrow. A tick
   counts against "already in SAP" only when it was made while the row showed that.
 - **Days between reminders (2) is a warning, never a block.** Arko may remind once a day.

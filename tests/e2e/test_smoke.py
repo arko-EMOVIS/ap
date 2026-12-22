@@ -101,8 +101,10 @@ def test_a_double_click_on_the_title_bar_maximizes_and_restores(app, page):
 def test_the_window_buttons_are_wider_than_tall(app, page):
     ready(app, page)
     for box in page.locator(".s4-window-control").all():
-        size = box.bounding_box()
-        assert (size["width"], size["height"]) == (46, 32)
+        size = box.evaluate("""e => { const s = getComputedStyle(e, '::before');
+            return [parseFloat(s.width), parseFloat(s.height)]; }""")
+        assert size == [40, 28]
+        assert box.bounding_box()["height"] > 40  # the whole height of the bar presses it
 
 
 def test_the_pdf_viewers_measuring_canvas_is_never_seen(app, page):
@@ -209,6 +211,38 @@ def test_the_shared_table_fits_the_smallest_window(app, page):
         page.wait_for_timeout(300)
         over = page.locator(".am-split-table").evaluate("e => e.scrollWidth - e.clientWidth")
         assert over <= 1, shared["invoice_id"]
+
+
+def test_dragging_a_maximized_window_makes_it_small_and_goes_on(app, page):
+    """pywebview's own dragging gets its mousedown only once the window is small again."""
+    ready(app, page)
+    page.evaluate("""() => { window.got = [];
+        for (const t of ['mousedown', 'mousemove'])
+            document.body.addEventListener(t, e => got.push([t, e.isTrusted, e.clientX]));
+        AP.emit('window', { maximized: true, focused: true, fullscreen: false }); }""")
+    box = page.locator(".s4-titlebar-spacer").first.bounding_box()
+    x, y = box["x"] + box["width"] / 2, box["y"] + 8
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + 2, y)  # a shaky click is not a drag
+    page.mouse.up()
+    assert not [a for n, a in app.calls if n == "window_action"]
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + 40, y + 30)
+    page.wait_for_function("got.some(g => g[0] === 'mousedown' && !g[1])")
+    page.mouse.up()
+    assert [a for n, a in app.calls if n == "window_action"] == [["restore"]]
+    assert not page.evaluate("got.some(g => g[0] === 'mousedown' && g[1])")
+
+
+def test_only_the_lists_scroll_never_the_window(app, page):
+    ready(app, page)
+    page.evaluate("""() => { const x = document.createElement('i');
+        x.style.cssText = 'position:absolute;top:4000px;width:1px;height:1px';
+        document.querySelector('.s4-content').append(x); }""")
+    assert page.evaluate("""() => { const d = document.documentElement;
+        d.scrollTop = 500; return [d.scrollHeight - innerHeight, d.scrollTop]; }""") == [0, 0]
 
 
 def test_done_and_an_early_refresh_say_that_the_tracker_has_not_changed(app, page):

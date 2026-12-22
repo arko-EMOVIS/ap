@@ -286,6 +286,7 @@ class ReminderRow(M):
     notes: str = ""  # the tracker's Notes
     on: bool = True  # ticked
     warning: str = ""  # why to leave it out: "The GR is in SAP. Update the tracker first."
+    update: bool = False  # Today has a sure change to make in the tracker first
     file_id: str = ""  # empty: no PDF found
 
 
@@ -316,6 +317,8 @@ class ReminderList(M):
     people: list[ReminderPerson] = []
     check: list[ReminderRow] = []  # nobody, or several people, in Requestor; credit memos
     left_out: int = 0  # waiting for approval while that switch is off
+    # invoices whose tracker cell is behind SAP, by id: change it first. Also of ones left out
+    to_update: list[str] = []
     settings: ReminderSettings = Field(default_factory=ReminderSettings)
     directory: list[Person] = []
     warnings: list[str] = []

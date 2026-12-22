@@ -151,10 +151,11 @@ def test_a_pending_invoice_that_asks_for_nothing_is_still_shown():
     assert got.check[0].warning == "The tracker's GR says Partial. Check it first."
 
 
-def test_people_with_nothing_ticked_come_last():
+def test_the_order_never_follows_the_ticks():
     s = snap(inv("A", days=90), inv("B", days=1, requestor="Marcus Hale"))
-    got = listed(s, ticks={"A|900001": False})
-    assert [p.person.name for p in got.people] == ["Marcus Hale", "Priya Nair"]
+    for ticks in ({}, {"A|900001": False}, {"B|900001": False}):
+        got = listed(s, ticks=ticks)
+        assert [p.person.name for p in got.people] == ["Priya Nair", "Marcus Hale"]
 
 
 def test_pending_approval_has_a_switch():
@@ -712,3 +713,23 @@ def test_a_gr_that_may_be_posted_already_starts_unticked():
     assert (p.rows[0].on, p.rows[0].warning, p.rows[0].amount) == (False, why, 350)
     (p,) = listed(snap(inv(doubt=why))).people
     assert (p.rows[0].on, p.rows[0].warning) == (False, why)
+
+
+# -- the tracker is behind SAP -------------------------------------------------------------------
+def test_invoices_whose_tracker_is_behind_are_named():
+    assert listed(snap(inv(stage="ready"), changes=[change()])).to_update == [inv().id]
+    assert listed(snap(inv(), changes=[change(sure=False)])).to_update == []
+    assert listed(snap(inv())).to_update == []
+
+
+def test_one_that_is_left_out_is_named_as_well():
+    # its PO is approved in SAP; the tracker's -PA keeps it off the list
+    i = inv(prpo="4599000001-PA", stage="approval")
+    got = listed(snap(i, changes=[change("PR/PO", "4599000001")]))
+    assert got.left_out == 1 and got.to_update == [i.id]
+
+
+def test_a_change_marked_wrong_is_not_something_to_update():
+    s = snap(inv(stage="ready"), changes=[change()])
+    s.marks[s.changes[0].key] = Mark(status="wrong", at=NOW)
+    assert listed(s).to_update == []
