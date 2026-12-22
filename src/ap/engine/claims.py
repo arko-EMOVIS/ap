@@ -118,8 +118,9 @@ class Taker:
             self.notes.append((kind, text, self.pos[0]))
 
     def doubt(self, text: str) -> None:
-        self.unsure = True
-        self.say(UNSURE, text)
+        if not self.ready:  # a person already matched it
+            self.unsure = True
+            self.say(UNSURE, text)
 
 
 def is_monthly(texts: str, rows: list[dict], recorded: list[dict]) -> bool:
@@ -412,7 +413,7 @@ def _oldest_first(takers: list[Taker], pieces: list[Piece]) -> None:
             t.take(p, "oldest first")
             if last(p)[0]:
                 used.append(p.reference)
-        if used and not t.ready:
+        if used:
             t.doubt(
                 f"The GR names {', '.join(unique(used))}. On a monthly service the oldest invoice "
                 "takes it, so check that it may pay this one.",

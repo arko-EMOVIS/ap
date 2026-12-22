@@ -227,11 +227,11 @@ _WHEN = (
     + _YEAR
     + r")?)"
 )
-GENERIC = re.compile(
+PLACEHOLDER = re.compile(
     rf"\W*(({_WORDS}\W*)+({_WHEN})?|{_WHEN}\W*({_WORDS}\W*)+)\W*(CR)?\W*", re.I | re.ASCII
 )
 
 
 def is_placeholder(number: str) -> bool:
     """Not a number of its own: blank, "N/A", "Expense", "LEASE-01-2020"."""
-    return bool(GENERIC.fullmatch(number.replace("_", "-"))) or not re.search(r"[1-9]", number)
+    return bool(PLACEHOLDER.fullmatch(number.replace("_", "-"))) or not re.search(r"[1-9]", number)

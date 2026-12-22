@@ -34,11 +34,15 @@ def previous_run(state: dict, today: dt.date) -> dict:
     return state
 
 
-def compare(previous: dict, decisions: list[Decision]) -> list[tuple]:
+def compare(
+    ctx: Context, previous: dict, decisions: list[Decision], shared: set[int]
+) -> list[tuple]:
     """(kind, vendor, invoice, row, before, now, decision) for every open invoice that moved. When
-    only our answer to an invoice moved, that is no news: a rule, a mark or a suggestion did it."""
+    only our answer to an invoice moved, that is no news: a rule, a mark or a suggestion did it.
+    ``shared``: the rows whose GRs are told by the person who posted them."""
     if not previous.get("rows"):
         return []
+    since = as_date(str(previous.get("run_date") or "")[:10] or None)
     old = _numbered(previous["rows"], lambda x: (x["vendor"], x["invoice"], x["row"]))
     new = _numbered(decisions, lambda d: (d.vendor, d.invoice, d.row))
     out = []
@@ -56,7 +60,8 @@ def compare(previous: dict, decisions: list[Decision]) -> list[tuple]:
         if was != now:
             out.append(("Tracker updated", *k, d.row, was, now, d))
         else:
-            out.append(("SAP changed", *k, d.row, o, "", d))
+            if facts := sap_facts(ctx, o, d, None if d.row in shared else since):
+                out.append(("SAP changed", *k, d.row, "", " ".join(facts[:FEW]), d))
             if added := [f for f in d.flags if f not in (o.get("flags") or []) and f not in OURS]:
                 out.append(("New flag", *k, d.row, "", added, d))
     for (vendor, inv, n), o in old.items():
@@ -113,27 +118,22 @@ def sap_facts(ctx: Context, before: dict, d: Decision, since: dt.date | None) ->
 
 def news(ctx: Context, previous: dict, decisions, ledgers: list[Ledger], ids) -> list[News]:
     out = []
-    since = as_date(str(previous.get("run_date") or "")[:10] or None)
     shared = {x.item.row["_row"] for led in ledgers for x in led.parts}
     rows = {
         (cell_text(r.get("Vendor Name")), cell_text(r.get("Invoice #"))): r
         for r in ctx.tracker.rows
     }
-    moved = compare(previous, decisions)
+    moved = compare(ctx, previous, decisions, shared)
     many = Counter(f for what, *_, added, _ in moved if what == "New flag" for f in added)
     for flag, n in many.items():
         if n > FEW:
             out.append(News(kind="flag", text=f"{n} invoices are now flagged {flag}."))
-    for what, vendor, inv, row, before, now, d in moved:
+    for what, vendor, inv, row, before, now, _ in moved:
         name = f"{vendor} {inv}".strip()
         if what == "New pending":
             kind, text = "new_invoice", f"{name} is new: {now}."
         elif what == "SAP changed":
-            # the GRs of shared invoices are told by the person who posted them, below
-            facts = sap_facts(ctx, before, d, None if row in shared else since)
-            if not facts:
-                continue
-            kind, text = "sap", f"{name}: {' '.join(facts[:FEW])}"
+            kind, text = "sap", f"{name}: {now}"
         elif what == "New flag":
             now = [f for f in now if many[f] <= FEW]
             if not now:
