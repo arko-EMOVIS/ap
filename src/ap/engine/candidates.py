@@ -444,7 +444,7 @@ def describe_ref(ctx: Context, ref: str, r: dict) -> tuple[Note, str | None]:
             why = " ".join(n.text for n in probs)
             return Note("pdf", f"{says}, but it does not fit: {why}", po=ref), None
         left = max(ctx.val_left.get(ref, p["left"]), 0)
-        open_gr = max(ctx.gr_left.get(ref, p["open_gr"]), 0)
+        open_gr = max(ctx.free_gr(ref, r), 0)
         if left <= CENT and open_gr <= CENT:
             text = f"{says}, which is fully invoiced. A new PR or PO is needed."
             return Note("pdf", text, po=ref), None

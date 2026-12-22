@@ -201,7 +201,7 @@ def _respect_wrong(ctx: Context, d: Decision) -> None:
         d.prpo_changed = False
     if d.gr_changed and update_key(d.invoice, d.vendor_id, "GR", d.gr) in ctx.wrong:
         d.gr_changed = False
-        if d.gr == "Yes" and d.step.kind == "ok":
+        if d.gr == "Yes" and (d.step.kind == "ok" or d.gr_unsure):
             d.gr = d.now_gr.strip() or "No"
             d.flags = [f for f in d.flags if f != "Ready to Record"]
             d.step = Step("Check the GR, you marked Yes as wrong", "update")

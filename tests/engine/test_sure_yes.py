@@ -369,6 +369,18 @@ def test_wrong_on_a_gr_hides_it_for_that_invoice_only(world):
     assert {c.row for c in rev.changes} == {second} and first not in grs(rev)
 
 
+def test_wrong_on_an_unsure_gr_makes_nothing_ready(world):
+    world.po(PO, 50000, received=1000)
+    world.gr(PO, 1000)
+    world.inv("S-9001", 1000, str(PO), date=NOV)
+    world.inv("S-9002", 1000, str(PO), date=DEC)
+    world.mark(f"S-9001|{HALDEN}|GR|YES", "wrong")
+    rev = world.run()
+    i = invoice(rev, "S-9001")
+    assert not rev.changes and i.stage != "ready"
+    assert not any("Ready to Record" in n.text for n in rev.news)
+
+
 def test_gr_on_another_po_changes_both_cells_and_counts_that_po(world):
     row, _ = _gr_on_another_po(world)
     rev = world.run()
