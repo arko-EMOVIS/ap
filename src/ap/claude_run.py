@@ -6,8 +6,10 @@ from __future__ import annotations
 import io
 import json
 import logging
+import os
 import re
 import zipfile
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -18,7 +20,7 @@ from pydantic import ValidationError
 
 from ap.errors import APError
 from ap.folders import SETUP, Folders
-from ap.io.safe import read_steady
+from ap.io.safe import WriteArea, read_steady
 from ap.marks import LONG_AGO, Typed
 from ap.model import Mark, Setup
 
@@ -37,6 +39,8 @@ class ClaudeRun:
     source: Path | None = None
     marks: dict[str, Typed] = field(default_factory=dict)  # typed in the workbook
     warnings: list[str] = field(default_factory=list)
+    status: str = "ok"  # RunInfo.claude_results
+    raw: tuple[bytes, int] = field(default=(b"", 0), repr=False)  # the file and its time
 
     @property
     def last_run(self) -> date | None:
@@ -112,6 +116,7 @@ def read_results(path: Path, sleep) -> ClaudeRun:
         suggestions=[k for k in keys if isinstance(k, str)] if isinstance(keys, list) else None,
         run_at=_aware(raw.get("run_at")) or datetime.fromtimestamp(st.st_mtime, UTC).astimezone(),
         source=path,
+        raw=(data, st.st_mtime_ns),
     )
 
 
@@ -121,7 +126,7 @@ def read_workbook(path: Path, sleep) -> ClaudeRun:
         path, "The AP Matching workbook", check=is_workbook, waits=WAITS, sleep=sleep
     )
     saved = datetime.fromtimestamp(st.st_mtime, UTC).astimezone()
-    run = ClaudeRun(source=path)
+    run = ClaudeRun(source=path, raw=(data, st.st_mtime_ns))
     wb = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True)
     try:
         if "_data" in wb.sheetnames:
@@ -182,42 +187,75 @@ def _marked_rows(ws):
             yield key, cells[i_status].lower(), cells[i_note]
 
 
-def load_run(folders: Folders, sleep, today: date) -> ClaudeRun:
+def _or_last_good(
+    path: Path, read: Callable[..., ClaudeRun], sleep, area: WriteArea, home: Path
+) -> tuple[ClaudeRun, str]:
+    """The file's content and, when it cannot be read, why. Then the content is that of AP's own
+    copy of the last one that could be, if there is one."""
+    copy = home / "claude" / path.name
+    try:
+        if not path.exists():
+            raise APError("file_missing", f"“{path.name}” is missing.")
+        run = read(path, sleep)
+    except Exception as exc:
+        if not isinstance(exc, APError):
+            log.exception("%s could not be read", path.name)
+        why = exc.message if isinstance(exc, APError) else f"“{path.name}” could not be read."
+        try:
+            return (read(copy, sleep) if copy.exists() else ClaudeRun()), why
+        except Exception:
+            log.warning("AP's copy of %s could not be read", path.name, exc_info=True)
+            return ClaudeRun(), why
+    data, saved_ns = run.raw
+    run.raw = (b"", 0)
+    try:
+        if not copy.exists() or copy.read_bytes() != data:
+            area.write_bytes(copy, data)
+        os.utime(copy, ns=(saved_ns, saved_ns))
+    except (OSError, APError):
+        log.warning("%s could not be kept for later", path.name, exc_info=True)
+    return run, ""
+
+
+def load_run(folders: Folders, sleep, today: date, area: WriteArea, home: Path) -> ClaudeRun:
     """Claude's results: from the data file or the workbook, whichever is from the later run; on
     the same day the data file. The workbook's marks are read in both cases, since a person may
-    still type there."""
+    still type there. ``home``: the cache, where the last readable ones are kept."""
     warnings: list[str] = []
-    workbook = ClaudeRun()
-    path = folders.workbook
-    if path is not None:
-        try:
-            workbook = read_workbook(path, sleep)
-        except APError as exc:
-            warnings.append(f"{exc.message} Marks typed in it are not shown yet.")
-        except Exception:
-            log.exception("the AP Matching workbook could not be read")
-            warnings.append("The AP Matching workbook could not be read.")
-    run = workbook
-    if folders.results.exists():
-        try:
-            results = read_results(folders.results, sleep)
-            if (workbook.day or date.min) <= (results.day or date.min):
-                run = results
-                run.marks = workbook.marks
-        except APError as exc:
-            use = " AP is using the AP Matching workbook instead." if workbook.source else ""
-            warnings.append(exc.message + use)
-    if run.run_at is None and not warnings:
+    workbook, broken = ClaudeRun(), ""
+    if folders.workbook is not None:
+        workbook, broken = _or_last_good(folders.workbook, read_workbook, sleep, area, home)
+        if broken:
+            warnings.append(f"{broken} Marks typed in it since then are not shown yet.")
+    run, lost = workbook, broken
+    if folders.results.exists() or (home / "claude" / folders.results.name).exists():
+        results, why = _or_last_good(folders.results, read_results, sleep, area, home)
+        if why:
+            warnings.append(why)
+        if results.run_at and (workbook.day or date.min) <= (results.day or date.min):
+            run, lost = results, why
+            run.marks = workbook.marks
+        else:
+            lost = why or broken
+    if run.run_at is None:
+        run.status = "unreadable" if warnings else "none"
         warnings.append(
-            "No results from Claude's daily run were found, so every suggestion comes from the "
-            "rules alone."
+            "No results from Claude's daily run could be used, so every suggestion comes from "
+            "the rules alone."
         )
-    elif run.day is not None and run.day != today:
-        day = run.day
-        warnings.append(
-            f"Claude's last run is from {day:%A}, {day:%B} {day.day}, not today. New suggestions "
-            "wait for its next run."
-        )
+    else:
+        at = run.run_at.astimezone()
+        day = f"{at:%A}, {at:%B} {at.day}"
+        if lost:
+            run.status = "kept"
+            warnings.append(
+                f"Until it is complete, AP uses Claude's results from {day}, {at:%H:%M}."
+            )
+        elif run.day != today:
+            warnings.append(
+                f"Claude's last run is from {day}, not today. New suggestions wait for its next "
+                "run."
+            )
     run.warnings = warnings + workbook.warnings if run is workbook else warnings
     return run
 

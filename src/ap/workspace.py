@@ -23,6 +23,7 @@ from pydantic import ValidationError
 from ap import claude_run, excel, folders, listing, metrics, sources
 from ap.duplicates import find_duplicates, not_dismissed
 from ap.errors import APError
+from ap.export_check import Counts
 from ap.folders import Folders
 from ap.history import History
 from ap.io.safe import WriteArea, read_steady
@@ -94,6 +95,7 @@ class Workspace:
         self.marks = MarkStore(self.area, self.folders.data, backups, now=now)
         self.history = History(self.area, self.folders.data, backups, now=now)
         self.copies = sources.Copies(self.area, cache, sleep)
+        self.counts = Counts(self.area, cache / "export-counts.json")
         self._lock = threading.RLock()  # the fields below
         self._running: threading.Thread | None = None
         self._snapshot: Snapshot | None = None
@@ -260,9 +262,13 @@ class Workspace:
         self._step(2)
         exports = sources.find_exports(self.folders.exports, today)
         exports_copy = self.copies.exports(exports)
+        files = {sources.EXPORTS[k]: exports_copy / p.name for k, p in exports.files.items()}
+        with self._lock:
+            has_result = self._snapshot is not None
+        exports.warnings += self.counts.check(exports.folder, files, strict=has_result)
 
         self._step(3)
-        run = claude_run.load_run(self.folders, self.sleep, today)
+        run = claude_run.load_run(self.folders, self.sleep, today, self.area, self.cache)
         setup, setup_notes = claude_run.load_setup(self.folders, self.sleep)
         self.marks.absorb()
         marks = self.marks.load(run.marks)
@@ -310,6 +316,7 @@ class Workspace:
                 exports_date=exports.day,
                 exports_fresh=exports.fresh,
                 claude_run_at=run.run_at,
+                claude_results=run.status,
                 held_suggestions=len(review.held),
                 warnings=list(dict.fromkeys(n for n in notes if n)),
                 demo=self.demo,
@@ -326,6 +333,7 @@ class Workspace:
             self._workbook_marks = run.marks
             self._signature = signature
             self._save_cache()
+        self.counts.keep()
         return snap
 
     @staticmethod
