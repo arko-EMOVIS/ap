@@ -101,6 +101,8 @@ def save_workbook(path: Path, *, marks=(), state=None, keys=()) -> None:
         for i in range(0, len(text), 50):
             data.append([text[i : i + 50]])
     wb.save(path)
+    saved = NOW.timestamp() - 3600  # by the tests' clock, not the real one: before what AP does
+    os.utime(path, (saved, saved))
 
 
 def pdf(path: Path) -> Path:
