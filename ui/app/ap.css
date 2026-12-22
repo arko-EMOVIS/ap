@@ -494,6 +494,7 @@ p.am-next { color: var(--md-sys-color-on-surface-variant); }
 .am-rem-track { block-size: var(--s4-space-1); border-radius: var(--md-sys-shape-corner-full); background: var(--md-sys-color-surface-container-highest); overflow: hidden; }
 .am-rem-track > i { display: block; block-size: 100%; inline-size: calc(var(--am-part) * 100%); border-radius: inherit; background: var(--md-sys-color-inverse-surface); transition: inline-size var(--s4-motion-morph); }
 #rem-people .s4-list-trailing { max-inline-size: 55%; }
+#rem-work { max-inline-size: none; }
 .am-rem-head, .am-rem-parts { display: flex; flex-direction: column; gap: var(--s4-space-3); }
 :is(.am-rem-head, .am-rem-parts)[hidden] { display: none; }
 .am-rem-top { flex-wrap: wrap; row-gap: var(--s4-space-3); }
@@ -514,9 +515,12 @@ p.am-next { color: var(--md-sys-color-on-surface-variant); }
 .am-main .am-rem-sec { gap: var(--s4-space-1); }
 .am-rem-sec > .s4-table-wrap { margin-inline: calc(var(--s4-space-2) * -1); border-radius: 0; }
 .am-rem-split .s4-table td:first-child { inline-size: calc(var(--s4-space-12) + var(--s4-space-2)); padding-inline: var(--s4-space-1) 0; }
-.am-rem-split .am-owner:last-child > :is(td, th) { padding-block: var(--s4-space-1); }
+.am-rem-split .am-owner:is(:last-child, :has(+ .am-rem-gap)) > :is(td, th) { padding-block: var(--s4-space-1); }
+.am-rem-split thead th:nth-child(2) { inline-size: 26%; }
+.am-rem-split .s4-table tr > :is(th, td):not(:first-child, :last-child, [colspan]) { padding-inline: var(--s4-space-2); }
+.am-rem-split .s4-table tr.am-part > td:nth-child(2) { padding-inline-start: var(--s4-space-4); }
+.am-rem-split .am-rem-gap > td { block-size: var(--s4-space-1); padding: 0; }
 .am-rem-split .s4-checkbox { display: flex; min-block-size: 0; }
-.am-rem-split .am-part > td:nth-child(2) { padding-inline-start: var(--s4-space-4); }
 .am-rem-split tbody[data-on="false"] :is(tr > :is(th, td):not(:first-child, [colspan])) { color: var(--md-sys-color-on-surface-variant); text-decoration: line-through; }
 .am-rem-split tbody[data-on="false"] .am-post { background: none; color: inherit; text-decoration: line-through; }
 .am-rem-files { display: flex; flex-wrap: wrap; gap: var(--s4-space-2); padding-block-start: var(--s4-space-1); }

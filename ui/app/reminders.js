@@ -316,12 +316,12 @@
       var list = by[id], i = invoice(list[0].r), s = list[0].s, m = function (n) { return AP.money(n, s.currency); };
       return h`<section class="s4-pane am-rem-sec" aria-label="Part of ${i.vendor} ${i.number}"><h3 class="s4-pane-title"><span class="am-cut">Part of ${i.vendor}</span> ${AP.link('invoice', id, i.number)}<span class="am-grow"></span><span class="am-muted">${s.period}</span></h3>
         <div class="s4-table-wrap am-split-table am-rem-split" data-layout="scroll"><table class="s4-table"><thead><tr><th scope="col"><span class="s4-visually-hidden">Include</span></th><th scope="col">Line</th><th scope="col">PO</th><th scope="col" class="s4-num">Page</th><th scope="col" class="s4-num">Billed</th><th scope="col" class="s4-num">GR in SAP</th><th scope="col" class="s4-num">GR to Post</th></tr></thead>
-        ${list.map(function (x) {
+        ${list.map(function (x, k) {
           var a = x.p, short = a.short > 0 ? 'New PO needed: this one is ' + m(a.short) + ' short.' : '', words = [short].concat(a.notes.filter(function (n) { return !short || !/new P[OR]|nothing left|short/i.test(n); }), x.r.warning, x.r.notes).filter(Boolean);
           var one = a.lines.length === 1 && a.lines[0];                    /* one line says it all: no second row that repeats it */
           return h`<tbody data-on="${x.r.on}"><tr class="am-owner"><td>${tickbox(x.r)}</td><th scope="rowgroup">${one ? one.item : a.group}${one && one.account ? h`<small>${one.account}</small>` : ''}</th><td>${a.pos.length ? a.pos.map(function (n) { return h`<span class="am-po">${AP.link('order', n, n)}</span>`; }) : h`<span class="am-muted">None</span>`}</td><td class="s4-num">${(one && one.page) || ''}</td><td class="s4-num">${m(a.billed)}</td><td class="s4-num">${a.existing_gr ? m(a.existing_gr) : h`<span class="am-muted">None</span>`}</td><td class="s4-num"><b class="am-post">${m(a.to_post)}</b></td></tr>
             ${(one ? [] : a.lines).map(function (l) { return h`<tr class="am-part"><td></td><td>${l.item}${l.account ? h`<small>${l.account}</small>` : ''}</td><td>${a.pos.length === 1 ? a.pos[0] : ''}</td><td class="s4-num">${l.page || ''}</td><td class="s4-num">${m(l.amount)}</td><td></td><td></td></tr>`; })}
-            ${words.map(function (t) { return h`<tr class="am-part"><td></td><td colspan="6">${t === x.r.notes ? t : warn(t)}</td></tr>`; })}</tbody>`;
+            ${words.map(function (t) { return h`<tr class="am-part"><td></td><td colspan="6">${t === x.r.notes ? t : warn(t)}</td></tr>`; })}${one && !words.length && k < list.length - 1 ? h`<tr class="am-rem-gap"><td colspan="7"></td></tr>` : ''}</tbody>`;
         })}</table></div></section>`;
     });
   }
