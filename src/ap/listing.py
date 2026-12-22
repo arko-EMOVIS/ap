@@ -96,7 +96,6 @@ class PaidRow:
 
     company: str
     vendor: str
-    visa: bool = False
 
 
 def cutoff(today: date, last_run: date | None) -> date:
@@ -125,7 +124,9 @@ def list_pdfs(folders: Folders, paid: Iterable[PaidRow] = ()) -> Listing:
         if row.company not in by_company:
             by_company[row.company] = vendor_folders(ap)
         for folder in by_company[row.company]:
-            if words(folder.name) & words(row.vendor) or (row.visa and VISA in folder.name.lower()):
+            # invoices paid by Visa are filed in a folder of their own; the tracker's Paid By does
+            # not say which ones, so that folder is always looked at too
+            if words(folder.name) & words(row.vendor) or VISA in folder.name.lower():
                 wanted[folder] = row.company
     for folder, code in sorted(wanted.items()):
         _add(out, folder, base, f"{code} “{folder.name}”")

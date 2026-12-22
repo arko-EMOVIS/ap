@@ -81,9 +81,15 @@ class WriteArea:
         raise OutsideArea(path)
 
     def make_folder(self, folder: Path) -> Path:
-        """Make ``folder`` (one of the roots, or a folder inside one)."""
+        """Make ``folder`` (one of the roots, or a folder inside one). The AP folder itself must
+        be there: when OneDrive is signed out, a made-up copy of its path would swallow marks."""
         if not any(_norm(folder) == _norm(r) for r in self.roots):
             self.check(folder)
+        for root in self.roots:
+            if root != self.cache and is_inside(folder, root) and not root.parent.is_dir():
+                raise APError(
+                    "no_folder", "The AP folder is not there, so nothing was saved. Is OneDrive on?"
+                )
         folder.mkdir(parents=True, exist_ok=True)
         return folder
 

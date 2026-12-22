@@ -272,12 +272,12 @@ def _write(cell: Any, value: Any) -> int:
         cell.value = value.amount
         cell.number_format = MONEY.get(value.currency.upper(), PLAIN_MONEY)
         cell.alignment = Alignment(vertical="top")
-        return len(f"{value.amount:,.2f}") + 4
+        return len(f"{value.amount:,.2f}") + (3 if value.currency.upper() == "USD" else 6)
     if isinstance(value, datetime | date):
         cell.value = value
         cell.number_format = DATE_FORMAT
-        cell.alignment = Alignment(horizontal="left", vertical="top")
-        return 10
+        cell.alignment = Alignment(horizontal="left", vertical="top", indent=1)
+        return 11
     if isinstance(value, int | float):
         cell.value = value
         cell.alignment = Alignment(vertical="top")
@@ -288,8 +288,14 @@ def _write(cell: Any, value: Any) -> int:
     if text.startswith(RISKY):
         cell.quotePrefix = True  # and Excel would, when someone edits the cell
     longest = max((len(t) for t in text.splitlines()), default=0)
-    cell.alignment = Alignment(vertical="top", wrap_text=longest > WIDEST or "\n" in text)
-    return longest
+    wrap = longest > WIDEST or "\n" in text
+    cell.alignment = Alignment(horizontal="left", vertical="top", indent=1, wrap_text=wrap)
+    return longest + 1
+
+
+def _width(characters: int) -> int:
+    """The column width for that many characters: digits and capitals are wide."""
+    return round(characters * 1.2) + 2
 
 
 def build(sheets: list[Sheet]) -> bytes:
@@ -303,11 +309,11 @@ def build(sheets: list[Sheet]) -> bytes:
             c = ws.cell(1, col, head)
             c.font = Font(name=FONT, size=11, bold=True, color="FFFFFF")
             c.fill = BLACK
-            c.alignment = Alignment(vertical="center")
-            widths.append(len(head) + 4)  # room for the filter button
+            c.alignment = Alignment(horizontal="left", vertical="center", indent=1)
+            widths.append(len(head) + 5)  # room for the filter button
         for r, row in enumerate(sheet.rows, start=2):
             for col, value in enumerate(row, start=1):
-                widths[col - 1] = max(widths[col - 1], _write(ws.cell(r, col), value) + 2)
+                widths[col - 1] = max(widths[col - 1], _width(_write(ws.cell(r, col), value)))
         for col, width in enumerate(widths, start=1):
             ws.column_dimensions[get_column_letter(col)].width = min(width, WIDEST)
         ws.row_dimensions[1].height = 20

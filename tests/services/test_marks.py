@@ -243,3 +243,10 @@ def test_bad_notes_and_marks(store):
     assert store.set(A, "done", "a\x00b\ud800c\nd").note == "abc\nd"
 
 
+
+
+def test_no_ap_folder_no_phantom_copy(tmp_path):
+    gone = tmp_path / "ap-gone" / "Accounts Payable" / "AP Matching Data"
+    with pytest.raises(APError, match="nothing was saved"):
+        make(gone, tmp_path / "cache").set(A, "done")
+    assert not (tmp_path / "ap-gone").exists()

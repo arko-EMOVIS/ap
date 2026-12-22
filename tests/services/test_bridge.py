@@ -6,10 +6,12 @@ import json
 import os
 import shutil
 import threading
+import tomllib
 from pathlib import Path
 
 import pytest
 
+import ap
 from ap.app import bridge
 from ap.app.bridge import Api
 from ap.app.bridge_base import BRIDGE_MARK
@@ -302,4 +304,6 @@ def test_app_info(make_api):
     assert set(info) == {
         "version", "build", "built", "commit", "frameless", "demo", "orion", "windows",
     }  # fmt: skip
+    project = tomllib.loads((Path(__file__).parents[2] / "pyproject.toml").read_text("utf-8"))
+    assert ap.__version__ == project["project"]["version"]
     assert info["frameless"] is False and info["demo"] is False and info["version"]

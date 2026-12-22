@@ -184,15 +184,14 @@ class Copies:
                 r[c] and r[c] >= since for c in ("Payment Date", "Date Recorded", "Last Update")
             )
             if recent or (r["Invoice #"], r["Vendor Name"]) in pending:
-                visa = "visa" in r["Paid By"].lower()
-                out.append(PaidRow(company=r["Company"], vendor=r["Vendor Name"], visa=visa))
+                out.append(PaidRow(company=r["Company"], vendor=r["Vendor Name"]))
         return list(dict.fromkeys(out))
 
 
 def _read_rows(tracker: Path) -> list[dict]:
     """The few tracker columns the PDF listing needs."""
     dates = ("Payment Date", "Date Recorded", "Last Update")
-    texts = ("Company", "Vendor Name", "Invoice #", "Paid By")
+    texts = ("Company", "Vendor Name", "Invoice #")
     wb = openpyxl.load_workbook(io.BytesIO(tracker.read_bytes()), read_only=True, data_only=True)
     try:
         if SHEET not in wb.sheetnames:
