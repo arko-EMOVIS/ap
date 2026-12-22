@@ -14,7 +14,7 @@ from collections import defaultdict
 from ap.metrics import OPEN_STAGES
 from ap.model import Duplicate, Invoice, Mark
 
-# Placeholders people type where an invoice has no number of its own ("RENT-11-2026").
+# Placeholders people type where an invoice has no number of its own ("RENT-01-2020").
 GENERIC = re.compile(
     r"(?<![A-Z])(RENT|ELEC|ELECTRIC|ELECTRICITY|EXPENSES?|UTIL|UTILITY|UTILITIES|WATER|INTERNET|INS"
     r"|INSURANCE)(?![A-Z])",

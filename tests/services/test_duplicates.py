@@ -52,7 +52,7 @@ def test_another_vendor_is_another_invoice():
 
 
 @pytest.mark.parametrize(
-    "number", ["", "N/A", "n/a", "-", "0", "TBD", "Expense", "RENT-11-2026", "Internet 12/2026",
+    "number", ["", "N/A", "n/a", "-", "0", "TBD", "Expense", "RENT-01-2020", "Internet 12/2026",
                "ELEC-3", "Expenses 12-2026", "UTIL-1", "water-9", "INS-2026"],
 )  # fmt: skip
 def test_no_number_of_its_own(number):
