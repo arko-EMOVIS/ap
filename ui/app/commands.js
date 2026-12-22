@@ -23,6 +23,8 @@
       var box = document.querySelector('.s4-subpage[data-page="pdf"]:not([hidden]) input') || document.querySelector('.s4-view:not([hidden]) .s4-search-input');
       if (box && box.getClientRects().length) { box.focus(); box.select(); } else AP.invoicesView.search();
     } },
+    { id: 'reminders', label: 'Review and Send Reminders', group: 'Reminders', icon: 'mail', keywords: 'email outlook gr po', enabled: function () { return ready() && AP.remindersView.any(); }, run: function () { AP.remindersView.review(); } },
+    { id: 'directory', label: 'Open the Directory', group: 'Reminders', icon: 'people', keywords: 'email address manager', enabled: function () { return ready() && AP.remindersView.loaded(); }, run: function () { AP.remindersView.directory(); } },
     { id: 'folder', label: 'Choose Folder', group: 'AP', icon: 'folder', run: function () { AP.choose(); } },
     { id: 'copy', label: 'Copy and Go to Cell', group: 'Today', icon: 'copy', enabled: function () { return AP.today.any() && view() === 'today'; }, run: function () { AP.today.copy(); } },
     { id: 'undo', label: 'Undo the Last Mark', group: 'Today', icon: 'undo', enabled: function () { return AP.today.canUndo(); }, run: function () { AP.today.undo(); } },

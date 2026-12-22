@@ -14,9 +14,11 @@
         <div class="s4-row"><button class="s4-button" data-variant="tonal" data-color="neutral" type="button" data-choose>Choose Folder</button></div></section>
       <section class="s4-pane" aria-label="Look"><h2 class="s4-pane-title">Look</h2>
         <div class="s4-button-group" id="mode" data-theme-mode data-connected data-select="single" data-fit="content" aria-label="Mode">${[['light', 'Light'], ['dark', 'Dark'], ['system', 'Same as Windows']].map(function (m) { return h`<button class="s4-button" type="button" value="${m[0]}" aria-pressed="${m[0] === mode}">${m[1]}</button>`; })}</div></section>
+      <section class="s4-pane" aria-label="Reminders" id="settings-reminders" hidden></section>
       <section class="s4-pane" aria-label="Keys"><h2 class="s4-pane-title">Keys</h2><dl class="am-keys">${KEYS.map(function (k) { return h`<div><dt>${k[0]}</dt><dd>${k[1].map(function (x) { return h`<kbd class="s4-kbd">${x}</kbd>`; })}</dd></div>`; })}</dl></section>
       <section class="s4-pane" aria-label="Made-up data"><div class="am-line"><div class="am-grow"><h2 class="s4-pane-title">Made-Up Data</h2><p class="am-muted">Try AP or show it to someone without real invoices.</p></div><label class="s4-switch"><input type="checkbox" role="switch" id="demo" ${i.demo ? h`checked` : ''} aria-label="Use made-up data"><span class="s4-switch-track"><span class="s4-switch-handle"></span></span></label></div></section>
       <p class="am-muted am-about">AP ${i.version || ''}${i.build ? ', build ' + i.build : ''}. Drawn in Orion ${i.orion || ''}. Solar icons by 480 Design (CC BY 4.0).</p>`);
+    AP.remindersView.settings();
   }
   AP.choose = function () {
     return AP.api.choose_folder().then(function (r) {

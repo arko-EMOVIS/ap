@@ -72,6 +72,7 @@
     badge('shared', S.snap.shared.filter(function (s) { return S.owing(s).length; }).length, 'with a GR to post');
     status(); S4.commands.refresh();
   });
+  AP.on('reminders', function () { var n = AP.remindersView.ready(); badge('reminders', n, n === 1 ? 'person to remind' : 'people to remind'); S4.commands.refresh(); });
   AP.on('state', function () {
     cover(); banner(); status();
     S4.commands.refresh();
@@ -80,6 +81,8 @@
   /* Back. The app's window has no browser keys of its own, so this one is ours */
   document.addEventListener('keydown', function (e) { if (e.altKey && e.key === 'ArrowLeft' && !e.ctrlKey && S4.pages.current(AP.app())) { e.preventDefault(); S4.pages.back(AP.app()); } });
   document.addEventListener('click', function (e) { if (e.target.closest('#banner-more')) { more = !more; banner(); $('banner-more').focus({ preventScroll: true }); } });
+  /* F5 works from a checkbox or a field too: Orion leaves its keys alone there, and WebView2 would load the page again */
+  document.addEventListener('keydown', function (e) { if (e.key === 'F5' && !e.defaultPrevented && AP.typing(e)) { e.preventDefault(); if (!e.repeat) S4.commands.run('refresh'); } });
   AP.on('fresh', function () { AP.say('Everything is up to date'); });
   document.addEventListener('click', function (e) { var b = e.target.closest('[data-cmd-run]'); if (b) S4.commands.run(b.dataset.cmdRun); });
 
