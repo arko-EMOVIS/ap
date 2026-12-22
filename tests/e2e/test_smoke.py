@@ -214,6 +214,7 @@ def test_the_shared_table_fits_the_smallest_window(app, page):
 def test_done_and_an_early_refresh_say_that_the_tracker_has_not_changed(app, page):
     """The refresh began after the mark was saved, so its check counts at once."""
     ready(app, page)
+    page.wait_for_function("!AP.store.refreshing")  # the one that opening the page starts
     page.evaluate("""async () => {
         const S = AP.store, key = S.snap.changes.find(c => c.sure).key;
         await S.mark(key, 'done');
