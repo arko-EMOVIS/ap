@@ -23,6 +23,7 @@ from ap.model import (
 from .audit import KINDS, Audit, audit_pdfs
 from .candidates import _cancelled, replacements
 from .changes import Asked, ChangeMaker
+from .claims import SUGGESTED
 from .context import Context
 from .decisions import NO_AMOUNT, Decision, Step, next_step
 from .evidence import Evidence, status_words
@@ -135,6 +136,7 @@ def build(inp: EngineInput, run: Run, say: Callable[[str], None] = lambda _: Non
         _hide_held(d, asked)
         _respect_wrong(ctx, d)
         _not_yet_ready(d)
+    _say_held(m.decisions, asked)
     invoices = _invoices(run, asked)
     pos = _purchase_orders(run, ev, asked, invoices)
     return Review(
@@ -163,10 +165,12 @@ def _hide_held(d: Decision, asked: Asked) -> None:
     refs = asked.held_refs.get(d.row)
     if not refs:
         return
+    held_step = None
     if d.gr_unsure and d.gr_changed:  # only the GR was a suggestion: the tracker's answer stays
+        check = Step("Check which invoice the GR is for", "check", d.requestor)
+        held_step = next_step(d) if d.gr == "Yes" and d.status == "Pending" else check
         d.gr, d.gr_unsure, d.gr_changed = d.now_gr.strip() or "No", False, False
         d.flags = [f for f in d.flags if f != "Ready to Record"]
-        d.step = Step("Check which invoice the GR is for", "check", d.requestor)
     d.notes = [
         n
         for n in d.notes
@@ -180,10 +184,33 @@ def _hide_held(d: Decision, asked: Asked) -> None:
         d.flags = ["No PO" if f in hidden else f for f in d.flags]
         d.prpo, d.gr, d.guess = "No", "No", False
         d.chase = [cell_text(d.item.row.get("Requestor"))]
+        held_step = None  # without its PO there is no GR to check
     if "PR number may be wrong" in d.flags:
         d.flags.remove("PR number may be wrong")
     if "PO number looks wrong" not in d.flags:
         d.step = next_step(d)
+        if held_step and d.step.what.startswith("Post the"):  # there is one, not told yet
+            d.step = held_step
+
+
+def _say_held(decisions: list[Decision], asked: Asked) -> None:
+    """An invoice whose GR went to an older one says so also while that suggestion waits."""
+    held = set(asked.held)
+    by_row = {d.row: d for d in decisions}
+    for d in decisions:
+        old = by_row.get(d.item.given_to)
+        if not old or update_key(old.invoice, old.vendor_id, "GR", "Yes") not in held:
+            continue
+        for n in d.notes:
+            if n.kind == "claim_given":
+                now = n.text.replace(
+                    f"{SUGGESTED} {old.invoice}",
+                    f"it will be suggested for {old.invoice} at Claude's next run",
+                )
+                for c in asked.changes:
+                    if c.row == d.row:
+                        c.why = c.why.replace(n.text, now)
+                n.text = now
 
 
 def _not_yet_ready(d: Decision) -> None:

@@ -269,3 +269,238 @@ def test_the_order_of_the_rows_does_not_matter(tmp_path):
         named = {world.inv(n, 1000, str(PO), date=d, vendor=HALDEN): n for n, d in order}
         seen.add(tuple(sorted((named[r], a) for r, a in grs(world.run()).items())))
     assert seen == {(("A-7001", MAYBE),)}
+
+
+# -- the review of these rules: each case in every order of its rows --------------------
+def every_order(tmp_path, build, look):
+    """What ``look`` sees, for each order of the invoices that ``build`` enters."""
+    from .world import World
+
+    seen = []
+    count = len(_built(World, tmp_path, "0", build).invoices)
+    for k, order in enumerate(permutations(range(count))):
+        world = _built(World, tmp_path, str(k + 1), build)
+        world.invoices = [world.invoices[n] for n in order]
+        seen.append(look(world.run()))
+    assert all(x == seen[0] for x in seen)
+    return seen[0]
+
+
+def _built(make, tmp_path, name, build):
+    (tmp_path / name).mkdir()
+    world = make(tmp_path / name)
+    build(world)
+    return world
+
+
+def answers(rev):
+    number = {i.row: i.number for i in rev.invoices}
+    return {number[r]: a for r, a in grs(rev).items()}
+
+
+def why(number):
+    def look(rev):
+        rows = [i.row for i in rev.invoices if i.number == number]
+        return next((c.why for c in rev.changes if c.row in rows and c.field == "GR"), "")
+
+    return look
+
+
+def docs(rev):
+    """The amounts of the GRs that count for each invoice."""
+    number = {i.row: i.number for i in rev.invoices}
+    found = {number[c.row]: [x.sap for x in c.checks if x.label == "Amount"] for c in rev.changes}
+    return {n: x for n, x in found.items() if x}
+
+
+def base(world, *, a="No", **more):
+    lease(world)
+    world.gr(PO, 1000, ref="B-2002")
+    world.inv("A-1001", 1000, str(PO), a, date=NOV, **more)
+    world.inv("B-2002", 1000, str(PO), date=DEC)
+
+
+def test_accepting_the_older_invoice_does_not_turn_it_around(tmp_path):
+    def look(rev):
+        a, b = invoice(rev, "A-1001"), invoice(rev, "B-2002")
+        said = "it counts for A-1001, which is older and Ready to Record" in " ".join(b.findings)
+        return answers(rev), a.stage, b.stage, said
+
+    want = ({}, "ready", "waiting_gr", True)
+    assert every_order(tmp_path, lambda w: base(w, a="Yes"), look) == want
+
+
+@pytest.mark.parametrize("third", [700, None])
+def test_a_third_invoice_does_not_turn_an_accepted_one_around(tmp_path, third):
+    def build(world):
+        base(world, a="Yes")
+        world.inv("C-3003", third, str(PO), date=DEC)
+
+    assert every_order(tmp_path, build, answers) == {}
+
+
+def test_a_ready_row_without_a_date_is_not_older(world):
+    base(world, a="Yes")
+    world.invoices[1]["Invoice Date"] = None
+    assert answers(world.run())["B-2002"] == YES
+
+
+@pytest.mark.parametrize("shown", [False, True])
+@pytest.mark.parametrize("recorded", [dt.date(2026, 12, 15), dt.date(2026, 12, 18)])
+def test_the_gr_of_a_recorded_older_invoice_is_not_used_again(tmp_path, shown, recorded):
+    def build(world):
+        base(world, a="Yes", recorded=recorded)
+        if shown:
+            world.pos[0] |= {"Invoiced amount": 2000, "Amount to invoice": 48000}
+
+    assert every_order(tmp_path, build, answers).get("B-2002") != YES
+
+
+def test_the_next_gr_after_the_older_one_is_recorded(world):
+    base(world, a="Yes", recorded=dt.date(2026, 12, 15))
+    world.gr(PO, 1000, ref="C-3003", day=dt.date(2026, 12, 17))
+    world.inv("C-3003", 1000, str(PO), date=dt.date(2026, 12, 10))
+    world.pos[0] |= {
+        "Delivered amount": 3000,
+        "Invoiced amount": 2000,
+        "Amount to invoice": 48000,
+        "Amount to deliver": 47000,
+    }
+    rev = world.run()
+    assert answers(rev) == {"B-2002": MAYBE}  # by the new GR, not by the one that A used
+    assert "names C-3003" in why("B-2002")(rev)
+
+
+def test_a_held_suggestion_says_where_the_gr_goes(world):
+    base(world)
+    world.suggestions = []
+    rev = world.run()
+    a, b = invoice(rev, "A-1001"), invoice(rev, "B-2002")
+    assert answers(rev) == {}
+    assert a.next_step == "Check which invoice the GR is for"
+    assert "will be suggested for A-1001 at Claude's next run" in " ".join(b.findings)
+
+
+def test_a_held_suggestion_of_another_kind_does_not_ask_for_a_gr(world):
+    world.po(PO, 50000, 5000)
+    world.gr(PO, 5000)
+    world.inv("A-1001", 1000, str(PO))
+    world.po(PO2, 50000, 700)
+    world.gr(PO2, 700)
+    world.inv("B-2002", 700, str(PO2), cur=None)
+    world.suggestions = []
+    rev = world.run()
+    assert invoice(rev, "A-1001").next_step == "Check which invoice the GR is for"
+    assert invoice(rev, "B-2002").next_step == "Enter the currency in the tracker"
+
+
+@pytest.mark.parametrize("credit", ["X-CR", "A-1001-CR", None])
+def test_a_third_invoice_does_not_weaken_two_clear_ones(tmp_path, credit):
+    def build(world):
+        world.po(PO, 50000, 1900)
+        world.gr(PO, 1000, day=NOV)
+        world.gr(PO, 900, day=DEC)
+        world.inv("A-1001", 1000, str(PO), date=OCT)
+        world.inv("B-2002", 900, str(PO), date=NOV)
+        world.inv("C-3003", 500, str(PO), date=DEC)
+        if credit:
+            world.inv(credit, -100, str(PO), date=DEC)
+
+    look = every_order(tmp_path, build, lambda rev: (answers(rev), docs(rev)))
+    assert look[0] == {"A-1001": YES, "B-2002": YES}
+    assert look[1] == {"A-1001": ["$1,000.00"], "B-2002": ["$900.00"]}
+
+
+def test_a_named_credit_memo_still_makes_one_gr_unclear(world):
+    world.po(PO, 50000, 900)
+    world.gr(PO, 900)
+    world.inv("A-1001", 1000, str(PO), date=OCT)
+    world.inv("B-2002", 900, str(PO), date=NOV)
+    world.inv("A-1001-CR", -100, str(PO), date=DEC)
+    assert set(answers(world.run()).values()) == {MAYBE}
+
+
+def test_a_monthly_invoice_keeps_the_gr_of_its_full_amount(tmp_path):
+    def build(world):
+        world.po(PO, 50000, 1500, text="Monthly lease")
+        world.gr(PO, 500, day=NOV)
+        world.gr(PO, 1000, day=DEC)
+        world.inv("A-1001", 1000, str(PO), date=OCT)
+        world.inv("B-2002", 1000, str(PO), date=NOV)
+        world.inv("X-CR", -500, str(PO), date=DEC)
+
+    said, shown = every_order(tmp_path, build, lambda rev: (answers(rev), docs(rev)))
+    assert said["A-1001"] == YES and shown["A-1001"] == ["$1,000.00"]
+
+
+@pytest.mark.parametrize("ref", ["A-1001", ""])
+def test_a_credit_memo_as_big_as_the_invoice(tmp_path, ref):
+    def build(world):
+        world.po(PO, 50000, 500)
+        world.gr(PO, 500, ref=ref)
+        world.inv("A-1001", 500, str(PO), date=OCT)
+        world.inv("X-CR", -500, str(PO), date=DEC)
+
+    assert every_order(tmp_path, build, answers) == {"A-1001": YES}
+
+
+@pytest.mark.parametrize("blank", [{"cur": None}, {"vendor": None, "name": "Zebra Pumps"}])
+def test_two_doubts_are_both_told(world, blank):
+    lease(world)
+    world.gr(PO, 1000, ref="B-2002")
+    world.inv("A-1001", 1000, str(PO), date=NOV, **blank)
+    world.inv("B-2002", 1000, str(PO), date=DEC)
+    said = why("A-1001")(world.run())
+    assert "The tracker has no" in said and "The GR names B-2002" in said
+
+
+def test_a_nameless_credit_memo_does_not_make_the_months_differ(tmp_path):
+    def build(world):
+        base(world)
+        world.inv("X-CR", -100, str(PO), date=DEC)
+
+    said, text = every_order(tmp_path, build, lambda rev: (answers(rev), why("A-1001")(rev)))
+    assert said == {"A-1001": MAYBE}
+    assert "same amount every month" in text and NAMELESS not in text
+
+
+def test_all_of_the_open_gr_with_a_part_of_a_line_is_not_sure(tmp_path):
+    def build(world):
+        world.po(PO, 50000, 2500, 1500)
+        world.gr(PO, 1000, day=OCT, ref="A-7777")
+        world.gr(PO, 700, day=NOV)
+        world.gr(PO, 800, day=DEC)
+        world.inv("R-9000", 1500, str(PO), "Yes", date=OCT, recorded=DEC)
+        world.inv("C-3001", 1000, str(PO), date=NOV)
+
+    assert every_order(tmp_path, build, answers).get("C-3001") != YES
+
+
+def test_the_rest_of_one_large_gr_stays_sure(world):
+    world.po(PO, 50000, 5000, 4000)
+    world.gr(PO, 5000, day=OCT)
+    world.inv("R-9000", 4000, str(PO), "Yes", date=OCT, recorded=DEC)
+    world.inv("C-3001", 1000, str(PO), date=NOV)
+    assert answers(world.run()) == {"C-3001": YES}
+
+
+# -- a monthly PO, one invoice waiting, a bigger GR --------------------
+@pytest.mark.parametrize(
+    ("amounts", "ref", "answer"),
+    [
+        ((3000,), "", YES),
+        ((2010,), "", YES),
+        ((2500,), "", MAYBE),
+        ((1100,), "", MAYBE),
+        ((2500,), "A-1001", YES),
+        ((1000, 700), "", YES),  # one GR is the invoice
+        ((1004,), "", YES),
+        ((600,), "", ("Partial", True)),
+    ],
+)
+def test_a_bigger_gr_on_a_monthly_po(world, amounts, ref, answer):
+    world.po(PO, 50000, sum(amounts), text="Monthly lease")
+    for a in amounts:
+        world.gr(PO, a, ref=ref)
+    world.inv("A-1001", 1000, str(PO))
+    assert answers(world.run()) == {"A-1001": answer}

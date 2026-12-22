@@ -39,6 +39,12 @@ def _refs(cell: str) -> list[str]:
     return c.pos + c.prs
 
 
+def _doubts(d: Decision) -> str:
+    """Every reason why the GR is only a suggestion."""
+    kinds = ("unsure_currency", "unsure_vendor", "claim_unsure")
+    return " ".join(unique(n.text for k in kinds for n in d.notes if n.kind == k))
+
+
 class ChangeMaker:
     def __init__(
         self,
@@ -251,7 +257,7 @@ class ChangeMaker:
                 covers = f"The unused GR on PO {po} covers the invoice, if this is its PO."
                 return "GR May Belong Here", covers
             if d.gr_unsure:
-                return "GR May Belong Here", f"{posted} {said.text}".strip()
+                return "GR May Belong Here", f"{posted} {_doubts(d) or said.text}".strip()
             if d.item.row["_net"] < 0:
                 note = d.note("credit_ok")
                 return "GR Reversed", note.text if note else ""
@@ -277,6 +283,8 @@ class ChangeMaker:
                 "wrong_currency",
             )
             text = missing.text if missing else "The GR covers only a part of the invoice."
+            if d.gr_unsure:
+                text = _doubts(d) or text
             title = "GR May Belong Here" if d.gr_unsure else "GR Covers Part"
             return title, f"{posted} {text}".strip() if len(got) == 1 else text
         if "PO on closed WBS" in f:

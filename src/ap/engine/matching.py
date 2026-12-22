@@ -287,6 +287,14 @@ def _linked(ctx: Context, takers: list[Taker]) -> list[list[str]]:
     return [list(g) for g in {tuple(g) for g in group.values()}]
 
 
+def _unshown(ctx: Context, pos: list[str]) -> float:
+    """How much more the tracker has recorded on these POs than SAP's list has invoiced."""
+    if any(r["_cell"].pos != [po] for po in pos for r in ctx.tracker.recorded_on.get(po, [])):
+        return 0.0  # how much of an invoice on several POs is on this one is not known
+    recorded = total(r["_net"] for po in pos for r in ctx.tracker.recorded_on.get(po, []))
+    return round(recorded - sum(ctx.po[po]["I"] for po in pos), 2)
+
+
 def _share_out(ctx: Context, items: dict[int, Item]) -> None:
     """Gives each invoice its GR and value, PO by PO."""
     for item in items.values():
@@ -326,6 +334,7 @@ def _share_out(ctx: Context, items: dict[int, Item]) -> None:
                 for r in ctx.tracker.recorded_on.get(po, [])
                 if r["_net"] > CENT
             ],
+            _unshown(ctx, pos),
         )
     ctx.takers = takers
     by_row: dict[int, list[Taker]] = defaultdict(list)
@@ -336,6 +345,7 @@ def _share_out(ctx: Context, items: dict[int, Item]) -> None:
         item.unmatched_gr |= t.unmatched
         item.unsure_gr |= t.unsure
         item.unsure_yes |= t.unsure_yes
+        item.given_to = t.given_to or item.given_to
 
     val_left = {k: p["left"] for k, p in ctx.po.items()}
     over_left = {k: p["over_inv"] for k, p in ctx.po.items()}
@@ -400,6 +410,7 @@ def _share_out(ctx: Context, items: dict[int, Item]) -> None:
                 "gr": got[po],
                 "credit": False,
                 "less": less,
+                "whole": any(t.whole for t in by_row[row] if po in t.pos),
                 "batch": any(t.short_in_batch for t in by_row[row] if po in t.pos),
             }
             if not item.twin:

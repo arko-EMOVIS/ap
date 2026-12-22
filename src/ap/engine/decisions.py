@@ -421,7 +421,10 @@ def _with_reference(w: _Working) -> Decision:
         covered += min(has, to_cover)
         short = round(max(to_cover - has, 0), 2)
         tol = tolerance(to_cover)
-        if to_cover <= CENT:
+        if need <= CENT < has and a["whole"]:  # the credit memo is as much as the invoice
+            results.append("Yes")
+            w.say("covered", f"The {fmt(has, cur)} of unused GR on PO {po} covers it.", po=po)
+        elif to_cover <= CENT:
             results.append("No")
         elif a["batch"] and to_cover == need:  # a little short on all of it together
             results.append("Yes")
