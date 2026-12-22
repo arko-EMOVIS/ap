@@ -1,0 +1,451 @@
+"""One AP folder and everything AP knows about it: reads the files, runs the engine, keeps the
+last result, and saves marks. The bridge has one for the real folder and one for the demo.
+
+A refresh runs on its own thread, one at a time. Whatever goes wrong in it, the last result stays
+and the person is told why. The result is kept in the cache, so the next start shows it at once.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import math
+import threading
+import time
+from collections.abc import Callable
+from datetime import UTC, date, datetime
+from pathlib import Path
+from typing import Any
+
+from pydantic import ValidationError
+
+from ap import claude_run, listing, metrics, sources
+from ap.errors import APError
+from ap.folders import Folders
+from ap.history import History
+from ap.io.safe import WriteArea, read_steady
+from ap.marks import MarkStore
+from ap.model import EngineInput, Invoice, Mark, Review, RunInfo, Snapshot
+
+log = logging.getLogger(__name__)
+
+Engine = Callable[[EngineInput, Callable[[str], None]], Review]
+CACHE_VERSION = 1
+STEPS = (
+    "Reading the tracker",
+    "Reading the SAP exports",
+    "Reading Claude's results",
+    "Looking through the PDF folders",
+    "Matching",
+    "Finishing",
+)
+MIN_BETWEEN = 60.0  # seconds between refreshes AP starts by itself
+AFTER_FAILURE = 300.0  # and after one that failed, while nothing changed
+LATER = "later-"  # a paid invoice's PDF: looked for when the person opens it
+PDF_MAX = 80 * 1024 * 1024
+REFRESH_FAILED = "The refresh did not finish. What you see is from the last one that did."
+
+
+def run_engine(inp: EngineInput, progress: Callable[[str], None]) -> Review:
+    from ap.engine import review  # pandas loads only when it is needed
+
+    return review(inp, progress)
+
+
+def _replace_bad_numbers(value: Any) -> tuple[Any, int]:
+    """NaN and infinity are not JSON and would stop the whole page: 0 instead, and counted."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return 0.0, 1
+    if isinstance(value, dict):
+        n, out = 0, {}
+        for k, v in value.items():
+            out[k], bad = _replace_bad_numbers(v)
+            n += bad
+        return out, n
+    if isinstance(value, list):
+        pairs = [_replace_bad_numbers(v) for v in value]
+        return [v for v, _ in pairs], sum(b for _, b in pairs)
+    return value, 0
+
+
+class Workspace:
+    def __init__(
+        self,
+        root: Path,
+        cache: Path,
+        *,
+        demo: bool = False,
+        engine: Engine = run_engine,
+        emit: Callable[[str, Any], None] = lambda name, payload: None,
+        today: Callable[[], date] = date.today,
+        now: Callable[[], datetime] = lambda: datetime.now().astimezone(),
+        sleep: Callable[[float], None] = time.sleep,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self.folders = Folders(Path(root))
+        self.cache = cache
+        self.demo = demo
+        self.today, self.now, self.sleep, self.clock = today, now, sleep, clock
+        self.engine, self.emit = engine, emit
+        self.area = WriteArea(cache, self.folders.data, sleep=sleep)
+        backups = cache / "backups"
+        self.marks = MarkStore(self.area, self.folders.data, backups, now=now)
+        self.history = History(self.area, self.folders.data, backups, now=now)
+        self.copies = sources.Copies(self.area, cache, sleep)
+        self._lock = threading.RLock()  # the fields below
+        self._running: threading.Thread | None = None
+        self._snapshot: Snapshot | None = None
+        self._paths: dict[str, str] = {}
+        self._found: dict[str, Path] = {}  # paid invoices' PDFs already looked for
+        self._workbook_marks: dict[str, Mark] = {}
+        self._workbook_day: date | None = None
+        self._signature: Any = None  # of the files the snapshot was made from
+        self._tried: Any = None
+        self._waiting: Any = None
+        self._started = -math.inf
+        self._load_cache()
+
+    # -- the last result ---------------------------------------------------------------------
+    @property
+    def _cache_file(self) -> Path:
+        return self.cache / "snapshot.json"
+
+    def _load_cache(self) -> None:
+        try:
+            raw = json.loads(self._cache_file.read_text(encoding="utf-8"))
+            if raw["version"] != CACHE_VERSION or raw["root"] != str(self.folders.root):
+                return
+            self._snapshot = Snapshot.model_validate(raw["snapshot"])
+            self._paths = {str(k): str(v) for k, v in raw["paths"].items()}
+            self._workbook_marks = {
+                k: Mark.model_validate(v) for k, v in raw["workbook_marks"].items()
+            }
+            day = raw["workbook_day"]
+            self._workbook_day = date.fromisoformat(day) if day else None
+            self._signature = raw["signature"]
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, ValidationError):
+            # from another version of AP, or damaged: the next refresh makes a new one
+            log.info("the saved result could not be used", exc_info=True)
+            self._snapshot = None
+
+    def _save_cache(self) -> None:
+        assert self._snapshot is not None
+        try:
+            self.area.write_json(
+                self._cache_file,
+                {
+                    "version": CACHE_VERSION,
+                    "root": str(self.folders.root),
+                    "snapshot": self._snapshot.model_dump(mode="json"),
+                    "paths": self._paths,
+                    "workbook_marks": {
+                        k: m.model_dump(mode="json") for k, m in self._workbook_marks.items()
+                    },
+                    "workbook_day": self._workbook_day.isoformat() if self._workbook_day else None,
+                    "signature": self._signature,
+                },
+            )
+        except (OSError, ValueError, APError):
+            log.warning("the result could not be kept for the next start", exc_info=True)
+
+    def current_marks(self) -> dict[str, Mark]:
+        with self._lock:
+            workbook, day = self._workbook_marks, self._workbook_day
+        return self.marks.load(workbook, day)
+
+    def snapshot(self) -> Snapshot | None:
+        """The last result with the marks as they are now."""
+        with self._lock:
+            snap = self._snapshot
+        if snap is None:
+            return None
+        marks = self.current_marks()
+        notes = [*self.marks.warnings, *self.history.warnings]
+        warnings = list(dict.fromkeys([*notes, *snap.run.warnings]))
+        run = snap.run.model_copy(update={"warnings": warnings, "demo": self.demo})
+        return snap.model_copy(update={"marks": marks, "run": run})
+
+    def snapshot_json(self) -> dict[str, Any] | None:
+        snap = self.snapshot()
+        return None if snap is None else snap.model_dump(mode="json")
+
+    # -- refreshing ------------------------------------------------------------------------------
+    @property
+    def refreshing(self) -> bool:
+        with self._lock:
+            return self._running is not None
+
+    def refresh(self) -> bool:
+        """Start a refresh; False when one is running already."""
+        with self._lock:
+            if self._running is not None:
+                return False
+            self._running = threading.Thread(target=self._refresh, name="refresh", daemon=True)
+            self._started = self.clock()
+            thread = self._running
+        thread.start()
+        return True
+
+    def wait(self, timeout: float | None = None) -> bool:
+        """Until no refresh is running (tests, the self-test). False when time ran out."""
+        with self._lock:
+            thread = self._running
+        if thread is not None:
+            thread.join(timeout)
+            return not thread.is_alive()
+        return True
+
+    def _refresh(self) -> None:
+        event, payload = "refresh_failed", {"message": REFRESH_FAILED}
+        try:
+            self.refresh_now()
+            event, payload = "snapshot", {"snapshot": self.snapshot_json()}
+        except Exception as exc:
+            message = self._reason(exc)
+            if message:
+                payload = {"message": message}
+                log.warning("refresh failed: %s", message)
+            else:
+                log.exception("refresh failed")
+        finally:
+            with self._lock:
+                self._running = None
+        self.emit(event, payload)
+
+    @staticmethod
+    def _reason(exc: Exception) -> str:
+        """The plain sentence of an error AP raised on purpose; empty for anything else."""
+        if isinstance(exc, APError):
+            return exc.message
+        try:
+            from ap.engine import EngineError
+        except ImportError:
+            return ""
+        return str(exc) if isinstance(exc, EngineError) else ""
+
+    def _step(self, n: int, label: str = "") -> None:
+        self.emit(
+            "progress", {"step": n, "steps": len(STEPS), "label": label or STEPS[n - 1]}
+        )
+
+    def refresh_now(self) -> Snapshot:
+        """The whole refresh, on this thread."""
+        today = self.today()
+        signature = self.signature()
+        with self._lock:
+            self._tried = signature
+
+        self._step(1)
+        source = self.folders.tracker(today)
+        if source is None:
+            raise APError("no_tracker", "The AP tracker was not found in its folder.")
+        self.area.make_folder(self.cache)
+        tracker, tracker_st = self.copies.tracker(source)
+
+        self._step(2)
+        exports = sources.find_exports(self.folders.exports, today)
+        exports_copy = self.copies.exports(exports)
+
+        self._step(3)
+        run = claude_run.load_run(self.folders, self.sleep)
+        setup, setup_notes = claude_run.load_setup(self.folders, self.sleep)
+        marks = self.marks.load(run.marks, run.marks_day)
+
+        self._step(4)
+        paid = self.copies.paid_rows(tracker, today, run.last_run, run.state)
+        pdfs = listing.list_pdfs(self.folders, paid)
+
+        self._step(5)
+        review = self.engine(
+            EngineInput(
+                tracker=str(tracker),
+                exports=str(exports_copy),
+                today=today,
+                state=run.state,
+                claude_suggestions=run.suggestions,
+                setup=setup,
+                marks=marks,
+                pdfs=pdfs.files,
+                pdf_folders=pdfs.folders,
+            ),
+            lambda label: self._step(5, str(label)),
+        )
+
+        self._step(6)
+        raw, bad = _replace_bad_numbers(review.model_dump(mode="json"))
+        notes = [*exports.warnings, *run.warnings, *setup_notes, *pdfs.warnings, *review.warnings]
+        if bad:
+            review = Review.model_validate(raw)
+            notes.append(f"{bad} amounts could not be read and show as 0. Check them in Excel.")
+        invoices = [self._with_file(i) for i in review.invoices]
+        days = self.history.save_day(metrics.day_entry(invoices, review.held, today))
+        snap = Snapshot(
+            run=RunInfo(
+                today=today,
+                refreshed_at=self.now(),
+                tracker_saved_at=datetime.fromtimestamp(tracker_st.st_mtime, UTC).astimezone(),
+                exports_date=exports.day,
+                exports_fresh=exports.fresh,
+                claude_run_at=run.run_at,
+                held_suggestions=len(review.held),
+                warnings=list(dict.fromkeys(n for n in notes if n)),
+                demo=self.demo,
+            ),
+            **{name: getattr(review, name) for name in _FROM_REVIEW},
+            invoices=invoices,
+            metrics=metrics.make_metrics(invoices, today, days),
+        )
+        with self._lock:
+            self._snapshot = snap
+            self._paths = {p.id: str(Path(p.folder) / p.rel) for p in pdfs.files}
+            self._found = {}
+            self._workbook_marks, self._workbook_day = run.marks, run.marks_day
+            self._signature = signature
+            self._save_cache()
+        return snap
+
+    @staticmethod
+    def _with_file(i: Invoice) -> Invoice:
+        """A paid invoice's PDF is looked for only when asked: it still gets an id to ask with."""
+        if i.stage != "paid" or i.file_id or not (i.file_name or i.number):
+            return i
+        return i.model_copy(
+            update={"file_id": LATER + hashlib.sha256(i.id.encode()).hexdigest()[:24]}
+        )
+
+    # -- noticing changes ----------------------------------------------------------------------
+    def signature(self) -> Any:
+        """The times and sizes of every file a refresh reads, without opening one. None while
+        the tracker is not there (Excel swaps the file when it saves)."""
+
+        def seen(path: Path | None) -> list[Any] | None:
+            try:
+                st = path.stat() if path else None
+            except OSError:
+                return None
+            return [path.name, st.st_mtime_ns, st.st_size] if st else None
+
+        today = self.today()
+        tracker = seen(self.folders.tracker(today))
+        if tracker is None:
+            return None
+        try:
+            found = sources.find_exports(self.folders.exports, today)
+            exports = [found.folder.name, *(seen(p) for _, p in sorted(found.files.items()))]
+        except (APError, OSError):
+            exports = []
+        others = [seen(p) for p in (self.folders.results, self.folders.workbook)]
+        return [today.isoformat(), tracker, exports, *others, seen(self.folders.setup)]
+
+    def tick(self) -> bool:
+        """Called every few seconds: refresh when a file changed, once it has stopped changing,
+        and at most once a minute. True when a refresh was started."""
+        if self.refreshing:
+            return False
+        now = self.signature()
+        with self._lock:
+            if now is None or now == self._signature:
+                self._waiting = None
+                return False
+            if now != self._waiting:
+                self._waiting = now  # still being saved or synced, perhaps: look once more
+                return False
+            wait = AFTER_FAILURE if now == self._tried else MIN_BETWEEN
+            if self.clock() - self._started < wait:
+                return False
+        return self.refresh()
+
+    # -- marks -------------------------------------------------------------------------------
+    def set_mark(self, key: str, status: str, note: str) -> Mark:
+        return self.marks.set(key, status, note, self._label(key))
+
+    def _label(self, key: str) -> str:
+        """The item in words, so the marks file can be read by a person and by Claude."""
+        with self._lock:
+            snap = self._snapshot
+        if snap is None:
+            return ""
+        by_id = {i.id: i for i in snap.invoices}
+
+        def name(invoice_id: str) -> str:
+            i = by_id.get(invoice_id)
+            return f"{i.vendor} {i.number}" if i else ""
+
+        for c in snap.changes:
+            if c.key == key:
+                return f"{name(c.invoice_id)}: {c.field} {c.now or '(blank)'} to {c.to}".strip(": ")
+        for f in snap.files:
+            if f.key == key:
+                return f"{name(f.invoice_id)}: {f.title}".strip(": ")
+        for s in snap.shared:
+            for share in s.shares:
+                if share.key == key:
+                    return f"{name(s.invoice_id)}: GR to post, {share.person}".strip(": ")
+        for c in snap.checked:
+            if c.key == key:
+                return c.label
+        return ""
+
+    # -- files -----------------------------------------------------------------------------------
+    def invoice(self, invoice_id: str) -> Invoice:
+        with self._lock:
+            snap = self._snapshot
+        for i in snap.invoices if snap else ():
+            if i.id == invoice_id:
+                return i
+        raise APError("not_found", "AP does not know that invoice. Refresh, then try again.")
+
+    def pdf_path(self, file_id: str) -> Path:
+        """The PDF an id stands for. Only ids AP handed out work, and only for a PDF inside the
+        AP folders."""
+        with self._lock:
+            listed = self._paths.get(file_id)
+            found = self._found.get(file_id)
+            snap = self._snapshot
+        if listed is not None:
+            path = Path(listed)
+        elif found is not None and found.is_file():
+            path = found
+        elif file_id.startswith(LATER):
+            inv = next((i for i in (snap.invoices if snap else ()) if i.file_id == file_id), None)
+            if inv is None:
+                raise APError("not_found", "AP does not know that PDF. Refresh, then try again.")
+            hit = listing.find_paid_pdf(
+                self.folders, inv.company, inv.vendor, inv.number, inv.file_name
+            )
+            if hit is None:
+                raise APError(
+                    "pdf_missing", "AP did not find this invoice's PDF in the vendor folders."
+                )
+            path = hit
+        else:
+            raise APError("not_found", "AP does not know that PDF. Refresh, then try again.")
+        if path.suffix.lower() != ".pdf" or not self.folders.owns(path):
+            raise APError("not_allowed", "That file is not a PDF in the AP folders.")
+        if not path.is_file():
+            raise APError(
+                "pdf_missing", "The PDF is not where it was. Someone may have moved it: refresh."
+            )
+        if file_id.startswith(LATER):
+            with self._lock:
+                self._found[file_id] = path
+        return path
+
+    def pdf(self, file_id: str) -> tuple[str, bytes]:
+        path = self.pdf_path(file_id)
+        if path.stat().st_size > PDF_MAX:
+            raise APError("too_large", "This PDF is too large to show here. Open it instead.")
+        data, _ = read_steady(
+            path,
+            "The PDF",
+            check=lambda b: b"%PDF" in b[:1024],
+            waits=(0.3, 1.0),
+            sleep=self.sleep,
+        )
+        return path.name, data
+
+
+_FROM_REVIEW = ("changes", "checked", "pos", "prs", "files", "shared", "news")

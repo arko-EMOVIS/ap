@@ -1,0 +1,309 @@
+from __future__ import annotations
+
+import base64
+import inspect
+import json
+import os
+import shutil
+import threading
+import tomllib
+from pathlib import Path
+
+import pytest
+
+import ap
+from ap.app import bridge
+from ap.app.bridge import Api
+from ap.app.bridge_base import BRIDGE_MARK
+from ap.model import Snapshot
+
+from .conftest import KEY, NOW, TODAY, fake_engine, save_exports, save_tracker, tree
+from .test_excel import ROWS, WEB, Book, Door
+
+PUBLIC = {
+    "app_info", "window_action", "setup_status", "choose_folder", "snapshot", "refresh",
+    "set_mark", "clear_mark", "go_to_cell", "open_tracker", "pdf", "open_file", "show_in_folder",
+    "export_excel", "open_export", "set_demo",
+}  # fmt: skip
+
+
+class Window:
+    def __init__(self):
+        self.scripts, self.did = [], []
+
+    def evaluate_js(self, script):
+        self.scripts.append(script)
+
+    def __getattr__(self, name):
+        if name in ("minimize", "maximize", "restore", "destroy"):
+            return lambda: self.did.append(name)
+        raise AttributeError(name)
+
+    def events(self, name):
+        head = f'window.AP && AP.emit("{name}", '
+        return [json.loads(s[len(head) : -2]) for s in self.scripts if s.startswith(head)]
+
+
+def small_world(folder: Path, today) -> Path:
+    root = folder / "Finance NA - General" / "1391 - Demo" / "Accounts Payable"
+    root.mkdir(parents=True)
+    save_tracker(root / "2026 Accounts Payable.xlsx")
+    save_exports(root / "SAP Exports" / f"{today.month} {today.day} {today.year}")
+    return root
+
+
+@pytest.fixture
+def make_api(home, tmp_path):
+    made = []
+
+    def make(**kw) -> Api:
+        kw.setdefault("home", home)
+        kw.setdefault("local", tmp_path / "local")
+        kw.setdefault("engine", fake_engine)
+        kw.setdefault("build_world", small_world)
+        opened = kw.pop("opened", [])
+        kw.setdefault("open_file", opened.append)
+        kw.setdefault("show_file", lambda p: opened.append(("folder", p)))
+        api = Api(today=lambda: TODAY, now=lambda: NOW, sleep=lambda s: None, **kw)
+        made.append(api)
+        return api
+
+    yield make
+    for api in made:
+        api._close()
+
+
+def refreshed(api: Api) -> dict:
+    assert api.refresh() == {"started": True}
+    assert api._current().wait(20)
+    return api.snapshot()["snapshot"]
+
+
+def failed(answer) -> str:
+    json.dumps(answer)
+    assert set(answer) == {"error"} and answer["error"]["message"].endswith((".", "?"))
+    return answer["error"]["code"]
+
+
+def test_the_public_methods_are_the_agreed_ones(make_api):
+    api = make_api()
+    names = {n for n in dir(api) if not n.startswith("_")}
+    assert names == PUBLIC
+    for n in names:
+        assert getattr(getattr(Api, n), BRIDGE_MARK, False)
+        assert callable(getattr(api, n))
+
+
+JUNK = [None, 0, -1, 1.5, True, "", "x", "../..", "a" * 5000, [], [1], {}, {"a": None}, "\ud800",
+        "a|b|GR|\x00"]  # fmt: skip
+
+
+def test_nothing_raises_whatever_the_page_sends(make_api, home):
+    door = Door()
+    api = make_api(door=lambda: door, pick_folder=lambda w, s: None)
+    refreshed(api)
+    before = tree(home)
+    for name in sorted(PUBLIC - {"refresh", "set_demo"}):
+        method = getattr(api, name)
+        count = len(inspect.signature(method).parameters)
+        for junk in JUNK:
+            for args in ([junk] * max(count, 1), [junk] * (count + 2), []):
+                answer = method(*args)
+                assert isinstance(answer, dict)
+                json.dumps(answer, allow_nan=False)
+    assert tree(home) == before
+
+
+def test_a_first_start(make_api, tmp_path):
+    api = make_api(home=tmp_path / "local")
+    status = api.setup_status()
+    assert status["ready"] is False and status["folder"] is None and status["problems"]
+    assert api.snapshot() == {"snapshot": None, "refreshing": False}
+    assert failed(api.refresh()) == "no_folder" and failed(api.set_mark(KEY, "done", "")) == (
+        "no_folder"
+    )
+
+
+def test_the_whole_way(make_api, root):
+    api = make_api()
+    window = Window()
+    api._attach(window)
+    status = api.setup_status()
+    assert status["ready"] and status["folder"] == str(root) and status["problems"] == []
+    assert status["tracker"].endswith("2026 Accounts Payable.xlsx") and status["results"] is None
+    snap = refreshed(api)
+    Snapshot.model_validate(snap)
+    assert window.events("snapshot")[0]["snapshot"]["run"] == snap["run"]
+    assert window.events("progress")[0] == {"step": 1, "steps": 6, "label": "Reading the tracker"}
+
+    mark = api.set_mark(KEY, "wrong", "not mine")["mark"]
+    assert mark["status"] == "wrong" and mark["label"].startswith("Halden Fiber 77120")
+    assert api.snapshot()["snapshot"]["marks"] == {KEY: mark}
+    assert api.clear_mark(KEY) == {"cleared": True}
+    assert api.snapshot()["snapshot"]["marks"] == {}
+
+    # the next start: at once, and the folder is remembered
+    again = make_api(home=root)
+    assert again.snapshot()["snapshot"]["invoices"] == snap["invoices"]
+
+
+def test_choosing_the_folder(make_api, tmp_path, root, home):
+    picks = [None, home, root.parent]
+    api = make_api(home=tmp_path / "local", pick_folder=lambda w, s: picks.pop(0))
+    assert failed(api.choose_folder()) == "no_window"
+    api._window = Window()
+    assert api.choose_folder() == {"cancelled": True}
+    wrong = api.choose_folder()
+    assert not wrong["ready"] and "not the 1391" in wrong["problems"][0]
+    assert api.choose_folder()["folder"] == str(root)
+    assert make_api(home=tmp_path / "local").setup_status()["folder"] == str(root)
+
+
+def test_a_company_folder_that_is_not_synced(make_api, root):
+    shutil.rmtree(root.parent.parent / "1280 - Rico")
+    status = make_api().setup_status()
+    assert status["ready"] and "1280" in status["problems"][0]
+
+
+def test_pdfs(make_api, root):
+    opened = []
+    api = make_api(opened=opened)
+    snap = refreshed(api)
+    file_id = snap["invoices"][0]["file_id"]
+    got = api.pdf(file_id)
+    assert got["name"].startswith("Halden") and base64.b64decode(got["data"]).startswith(b"%PDF")
+    assert api.open_file(file_id) == {"ok": True} == api.show_in_folder(file_id)
+    assert opened[0] == opened[1][1] and opened[0].name == got["name"]
+    assert failed(api.pdf(str(root / "2026 Accounts Payable.xlsx"))) == "invalid_input"
+    assert failed(api.open_file("p123")) == "not_found"
+
+    def broken(path):
+        raise OSError("no app")
+
+    api._open_file = broken
+    assert failed(api.open_file(file_id)) == "open_failed"
+
+
+def test_go_to_cell(make_api):
+    book = Book(full=WEB, rows=ROWS)
+    api = make_api(door=lambda: Door(book))
+    refreshed(api)
+    got = api.go_to_cell("77120|900001", "GR")
+    assert got["cell"] == "F3" and got["hidden"] is False and book.selected == ["F3"]
+    assert failed(api.go_to_cell("1|1", "GR")) == "not_found"
+    api._door = lambda: Door()
+    assert failed(api.go_to_cell("77120|900001", "GR")) == "tracker_not_open"
+    if os.name != "nt":
+        assert failed(make_api().go_to_cell("77120|900001", "GR")) == "not_available"
+
+
+def test_open_tracker(make_api, root):
+    opened = []
+    api = make_api(opened=opened)
+    assert api.open_tracker() == {"ok": True}
+    assert opened == [root / "2026 Accounts Payable.xlsx"]
+
+
+def test_exports(make_api, root):
+    opened = []
+    api = make_api(opened=opened)
+    assert failed(api.export_excel("today", None)) == "no_data"
+    refreshed(api)
+    one, two = api.export_excel("today", None), api.export_excel("today", [KEY])
+    assert one["name"] == "AP Today 2026-12-22 0930.xlsx" or one["name"].startswith("AP Today")
+    assert two["name"].endswith(" (2).xlsx")
+    folder = root / "AP Matching Data" / "Exports"
+    assert {p.name for p in folder.iterdir()} == {one["name"], two["name"]}
+    assert Path(one["path"]).parent == folder
+    assert api.open_export(two["name"]) == {"ok": True} and opened == [folder / two["name"]]
+    for bad in ("../ap-marks.json", "AP ../../2026 Accounts Payable.xlsx", "AP x.exe", "CON", None):
+        assert failed(api.open_export(bad)) == "invalid_input"
+    assert failed(api.open_export("AP Today 2020-01-01 0000.xlsx")) == "file_missing"
+
+
+def test_the_demo_never_touches_the_real_folder(make_api, home, tmp_path):
+    opened = []
+    api = make_api(opened=opened)
+    real = refreshed(api)
+    before, settings = tree(home), (tmp_path / "local" / "settings.json").read_bytes()
+    assert api.set_demo(True) == {"demo": True} and api.app_info()["demo"]
+    assert api.snapshot()["snapshot"] is None
+    demo = refreshed(api)
+    assert demo["run"]["demo"] and not real["run"]["demo"]
+    api.set_mark(KEY, "done", "in the demo")
+    api.export_excel("invoices", None)
+    api.open_tracker()
+    assert opened[0].is_relative_to(tmp_path / "local" / "Demo")
+    assert failed(api.choose_folder()) == "demo"
+    assert tree(home) == before
+    assert (tmp_path / "local" / "settings.json").read_bytes() == settings
+    assert api.set_demo(False) == {"demo": False}
+    assert api.snapshot()["snapshot"]["marks"] == {}
+    # the same day: the same world, with its marks
+    again = make_api(demo=True, build_world=None)
+    assert again.snapshot()["snapshot"]["marks"][KEY]["note"] == "in the demo"
+
+
+def test_the_demo_starts_without_looking_for_the_real_folder(make_api, home, monkeypatch):
+    def never(*a):
+        raise AssertionError("looked for the real folder")
+
+    monkeypatch.setattr(bridge.folders, "search", never)
+    api = make_api(demo=True)
+    assert api.setup_status()["ready"] and refreshed(api)["run"]["demo"]
+
+
+def test_a_demo_that_cannot_be_built(make_api):
+    def broken(folder, today):
+        raise RuntimeError("no")
+
+    api = make_api(build_world=broken)
+    assert failed(api.set_demo(True)) == "demo_failed" and not api.app_info()["demo"]
+    assert api.snapshot()["snapshot"] is None
+
+    api = make_api(build_world=lambda folder, today: folder.parent.parent.parent)
+    assert failed(api.set_demo(True)) == "demo_failed"
+
+
+def test_a_refresh_that_ends_after_the_switch_says_nothing(make_api):
+    go, inside = threading.Event(), threading.Event()
+
+    def slow(inp, progress):
+        if "Demo" not in inp.tracker:
+            inside.set()
+            assert go.wait(20)
+        return fake_engine(inp, progress)
+
+    api = make_api(engine=slow)
+    window = Window()
+    api._window = window
+    api.refresh()
+    assert inside.wait(20)
+    real = api._current()
+    api.set_demo(True)
+    go.set()
+    real.wait(20)
+    assert window.events("snapshot") == []
+    refreshed(api)
+    assert [e["snapshot"]["run"]["demo"] for e in window.events("snapshot")] == [True]
+
+
+def test_the_window(make_api):
+    api = make_api()
+    assert failed(api.window_action("close")) == "no_window"
+    window = Window()
+    api._window = window
+    assert failed(api.window_action("explode")) == "invalid_input"
+    for action in ("minimize", "maximize", "maximize", "restore", "close"):
+        assert api.window_action(action)["ok"]
+    assert window.did == ["minimize", "maximize", "restore", "restore", "destroy"]
+
+
+def test_app_info(make_api):
+    info = make_api(frameless=False).app_info()
+    assert set(info) == {
+        "version", "build", "built", "commit", "frameless", "demo", "orion", "windows",
+    }  # fmt: skip
+    project = tomllib.loads((Path(__file__).parents[2] / "pyproject.toml").read_text("utf-8"))
+    assert ap.__version__ == project["project"]["version"]
+    assert info["frameless"] is False and info["demo"] is False and info["version"]
