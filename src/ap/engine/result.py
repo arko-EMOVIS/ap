@@ -332,7 +332,6 @@ def _invoices(run: Run, asked: Asked) -> list[Invoice]:
                 payment_date=paid,
                 paid_by=cell_text(r.get("Paid By")).strip(),
                 notes=cell_text(r.get("Notes")).strip(),
-                reminders=max(int(money(r.get("# of Follow-Up Attempts"))), 0),
                 file_name=cell_text(r.get("File Name")).strip(),
                 file_id=pdf.id if pdf else "",
                 flags=flags,

@@ -212,7 +212,6 @@ class Invoice(M):
     payment_date: date | None = None
     paid_by: str = ""
     notes: str = ""
-    reminders: int = 0  # the tracker's "# of Follow-Up Attempts"
     file_name: str = ""
     file_id: str = ""  # empty: the PDF was not found
     flags: list[str] = []
@@ -262,7 +261,6 @@ class ReminderRow(M):
     pos: list[str] = []
     partly: bool = False  # the PO covers only part ("4500…/ "): another PO is needed
     days: int | None = None  # since received
-    reminders: int = 0  # the larger of the tracker's count and what AP sent
     last_sent: datetime | None = None
     notes: str = ""  # the tracker's Notes
     on: bool = True  # ticked
