@@ -1,0 +1,246 @@
+"""SAP Numbers, done: stamp the PDFs a person ticked, move them, and take it all back.
+
+What a person ticked is worked out again from the same pasted lines right before anything happens;
+a PDF for which anything changed since they looked is left alone. The act is written down before
+the first PDF is touched, so Undo is there even when AP stops halfway: it looks at every PDF and
+puts back what it finds changed.
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from ap import fillsign
+from ap.activity import Activity
+from ap.errors import APError
+from ap.folders import Folders
+from ap.io.invoice_pdfs import InvoicePdfs, digest
+from ap.io.safe import open_shared
+from ap.model import Act, Invoice, Setup, Stamping, StampRow
+from ap.sap_numbers import Job, Planner
+
+log = logging.getLogger(__name__)
+
+PREFIX = "stamp-"  # a file id that shows the PDF with its stamp
+BUSY = "AP is stamping already. Wait until it is done."
+
+
+@dataclass
+class Done:
+    act: Act | None
+    ids: list[str]  # the rows that were done
+    failed: list[str]  # "Harbor Telecom HT-90150: why"
+    moved: dict[Path, Path]
+
+
+class Stamper:
+    def __init__(
+        self,
+        folders: Folders,
+        activity: Activity,
+        scratch: Path,
+        *,
+        sleep: Callable[[float], None],
+    ) -> None:
+        self.folders = folders
+        self.activity = activity
+        self.scratch = scratch
+        self.sleep = sleep
+        self.pdfs = InvoicePdfs(folders, sleep=sleep)
+        self._base = folders.root.parent.parent  # what the paths in the history start from
+        self._shown: dict[str, Job] = {}
+        self._one = threading.Lock()
+
+    def _jobs(self, text: str, invoices: Iterable[Invoice], setup: Setup):
+        return Planner(self.folders, invoices, setup, sleep=self.sleep).plan(text)
+
+    def look(self, text: str, invoices: Iterable[Invoice], setup: Setup) -> Stamping:
+        plan = self._jobs(text, invoices, setup)
+        self._shown = {j.id: j for j in plan.jobs if j.found}
+        return Stamping(rows=[_row(j) for j in plan.jobs], unread=plan.unread)
+
+    # -- showing the PDF with its stamp --------------------------------------------------------
+    def shown(self, file_id: str) -> tuple[Path, bytes] | None:
+        """The PDF as it will be. When it cannot be stamped, as it is."""
+        job = self._shown.get(file_id.removeprefix(PREFIX))
+        if job is None or job.found is None:
+            return None
+        data = job.data
+        if job.stamps and not job.stop:
+            try:
+                data = fillsign.write(data, job.numbers, self.scratch)
+            except fillsign.StampError as exc:
+                log.info("no preview: %s", exc.message)
+        return job.found.path, data
+
+    def path(self, file_id: str) -> Path | None:
+        job = self._shown.get(file_id.removeprefix(PREFIX))
+        return job.found.path if job and job.found else None
+
+    # -- doing it --------------------------------------------------------------------------------
+    def run(self, text: str, ids: list[str], invoices: Iterable[Invoice], setup: Setup) -> Done:
+        if not self._one.acquire(blocking=False):
+            raise APError("busy", BUSY)
+        try:
+            return self._run(text, ids, invoices, setup)
+        finally:
+            self._one.release()
+
+    def _run(self, text, ids, invoices, setup) -> Done:
+        jobs = {j.id: j for j in self._jobs(text, invoices, setup).jobs}
+        chosen = [jobs[i] for i in dict.fromkeys(ids) if i in jobs]
+        chosen = [j for j in chosen if j.state in ("ready", "check")]
+        failed: list[str] = []
+        gone = len(set(ids)) - len(chosen)
+        if gone:
+            failed.append(f"{gone} changed since you looked, so AP left them alone.")
+        ready: list[tuple[Job, bytes]] = []
+        for job in chosen:
+            try:
+                new = job.data
+                if job.stamps:
+                    new = fillsign.write(job.data, job.numbers, self.scratch)
+                ready.append((job, new))
+            except APError as exc:
+                failed.append(f"{job.vendor} {job.invoice}: {exc.message}")
+        if not ready:
+            return Done(None, [], failed, {})
+
+        files = {j.id: self._saved(j, new) for j, new in ready}
+        act = self.activity.add("stamp", _said(ready), _undo(files.values()))
+        done: list[tuple[Job, bytes]] = []
+        moved: dict[Path, Path] = {}
+        for job, new in ready:
+            try:
+                self._one_pdf(job, new)
+            except (APError, OSError) as exc:
+                log.warning("a PDF was not stamped", exc_info=True)
+                why = exc.message if isinstance(exc, APError) else "it could not be saved."
+                failed.append(f"{job.vendor} {job.invoice}: {why}")
+                continue
+            done.append((job, new))
+            if job.target:
+                moved[job.found.path] = job.target / job.found.path.name
+        if len(done) < len(ready):
+            # a PDF that failed stays in the undo: it is looked at, and left when it is as it was
+            text = _said(done) if done else "Tried to stamp, nothing changed"
+            act = self.activity.amend(act, text)
+        return Done(act if done else None, [j.id for j, _ in done], failed, moved)
+
+    def _one_pdf(self, job: Job, new: bytes) -> None:
+        path = job.found.path
+        if job.stamps:
+            self.pdfs.add_to(path, job.data, new)
+        if job.target is None:
+            return
+        try:
+            self.pdfs.move(path, job.target / path.name)
+        except (APError, OSError):
+            if job.stamps:  # both or neither
+                self.pdfs.take_off(path, digest(new), len(job.data), digest(job.data))
+            raise
+
+    def _saved(self, job: Job, new: bytes) -> dict[str, Any]:
+        path = job.found.path
+        target = job.target / path.name if job.target else path
+        return {
+            "from": path.relative_to(self._base).as_posix(),
+            "to": target.relative_to(self._base).as_posix(),
+            "size": len(job.data),
+            "before": digest(job.data),
+            "after": digest(new),
+        }
+
+    # -- taking it back ----------------------------------------------------------------------------
+    def undo(self, saved: dict[str, Any]) -> None:
+        """Every PDF back in its old folder without the stamp. All are looked at first: when one
+        is not as AP left it, none is touched."""
+        if not self._one.acquire(blocking=False):
+            raise APError("busy", BUSY)
+        try:
+            steps = [self._back(f) for f in saved["files"]]
+            for step in steps:
+                step()
+        finally:
+            self._one.release()
+
+    def _back(self, f: dict[str, Any]) -> Callable[[], None]:
+        old, new = self._place(f["from"]), self._place(f["to"])
+        size, before, after = int(f["size"]), str(f["before"]), str(f["after"])
+        at_old = _digest_of(old)
+        at_new = at_old if new == old else _digest_of(new)
+        if new != old and at_new in (before, after):
+            if at_old is not None:
+                raise APError("taken", f"Another {old.name} is in its old folder. Move that first.")
+            here = at_new
+        elif at_old in (before, after):
+            here, new = at_old, old
+        else:
+            raise APError(
+                "changed",
+                f"{new.name} was changed or moved since, so nothing was undone. If you stamped it "
+                "again, undo that first.",
+            )
+
+        def go() -> None:
+            if new != old:
+                self.pdfs.move(new, old)
+            if here == after != before:
+                self.pdfs.take_off(old, after, size, before)
+
+        return go
+
+    def _place(self, rel: str) -> Path:
+        return self.pdfs.check(self._base / str(rel))
+
+
+def _digest_of(path: Path) -> str | None:
+    try:
+        with open_shared(path) as fh:
+            return digest(fh.read())
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    except OSError as exc:
+        raise APError("file_busy", f"{path.name} is open somewhere. Close it first.") from exc
+
+
+def _undo(files: Iterable[dict[str, Any]]) -> dict[str, Any]:
+    return {"do": "stamp", "files": list(files)}
+
+
+def _said(jobs: list[tuple[Job, bytes]]) -> str:
+    """ "Stamped and moved 6 PDFs for 1391, SAP 5599000412 to 5599000417" """
+    stamped = any(j.stamps for j, _ in jobs)
+    moved = any(j.target for j, _ in jobs)
+    verb = "Stamped and moved" if stamped and moved else "Stamped" if stamped else "Moved"
+    codes = ", ".join(sorted({j.company for j, _ in jobs}))
+    if len(jobs) == 1:
+        job = jobs[0][0]
+        return f"{verb} {job.vendor} {job.invoice}, SAP {', '.join(job.given)}"
+    numbers = sorted({n for j, _ in jobs for n in j.given})
+    span = numbers[0] if len(numbers) == 1 else f"{numbers[0]} to {numbers[-1]}"
+    return f"{verb} {len(jobs)} PDFs for {codes}, SAP {span}"
+
+
+def _row(job: Job) -> StampRow:
+    return StampRow(
+        id=job.id,
+        state=job.state,
+        given=job.given,
+        lines=[] if job.stop else fillsign.lines_of(job.numbers),
+        vendor=job.vendor,
+        invoice=job.invoice,
+        amount=job.amount,
+        currency=job.currency,
+        invoice_id=job.invoice_id,
+        name=job.found.path.name if job.found else "",
+        file_id=PREFIX + job.id if job.found else "",
+        goes=job.goes,
+        moves=job.target is not None,
+        why=[job.stop] if job.stop else [*job.checks, *job.notes],
+    )

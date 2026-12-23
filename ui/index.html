@@ -15,6 +15,7 @@
 <link rel="stylesheet" href="app/reminders.css">
 <link rel="stylesheet" href="app/metrics.css">
 <link rel="stylesheet" href="app/history.css">
+<link rel="stylesheet" href="app/sap.css">
 </head>
 <body>
 <div class="s4-app" data-window data-phase="starting">
@@ -44,6 +45,7 @@
       <a class="s4-nav-item" href="#files" data-view="files"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="folder"></span></span><span class="s4-nav-label">Files</span><span class="am-count" id="count-files"></span></a>
       <a class="s4-nav-item" href="#shared" data-view="shared"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="people"></span></span><span class="s4-nav-label">Shared Invoices</span><span class="am-count" id="count-shared"></span></a>
       <a class="s4-nav-item" href="#orders" data-view="orders"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="cart"></span></span><span class="s4-nav-label">Purchase Orders</span><span class="am-count" id="count-orders"></span></a>
+      <a class="s4-nav-item" href="#sap" data-view="sap"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="tag"></span></span><span class="s4-nav-label">SAP Numbers</span></a>
       <a class="s4-nav-item" href="#metrics" data-view="metrics"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="chart"></span></span><span class="s4-nav-label">Metrics</span></a>
     </div>
     <div class="s4-nav-rail-footer">
@@ -127,6 +129,23 @@
         </div>
       </section>
 
+      <section class="s4-view am-fill" data-view="sap" data-title="SAP Numbers" hidden>
+        <div class="am-detail am-sap">
+          <div class="am-duo">
+            <div class="am-main">
+              <section class="s4-pane" aria-label="The lines from SAP">
+                <div class="am-line"><h2 class="s4-pane-title am-grow">Paste the Lines from SAP</h2><button class="s4-button" data-variant="text" data-color="neutral" data-size="xs" type="button" id="sap-clear" hidden>Clear</button></div>
+                <div class="s4-text-field am-sap-field"><textarea id="sap-lines" rows="6" spellcheck="false" autocomplete="off" aria-label="Lines from SAP" aria-describedby="sap-help"></textarea></div>
+                <p class="am-muted" id="sap-help">Invoice or payment numbers, any company. Copy the rows in SAP and paste them here.</p>
+              </section>
+              <div id="sap-result" role="status"></div>
+              <div id="sap-rows"></div>
+            </div>
+            <aside class="am-side" id="sap-side" aria-label="The PDF with its stamp"></aside>
+          </div>
+        </div>
+      </section>
+
       <section class="s4-view am-fill am-metrics" data-view="metrics" data-title="Metrics" id="metrics" hidden>
         <div class="am-dash" id="metrics-dash"></div>
         <div class="s4-menu" id="metrics-periods" aria-label="Period" data-align="end">
@@ -189,6 +208,7 @@
 <script src="app/history.js"></script>
 <script src="app/search.js"></script>
 <script src="app/metrics.js"></script>
+<script src="app/sap.js"></script>
 <script src="app/settings.js"></script>
 <script src="app/commands.js"></script>
 <script src="app/app.js"></script>

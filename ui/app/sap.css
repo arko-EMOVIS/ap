@@ -1,0 +1,22 @@
+/* SAP Numbers */
+.am-sap { flex: 1 1 0; min-block-size: 0; }
+.am-sap-field textarea { min-block-size: calc(var(--s4-space-16) * 2.25); font-variant-numeric: tabular-nums; white-space: pre; overflow-x: auto; tab-size: 4; }
+.am-sap-table > table { table-layout: fixed; inline-size: 100%; }
+.am-sap-table col[data-c="tick"] { inline-size: var(--s4-space-12); }
+.am-sap-table col[data-c="no"] { inline-size: calc(var(--s4-space-16) * 1.8); }
+.am-sap-table col[data-c="amount"] { inline-size: calc(var(--s4-space-16) * 1.8); }
+.am-sap-table .s4-checkbox { display: flex; min-block-size: 0; }
+.am-sap-table td { vertical-align: top; padding-block: var(--s4-space-2); overflow-wrap: anywhere; }
+.am-sap-table tbody tr { cursor: default; }
+.am-sap-table tr[aria-selected="true"] > td { background: var(--md-sys-color-surface-container-high); }
+.am-sap-table tr[aria-selected="true"] > td:first-child { border-radius: var(--md-sys-shape-corner-small) 0 0 var(--md-sys-shape-corner-small); }
+.am-sap-table tr[aria-selected="true"] > td:last-child { border-radius: 0 var(--md-sys-shape-corner-small) var(--md-sys-shape-corner-small) 0; }
+.am-sap-table .s4-num + td, .am-sap-table th.s4-num + th { padding-inline-start: var(--s4-space-5); }
+.am-sap-no span { display: block; font-variant-numeric: tabular-nums; }
+.am-sap-done { display: inline-flex; color: var(--s4-color-success); }
+.am-sap .am-sap-warn { color: var(--s4-color-warning); }
+.am-sap-unread, .am-sap-result { display: grid; gap: var(--s4-space-1); }
+#sap-rows { transition: opacity var(--s4-motion-state); }
+#sap-rows[data-busy] { opacity: 0.6; }
+#sap-result:empty { display: none; }
+.am-sap .am-line { align-items: center; }

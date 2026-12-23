@@ -29,8 +29,8 @@ toggle, a tick or a chip is changed in place, never drawn again, or its animatio
 150% text; Export asks where, replaces a file instead of making "(1)" copies; the email text can be changed in Settings as in
 the macro workbook; Metrics shows who does not follow the purchasing process; folder names are Pending, Recorded and Paid.
 
-**On hold:** SAP Numbers (stamping and moving a PDF). Hard rules 1 and 4 in `CLAUDE.md` allow it now; what is built and what
-is left is in `docs/STATUS.md`. The screen is not in the menu until it is finished.
+SAP Numbers (stamping and moving a PDF) is built; hard rules 1 and 4 in `CLAUDE.md` allow it. What is left is in
+`docs/STATUS.md`.
 
 ## Words
 

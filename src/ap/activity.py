@@ -59,6 +59,24 @@ class Activity:
             self._save([*self._unsaved, act])
         return act
 
+    def amend(self, act: Act, text: str) -> Act:
+        """Say something else about what was just written down: not all of it worked."""
+        new = act.model_copy(update={"text": " ".join(text.split())[:TEXT_MAX]})
+
+        def change(raw: dict[str, Any]) -> bool:
+            for x in raw["acts"]:
+                if isinstance(x, dict) and x.get("id") == act.id:
+                    x["text"] = new.text
+            return True
+
+        with self._saving:
+            self._unsaved = [new if a.id == act.id else a for a in self._unsaved]
+            try:
+                self.doc.update(change)
+            except (APError, OSError):
+                log.warning("the history could not be corrected", exc_info=True)
+        return new
+
     def _merge_conflicts(self, raw: dict[str, Any]) -> bool:
         """Bring in what OneDrive's conflict copies have: every act, and what was undone."""
         changed = False

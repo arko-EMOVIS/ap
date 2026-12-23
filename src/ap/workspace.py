@@ -16,7 +16,7 @@ import re
 import threading
 import time
 from collections.abc import Callable
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -42,10 +42,12 @@ from ap.model import (
     Review,
     RunInfo,
     Snapshot,
+    Stamping,
 )
 from ap.po_months import by_month
 from ap.progress import Progress, posted_days
 from ap.reminders import ReminderStore, build_list, starts_unticked
+from ap.stamping import PREFIX, Done, Stamper
 
 log = logging.getLogger(__name__)
 
@@ -59,6 +61,7 @@ STEPS = (
     "Matching",
     "Finishing",
 )
+FILED = timedelta(days=7)  # a PDF AP filed is not called misplaced this long
 MIN_BETWEEN = 60.0  # seconds between refreshes AP starts by itself
 AFTER_FAILURE = 300.0  # and after one that failed, while nothing changed
 LATER = "later-"  # a paid invoice's PDF: looked for when the person opens it
@@ -144,6 +147,8 @@ class Workspace:
         self.progress = Progress(self.area, self.folders.data, backups, now=now)
         self.activity = Activity(self.area, self.folders.data, backups, now=now)
         self.activity.undoers.update(mark=self._undo_mark, line=self._undo_line)
+        self.stamper = Stamper(self.folders, self.activity, cache / "stamps", sleep=sleep)
+        self.activity.undoers.update(stamp=self._undo_stamps)
         self.reminder_store = ReminderStore(self.area, self.folders.data, backups, now=now)
         self.copies = sources.Copies(self.area, cache, sleep)
         self.counts = Counts(self.area, cache / "export-counts.json")
@@ -251,8 +256,14 @@ class Workspace:
                  *self.progress.warnings, *self.activity.warnings]
         warnings = list(dict.fromkeys([*notes, *snap.run.warnings]))
         run = snap.run.model_copy(update={"warnings": warnings, "demo": self.demo})
+        files = snap.files
+        if any(f.kind == "move" for f in files) and (filed := self._just_filed()):
+            with self._lock:
+                paths = self._paths
+            files = [f for f in files if f.kind != "move" or paths.get(f.file_id) not in filed]
         return snap.model_copy(
             update={
+                "files": files,
                 "marks": marks,
                 "run": run,
                 "duplicates": not_dismissed(snap.duplicates, marks),
@@ -593,6 +604,46 @@ class Workspace:
                 return c.label
         return ""
 
+    # -- SAP numbers ---------------------------------------------------------------------------
+    def _for_stamping(self) -> tuple[list[Invoice], Any]:
+        with self._lock:
+            snap = self._snapshot
+        if snap is None:
+            raise APError("not_ready", "AP is still reading the tracker. Try again in a moment.")
+        return snap.invoices, claude_run.load_setup(self.folders, self.sleep)[0]
+
+    def stamp_look(self, text: str) -> Stamping:
+        return self.stamper.look(text, *self._for_stamping())
+
+    def stamp(self, text: str, ids: list[str]) -> Done:
+        done = self.stamper.run(text, ids, *self._for_stamping())
+        self._follow(done.moved)
+        return done
+
+    def _undo_stamps(self, saved: dict[str, Any]) -> None:
+        self.stamper.undo(saved)
+        base = self.folders.root.parent.parent
+        self._follow({base / f["to"]: base / f["from"] for f in saved["files"]})
+
+    def _follow(self, moved: dict[Path, Path]) -> None:
+        """The PDFs on screen are found where they are now, before the next refresh."""
+        places = {str(a): str(b) for a, b in moved.items() if a != b}
+        with self._lock:
+            self._paths = {k: places.get(v, v) for k, v in self._paths.items()}
+            self._found = {}
+
+    def _just_filed(self) -> set[str]:
+        """PDFs AP moved lately: the tracker does not say so yet, which is no reason to list them
+        as misplaced."""
+        base, since = self.folders.root.parent.parent, self.now() - FILED
+        return {
+            str(base / f["to"])
+            for act in self.activity.load()
+            if act.kind == "stamp" and act.undone is None and act.undo and act.at > since
+            for f in act.undo.get("files", ())
+            if f["to"] != f["from"]
+        }
+
     # -- reminders -----------------------------------------------------------------------------
     def reminders(self) -> ReminderList:
         """The list as it is now: made fresh, so a tick or a send shows at once."""
@@ -630,6 +681,11 @@ class Workspace:
     def pdf_path(self, file_id: str) -> Path:
         """The PDF an id stands for. Only ids AP handed out work, and only for a PDF inside the
         AP folders."""
+        if file_id.startswith(PREFIX):
+            path = self.stamper.path(file_id)
+            if path is None:
+                raise APError("not_found", "AP does not know that PDF. Look at the lines again.")
+            return path
         with self._lock:
             listed = self._paths.get(file_id)
             found = self._found.get(file_id)
@@ -664,6 +720,8 @@ class Workspace:
         return path
 
     def pdf(self, file_id: str) -> tuple[str, bytes]:
+        if file_id.startswith(PREFIX) and (shown := self.stamper.shown(file_id)):
+            return shown[0].name, shown[1]
         path = self.pdf_path(file_id)
         if path.stat().st_size > PDF_MAX:
             raise APError("too_large", "This PDF is too large to show here. Open it instead.")

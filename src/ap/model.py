@@ -414,7 +414,7 @@ class LineRule(M):
 
 
 # -- what was done in AP ----------------------------------------------------------------------
-ActKind = Literal["done", "wrong", "mark", "reminder", "line", "export"]
+ActKind = Literal["done", "wrong", "mark", "reminder", "line", "export", "stamp"]
 
 
 class Act(M):
@@ -624,6 +624,32 @@ class SharedGroup(M):
     accounts: list[str]
 
 
+class StampRow(M):
+    """One PDF of the pasted SAP lines, or a line that has none."""
+
+    id: str
+    state: Literal["ready", "check", "blocked", "done"]  # check: only once a person ticks it
+    given: list[str]  # the pasted SAP numbers
+    lines: list[str] = []  # the stamp as it will read
+    vendor: str
+    invoice: str
+    amount: Money | None = None
+    currency: str = ""
+    invoice_id: str = ""
+    name: str = ""  # the PDF's
+    file_id: str = ""  # shows the PDF with its stamp
+    goes: str = ""  # "1391 Recorded"
+    moves: bool = False
+    why: list[str] = []  # what is in the way, or to check, first; then what is good to know
+
+
+class Stamping(M):
+    """What the SAP Numbers screen shows for the pasted lines."""
+
+    rows: list[StampRow]
+    unread: list[str] = []
+
+
 class Setup(M):
     """``ap-setup.json`` in the data folder: what the daily run and the app both need to know and
     that must never be in the code (names, PO numbers, closed projects)."""
@@ -633,6 +659,8 @@ class Setup(M):
     current_wbs: list[str] = []
     cloud_vendor_ids: list[str] = []  # vendors billed by linked account
     cloud_groups: list[SharedGroup] = []
+    # company -> the vendor as PDFs are named -> its folder in Vendors' Files
+    vendor_folders: dict[str, dict[str, str]] = {}
 
 
 class EngineInput(M):

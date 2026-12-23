@@ -31,6 +31,7 @@
     { id: 'go.shared', label: 'Shared Invoices', group: 'Go', icon: 'people', shortcut: 'mod+4', enabled: ready, run: go('shared') },
     { id: 'go.orders', label: 'Purchase Orders', group: 'Go', icon: 'cart', shortcut: 'mod+5', enabled: ready, run: go('orders') },
     { id: 'go.metrics', label: 'Metrics', group: 'Go', icon: 'chart', shortcut: 'mod+6', enabled: ready, run: go('metrics') },
+    { id: 'go.sap', label: 'SAP Numbers', group: 'Go', icon: 'tag', shortcut: 'mod+7', keywords: 'stamp 5500 1500 payment recorded file move pdf', enabled: ready, run: go('sap') },
     { id: 'go.history', label: 'History', group: 'Go', icon: 'history', shortcut: 'mod+h', enabled: ready, run: go('history') },
     { id: 'settings', label: 'Settings', group: 'File', icon: 'settings', shortcut: 'mod+comma', enabled: ready, run: go('settings') },
     { id: 'keys', label: 'Keyboard Shortcuts', group: 'Help', icon: 'info', enabled: ready, run: function () { AP.settings.show('keys'); } },
@@ -39,7 +40,7 @@
   S4.commands.menu('ap', [
     { label: 'File', items: ['refresh', 'export', 'tracker', '-', 'folder', 'settings', '-', 'close'] },
     { label: 'Edit', items: ['undo', 'find'] },
-    { label: 'View', items: ['go.today', 'go.reminders', 'go.files', 'go.shared', 'go.orders', 'go.metrics', 'go.history', '-', 'larger', 'smaller', 'normal', '-', 'dark'] },
+    { label: 'View', items: ['go.today', 'go.reminders', 'go.files', 'go.shared', 'go.orders', 'go.sap', 'go.metrics', 'go.history', '-', 'larger', 'smaller', 'normal', '-', 'dark'] },
     { label: 'Invoice', items: ['copy', 'reminders', 'directory'] },
     { label: 'Help', items: ['keys', 'about'] }
   ]);

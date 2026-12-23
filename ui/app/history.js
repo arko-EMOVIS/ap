@@ -1,9 +1,9 @@
 /* History: what was done in AP, newest first, by day, with Undo (src/ap/activity.py). */
 (function () {
   var AP = window.AP, h = AP.h, S = AP.store, $ = AP.$, root = $('history');
-  var KINDS = [['all', 'All'], ['changes', 'Changes'], ['reminder', 'Reminders'], ['line', 'Lines'], ['export', 'Exports']];
+  var KINDS = [['all', 'All'], ['changes', 'Changes'], ['reminder', 'Reminders'], ['line', 'Lines'], ['stamp', 'SAP Numbers'], ['export', 'Exports']];
   var GROUP = { done: 'changes', wrong: 'changes', mark: 'changes' };
-  var ICON = { done: 'check', wrong: 'close', mark: 'check', reminder: 'mail', line: 'edit', export: 'export' };
+  var ICON = { done: 'check', wrong: 'close', mark: 'check', reminder: 'mail', line: 'edit', stamp: 'tag', export: 'export' };
   var PAGE = 200, shown = PAGE, kind = 'all', find = '';
 
   function day(a) { return AP.local(a.at).slice(0, 10); }
@@ -45,7 +45,7 @@
       if (!g || g.day !== d) days.push(g = { day: d, acts: [] });
       g.acts.push(a);
     });
-    var empty = !S.acts.length ? AP.empty('history', 'Nothing Yet', 'What you mark, remind and export is listed here, with Undo.')
+    var empty = !S.acts.length ? AP.empty('history', 'Nothing Yet', 'What you mark, remind, stamp and export is listed here, with Undo.')
       : !all.length ? AP.empty('search', 'Nothing Found', 'Nothing here matches.', h`<button class="s4-button" data-variant="tonal" data-color="neutral" type="button" data-everything>Show Everything</button>`) : '';
     AP.draw(root, h`${empty}${days.map(function (g) {
       return h`<section aria-label="${title(g.day)}"><h2 class="am-hist-day">${title(g.day)}</h2><ul class="am-hist-list">${g.acts.map(row)}</ul></section>`;
