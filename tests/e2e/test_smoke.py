@@ -89,11 +89,12 @@ def ready(app, page):
 
 def test_the_window_buttons_are_wider_than_tall(app, page):
     ready(app, page)
+    bar = page.locator(".s4-titlebar").bounding_box()["height"]
     for box in page.locator(".s4-window-control").all():
         size = box.evaluate("""e => { const s = getComputedStyle(e, '::before');
             return [parseFloat(s.width), parseFloat(s.height)]; }""")
         assert size == [38, 32]  # Orion's own
-        assert box.bounding_box()["height"] > 40  # the whole height of the bar presses it
+        assert box.bounding_box()["height"] == bar  # the whole height of the bar presses it
 
 
 def test_the_pdf_viewers_measuring_canvas_is_never_seen(app, page):
