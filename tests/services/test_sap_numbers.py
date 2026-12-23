@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 
 import pymupdf
@@ -566,3 +567,89 @@ def test_paid_rows_stay_out(place, ready):
     assert TESSERA  # its PDF is in Paid: nothing in Pending or Recorded has its number
     row = only(ready().stamp_look("5599000500\tRE\t10/01/2026\tTessera Print Inv. 5501"))
     assert row.state == "blocked"
+
+
+@pytest.mark.parametrize("how", ["edited", "moved away", "moved to Recorded"])
+def test_a_pdf_somebody_changed_meanwhile_does_not_block_undo(place, ready, root, monkeypatch, how):
+    ws = ready()
+    both = f"{HALDEN_LINE}\n{ORCHARD_LINE}"
+    rows, real = ws.stamp_look(both).rows, ws.stamper.pdfs.add_to
+    old, recorded = (root / f / f"{HALDEN}.pdf" for f in (NOT_RECORDED, AWAITING))
+
+    def add(path, *a):
+        if "Halden" in path.name:
+            if how == "edited":
+                path.write_bytes(path.read_bytes() + b"\n% note")
+            elif how == "moved away":
+                path.rename(root / VENDOR_FILES / "Halden Fiber" / path.name)
+            else:
+                path.rename(recorded)
+        return real(path, *a)
+
+    monkeypatch.setattr(ws.stamper.pdfs, "add_to", add)
+    done = ws.stamp(both, [r.id for r in rows])
+    assert "History" not in done.failed[0]
+    ws.activity.undo(done.act.id)
+    assert numbers(place["tech"] / AWAITING / f"{ORCHARD}.pdf") == ()
+    assert old.exists() == (how == "edited") and recorded.exists() == (how == "moved to Recorded")
+
+
+def test_undo_leaves_a_pdf_a_person_moved_before_ap_got_to_it(place, ready, root):
+    """AP stopped after writing the act down; the person filed the PDF by hand, without a stamp."""
+    ws = ready()
+    done = ws.stamp(HALDEN_LINE, [only(ws.stamp_look(HALDEN_LINE)).id])
+    saved = done.act.undo
+    ws.activity.undo(done.act.id)
+    old, new = (root / f / f"{HALDEN}.pdf" for f in (NOT_RECORDED, AWAITING))
+    old.rename(new)
+    ws.stamper.undo(saved)
+    assert new.exists() and not old.exists()
+
+
+def test_a_correction_that_was_not_saved_is_kept(place, ready, monkeypatch):
+    ws = ready()
+    act = ws.activity.add("stamp", "Two", {"do": "stamp", "files": [1, 2]})
+
+    def no(*a):
+        raise APError("file_busy", "locked")
+
+    with monkeypatch.context() as m:
+        m.setattr(ws.activity.doc, "update", no)
+        ws.activity.amend(act, "One", {"do": "stamp", "files": [1]})
+        assert ws.activity.load()[0].text == "One"
+    ws.activity.add("export", "Something else")
+    again = next(a for a in ready().activity.load() if a.id == act.id)
+    assert again.text == "One" and again.undo["files"] == [1]
+
+
+def test_a_recorded_line_for_another_company_is_a_doubt(place, ready, root):
+    orla(root, ("RENT-12-2026", 2500, None, "Orla Rent", OURS, "USD"), pdfs=())
+    pdf = place["tech"] / NOT_RECORDED / "Orla Rent Inv. RENT-12-2026 12-1-2026 $1,000.00.pdf"
+    invoice_pdf(pdf, "December 2026", "$1,000.00")
+    line = "5599000412\tRE\t12/01/2026\tOrla Rent Inv. RENT-12-2026"
+    row = only(ready().stamp_look(line))
+    assert row.state == "check" and "1391" in row.why[0]
+
+
+def test_an_invoice_two_payments_want_goes_to_no_third(place, ready, root):
+    freight = (18, "Orla Freight", OURS, "USD")
+    orla(root, ("C-1", 899, *freight), ("C-2", 500, *freight), ("C-3", 300, *freight))
+    twice = f"{paid_line(77, '899.00')}\n{paid_line(78, '899.00')}"
+    plan = ready().stamp_look(f"{twice}\n{paid_line(79, '300.00')}\n{paid_line(80, '1,399.00')}")
+    assert [r.state for r in plan.rows] == ["blocked", "blocked", "ready", "blocked"]
+    plan = ready().stamp_look(f"{twice}\n{paid_line(79, '899.00', day=16)}")
+    assert {r.state for r in plan.rows} == {"blocked"}
+    assert "Other payments" in plan.rows[2].why[0]
+
+
+def test_clear_cases_stay_clear(place, ready, root):
+    orla(
+        root,
+        ("RENT-12-2026", 2500, 18, "Orla Rent", OURS, "USD"),
+        ("RENT-12-2026", 900, 18, "Orla Rent Parking", OURS, "USD"),
+        ("Q-1", 899, 18, "Québec Fibre", OURS, "CAD"),
+    )
+    shutil.rmtree(root.parent.parent / "1280 - Rico" / "Accounts Payable" / AWAITING)
+    ws = ready()
+    assert only(ws.stamp_look(paid_line(77, "2,500.00", "Orla Rent"))).state == "ready"
+    assert only(ws.stamp_look(paid_line(77, "899.00", "Quebec Fibre"))).state == "ready"

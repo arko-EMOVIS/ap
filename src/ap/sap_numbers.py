@@ -17,6 +17,7 @@ from __future__ import annotations
 import difflib
 import os
 import re
+import unicodedata
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import date
@@ -101,8 +102,14 @@ def amount_on(amount: float, text: str) -> bool:
     return any(re.search(rf"(?<![\d,.]){p}(?![\d]|[.,]\d)", text) for p in (us, french))
 
 
+def _plain(vendor: str) -> str:
+    """Without accents: SAP often drops them."""
+    return "".join(c for c in unicodedata.normalize("NFKD", vendor) if not unicodedata.combining(c))
+
+
 def _names(vendor: str) -> set[str]:
     """A vendor's name with and without what stands in brackets."""
+    vendor = _plain(vendor)
     return {n for n in (alnum(vendor), alnum(re.sub(r"\(.*?\)", "", vendor))) if len(n) >= 3}
 
 
@@ -113,7 +120,7 @@ def same_vendor(a: str, b: str) -> bool:
 
 def equal_vendor(a: str, b: str) -> bool:
     """The same name, but for Inc, LLC and the like."""
-    x, y = (alnum(LEGAL.sub(" ", v.replace(".", ""))) for v in (a, b))
+    x, y = (alnum(LEGAL.sub(" ", _plain(v).replace(".", ""))) for v in (a, b))
     return bool(x) and x == y
 
 
@@ -205,9 +212,6 @@ class Planner:
         _list(folders.root.parent.parent)
         for code, ap in self.companies.items():
             subs = _list(ap)
-            for want in STAGE_NAMES:
-                if not any(want in d.name.lower() for d in subs):
-                    self.problems.append(f"The Pending or Recorded folder of {code}")
             for sub in subs:
                 stage = next((s for s in STAGE_NAMES if s in sub.name.lower()), "")
                 if stage:
@@ -298,7 +302,10 @@ class Planner:
             return self._blocked(line, "This SAP number is in the lines for two invoices.")
         fits = [f for f in self.files if f.says and alnum(f.says.number) == alnum(line.invoice)]
         if len(fits) > 1:  # house numbers such as RENT-12-2026 are used by several vendors
-            fits = [f for f in fits if same_vendor(f.says.vendor, line.vendor)] or fits
+            for like in (equal_vendor, same_vendor):
+                if some := [f for f in fits if like(f.says.vendor, line.vendor)]:
+                    fits = some
+                    break
         if not fits:
             for row in self.invoices:  # filed already, when the same lines are pasted again
                 if alnum(row.number) == alnum(line.invoice) and same_vendor(
@@ -324,6 +331,16 @@ class Planner:
             job.checks.append(f"SAP has it in {line.currency}, the tracker in {job.currency}.")
         if not same_vendor(says.vendor, line.vendor) and alnum(line.vendor) not in alnum(job.text):
             job.checks.append(f"SAP says {line.vendor}.")
+        rows = [
+            r for r in self.invoices
+            if alnum(r.number) == alnum(line.invoice) and same_vendor(r.vendor, line.vendor)
+        ]  # fmt: skip
+        others = sorted({r.company for r in rows if r.company != found.company})
+        if others and (line.amount is None or len(others) == len({r.company for r in rows})):
+            job.checks.append(
+                f"The tracker has this number in {' and '.join(others)}, the PDF is in "
+                f"{found.company}."
+            )
         if says.day != line.day:
             job.checks.append(f"SAP has the invoice date {_us(line.day)}, the PDF {_us(says.day)}.")
         if not job.text.strip():
@@ -344,13 +361,16 @@ class Planner:
         rows = [i for i in self.invoices if i.payment_date]
         taken: dict[int, tuple[list[Invoice], list[str]]] = {}
         stopped: dict[int, str] = {}
+        contested: dict[str, Invoice] = {}  # what stopped payments could have paid: for nobody
+        guessed: list[Invoice] = []  # given in the pasted order
         for n, line in enumerate(lines):
             if any(x.number == line.number for x in lines[:n] + lines[n + 1 :]):
                 stopped[n] = "This payment number is in the lines twice."
         for exact, equal in ((True, True), (True, False), (False, True), (False, False)):
             while True:  # what one payment takes can leave a clear answer for the next
                 used = {r.id for hits, _ in taken.values() for r in hits}
-                free = [r for r in rows if r.id not in used]
+                free = [r for r in rows if r.id not in used and r.id not in contested]
+                before = list(guessed)
                 open_ = [n for n in range(len(lines)) if n not in taken and n not in stopped]
                 options = {n: _options(lines[n], free, exact, equal) for n in open_}
                 options = {n: o for n, o in options.items() if o}
@@ -369,7 +389,9 @@ class Planner:
                     ):
                         hits = found[rivals.index(n)]
                         notes.append("Payments of the same amount: AP took them in your order.")
+                        guessed += hits
                     else:
+                        contested.update({r.id: r for o in found for r in o})
                         stopped[n] = (
                             f"{len(rivals)} payments fit {len(found)} "
                             f"{'invoice' if len(found) == 1 else 'invoices or sums'} in the "
@@ -379,6 +401,11 @@ class Planner:
                             else f"{len(found)} invoices, or sums of them, fit this payment."
                         )
                         continue
+                    if any(
+                        g.company == r.company and same_vendor(g.vendor, r.vendor)
+                        for g in before for r in hits
+                    ):  # fmt: skip
+                        notes.append("It fits after AP took equal payments in your order.")
                     if not exact:
                         notes.append("The tracker's Payment Date is a few days off.")
                     if any(not equal_vendor(r.vendor, lines[n].vendor) for r in hits):
@@ -389,9 +416,12 @@ class Planner:
                 for row in taken[n][0]:
                     self._pay(line, row, taken[n][1])
             else:
+                why = stopped.get(n, "")
+                if not why and _options(line, list(contested.values()), False, False):
+                    why = "Other payments in these lines fit the same invoice."
                 self._blocked(
                     line,
-                    stopped.get(n)
+                    why
                     or "The tracker has no invoice with this vendor, amount and Payment Date. "
                     "Enter the date in the tracker first.",
                 )
@@ -405,6 +435,12 @@ class Planner:
             and same_vendor(f.says.vendor, row.vendor)
         ]  # fmt: skip
         own = [f for f in fits if f.company == row.company]
+        exact = [f for f in own if want and alnum(f.path.stem) == want]
+        if len(exact) == 1:  # a similar vendor can use the same house number; a copy still counts
+            own = [
+                f for f in own
+                if f in exact or not f.says or equal_vendor(f.says.vendor, row.vendor)
+            ]  # fmt: skip
         if len(own) != 1:
             other = fits[0].company if fits and not own else ""
             fits = own

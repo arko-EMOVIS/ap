@@ -44,6 +44,7 @@ class Activity:
         self.undoers: dict[str, Undoer] = {}
         self._unsaved: list[Act] = []
         self._undone: dict[str, Act] = {}  # undone, but the file could not take it yet
+        self._amended: dict[str, Act] = {}  # the same for a correction
         self._undoing = threading.Lock()
         self._saving = threading.RLock()  # ``_unsaved``
         self.doc = JsonDoc(
@@ -64,7 +65,7 @@ class Activity:
                 self._unsaved = [a for a in self._unsaved if a.id != act.id]
                 raise APError(
                     "not_saved", "AP could not save its history, so there would be no Undo. "
-                    "Nothing was changed. Try again in a moment.",
+                    f"Nothing was changed. {self.doc.problem or 'Try again in a moment.'}",
                 )  # fmt: skip
         return act
 
@@ -72,18 +73,9 @@ class Activity:
         """Say something else about what was just written down: not all of it worked."""
         new = act.model_copy(update={"text": " ".join(text.split())[:TEXT_MAX], "undo": undo})
 
-        def change(raw: dict[str, Any]) -> bool:
-            for x in raw["acts"]:
-                if isinstance(x, dict) and x.get("id") == act.id:
-                    x["text"], x["undo"] = new.text, new.undo
-            return True
-
         with self._saving:
-            self._unsaved = [new if a.id == act.id else a for a in self._unsaved]
-            try:
-                self.doc.update(change)
-            except (APError, OSError):
-                log.warning("the history could not be corrected", exc_info=True)
+            self._amended[act.id] = new
+            self._save([new if a.id == act.id else a for a in self._unsaved])
         return new
 
     def _merge_conflicts(self, raw: dict[str, Any]) -> bool:
@@ -115,6 +107,9 @@ class Activity:
             self._merge_conflicts(raw)
             have = {x.get("id") for x in raw["acts"] if isinstance(x, dict)}
             raw["acts"] += [a.model_dump(mode="json") for a in acts if a.id not in have]
+            for x in raw["acts"]:
+                if isinstance(x, dict) and (new := self._amended.get(x.get("id"))):
+                    x["text"], x["undo"] = new.text, new.undo
             self._put_undone(raw)
             oldest = self.now() - KEEP
             raw["acts"] = [x for x in raw["acts"] if not _older(x, oldest)]
@@ -122,7 +117,7 @@ class Activity:
 
         try:
             self.doc.update(change)
-            self._unsaved, self._undone = [], {}
+            self._unsaved, self._undone, self._amended = [], {}, {}
         except (APError, OSError):
             log.warning("what was done was not saved in the history yet", exc_info=True)
             self._unsaved = acts
@@ -135,7 +130,7 @@ class Activity:
         for x in [*raw["acts"], *self._unsaved]:
             act = x if isinstance(x, Act) else _act(x)
             if act is not None:
-                found[act.id] = self._undone.get(act.id, act)
+                found[act.id] = self._undone.get(act.id) or self._amended.get(act.id, act)
         return sorted(found.values(), key=lambda a: a.at.timestamp(), reverse=True)
 
     def undo(self, act_id: str) -> Act:

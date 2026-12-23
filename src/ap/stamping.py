@@ -117,12 +117,13 @@ class Stamper:
         half: list[Job] = []
         moved: dict[Path, Path] = {}
         for job, new in ready:
+            on: list[Job] = []  # this one, once its stamp is on
             try:
-                self._one_pdf(job, new)
+                self._one_pdf(job, new, on)
             except (APError, OSError) as exc:
                 log.warning("a PDF was not stamped", exc_info=True)
                 why = exc.message if isinstance(exc, APError) else "it could not be saved."
-                if self._untouched(files[job.id]):
+                if self._untouched(files[job.id], bool(on)):
                     del files[job.id]  # Undo has nothing to do with it
                 else:
                     half.append(job)
@@ -139,10 +140,11 @@ class Stamper:
             act = self.activity.amend(act, text, _undo(files.values()) if files else None)
         return Done(act if done else None, [j.id for j, _ in done], failed, moved)
 
-    def _one_pdf(self, job: Job, new: bytes) -> None:
+    def _one_pdf(self, job: Job, new: bytes, on: list[Job]) -> None:
         path = job.found.path
         if job.stamps:
             self.pdfs.add_to(path, job.data, new)
+            on.append(job)
         if job.target is None:
             return
         try:
@@ -152,10 +154,13 @@ class Stamper:
                 self.pdfs.take_off(path, digest(new), len(job.data), digest(job.data))
             raise
 
-    def _untouched(self, f: dict[str, Any]) -> bool:
-        """Surely as it was before, and nothing of it in the new folder."""
+    def _untouched(self, f: dict[str, Any], stamped: bool) -> bool:
+        """AP left nothing on it. When its stamp never went on, whatever is different now was
+        somebody else; when it did, only when the PDF is surely as it was."""
         try:
             old, new = self._place(f["from"]), self._place(f["to"])
+            if not stamped and f["before"] != f["after"]:
+                return f["after"] not in (_digest_of(old), _digest_of(new))
             return _digest_of(old) == f["before"] and (
                 new == old or _digest_of(new) not in (f["before"], f["after"])
             )
@@ -191,6 +196,8 @@ class Stamper:
         size, before, after = int(f["size"]), str(f["before"]), str(f["after"])
         at_old = _digest_of(old)
         at_new = at_old if new == old else _digest_of(new)
+        if new != old and at_new == before != after and at_old is None:
+            return lambda: None  # AP stamps before it moves: a person moved this one
         if new != old and at_new in (before, after):
             if at_old is not None:
                 raise APError("taken", f"Another {old.name} is in its old folder. Move that first.")
