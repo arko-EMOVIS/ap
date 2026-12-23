@@ -242,7 +242,7 @@
       if (b.covers < 6) ahead.push({ month: ym(end, b.covers + 1), amount: b.usual, state: 'over' });
     }
     var list = b.months.slice(-(12 - Math.min(ahead.length, 6))).concat(ahead), top = Math.max.apply(null, list.map(function (x) { return x.amount || 0; })) || 1;
-    var say = !b.usual ? '' : !b.covers ? 'Nothing left after ' + year(b.last) : 'Covers about ' + AP.n(b.covers, 'more month') + ', to ' + year(b.last);
+    var say = !b.usual ? '' : !b.covers ? (p.left_after > 0.004 ? 'Less than one more month is left' : 'Nothing left after ' + year(b.last)) : 'Covers about ' + AP.n(b.covers, 'more month') + ', to ' + year(b.last);
     return h`<section class="s4-pane" aria-label="By month"><div class="am-line"><h3 class="s4-pane-title am-grow">By Month</h3>${say ? h`<span class="${b.covers ? '' : 'am-short'}"><b>${say}</b></span>` : ''}</div>
       <ol class="am-months">${list.map(function (x) {
         var one = x.invoice_ids && x.invoice_ids.length === 1 && S.inv[x.invoice_ids[0]], word = x.state === 'ahead' ? 'Covered' : x.state === 'over' ? 'Short' : MONTH[x.state];

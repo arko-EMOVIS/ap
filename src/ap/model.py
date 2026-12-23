@@ -115,12 +115,12 @@ class PoMonth(M):
 
 
 class PoMonths(M):
-    """``usual`` is None when the PO is not billed about every month for about the same: then
-    nothing is said about the months to come."""
+    """``usual`` is None when the PO is not billed about every month for about the same, or when it
+    is not clear what is left: then nothing is said about the months to come."""
 
     months: list[PoMonth]  # up to 12, oldest first, to the last one with an invoice
-    usual: Money | None = None  # the median month
-    covers: int | None = None  # how many more usual months fit, after the waiting invoices
+    usual: Money | None = None  # the median month, or the newest when that is more
+    covers: int | None = None  # how many more fit after the waiting invoices; 0: less than one
     last: str = ""  # the last month it covers
 
 

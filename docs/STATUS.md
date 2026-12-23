@@ -55,8 +55,10 @@ one build. Until then no long test rounds.
   - Metrics: "I am more looking for charts and dashboard than sentences. Preferably metrics for things on one screen". One screen of
     charts now, no tabs; a name opens that person's page, with the sentences only in Copy Summary.
   - Purchase Orders: "maybe integrating months?" A PO shows its invoices by month, and how many more months it covers. SAP's exports
-    name no service month, so a month is the month of the invoice's date. Claude's reading, not confirmed: only a PO billed in about
-    every one of its last months, for about the same (median, at most one far off), gets a "covers about"; others only show the months.
+    name no service month, so a month is the month of the invoice's date. Claude's reading, not confirmed: "covers about N more
+    months" is only said for a PO billed about monthly for about the same (within 20%, the newest month too), when every open
+    invoice on it is taken off and fits, no month is missing, and a month with several bills is over. Others only show the months;
+    a PO with an undated invoice shows none. An independent review found ten ways the first version misled; each has a test.
 - **Later:** help with recording in SAP: Ready to Record rows with copy boxes beside the PDF.
 
 ## Decisions

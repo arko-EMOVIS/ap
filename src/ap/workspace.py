@@ -444,7 +444,8 @@ class Workspace:
             **{name: getattr(review, name) for name in _FROM_REVIEW},
             invoices=invoices,
             pos=[
-                p.model_copy(update={"by_month": by_month(p, invoices, today)}) for p in review.pos
+                p.model_copy(update={"by_month": by_month(p, invoices, today, review.prs)})
+                for p in review.pos
             ],
             duplicates=find_duplicates(invoices),
             metrics=metrics.make_metrics(
