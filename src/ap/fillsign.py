@@ -18,7 +18,7 @@ import re
 import string
 import sys
 import tempfile
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -31,6 +31,7 @@ ASC, DESC = 1.040, 0.325  # Acrobat's Arial box, of the size
 LEFT, TOP, PAD = 5.23639, 17.716, 3.0  # where Arko's own Acrobat stamps stand; clear space around
 MAX_DOWN = 0.30  # of the page: a stamp never goes lower
 CHARS = range(32, 127)
+SAP_LIKE = re.compile(r"(?<!\d)(?:55|15)\d{8}(?!\d)")
 SAP_LINE = re.compile(r"^SAP ?(\d*)\s*$", re.M)
 
 
@@ -56,7 +57,8 @@ class Look:
     text: str  # of every page; empty for a scan
     pages: int
     problem: str = ""  # why nothing can be added to it
-    notes: list[str] = field(default_factory=list)
+    signed: bool = False  # digitally
+    others: tuple[str, ...] = ()  # numbers like SAP's on page 1, outside the stamp
 
 
 def font_file() -> Path:
@@ -94,6 +96,14 @@ def look(data: bytes) -> Look:
         return Look(Stamp(), "", 0, exc.message)
     with doc:
         out = Look(_stamp(doc), "".join(p.get_text() for p in doc), len(doc))
+        # a signature's byte range is never compressed, so it can be seen in the file itself
+        out.signed = b"/ByteRange" in data or doc.get_sigflags() == 3
+        words = doc[0].get_text() + "".join(
+            "\n" + a.info.get("content", "") for a in doc[0].annots() or []
+        )
+        out.others = tuple(
+            n for n in dict.fromkeys(SAP_LIKE.findall(words)) if n not in out.stamp.numbers
+        )
         if doc.is_repaired or not data.lstrip()[:5] == b"%PDF-":
             out.problem = "This PDF is damaged inside, so AP leaves it alone. Stamp it in Acrobat."
     return out

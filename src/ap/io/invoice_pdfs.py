@@ -42,11 +42,14 @@ class InvoicePdfs:
             for ap in self.folders.companies().values():
                 if not is_inside(path, ap):
                     continue
-                try:
-                    top = path.relative_to(ap).parts[0].lower()
-                except ValueError:
+                try:  # as it is written, and where links lead
+                    tops = [
+                        path.relative_to(ap).parts[0],
+                        path.resolve().relative_to(ap.resolve()).parts[0],
+                    ]
+                except (ValueError, IndexError, OSError):
                     continue
-                if any(name in top for name in (*STAGE_NAMES, VENDOR_FILES)):
+                if all(any(n in t.lower() for n in (*STAGE_NAMES, VENDOR_FILES)) for t in tops):
                     return path
         raise APError("not_allowed", "That file is not a PDF in the invoice folders.")
 

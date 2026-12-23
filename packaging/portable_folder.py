@@ -20,6 +20,16 @@ SITE = f"{TOP}/python/Lib/site-packages"
 # parts of Python that AP never uses
 NOT_NEEDED = ("Lib/test/", "Lib/idlelib/", "Lib/ensurepip/", "Lib/tkinter/", "Lib/turtledemo/",
               "Lib/site-packages/", "include/", "libs/", "Scripts/")
+# Windows marks what comes out of a downloaded zip, and .NET Framework then refuses to load
+# pythonnet's and WebView2's DLLs ("Failed to resolve Python.Runtime.Loader.Initialize"). This is
+# Microsoft's own setting for a program that trusts the files beside it; it is for this Python only.
+TRUST = """<?xml version="1.0" encoding="utf-8"?>
+<configuration>
+  <runtime>
+    <loadFromRemoteSources enabled="true"/>
+  </runtime>
+</configuration>
+"""
 OPEN = '@echo off\r\nstart "" "%~dp0python\\pythonw.exe" -m ap %*\r\n'
 
 
@@ -72,6 +82,8 @@ def build(python: Path, wheels: Path, out: Path) -> None:
         z.writestr(f"{SITE}/ap.pth", "..\\..\\..\\app\\src\n")
         for f, to in app_files():
             z.write(f, to)
+        for exe in ("python.exe", "pythonw.exe"):
+            z.writestr(f"{TOP}/python/{exe}.config", TRUST)
         z.writestr(f"{TOP}/Open AP.bat", OPEN)
 
 

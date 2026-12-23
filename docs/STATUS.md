@@ -34,15 +34,19 @@ one build. Until then no long test rounds.
 - **Design questions** go to Arko in the chat, with one picture per option, named "Option 1A - …". No quiz page.
 - **Chosen by Arko on December 23, 2026:** `docs/REDESIGN.md`, with the contract for the build. A misplaced PDF is still moved
   by the person, not by AP (7B). The build is on the branch `claude/zen-meitner-b4a709`.
-- **SAP Numbers, built, not reviewed yet:** paste the lines from SAP; AP stamps the invoice PDFs and moves them, as the
+- **SAP Numbers, built, reviewed once, the fixes wait for their second review:** paste the lines from SAP; AP stamps the invoice PDFs and moves them, as the
   `apply-sap-number` skill does, with Undo (`src/ap/sap_lines.py`, `sap_numbers.py`, `fillsign.py`, `stamping.py`,
   `io/invoice_pdfs.py`, `ui/app/sap.js`). Arko approved changing hard rules 1 and 4 for it on December 23, 2026. Never used on
-  real Windows or real PDFs. It goes to Arko only after the independent file-safety review; the zip of December 23 is built
-  from `2b2ae99`, without it. Claude's readings, not confirmed: a doubt (other vendor or date, number not on the PDF, partly
-  paid, a guessed vendor folder, a payment date a few days off) starts without a tick; a PDF AP filed is not listed as
+  real Windows or real PDFs. The first file-safety review (December 23, 2026) found no way to harm a PDF, but doubtful payments
+  that were ticked from the start; those are now a tick or refused. It goes to Arko after the second review; the zips of
+  December 23 are built from `2b2ae99`, without it. Left as it is: a stamp that is filled in is not checked for clear space. Claude's readings, not confirmed: a doubt (other vendor or date, number not on the PDF, partly
+  paid, a guessed vendor folder, a payment date a few days off, another amount, a digital signature) starts without a tick; a PDF AP filed is not listed as
   misplaced for 7 days, so the tracker can catch up; other names of a vendor's folder go in `ap-setup.json` (`vendor_folders`).
 - **Scheduled run:** Arko asked for task instructions that use the test version of the skill. That one run writes both
   `AP Matching.xlsx` and the app's `ap-results.json`, so the older task is paused while it runs.
+- **The zip did not open on Arko's computer (December 23, 2026):** Windows marks a downloaded zip's files and .NET then refuses
+  pythonnet's DLL. `portable_folder.py` now adds `pythonw.exe.config` with `loadFromRemoteSources`; Arko also ticks Unblock on
+  the zip. Not confirmed yet that it opens.
 - **Export:** saves "Today.xlsx" and so on in the folder its window shows, and replaces its own earlier file. Claude's reading, not
   confirmed: a file AP did not make, or one whose values someone changed since, is never replaced; AP asks for another name.
 - **Metrics:** SAP does not say when a PO was made, so AP writes down each day what it sees (`ap-progress.json`): "PO Before the

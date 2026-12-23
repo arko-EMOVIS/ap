@@ -20,11 +20,11 @@ RECORDED = re.compile(
     re.I,
 )
 PAID = re.compile(
-    rf"^(15\d{{8}})\s+(?:[A-Z]{{2}}\s+)?{DAY}\s+-?\$?([\d,]+\.\d{{2}})-?\s+(?:[A-Z]{{3}}\s+)?"
+    rf"^(15\d{{8}})\s+(?:[A-Z]{{2}}\s+)?{DAY}\s+-?\$?([\d,]+\.\d{{2}})-?\s+(?:([A-Z]{{3}})\s+)?"
     r"Payment to\s+(.+?)$",
     re.I,
 )
-AMOUNT = re.compile(r"(?:\t\s*|\s{2,})-?\$?\s*([\d,]+\.\d{2})-?(?:\s+[A-Z]{3})?\s*$")
+AMOUNT = re.compile(r"(?:\t\s*|\s{2,})-?\$?\s*([\d,]+\.\d{2})-?(?:\s+([A-Z]{3}))?\s*$")
 HEADER = re.compile(
     r"document|doc\.?\s*no|docno|type|date|text|amount|reference|vendor|supplier|assignment", re.I
 )
@@ -37,6 +37,7 @@ class RecordedLine:
     vendor: str
     invoice: str
     amount: float | None = None
+    currency: str = ""
 
 
 @dataclass(frozen=True)
@@ -45,6 +46,7 @@ class PaidLine:
     day: date
     vendor: str
     amount: float
+    currency: str = ""
 
 
 def _day(month: str, day: str, year: str) -> date | None:
@@ -62,16 +64,21 @@ def read_line(line: str) -> RecordedLine | PaidLine | None:
     text = line.replace("\u00a0", " ").strip()
     if m := PAID.match(text):
         when = _day(m[2], m[3], m[4])
-        return PaidLine(m[1], when, m[6].strip(), _money(m[5])) if when else None
-    amount = None
+        if when is None:
+            return None
+        return PaidLine(m[1], when, m[7].strip(), _money(m[5]), (m[6] or "").upper())
+    amount, currency = None, ""
     if a := AMOUNT.search(text):
+        currency = (a[2] or "").upper()
         amount, text = _money(a[1]), text[: a.start()].rstrip()
     m = RECORDED.match(text)
     # a payment's number (15…) is never an invoice's
     if not m or m[1].startswith("15"):
         return None
     when = _day(m[3], m[4], m[5])
-    return RecordedLine(m[1], when, m[6].strip(), m[7].strip(), amount) if when else None
+    if when is None:
+        return None
+    return RecordedLine(m[1], when, m[6].strip(), m[7].strip(), amount, currency)
 
 
 def read_lines(text: str) -> tuple[list[RecordedLine | PaidLine], list[str]]:

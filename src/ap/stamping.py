@@ -112,8 +112,9 @@ class Stamper:
             return Done(None, [], failed, {})
 
         files = {j.id: self._saved(j, new) for j, new in ready}
-        act = self.activity.add("stamp", _said(ready), _undo(files.values()))
+        act = self.activity.add("stamp", _said(ready), _undo(files.values()), must=True)
         done: list[tuple[Job, bytes]] = []
+        half: list[Job] = []
         moved: dict[Path, Path] = {}
         for job, new in ready:
             try:
@@ -121,15 +122,21 @@ class Stamper:
             except (APError, OSError) as exc:
                 log.warning("a PDF was not stamped", exc_info=True)
                 why = exc.message if isinstance(exc, APError) else "it could not be saved."
+                if self._untouched(files[job.id]):
+                    del files[job.id]  # Undo has nothing to do with it
+                else:
+                    half.append(job)
+                    why += " Its stamp may still be on it: use Undo in History."
                 failed.append(f"{job.vendor} {job.invoice}: {why}")
                 continue
             done.append((job, new))
             if job.target:
                 moved[job.found.path] = job.target / job.found.path.name
         if len(done) < len(ready):
-            # a PDF that failed stays in the undo: it is looked at, and left when it is as it was
-            text = _said(done) if done else "Tried to stamp, nothing changed"
-            act = self.activity.amend(act, text)
+            text = _said(done) if done else "" if half else "Tried to stamp, nothing changed"
+            if half:
+                text += f"{'; ' if done else ''}{len(half)} not finished"
+            act = self.activity.amend(act, text, _undo(files.values()) if files else None)
         return Done(act if done else None, [j.id for j, _ in done], failed, moved)
 
     def _one_pdf(self, job: Job, new: bytes) -> None:
@@ -144,6 +151,16 @@ class Stamper:
             if job.stamps:  # both or neither
                 self.pdfs.take_off(path, digest(new), len(job.data), digest(job.data))
             raise
+
+    def _untouched(self, f: dict[str, Any]) -> bool:
+        """Surely as it was before, and nothing of it in the new folder."""
+        try:
+            old, new = self._place(f["from"]), self._place(f["to"])
+            return _digest_of(old) == f["before"] and (
+                new == old or _digest_of(new) not in (f["before"], f["after"])
+            )
+        except (APError, OSError):
+            return False
 
     def _saved(self, job: Job, new: bytes) -> dict[str, Any]:
         path = job.found.path

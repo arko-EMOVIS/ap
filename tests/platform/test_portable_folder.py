@@ -29,6 +29,9 @@ def test_the_folder_holds_python_the_libraries_and_the_app(tmp_path):
     with zipfile.ZipFile(tmp_path / "out.zip") as z:
         names = {n.removeprefix("AP Test/") for n in z.namelist()}
         assert b"-m ap" in z.read("AP Test/Open AP.bat")
+        # Windows marks a downloaded zip's files, and .NET would refuse its DLLs without this
+        assert b'loadFromRemoteSources enabled="true"' in z.read(
+            "AP Test/python/pythonw.exe.config")
     site = "python/Lib/site-packages/"
     assert {"python/pythonw.exe", "python/Lib/os.py", f"{site}a/__init__.py", f"{site}b.pyd",
             f"{site}ap.pth", "app/src/ap/__main__.py", "app/ui/index.html"} <= names

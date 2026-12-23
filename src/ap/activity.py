@@ -51,22 +51,31 @@ class Activity:
             section="acts", kind=list, what="The history of what you did", now=now,
         )  # fmt: skip
 
-    def add(self, kind: str, text: str, undo: dict[str, Any] | None = None) -> Act:
-        """Write down what was just done. ``undo`` holds plain JSON values only."""
+    def add(
+        self, kind: str, text: str, undo: dict[str, Any] | None = None, *, must: bool = False
+    ) -> Act:
+        """Write down what was just done. ``undo`` holds plain JSON values only. ``must``: raise
+        when the file did not take it, for what may not happen without an Undo."""
         text = " ".join(str(text).split())[:TEXT_MAX]
         act = Act(id=secrets.token_hex(8), at=self.now(), kind=kind, text=text, undo=undo)
         with self._saving:
             self._save([*self._unsaved, act])
+            if must and any(a.id == act.id for a in self._unsaved):
+                self._unsaved = [a for a in self._unsaved if a.id != act.id]
+                raise APError(
+                    "not_saved", "AP could not save its history, so there would be no Undo. "
+                    "Nothing was changed. Try again in a moment.",
+                )  # fmt: skip
         return act
 
-    def amend(self, act: Act, text: str) -> Act:
+    def amend(self, act: Act, text: str, undo: dict[str, Any] | None) -> Act:
         """Say something else about what was just written down: not all of it worked."""
-        new = act.model_copy(update={"text": " ".join(text.split())[:TEXT_MAX]})
+        new = act.model_copy(update={"text": " ".join(text.split())[:TEXT_MAX], "undo": undo})
 
         def change(raw: dict[str, Any]) -> bool:
             for x in raw["acts"]:
                 if isinstance(x, dict) and x.get("id") == act.id:
-                    x["text"] = new.text
+                    x["text"], x["undo"] = new.text, new.undo
             return True
 
         with self._saving:
