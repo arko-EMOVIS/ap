@@ -109,16 +109,17 @@
     S.saving += 1; p.then(over, over);
     saving = Promise.all([saving, p]).then(function () {}, function () {}); return p;
   }
-  /* Python runs calls side by side: marks go one after the other, so the history has them in the order they were made */
-  var turn = Promise.resolve();
-  function inTurn(call) {
-    return function () { var a = arguments, r = turn.then(function () { return call.apply(null, a); }); turn = r.then(null, function () {}); return r; };
-  }
+  /* Python runs calls side by side: marks are numbered, so it saves them in the order they were made. They all go to
+     Python at once, so closing AP loses none */
+  var page = String(Date.now()) + Math.random(), turn = 0;
   S.queue = queue;
   ['set_mark', 'clear_mark', 'assign_line', 'remove_line_rule', 'export_excel', 'open_reminders'].forEach(function (m) {
     var call = AP.api[m];
-    if (m === 'set_mark' || m === 'clear_mark') call = inTurn(call);
-    AP.api[m] = function () { return queue(call.apply(null, arguments).then(function (r) { S.readActs(); return r; })); };
+    AP.api[m] = function () {
+      var a = Array.prototype.slice.call(arguments);
+      if (m === 'set_mark') a = [a[0], a[1], a[2] || '', [page, turn++]]; else if (m === 'clear_mark') a = [a[0], [page, turn++]];
+      return queue(call.apply(null, a).then(function (r) { S.readActs(); return r; }));
+    };
   });
   /* Undo one act, the last one when none is named. What it changed comes back from Python */
   S.undo = function (id) {

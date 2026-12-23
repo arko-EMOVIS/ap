@@ -10,7 +10,8 @@ given to the page, the way browsers do it:
 - WebView2 is told to honour ``app-region: drag`` in the page's CSS, which Orion's title bar has.
   Windows itself then handles dragging, double-click and right-click there.
 
-If any step fails, the window keeps Windows' own title bar and the page hides its buttons.
+If any step fails, or the page does not come up, the window has Windows' own title bar (again) and
+the page hides its buttons: there is always something to move and close the window by.
 Windows only. ``prepare`` runs before the window is made; the rest runs on the window's own thread.
 """
 
@@ -19,6 +20,7 @@ from __future__ import annotations
 import ctypes
 import logging
 import sys
+import threading
 from collections.abc import Callable
 from typing import Any
 
@@ -32,6 +34,7 @@ SWP_FRAMECHANGED = 0x0020 | 0x0001 | 0x0002 | 0x0004 | 0x0010  # and no size, mo
 ABM_GETSTATE = 4
 ABS_AUTOHIDE = 1
 SUBCLASS_ID = 0x4150  # "AP"
+PATIENCE = 30.0  # seconds for the page to come up; it says itself after 20 that it could not
 
 
 def client_rect(
@@ -63,7 +66,8 @@ class _Rect(ctypes.Structure):
 _kept: list[Any] = []  # the callback must live as long as the window
 
 
-def _take_title_bar(hwnd: int) -> None:  # pragma: no cover - needs Windows
+def _take_title_bar(hwnd: int) -> Callable[[], None]:  # pragma: no cover - needs Windows
+    """Give the title bar to the page. Returns how to take it back (on the window's thread)."""
     from ctypes import wintypes
 
     user32 = ctypes.WinDLL("user32", use_last_error=True)
@@ -114,41 +118,86 @@ def _take_title_bar(hwnd: int) -> None:  # pragma: no cover - needs Windows
     _kept.append(proc)
     user32.SetWindowPos(hwnd, None, 0, 0, 0, 0, SWP_FRAMECHANGED)
 
+    def give_back() -> None:
+        comctl32.RemoveWindowSubclass(hwnd, proc, SUBCLASS_ID)
+        user32.SetWindowPos(hwnd, None, 0, 0, 0, 0, SWP_FRAMECHANGED)
+
+    return give_back
+
+
+def _on_window_thread(form: Any, work: Callable[[], None]) -> None:  # pragma: no cover - Windows
+    from System import Action  # type: ignore[import-not-found]
+
+    form.BeginInvoke(Action(work))
+
 
 def patch(
     chrome: Any,
     on_ready: Callable[[bool], None],
-    take: Callable[[int], None] = _take_title_bar,
+    take: Callable[[int], Callable[[], None]] = _take_title_bar,
+    *,
+    alive: Callable[[], bool] = lambda: True,
+    patience: float = PATIENCE,
+    on_window: Callable[[Any, Callable[[], None]], None] = _on_window_thread,
 ) -> None:
     """Hook pywebview's WebView2 class: take the title bar when the window is made, and switch the
     page's drag regions on before the first page loads (it only counts from the next page).
-    ``on_ready(ok)`` says whether the page has the title bar."""
+    ``on_ready(ok)`` says whether the page has the title bar. When WebView2 fails, or the page is
+    not ``alive`` after ``patience`` seconds, Windows' own title bar comes back."""
     first_init, first_ready = chrome.__init__, chrome.on_webview_ready
 
     def made(self: Any, form: Any, *args: Any, **kwargs: Any) -> None:
         first_init(self, form, *args, **kwargs)
         self._ap_title_bar = False
         try:
-            take(form.Handle.ToInt64())
+            self._ap_give_back = take(form.Handle.ToInt64())
             self._ap_title_bar = True
         except Exception:
             log.warning("The window keeps Windows' own title bar", exc_info=True)
         on_ready(self._ap_title_bar)
+        if self._ap_title_bar:
+            timer = threading.Timer(patience, look, (self, form))
+            timer.daemon = True
+            timer.start()
+
+    def give_back(self: Any, why: str) -> None:
+        if not self._ap_title_bar:
+            return
+        self._ap_title_bar = False
+        log.warning("Windows' own title bar is back: %s", why)
+        on_ready(False)
+        try:
+            self._ap_give_back()
+        except Exception:
+            log.warning("Could not give the title bar back", exc_info=True)
+
+    def look(self: Any, form: Any) -> None:
+        if alive():
+            return
+        try:
+            on_window(form, lambda: give_back(self, "the page did not come up"))
+        except Exception:  # the window closed
+            log.debug("No window to give a title bar", exc_info=True)
 
     def ready(self: Any, sender: Any, args: Any) -> None:
-        try:
-            if args.IsSuccess and self._ap_title_bar:
+        if not args.IsSuccess:
+            give_back(self, "WebView2 did not start")
+        elif self._ap_title_bar:
+            try:
                 sender.CoreWebView2.Settings.IsNonClientRegionSupportEnabled = True
-        except Exception:
-            log.warning("This WebView2 cannot drag the window by the page's title bar",
-                        exc_info=True)
+            except Exception:
+                give_back(self, "this WebView2 cannot drag the window by the page's title bar")
         first_ready(self, sender, args)
 
     chrome.__init__, chrome.on_webview_ready = made, ready
 
 
 def prepare(
-    on_ready: Callable[[bool], None], *, framed: bool, platform: str | None = None
+    on_ready: Callable[[bool], None],
+    *,
+    framed: bool,
+    platform: str | None = None,
+    alive: Callable[[], bool] = lambda: True,
 ) -> None:
     """Call after ``webview.screens`` (which loads pywebview's Windows parts) and before
     ``webview.start``. ``on_ready(False)`` when the page must not draw window buttons."""
@@ -158,7 +207,7 @@ def prepare(
     try:  # pragma: no cover - needs Windows
         from webview.platforms.edgechromium import EdgeChrome
 
-        patch(EdgeChrome, on_ready)
+        patch(EdgeChrome, on_ready, alive=alive)
     except Exception:
         log.warning("The window keeps Windows' own title bar", exc_info=True)
         on_ready(False)

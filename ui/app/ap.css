@@ -21,8 +21,14 @@
 
 /* ---------- the window ---------- */
 .s4-titlebar > .s4-menubar { flex: none; flex-wrap: nowrap; }
-/* room to take hold of the window on both sides of the search, also in a small one */
+/* room to take hold of the window on both sides of the search. With large text the window is few of these pixels wide:
+   then the search and the room get smaller, and the window's own buttons always stay */
 .s4-titlebar > .s4-titlebar-spacer { min-inline-size: var(--s4-space-16); }
+.s4-titlebar > .s4-window-controls { flex: none; }
+.s4-app > .s4-titlebar { display: flex; }   /* Orion hides it under 600: this window has no other */
+@media (width < 1000px) { .s4-titlebar > .s4-titlebar-spacer { min-inline-size: var(--s4-space-6); } .s4-titlebar > .am-search { min-inline-size: var(--s4-space-16); } #made-up { display: none; } }
+@media (width < 710px) { .s4-titlebar > .s4-titlebar-spacer { min-inline-size: var(--s4-space-3); } }
+@media (width < 660px) { .s4-titlebar > .am-search { display: none; } }
 .am-search { display: flex; align-items: center; gap: var(--s4-space-2); flex: 0 1 calc(var(--s4-space-16) * 7); min-inline-size: calc(var(--s4-space-16) * 3); block-size: var(--s4-size-button); box-sizing: border-box; padding-inline: var(--s4-space-3); border-radius: var(--md-sys-shape-corner-full); background: var(--md-sys-color-surface-container-high); color: var(--md-sys-color-on-surface-variant); cursor: text; -webkit-app-region: no-drag; transition: background-color var(--s4-motion-state); }
 .am-search:hover, .am-search:focus-within { background: var(--md-sys-color-surface-container-highest); }
 .am-search > input { flex: 1; min-inline-size: 0; border: 0; padding: 0; outline: none; background: none; color: var(--md-sys-color-on-surface); font: inherit; font-size: var(--md-sys-typescale-body-medium-size); }
@@ -61,6 +67,8 @@
 .am-count { font-size: var(--md-sys-typescale-label-medium-size); font-weight: var(--md-sys-typescale-emphasized-label-medium-weight); font-variant-numeric: tabular-nums; color: inherit; }
 .am-count[hidden] { display: none; }
 .am-busy { display: block; inline-size: var(--s4-space-16); block-size: var(--s4-space-1); border-radius: var(--md-sys-shape-corner-full); background: linear-gradient(to right, var(--md-sys-color-primary) calc(var(--am-part) * 100%), var(--md-sys-color-surface-container-highest) 0); }
+@media (width < 1000px) { .am-fresh > .am-busy { inline-size: var(--s4-space-6); } }
+@media (width < 710px) { .am-fresh > .am-busy { inline-size: var(--s4-space-2); } }
 .am-banner { padding: 0 var(--s4-layout-margin) var(--s4-space-3); }
 /* one slim line, on Today; everywhere else a mark in the status bar says the same */
 .s4-app:not(:has(.s4-view[data-view="today"]:not([hidden]))) .am-banner { display: none; }

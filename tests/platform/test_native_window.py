@@ -215,3 +215,19 @@ def test_windows_and_an_arrow_put_it_on_half_the_screen(hwnd):
     ok = wait_for(there)
     shot("3-half")
     assert ok, inner(hwnd)
+
+
+def test_the_close_button_ends_ap(hwnd):
+    """Not only its window: AP running on unseen would keep the next start from opening."""
+    kernel32 = ctypes.WinDLL("kernel32")
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    pid = wintypes.DWORD()
+    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    process = kernel32.OpenProcess(0x00100000, False, pid.value)  # only to wait for its end
+    assert process
+    scale = user32.GetDpiForWindow(hwnd) / 96
+    _left, top, right, _bottom = inner(hwnd)
+    click(int(right - 20 * scale), int(top + 20 * scale))
+    assert wait_for(lambda: not user32.IsWindow(hwnd)), "the window is still there"
+    assert kernel32.WaitForSingleObject(process, 20_000) == 0, "AP is still running"

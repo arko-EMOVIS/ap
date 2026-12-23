@@ -171,3 +171,16 @@ def test_done_works_again_at_once_after_an_invoice_with_two_changes(app, page):
         page.keyboard.press("d")
         gone = page.locator(f'#today-list [data-value="{value}"]')
         gone.wait_for(state="detached", timeout=1_100)
+
+
+def test_every_mark_reaches_python_at_once(app, page):
+    """AP can be closed at any moment: a mark must not wait on the page for the one before it."""
+    ready(app, page)
+    sent = page.evaluate("""() => {
+        const sent = [], real = window.pywebview.api.set_mark;
+        window.pywebview.api.set_mark = (...a) => { sent.push(a[3][1]); return real(...a); };
+        AP.store.pending().slice(0, 3).forEach(c => AP.store.mark(c.key, 'done'));
+        return new Promise(r => setTimeout(() => r(sent), 0));
+    }""")
+    assert sent == [0, 1, 2]
+    page.wait_for_function("AP.store.saving === 0")

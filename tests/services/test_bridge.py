@@ -14,7 +14,7 @@ import pytest
 import ap
 from ap.app import bridge
 from ap.app.bridge import Api
-from ap.app.bridge_base import BRIDGE_MARK
+from ap.app.bridge_base import BRIDGE_MARK, Turns, at_work
 from ap.model import Snapshot
 
 from .conftest import HEADERS, KEY, NOW, TODAY, fake_engine, save_exports, save_tracker, tree
@@ -442,3 +442,35 @@ def test_a_mark_is_undone_from_the_history(make_api):
     assert api.undo_act(act)["act"]["undone"]
     assert "77120|900104|GR|YES" not in api.snapshot()["snapshot"]["marks"]
     assert failed(api.undo_act("nope")) == "invalid_input"
+
+
+def test_quick_marks_are_saved_in_the_order_they_were_made():
+    turns, done = Turns(), []
+    threads = [
+        threading.Thread(target=turns.run, args=(["page", n], lambda n=n: done.append(n)))
+        for n in (2, 1, 0)
+    ]
+    for t in threads:  # they arrive the wrong way round
+        t.start()
+        t.join(0.05)
+    for t in threads:
+        t.join(5)
+    assert done == [0, 1, 2]
+    assert Turns(patience=0.01).run(["page", 4], lambda: "saved") == "saved"  # 3 never came
+    for odd in (None, "x", ["page"], ["page", "1"], [1, 2], ["page", True]):
+        assert turns.run(odd, lambda: "saved") == "saved"
+
+
+def test_a_failed_mark_does_not_hold_up_the_next():
+    turns = Turns()
+    with pytest.raises(ValueError):
+        turns.run(["page", 0], lambda: int("x"))
+    assert turns.run(["page", 1], lambda: "saved") == "saved"
+
+
+def test_closing_knows_what_python_is_doing(tmp_path):
+    seen = []
+    api = Api(home=tmp_path, local=tmp_path / "local", now=NOW)
+    api._current = lambda: seen.append(at_work())
+    api.setup_status()
+    assert seen and seen[0] == {"setup_status"} and not at_work()

@@ -309,3 +309,19 @@ def test_the_title_bar_and_the_pdf_bar_fit(app, page, width):
         assert page.eval_on_selector(
             bar, "b => Math.max(...[...b.querySelectorAll('button')].map("
             "x => x.getBoundingClientRect().right)) <= b.getBoundingClientRect().right + 1"), bar
+
+
+@pytest.mark.parametrize("width", [607, 640, 733, 853, 880, 1010])
+def test_the_window_buttons_stay_with_large_text(app, page, width):
+    """The narrowest window is 1100 wide, and 911 on a small screen; at 150% text that is 733 and
+    607 of the page's pixels."""
+    page.set_viewport_size({"width": width, "height": 560})
+    page.goto(app.url)
+    page.locator("#window-controls").wait_for()  # there before the first answer from Python
+    ready(app, page)
+    right = page.eval_on_selector(
+        "[data-window-action=close]", "e => e.getBoundingClientRect().right")
+    assert right <= width + 1
+    room = page.eval_on_selector_all(
+        ".s4-titlebar-spacer", "els => els.map(e => e.getBoundingClientRect().width)")
+    assert sum(room) >= 24

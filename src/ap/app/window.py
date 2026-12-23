@@ -13,7 +13,10 @@ pywebview is imported only inside ``open_window`` so the tests need no GUI.
 from __future__ import annotations
 
 import logging
+import os
 import sys
+import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -67,14 +70,38 @@ def fit_size(screen: tuple[int, int] | None) -> dict[str, Any]:
     return {"width": width, "height": height, "min_size": smallest, "maximized": small}
 
 
-def screen_room(webview: Any) -> tuple[int, int] | None:
-    """The working area of the main screen, in the units ``create_window`` takes."""
+def main_screen(webview: Any) -> Any:
+    """The main screen is the one whose corner is 0, 0; Windows lists them in any order."""
     try:
-        screen = webview.screens[0]
+        screens = list(webview.screens)
+        return next((s for s in screens if (s.x, s.y) == (0, 0)), screens[0])
+    except Exception:
+        log.warning("Could not read the screens", exc_info=True)
+        return None
+
+
+def _process_scale() -> float:
+    """How many of the pixels Windows tells AP go in one of ``create_window``'s. While AP has not
+    said that it scales itself, Windows scales for it and this is 1 on every screen."""
+    if sys.platform != "win32":
+        return 1.0
+    import ctypes  # pragma: no cover - needs Windows
+
+    return ctypes.windll.user32.GetDpiForSystem() / 96  # pragma: no cover
+
+
+def screen_room(
+    screen: Any, scale: Callable[[], float] = _process_scale
+) -> tuple[int, int] | None:
+    """The screen's working area, in the units ``create_window`` takes. (pywebview's own
+    ``screen.scale`` is no help: it is 1.5 on a 150% screen whose area is in these units already.)
+    """
+    if screen is None:
+        return None
+    try:
         area = getattr(screen, "frame", None)
-        scale = float(getattr(screen, "scale", 1) or 1)
         if area is not None and hasattr(area, "Width"):  # WinForms working area
-            return int(area.Width / scale), int(area.Height / scale)
+            return int(area.Width / scale()), int(area.Height / scale())
         return int(screen.width), int(screen.height)
     except Exception:
         log.warning("Could not read the screen size", exc_info=True)
@@ -177,6 +204,37 @@ def tell(text: str) -> None:
         print(text, file=sys.stderr)
 
 
+def finish(
+    at_work: Callable[[], set[str]],
+    *,
+    others: Callable[[], list[Any]] | None = None,
+    leave: Callable[[int], None] = os._exit,
+    clock: Callable[[], float] = time.monotonic,
+    sleep: Callable[[float], None] = time.sleep,
+) -> None:
+    """After the window closed: let Python finish what it is saving, then really end.
+
+    pywebview's threads can wait for ever for an answer from a page that is gone, and Python does
+    not end while they do: AP would stay running unseen, and the next start would only ask that
+    one to come forward. Stamping gets ten minutes (it moves files), anything else one."""
+    if others is None:
+        def others() -> list[Any]:
+            me = threading.current_thread()
+            return [t for t in threading.enumerate() if t is not me and not t.daemon]
+
+    start = quiet = clock()
+    while others():
+        now, names = clock(), at_work()
+        if names:
+            quiet = now
+        if now - quiet > 3 or now - start > (600 if "stamp" in names else 60):
+            log.warning("AP ended with threads still waiting (%s)", ", ".join(names) or "no work")
+            logging.shutdown()
+            leave(0)
+            return
+        sleep(0.1)
+
+
 def open_window(*, framed: bool = False, debug: bool = False, demo: bool = False) -> int:
     """Open the window and block until it closes."""
     log_file = crashlog.setup()
@@ -205,17 +263,21 @@ def _open(*, framed: bool, debug: bool, demo: bool) -> int:
 
     from ap.app import nativeframe
     from ap.app.bridge import Api
+    from ap.app.bridge_base import at_work
     from ap.app.events import wire_window_events
 
     api = Api(frameless=not framed, demo=demo)
+    screen = main_screen(webview)
     window = webview.create_window(
-        js_api=api, **window_options(screen=screen_room(webview)))
+        js_api=api, screen=screen, **window_options(screen=screen_room(screen)))
     api._attach(window)
     wire_window_events(window, api)
-    nativeframe.prepare(api._set_frameless, framed=framed)
+    nativeframe.prepare(api._set_frameless, framed=framed, alive=api._page_is_alive)
     one.listen(lambda: one.bring_forward(window))
     storage_dir().mkdir(parents=True, exist_ok=True)
     fix_mime_types()
     widen_server_queue()
     webview.start(**start_options(debug=debug))
+    api._close()
+    finish(at_work)
     return 0

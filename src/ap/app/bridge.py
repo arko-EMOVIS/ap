@@ -28,7 +28,7 @@ from pydantic import BaseModel, Field, StrictBool, StringConstraints
 from ap import __version__, excel, folders
 from ap.app import events
 from ap.app.bridge_activity import ActivityApi
-from ap.app.bridge_base import BRIDGE_MARK, _api, error  # noqa: F401 - BRIDGE_MARK: the tests
+from ap.app.bridge_base import BRIDGE_MARK, Turns, _api, error  # noqa: F401 - BRIDGE_MARK: the tests
 from ap.app.bridge_export import ExportApi
 from ap.app.bridge_metrics import MetricsApi
 from ap.app.bridge_reminders import RemindersApi
@@ -198,6 +198,8 @@ class Api(ActivityApi, ExportApi, MetricsApi, RemindersApi, StampingApi):
         self._dialog = threading.Lock()
         self._window: Any = None
         self._maximized = False
+        self._turns = Turns()
+        self._page_spoke = False  # the page reached Python
         self._stop = threading.Event()
         self._watcher: threading.Thread | None = None
 
@@ -209,6 +211,9 @@ class Api(ActivityApi, ExportApi, MetricsApi, RemindersApi, StampingApi):
     def _set_frameless(self, frameless: bool) -> None:
         """Whether the page draws the title bar (nativeframe says so before the page loads)."""
         self._frameless = frameless
+
+    def _page_is_alive(self) -> bool:
+        return self._page_spoke
 
     def _set_maximized(self, on: bool) -> None:
         self._maximized = on
@@ -327,6 +332,7 @@ class Api(ActivityApi, ExportApi, MetricsApi, RemindersApi, StampingApi):
     # -- about the app and its window -------------------------------------------------------------
     @_api
     def app_info(self) -> dict[str, Any]:
+        self._page_spoke = True
         return {
             "version": __version__,
             **_build_info(),
@@ -482,14 +488,19 @@ class Api(ActivityApi, ExportApi, MetricsApi, RemindersApi, StampingApi):
         return {"started": self._need().refresh()}
 
     @_api
-    def set_mark(self, key: Any = None, status: Any = None, note: Any = "") -> dict[str, Any]:
-        data = _MarkIn(key=key, status=status)
-        mark, act = self._need().mark(data.key, data.status, note)
+    def set_mark(
+        self, key: Any = None, status: Any = None, note: Any = "", turn: Any = None
+    ) -> dict[str, Any]:
+        def work() -> Any:
+            data = _MarkIn(key=key, status=status)
+            return self._need().mark(data.key, data.status, note)
+
+        mark, act = self._turns.run(turn, work)
         return {"mark": mark.model_dump(mode="json"), "act": act.id}
 
     @_api
-    def clear_mark(self, key: Any = None) -> dict[str, Any]:
-        self._need().clear_mark(key)
+    def clear_mark(self, key: Any = None, turn: Any = None) -> dict[str, Any]:
+        self._turns.run(turn, lambda: self._need().clear_mark(key))
         return {"cleared": True}
 
     # -- whose a line of a shared invoice is -------------------------------------------------------

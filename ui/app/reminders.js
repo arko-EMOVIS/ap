@@ -655,7 +655,11 @@
     flush(); write(values);
     AP.say(said, 'Undo', function () { write(was); });
   }
-  var settingsBox = $('settings'), wait = 0;
+  var settingsBox = $('settings'), wait = 0, waiting = null;
+  /* AP can be closed from the taskbar or with Alt+F4 before the pause after typing is over */
+  function now() { if (data) flush(); clearTimeout(wait); if (waiting) { var w = waiting; waiting = null; w(); } }
+  window.addEventListener('blur', now);
+  document.addEventListener('keydown', function (e) { if (e.key === 'Alt') now(); });
   settingsBox.addEventListener('focusin', function (e) { if (e.target.dataset.mail) lastBox = e.target; });
   settingsBox.addEventListener('input', function (e) {
     var t = e.target, k = t.dataset.mail; if (!k) return;
@@ -692,7 +696,7 @@
   /* the day of the month: saved once the steppers rest, and only while the deadline is on */
   settingsBox.addEventListener('s4-change', function (e) {
     var v = e.detail && e.detail.value; if (!data || !e.target.closest('.s4-number-field') || !$('am-remset') || !v || !data.settings.gr_deadline_day || v === data.settings.gr_deadline_day) return;
-    clearTimeout(wait); wait = setTimeout(function () { setting({ gr_deadline_day: v }); }, 500);
+    clearTimeout(wait); waiting = function () { setting({ gr_deadline_day: v }); }; wait = setTimeout(now, 500);
   });
   /* settings.js is loaded after this file */
   document.addEventListener('DOMContentLoaded', function () {

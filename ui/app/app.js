@@ -103,8 +103,9 @@
     if (b === 'none' || !window.apMissed.length) return;
     AP.api.page_missed(window.apMissed.slice(0, 20)); window.apMissed.length = 0; try { sessionStorage.removeItem('ap-missed'); } catch (e) {}
   });
-  AP.ready.then(function () { return S.start(); }).then(function () {
-    $('window-controls').hidden = !S.info.frameless;
-    document.querySelector('.s4-titlebar').hidden = false;
+  /* the buttons are there from the start; they go when Windows draws its own title bar, or when they could not work */
+  AP.ready.then(function (b) {
+    if (b === 'none') { $('window-controls').hidden = true; return S.start(); }
+    return S.start().then(function () { $('window-controls').hidden = S.info.frameless === false; });
   });
 })();
