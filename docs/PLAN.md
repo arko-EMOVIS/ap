@@ -42,26 +42,24 @@ no spaces, commas as slashes. Field is `PR/PO`, `GR`, `FILE`, `GRREQ` or
 
 ## 2. The screens
 
-`src/ap/model.py` is the contract: the page draws a `Snapshot`. Order: Today, Purchase Orders, Files, Shared Invoices,
-Invoices, Metrics; Settings at the bottom. `docs/mockups/ap-helper/` shows the intent Arko liked. It is a starting
-point, not a spec: improve on it.
+`src/ap/model.py` is the contract: the page draws a `Snapshot`. The design Arko chose is in `docs/REDESIGN.md`. Order:
+Today, Reminders, Files, Shared Invoices, Purchase Orders, Metrics; History and Settings at the bottom.
 
-1. **Today.** A queue: *Update the Tracker* (sure) and *Suggestions to Check*. Beside it the open item: now and new
-   value, *Copy and Go to Cell*, Done, Wrong (with a note Claude reads); **the proof**: which PO, which GR document,
-   its amount, who posted it; *Does It Match?* line by line; every GR on the PO and which invoice it counts for; the
-   invoice and its PDF. Values people copy are copy boxes. Done items leave the queue with Undo; ones that did not
-   reach the tracker come back under *Not in the Tracker Yet*. A person can work the queue from the keyboard.
-   The same vendor and invoice number twice in the tracker is warned about at the top of the queue.
-2. **Purchase Orders.** What needs action first: not enough, running low, in approval, PRs to convert, closed project.
-   One PO: its facts, how much is left, its GRs, the invoices waiting on it.
-3. **Files.** PDFs in the wrong folder, missing, misnamed or unexplained: what was found and the right name or folder
-   to copy. The app never moves a file.
-4. **Shared Invoices.** A searchable list that holds up with many. One invoice is one table: each person with their
-   lines, what was billed, the GR in SAP and the GR to post. Tracking first; a person's table can still be copied.
-5. **Invoices.** Everything open until it is paid, by stage; paid ones by search. A page for one invoice.
-6. **Metrics.** Open by stage, days to record and to pay, aging, who invoices wait on, the trend. Made to be shared.
+1. **Today.** A list, the open change and its PDF. Old value, arrow, new value; *Copy and Go to Cell* never marks anything,
+   Done and Wrong stand far from it. Below: what SAP shows, and the PO. *Done Today* at the foot, with Undo. One that did
+   not reach the tracker comes back under *Not in the Tracker Yet*. The same invoice twice is warned about at the top.
+2. **Reminders.** `docs/REMINDERS.md`.
+3. **Files.** PDFs in the wrong folder, missing, misnamed or unexplained, and the right name or folder. The app never moves
+   a file.
+4. **Shared Invoices.** One invoice is one table: each person with their lines, what was billed, the GR in SAP and the GR
+   to post. A person's table can be copied.
+5. **Purchase Orders.** What needs action first. One PO: what to do, one bar, and everything on it in order.
+6. **Metrics.** Who follows the purchasing process, then the invoices and the vendors. A number about a person counts only
+   what is known.
+7. **History.** Everything done in AP, with Undo.
 
-Search (Ctrl+K) finds an invoice, vendor, PO, PR or GR document anywhere. *Export to Excel* writes a new dated file.
+There is no Invoices screen: the search in the title bar (Ctrl+F) opens any invoice, vendor, PO, PR or person; Ctrl+K lists
+the commands. *Export to Excel* asks where, and replaces its own file only while nobody changed it.
 
 **Words.** "Existing GR" and "GR to post", never "GR'd". Plain, short, no jargon a new AP person would not know.
 
