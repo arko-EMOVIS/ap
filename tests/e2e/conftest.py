@@ -70,6 +70,8 @@ def home(world_template, tmp_path, monkeypatch):
     shutil.copytree(template, tmp_path / "world")
     for name in ("LOCALAPPDATA", "HOME", "USERPROFILE"):
         monkeypatch.setenv(name, str(tmp_path / "person"))
+    for module in ("ap.sap_numbers", "ap.io.invoice_pdfs"):  # the build machine's folder is deep
+        monkeypatch.setattr(f"{module}.LONGEST", 1000)
     return tmp_path / "world" / relative
 
 
