@@ -103,7 +103,12 @@
   S.lastAct = function () { return S.acts.filter(function (a) { return a.undo && !a.undone; })[0] || null; };
   /* what is being saved now, so Undo never takes back the one before it */
   var saving = Promise.resolve();
-  function queue(p) { saving = Promise.all([saving, p]).then(function () {}, function () {}); return p; }
+  S.saving = 0;
+  function queue(p) {
+    function over() { S.saving -= 1; }
+    S.saving += 1; p.then(over, over);
+    saving = Promise.all([saving, p]).then(function () {}, function () {}); return p;
+  }
   ['set_mark', 'clear_mark', 'assign_line', 'remove_line_rule', 'export_excel', 'open_reminders'].forEach(function (m) {
     var call = AP.api[m];
     AP.api[m] = function () { return queue(call.apply(null, arguments).then(function (r) { S.readActs(); return r; })); };

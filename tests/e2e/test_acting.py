@@ -145,3 +145,12 @@ def test_a_misplaced_pdf_is_only_shown_never_moved(today, home):
         "n => document.querySelectorAll('#files-list [role=option]').length === n", arg=count,
         timeout=30_000)
     assert sorted(p.relative_to(home) for p in home.rglob("*.pdf")) == files
+
+
+def test_remind_on_a_po_opens_that_person(app, page):
+    ready(app, page)
+    page.keyboard.press("Control+5")
+    ask = page.locator("[data-ask]:visible").first
+    name = ask.get_attribute("data-ask")
+    ask.click()
+    page.locator(f'[data-toggle="{name}"][aria-expanded=true]').wait_for()

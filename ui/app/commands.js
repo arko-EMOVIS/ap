@@ -13,7 +13,7 @@
     { id: 'tracker', label: 'Open Tracker', group: 'File', icon: 'table', keywords: 'excel spreadsheet', enabled: ready, run: AP.openTracker },
     { id: 'folder', label: 'Choose AP Folder…', group: 'File', icon: 'folder', run: function () { AP.choose(); } },
     { id: 'close', label: 'Close AP', group: 'File', icon: 'close', keywords: 'quit exit', run: function () { AP.api.window_action('close'); } },
-    { id: 'undo', label: 'Undo', group: 'Edit', icon: 'undo', shortcut: 'mod+z', enabled: function () { return !!S.lastAct(); }, run: function () { S.undo(); } },
+    { id: 'undo', label: 'Undo', group: 'Edit', icon: 'undo', shortcut: 'mod+z', enabled: function () { return !!S.lastAct() || S.saving > 0; }, run: function () { S.undo(); } },
     { id: 'find', label: 'Search', group: 'Edit', icon: 'search', shortcut: 'mod+f', enabled: ready, run: function () {
       var pdf = document.querySelector('.s4-subpage[data-page="pdf"]:not([hidden]) input');
       if (pdf) { pdf.focus(); pdf.select(); } else AP.search.focus();

@@ -691,6 +691,11 @@
   AP.remindersView = {
     ready: function () { return data ? data.people.filter(function (p) { return sendable(p) && !(p.opens || []).some(function (t) { return day(t) === S.today; }); }).length : 0; },
     any: function () { return ticked().length > 0; }, loaded: function () { return !!data; },
+    /* one person, opened: from a PO that needs them */
+    show: function (name) {
+      AP.go('reminders'); find.value = ''; render(); toggle(name, true);
+      var c = cardOf(name); if (c) { c.scrollIntoView({ block: 'nearest' }); c.querySelector('[data-toggle]').focus({ preventScroll: true }); }
+    },
     directory: function () { AP.go('reminders'); AP.open('directory'); }
   };
   AP.on('data', function () { if (data) render(); load(); });
