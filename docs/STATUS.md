@@ -31,8 +31,7 @@ one build. Until then no long test rounds.
   December are used up. Under Wine the page does reach the top edge. Arko has not tried it yet.
 - **While the minutes are used up:** `packaging/portable_folder.py` packs AP for Windows on any computer, as a zip with
   `Open AP.bat`. It proves nothing on Windows by itself, so nothing merges on it alone.
-- **The design quiz** is [issue 114](https://github.com/arko-EMOVIS/ap/issues/114), pictures in
-  `docs/mockups/redesign-quiz/`. Arko's ticks and comments there are the answers.
+- **Design questions** go to Arko in the chat, with one picture per option, named "Option 1A - …". No quiz page.
 - **Asked for, waits on the pictures:** no "this to this" boxes; Reminders as a list of people that open to their
   invoices, everything ticked, one obvious button, text settings, and a small note when someone was opened before (no
   tracking of what was sent); a History page with Undo; an Export window with the path, replacing instead of "(1)";
