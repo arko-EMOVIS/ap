@@ -51,6 +51,7 @@ one build. Until then no long test rounds.
 - **First try of the redesign (December 23, 2026):** `today.css` did not load once on Arko's computer (cause unknown), so the page
   now asks again for a file that did not arrive and says so in `ap.log`. Fixed too: after an invoice with two changes, Done and
   its key were dead for a second, longer when pressed again; Help and the last PDF button in a small window.
+- **The company's GitHub (December 23, 2026):** Arko said not to worry about it. Nothing was copied; the work stays here.
 - **GitHub Actions run only when asked (December 23, 2026):** label `windows` or `try-app` on the PR, and pushes to `main`.
 - **Export:** saves "Today.xlsx" and so on in the folder its window shows, and replaces its own earlier file. Claude's reading, not
   confirmed: a file AP did not make, or one whose values someone changed since, is never replaced; AP asks for another name.
@@ -64,7 +65,7 @@ one build. Until then no long test rounds.
 - **Built and joined, tried by nobody on Windows yet (December 23, 2026):** every screen, reviewed once, the review's faults fixed.
   Arko has the Windows zip. To try first: drag the title bar to the top, text size, Export while the file is open in Excel,
   several reminder emails at once in Outlook. The Windows tests passed the same day (dragging, maximizing, snapping, stamping
-  made-up PDFs) and made AP-Beta.exe from `7baee17`. The title bar code
+  made-up PDFs, closing) and made AP-Beta.exe from `6a43a72`; merge when Arko's own try of it is good. The title bar code
   had its independent review the same day. Fixed: window buttons cut off with large text, the wrong start size on a scaled
   screen, AP staying open unseen after closing, no way to move or close a window whose page did not come up, and marks that
   waited for each other. Left as it is: the window cannot be resized from its top edge, no Snap menu over Maximize (Win+Z and
