@@ -157,10 +157,11 @@ def tell(hwnd, name):
 
 
 def grip(hwnd):
-    """A point on the title bar with no control under it: between Undo and the search."""
+    """A point on the title bar with no control under it: between Made-Up Data and the search
+    (Undo does not drag, also when it is grey)."""
     left, top, _right, _bottom = inner(hwnd)
     scale = user32.GetDpiForWindow(hwnd) / 96
-    return left + int(335 * scale), top + int(20 * scale)
+    return left + int(485 * scale), top + int(20 * scale)
 
 
 def test_it_is_an_ordinary_window_with_the_page_at_the_top(hwnd):

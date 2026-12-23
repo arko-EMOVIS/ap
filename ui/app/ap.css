@@ -21,6 +21,8 @@
 
 /* ---------- the window ---------- */
 .s4-titlebar > .s4-menubar { flex: none; flex-wrap: nowrap; }
+/* room to take hold of the window on both sides of the search, also in a small one */
+.s4-titlebar > .s4-titlebar-spacer { min-inline-size: var(--s4-space-16); }
 .am-search { display: flex; align-items: center; gap: var(--s4-space-2); flex: 0 1 calc(var(--s4-space-16) * 7); min-inline-size: calc(var(--s4-space-16) * 3); block-size: var(--s4-size-button); box-sizing: border-box; padding-inline: var(--s4-space-3); border-radius: var(--md-sys-shape-corner-full); background: var(--md-sys-color-surface-container-high); color: var(--md-sys-color-on-surface-variant); cursor: text; -webkit-app-region: no-drag; transition: background-color var(--s4-motion-state); }
 .am-search:hover, .am-search:focus-within { background: var(--md-sys-color-surface-container-highest); }
 .am-search > input { flex: 1; min-inline-size: 0; border: 0; padding: 0; outline: none; background: none; color: var(--md-sys-color-on-surface); font: inherit; font-size: var(--md-sys-typescale-body-medium-size); }

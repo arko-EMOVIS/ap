@@ -300,6 +300,11 @@ def test_the_title_bar_and_the_pdf_bar_fit(app, page, width):
         ".s4-titlebar > .s4-menubar > *",
         "els => els.map(e => Math.round(e.getBoundingClientRect().top))")
     assert len(set(tops)) == 1
+    page.evaluate("document.getElementById('made-up').hidden = false")
+    room = page.eval_on_selector_all(
+        ".s4-titlebar-spacer", "els => els.map(e => e.getBoundingClientRect().toJSON())")
+    assert all(r["width"] >= 60 for r in room)  # to take hold of the window
+    assert room[0]["left"] < 470 and room[0]["right"] > 500  # where test_native_window.py does
     for bar in bars:
         assert page.eval_on_selector(
             bar, "b => Math.max(...[...b.querySelectorAll('button')].map("
