@@ -45,7 +45,7 @@
       if (!g || g.day !== d) days.push(g = { day: d, acts: [] });
       g.acts.push(a);
     });
-    var empty = !S.acts.length ? AP.empty('history', 'Nothing Yet', 'What you mark, send and export is listed here, with Undo.')
+    var empty = !S.acts.length ? AP.empty('history', 'Nothing Yet', 'What you mark, remind and export is listed here, with Undo.')
       : !all.length ? AP.empty('search', 'Nothing Found', 'Nothing here matches.', h`<button class="s4-button" data-variant="tonal" data-color="neutral" type="button" data-everything>Show Everything</button>`) : '';
     AP.draw(root, h`${empty}${days.map(function (g) {
       return h`<section aria-label="${title(g.day)}"><h2 class="am-hist-day">${title(g.day)}</h2><ul class="am-hist-list">${g.acts.map(row)}</ul></section>`;

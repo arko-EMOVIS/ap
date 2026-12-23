@@ -36,6 +36,8 @@ one build. Until then no long test rounds.
   by the person, not by AP (7B). The build is on the branch `claude/zen-meitner-b4a709`.
 - **Asked for, waits for Arko:** stamp SAP numbers on invoice PDFs and move them, as the `apply-sap-number` skill does. It
   changes hard rules 1 and 4 in `CLAUDE.md`; Arko sees the wording first.
+- **Export:** saves "Today.xlsx" and so on in the folder its window shows, and replaces its own earlier file. Claude's reading, not
+  confirmed: a file AP did not make, or one whose values someone changed since, is never replaced; AP asks for another name.
 - **Later:** help with recording in SAP: Ready to Record rows with copy boxes beside the PDF.
 
 ## Decisions

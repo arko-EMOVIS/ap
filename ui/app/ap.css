@@ -45,7 +45,8 @@
 @media (width < 1200px) { .am-fresh > span:last-child, .am-search > .s4-kbd { display: none; } }
 /* the line under the title bar: the screen's name, what it says about itself, its buttons */
 .am-bar-note { flex: 1 1 auto; min-inline-size: 0; color: var(--md-sys-color-on-surface-variant); font-size: var(--md-sys-typescale-body-large-size); font-variant-numeric: tabular-nums; }
-.s4-top-app-bar > .s4-app-bar-title-group { flex: 0 0 auto; }
+.s4-top-app-bar:has(> .am-bar-note) { grid-template-columns: auto auto minmax(0, 1fr) auto; grid-template-areas: "lead title note actions"; }
+.s4-top-app-bar > .am-bar-note { grid-area: note; padding-inline-start: var(--s4-space-3); }
 /* settings */
 .am-settings { display: grid; grid-template-columns: calc(var(--s4-space-16) * 4) minmax(0, calc(var(--s4-space-16) * 13)); gap: var(--s4-space-6); align-items: start; padding-block-end: var(--s4-space-8); }
 .am-settings .am-line { flex-wrap: wrap; }
@@ -243,3 +244,5 @@ p.am-next { color: var(--md-sys-color-on-surface-variant); }
 
 
 /* ==================== REMINDERS ==================== */
+/* the screen that came in has the focus; a frame around all of it says nothing */
+.s4-view:focus-visible, .s4-subpage:focus-visible { outline: none; }
