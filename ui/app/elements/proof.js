@@ -248,7 +248,7 @@
   P.copyButton = function (label, value) { return h`<button class="s4-button" data-variant="tonal" data-color="neutral" type="button" data-copy-text="${value}">${AP.icon('copy')}${label}</button>`; };
   document.addEventListener('click', function (e) {
     var b = e.target.closest('[data-copy-text], [data-ask]'); if (!b) return;
-    if (b.dataset.copyText) S4.copy.write(b.dataset.copyText, {}).then(function () { AP.say(b.textContent.trim().replace(/^Copy /, '') + ' copied'); });
+    if (b.dataset.copyText) AP.toClipboard(b.dataset.copyText).then(function (ok) { if (ok) AP.say(b.textContent.trim().replace(/^Copy /, '') + ' copied'); });
     else { AP.go('reminders'); if (AP.remindersView.show) AP.remindersView.show(b.dataset.ask); }
   });
   P.request = function (p) {

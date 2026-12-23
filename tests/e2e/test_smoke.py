@@ -106,6 +106,7 @@ def test_export_to_excel_writes_the_rows_on_screen(app, page):
     assert len(list(folder.glob("*.xlsx"))) == len(have)
     # the tracker's name is refused, in words
     page.keyboard.press("Control+e")
+    expect(page.locator("#export-name")).to_have_value("Today.xlsx")
     page.locator("#export-name").fill("2026 Accounts Payable")
     expect(page.locator("#export-state")).to_contain_text("AP never saves over")
     expect(page.locator("#export-go")).to_have_attribute("aria-disabled", "true")

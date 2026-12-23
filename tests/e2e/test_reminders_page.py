@@ -54,6 +54,7 @@ def card(page, name):
 def open_card(page, name):
     card(page, name).locator(".am-per-name").click()
     card(page, name).locator("[data-tick]").first.wait_for()
+    settle(page)  # it slides open: a click on something that still moves can miss
     return card(page, name)
 
 

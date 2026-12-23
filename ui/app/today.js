@@ -210,7 +210,7 @@
     var ask = {}; S.snap.shared.forEach(function (s) { S.owing(s).forEach(function (p) { ask[p.person] = 1; }); });
     return [
       ['twins', S.twins().length, 'Duplicate', 'Duplicates', 'To check in SAP'],
-      ['orders', S.snap.pos.filter(function (p) { return p.lane === 'short'; }).length, 'PO Short', 'POs Short', 'Need another PO'],
+      ['orders', S.snap.pos.filter(function (p) { return p.lane === 'short' && P.asks(p); }).length, 'PO Short', 'POs Short', 'Need another PO'],
       ['shared', Object.keys(ask).length, 'Person Owes a GR', 'People Owe a GR', 'On shared invoices'],
       ['files', AP.filesView.list().length, 'File to Fix', 'Files to Fix', 'Name or folder'],
       ['ready', S.snap.invoices.filter(function (i) { return i.stage === 'ready'; }).length, 'Invoice Ready', 'Invoices Ready', 'To record in SAP']
