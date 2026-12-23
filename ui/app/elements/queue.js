@@ -2,7 +2,7 @@
    use it, so what a person learns on one screen works on the next.
      AP.queue({ list, sections, open, keys, none })
    sections() → [{ title, items: [{ id, title, text, amount, note, tone }] }]; open(id) draws the item (null: none);
-   keys: { Enter, d, w, u } → functions. Up and Down open the next item at once. When the open item leaves the list, the
+   an item's bar is drawn under its two lines. keys: { Enter, d, w } → functions. Up and Down open the next item at once. When the open item leaves the list, the
    one that took its place opens by itself. */
 (function () {
   var AP = window.AP, h = AP.h;
@@ -10,11 +10,11 @@
   function row(x, on) {
     return h`<li role="none"><div class="s4-list-item" role="option" data-value="${x.id}" data-split-open tabindex="${on ? 0 : -1}" aria-selected="${on}">
       <span class="s4-list-content"><span class="s4-list-headline">${x.title}</span><span class="s4-list-supporting">${x.text}</span></span>
-      <span class="s4-list-trailing"><span class="s4-list-amount">${x.amount}</span><span class="am-note" data-tone="${x.tone || ''}">${x.note}</span></span></div></li>`;
+      <span class="s4-list-trailing"><span class="s4-list-amount">${x.amount}</span><span class="am-note" data-tone="${x.tone || ''}">${x.note}</span></span>${x.bar || ''}</div></li>`;
   }
 
   AP.queue = function (o) {
-    var q = { current: null, order: [], off: false, acted: false, took: false }, list = AP.$(o.list), split = list.closest('.am-split'), shown = null;
+    var q = { current: null, order: [], off: false, acted: false, took: false }, list = AP.$(o.list), pane = list.closest('.am-scroll') || list, split = list.closest('.am-split'), shown = null;
     /* open the item, and keep the keyboard somewhere: drawing the pane again throws away the button that had the focus. After an
        act it goes to the open row, so the next key works on the next item; after a refresh, back to the same button */
     q.show = function (id, from) {
@@ -39,11 +39,11 @@
         q.current = after.filter(function (id) { return order.indexOf(id) >= 0; })[0] || order[0] || null;
       }
       q.order = order;
-      var from = document.activeElement, had = list.contains(from), top = list.scrollTop;
+      var from = document.activeElement, had = list.contains(from), top = pane.scrollTop;
       var changed = AP.draw(list, h`${secs.map(function (s) {
         return h`<li class="s4-list-subheader">${s.title} <span class="am-sub">${s.items.length}</span></li>${s.items.map(function (x) { return row(x, x.id === q.current); })}`;
       })}${!order.length && o.none ? h`<li class="am-none" role="none">${o.none()}</li>` : ''}`);
-      if (changed) { list.scrollTop = top; var el = q.el(); if (el) { if (had) el.focus({ preventScroll: true }); AP.reveal(el); } }
+      if (changed) { pane.scrollTop = top; var el = q.el(); if (el) { if (had) el.focus({ preventScroll: true }); AP.reveal(el); } }
       q.show(q.current, from);
     };
     q.el = function () { return list.querySelector('[aria-selected="true"]'); };
@@ -85,28 +85,62 @@
     return q;
   };
 
-  /* AP.twoStep: copying is the first act, saying it is done is the second. The filled button is always the next of the two,
-     and Enter presses it. */
-  AP.twoStep = function () {
-    var copied = {}, at = 0;
-    return {
-      is: function (k) { return !!copied[k]; },
-      copied: function (k) { copied[k] = true; at = Date.now(); },
-      clear: function (k) { delete copied[k]; },
-      ready: function () { return Date.now() - at > 700; }            /* a double press never marks something done */
+  AP.exportButton = h`<button class="s4-button" data-variant="text" data-color="neutral" type="button" data-cmd="export">${AP.icon('export')}Export</button>`;
+
+  /* The foot of a list: what was done today and what was marked wrong before, each with a way back. AP.foot(el, fields) returns
+     the function that draws it; fields are the kinds of mark that belong to the screen. */
+  var S = AP.store;
+  function takeBack(keys) {
+    AP.foot.busy = true;
+    return keys.reduce(function (go, k) {
+      return go.then(function () {
+        var act = S.acts.filter(function (a) { return !a.undone && a.undo && a.undo.do === 'mark' && a.undo.key === k; })[0];
+        if (act) return S.undo(act.id);
+        return S.unmark(k).then(function (ok) { if (ok) { AP.say('Undone. If it still applies, it shows now or after Claude’s next run.'); S.recheck(); } });
+      });
+    }, Promise.resolve()).then(function () { AP.foot.busy = false; }, function () { AP.foot.busy = false; });
+  }
+  function told(k) { var f = S.field(k); return f === 'GR' || f === 'PR/PO' ? f + ' ' + S.said(k) : f === 'DUP' ? 'Not a duplicate' : f === 'FILE' ? '' : 'GR request'; }
+  AP.foot = function (el, fields) {
+    var rows = [], old = el.id + '-old';
+    el.innerHTML = '<div></div><div hidden><button class="s4-button" data-variant="text" data-color="neutral" type="button" data-expand="' + old + '"></button><div class="s4-expand" id="' + old + '" hidden><div class="s4-expand-body"></div></div></div>';
+    var now = el.children[0], before = el.children[1], body = before.querySelector('.s4-expand-body');
+    function buttons() { return Array.prototype.filter.call(el.querySelectorAll('[data-take-back]'), function (b) { return b.getClientRects().length; }); }
+    function one(r) {
+      var k = r.keys[0], p = k.split('|'), i = S.inv[p[0] + '|' + p[1]], m = S.marks[k], wrong = m.status === 'wrong', at = +m.at.slice(0, 4) > 2000 ? AP.when(r.today ? m.at : AP.local(m.at).slice(0, 10), S.today) : 'Before AP';
+      return h`<li><div class="s4-list-item am-past"><span class="s4-list-content"><span class="s4-list-headline">${i ? i.vendor : p[0]}</span><span class="s4-list-supporting">${[wrong ? 'Marked wrong' : '', i ? i.number : '', r.keys.map(told).filter(Boolean).join(', '), at].filter(Boolean).join(', ')}</span>${m.note ? h`<q class="s4-list-supporting">${m.note}</q>` : ''}</span><button class="s4-button" data-size="xs" data-variant="text" data-color="neutral" type="button" data-take-back="${rows.push(r) - 1}" aria-label="Undo ${i ? i.vendor + ' ' + i.number : p[0]}">Undo</button></div></li>`;
+    }
+    el.addEventListener('click', function (e) { var b = e.target.closest('[data-take-back]'); if (b) takeBack(rows[+b.dataset.takeBack].keys); });
+    return function () {
+      var late = S.late('change').concat(S.late('file')).map(function (c) { return c.key; }), list = [], seen = {};
+      Object.keys(S.marks).filter(function (k) { var s = S.marks[k].status; return (s === 'done' || s === 'wrong') && fields.indexOf(S.field(k)) >= 0 && late.indexOf(k) < 0; })
+        .sort(function (a, b) { return AP.local(S.marks[a].at) < AP.local(S.marks[b].at) ? 1 : -1; }).forEach(function (k) {
+          var m = S.marks[k], today = AP.local(m.at).slice(0, 10) === S.today, id = k.split('|').slice(0, 2).join('|') + m.status + today;
+          if (!today && m.status !== 'wrong') return;
+          if (seen[id] && fields.length > 1) seen[id].keys.unshift(k); else list.push(seen[id] = { keys: [k], today: today });
+        });
+      var had = buttons().indexOf(document.activeElement), a = list.filter(function (r) { return r.today; }), b = list.filter(function (r) { return !r.today; });
+      rows = [];
+      var drew = AP.draw(now, a.length ? h`<ul class="s4-list" data-style="segmented" aria-label="Done today"><li class="s4-list-subheader">Done Today <span class="am-sub">${a.length}</span></li>${a.map(one)}</ul>` : h``);
+      before.hidden = !b.length; before.firstChild.textContent = b.length + ' Marked Wrong Before';
+      drew = AP.draw(body, b.length ? h`<ul class="s4-list" data-style="segmented" aria-label="Marked wrong before">${b.map(one)}</ul>` : h``) || drew;
+      /* on to the next one, so several can go back in a row */
+      if (drew && had >= 0) { var left = buttons(), to = left[Math.min(had, left.length - 1)]; if (to) to.focus({ preventScroll: true }); }
+      return list.length;
     };
   };
 
   /* The note a person writes when a suggestion is wrong. It opens under the buttons, keeps what was typed (by key) through
      refreshes and other items, and Claude reads it in its next run. */
   var drafts = {};
-  AP.wrongNote = function (id, key, label) {
+  /* parts: what can be wrong by itself, when it is more than one thing: [[value, label], …] */
+  AP.wrongNote = function (id, key, label, parts) {
     return h`<div class="s4-expand" id="${id}" data-variant="inset" hidden><form class="s4-expand-body" data-wrong="${key}">
-      <div class="s4-text-field"><textarea id="${id}-note" rows="2"></textarea><label for="${id}-note">What Is Wrong? (Optional)</label></div>
+      ${parts ? h`<div class="s4-chip-set" data-select="multi" data-wrong-parts aria-label="What is wrong">${parts.map(function (p) { return h`<button class="s4-chip" data-type="filter" type="button" value="${p[0]}" aria-pressed="true">${p[1]}</button>`; })}</div>` : ''}<div class="s4-text-field am-wrong-field"><textarea id="${id}-note" rows="2"></textarea><label for="${id}-note">What Is Wrong? (Optional)</label></div>
       <p class="am-muted">${label}</p>
       <div class="s4-expand-actions"><button class="s4-button" data-variant="text" data-color="neutral" type="button" data-expand-close="cancel">Cancel</button><button class="s4-button" data-variant="tonal" data-color="neutral" type="submit">Mark Wrong</button></div></form></div>`;
   };
-  AP.askWrong = function (id) { S4.expand.open(id); setTimeout(function () { var t = AP.$(id + '-note'); if (t) t.focus({ preventScroll: true }); AP.reveal(t); }, 60); };
+  AP.askWrong = function (id) { S4.expand.open(id); setTimeout(function () { var t = AP.$(id + '-note'); if (!t) return; t.dispatchEvent(new Event('input', { bubbles: true })); t.focus({ preventScroll: true }); AP.reveal(t.closest('form')); }, 60); };
   /* draw a pane that holds a note: an open note stays open, with its words and its cursor, when the pane is drawn again */
   AP.drawWithNote = function (el, html, id) {
     var t = AP.$(id + '-note'), f = t && t.closest('form'), was = f && !AP.$(id).hidden ? f.dataset.wrong : null, typing = was && document.activeElement === t, at = typing ? t.selectionStart : 0;

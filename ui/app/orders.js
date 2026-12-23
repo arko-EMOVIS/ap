@@ -1,18 +1,19 @@
 /* Purchase Orders: which POs need a person (too little left, wrong project, still a PR), and the whole story of each. */
 (function () {
   var AP = window.AP, h = AP.h, S = AP.store, P = AP.proof, find = AP.$('orders-find'), q, last = null;
+  var LANE = { short: 'Not Enough', approval: 'Waiting for Approval' };
   function note(x) {
     var p = x.o;
-    if (x.pr) return [AP.money(p.value, p.currency), p.to_convert ? 'to convert' : p.approved ? 'approved' : 'in approval'];
-    if (p.left_after >= 0 && !p.usable) return [AP.money(p.value, p.currency), 'in approval'];
+    if (x.pr) return [AP.money(p.value, p.currency)];
+    if (p.left_after >= 0 && !p.usable) return [AP.money(p.value, p.currency)];
     var gap = S.short(p);
-    return gap ? [AP.money(gap, p.currency), 'short', 'error'] : [AP.money(p.left_after, p.currency), p.lane === 'short' ? 'left, not enough' : 'left', p.lane === 'short' ? 'error' : ''];
+    return gap ? [AP.money(gap, p.currency) + ' short'] : [AP.money(p.left_after, p.currency) + ' left'];
   }
   function sections() {
     var hit = AP.matcher(find.value), all = S.orders().filter(function (x) { var p = x.o; return hit([x.no, p.vendor, p.owner, p.text, p.company].join(' ')); });
     return S.LANES.map(function (l) {
-      return { title: l[1], items: all.filter(function (x) { return x.lane === l[0]; }).map(function (x) {
-        var n = note(x); return { id: x.no, title: x.o.vendor || x.o.text, text: (x.pr ? 'PR ' : 'PO ') + x.no, amount: n[0], note: n[1], tone: n[2] };
+      return { title: LANE[l[0]] || l[1], items: all.filter(function (x) { return x.lane === l[0]; }).map(function (x) {
+        var n = note(x); return { id: x.no, title: x.o.vendor || x.o.text, text: (x.pr ? 'PR ' : 'PO ') + x.no, amount: n[0], note: '', bar: x.pr ? '' : P.mini(x.o) };
       }) };
     });
   }
@@ -21,6 +22,10 @@
     AP.draw(el, id ? P.order(id) : find.value ? h`` : AP.empty('cart', 'No Purchase Orders', 'POs and PRs from the SAP exports show up here.'));
     if (last !== id) el.scrollTop = 0; last = id;
   }, none: function () { return find.value ? AP.empty('search', 'Nothing Found', 'Try another word.') : AP.empty('cart', 'Nothing Here', 'No PO or PR is in use.'); } });
+  AP.bar('orders', function () {
+    var n = function (lane) { return S.orders().filter(function (x) { return x.lane === lane; }).length; }, a = n('short'), b = n('convert'), c = n('closed_wbs');
+    return { note: [a ? a + (a === 1 ? ' needs' : ' need') + ' another PO' : '', c ? c + ' on a closed project' : '', b ? AP.n(b, 'PR') + ' to convert' : ''].filter(Boolean).join(', '), actions: AP.exportButton };
+  });
   AP.ordersView = { ids: function () { return find.value.trim() ? q.order.slice() : null; } };
   find.addEventListener('input', function () { q.render(); });
   AP.on('data', q.render);
