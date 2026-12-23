@@ -256,12 +256,12 @@ def _process(p: Period) -> list[Sheet]:
              x.to_po.days, x.to_po.of, x.to_gr.days, x.to_gr.of, x.to_record.days, x.to_record.of]
         )  # fmt: skip
     heads = (
-        "Person,Invoices,No PO Now,No GR Now,Oldest Days,PO Before the Invoice %,Invoices Known,"
-        "Days to a PO,Invoices with a PO After,Days to a GR,Invoices with a GR,Days to Record,"
+        "Person,Invoices,No PO Now,No GR Now,Oldest Days,PO When First Seen %,Invoices Known,"
+        "Days to a PO,PO After Known,Days to a GR,Invoices with a GR,Days to Record,"
         "Invoices Recorded"
     )
     vendors = [[v.name, v.invoices, v.early, v.open, v.no_po, v.oldest_days] for v in p.vendors]
-    vendor_heads = "Vendor,Invoices,Came Without a PO,Open Now,No PO Now,Oldest Days"
+    vendor_heads = "Vendor,Invoices,No PO When First Seen,Open Now,No PO Now,Oldest Days"
     return [
         Sheet("People", heads.split(","), people),
         Sheet("Vendors", vendor_heads.split(","), vendors),

@@ -6,7 +6,7 @@
   var FEW = 3, OLD = 30;                      /* an invoice that waits longer than this is red */
   var WHAT = { PO: 'No PO', PA: 'In Approval', GR: 'No GR' };
   var STEP = {
-    po: ['Received to PO', 'For invoices that came without a PR or PO'], gr: ['Received to GR', 'One posted before the invoice came counts as 0'],
+    po: ['Received to PO', 'For invoices without a PR or PO when AP first saw them'], gr: ['Received to GR', 'One posted before the invoice came counts as 0'],
     gr_record: ['GR to Recorded', 'Waiting for you'], record: ['Received to Recorded', 'The whole way'], pay: ['Recorded to Paid', '']
   };
   var period = '12', who = null;
@@ -44,7 +44,7 @@
       <tbody id="metrics-rows">${p.people.map(function (x) {
         return h`<tr tabindex="0" data-person="${x.name}"><th scope="row">${x.name}</th><td class="s4-num">${x.invoices}</td><td>${rate(x.po_first)}</td><td class="s4-num">${typical(x.to_po, true)}</td><td class="s4-num">${typical(x.to_gr)}</td><td class="s4-num">${count(x.no_po)}</td><td class="s4-num">${count(x.no_gr)}</td><td class="s4-num">${old(x.oldest_days)}</td></tr>`;
       })}</tbody></table></div>
-      ${M().watched_since ? h`<p class="am-note">SAP does not say when a PO was made. AP writes down what it sees each day, so “PO Before the Invoice” and “Days to a PO” count invoices received since ${AP.date(M().watched_since)}.</p>` : ''}
+      ${M().watched_since ? h`<p class="am-note">SAP does not say when a PO was made. “PO Before the Invoice” means a PR or PO was there when AP first saw the invoice, within 7 days of the day it came. It and “Days to a PO” count invoices received since ${AP.date(M().watched_since)}, and leave out what AP cannot know.</p>` : ''}
       ${un ? h`<p class="am-note">${un === 1 ? '1 open invoice names' : un + ' open invoices name'} nobody, or several people, and ${un === 1 ? 'is' : 'are'} not in this list.</p>` : ''}</section>`);
     pick(who && byName(who) ? who : p.people[0].name);
   }
@@ -62,7 +62,7 @@
   function summary(p) {
     var f = p.po_first, out = [], all = P().everyone.to_po;
     if (f.of >= FEW) {
-      out.push((f.of - f.yes ? f.of - f.yes : 'None') + ' of ' + f.of + ' invoices came in before there was a PR or PO, counted since ' + AP.monthDay(M().watched_since) + '.');
+      out.push('AP found no PR or PO for ' + (f.of - f.yes) + ' of ' + f.of + ' invoices when it first saw them, counted since ' + AP.monthDay(M().watched_since) + '.');
       if (p.to_po.of >= FEW) out.push('A PO then took ' + days(p.to_po.days) + (all.of >= FEW ? ', against ' + all.days + ' for everyone.' : '.'));
     }
     out.push(waits(p));
@@ -81,8 +81,8 @@
     AP.draw($('metrics-person'), h`<section class="s4-pane am-metrics-person" aria-label="${p.name}"><h2 class="s4-headline-small">${p.name}</h2><p>${summary(p)}</p>
       <dl class="am-facts"><div><dt>Invoices with No PO Now</dt><dd>${p.no_po}${total(p.no_po_amounts)}</dd></div><div><dt>Missing GR Now</dt><dd>${p.no_gr}${total(p.no_gr_amounts)}</dd></div><div><dt>Days to Record</dt><dd>${p.to_record.of < FEW ? 'Too few to say' : p.to_record.days + ', of ' + AP.n(p.to_record.of, 'invoice')}</dd></div></dl>
       <div class="s4-row"><button class="s4-button" data-variant="tonal" data-color="neutral" type="button" id="metrics-copy">${AP.icon('copy')}Copy Summary</button>${p.waiting.length ? h`<button class="s4-button" data-variant="tonal" data-color="neutral" type="button" id="metrics-remind">${AP.icon('mail')}Remind</button>` : ''}</div></section>
-      ${p.waiting.length ? list('Waiting Now', 'Missing', p.waiting.map(function (w) { return h`<tr><td>${invoice(w.invoice_id, w.amount, w.currency)}</td><td>${came(w.invoice_id)}</td><td class="s4-num"><span class="${w.days > OLD ? 'am-old' : ''}">${WHAT[w.missing]}</span>${w.days == null ? '' : h`<small>${days(w.days)}</small>`}</td></tr>`; })) : ''}
-      ${p.early.length ? list('Came Before the PO', 'PO After', p.early.map(function (e) { return h`<tr><td>${invoice(e.invoice_id)}</td><td>${came(e.invoice_id)}</td><td class="s4-num">${e.days == null ? 'Only a PR yet' : days(e.days)}</td></tr>`; })) : ''}`);
+      ${p.waiting.length ? list('Waiting Now', 'What', p.waiting.map(function (w) { return h`<tr><td>${invoice(w.invoice_id, w.amount, w.currency)}</td><td>${came(w.invoice_id)}</td><td class="s4-num"><span class="${w.days > OLD && w.missing !== 'check' ? 'am-old' : ''}">${w.why || WHAT[w.missing]}</span>${w.days == null ? '' : h`<small>${days(w.days)}</small>`}</td></tr>`; })) : ''}
+      ${p.early.length ? list('No PO When First Seen', 'PO After', p.early.map(function (e) { return h`<tr><td>${invoice(e.invoice_id)}</td><td>${came(e.invoice_id)}</td><td class="s4-num">${e.days == null ? 'Not known' : days(e.days)}</td></tr>`; })) : ''}`);
   }
 
   /* ---------- Invoices ---------- */
@@ -110,9 +110,9 @@
     if (!v.length) { AP.draw($('metrics-vendor-list'), AP.empty('chart', 'No Vendors Yet', 'They show up once the tracker has invoices.')); AP.draw($('metrics-vendor-charts'), h``); return; }
     function head(t, num) { return h`<th scope="col" class="${num ? 's4-num' : ''}" aria-sort="none"><button type="button" class="s4-table-sort">${t}${AP.icon('chevron-down')}</button></th>`; }
     AP.draw($('metrics-vendor-list'), h`<section class="s4-pane" aria-labelledby="metrics-vendor-title"><div class="am-metrics-head"><h2 class="s4-pane-title" id="metrics-vendor-title">Vendors</h2><span class="am-note">Most often without a PO first</span></div>
-      <div class="s4-table-wrap" data-layout="scroll"><table class="s4-table am-table" aria-labelledby="metrics-vendor-title"><thead><tr>${head('Vendor')}${head('Invoices', true)}${head('Came Without a PO', true)}${head('No PO Now', true)}${head('Open Now', true)}<th scope="col" class="s4-num">Open Amount</th>${head('Oldest', true)}</tr></thead>
+      <div class="s4-table-wrap" data-layout="scroll"><table class="s4-table am-table" aria-labelledby="metrics-vendor-title"><thead><tr>${head('Vendor')}${head('Invoices', true)}${head('No PO When First Seen', true)}${head('No PO Now', true)}${head('Open Now', true)}<th scope="col" class="s4-num">Open Amount</th>${head('Oldest', true)}</tr></thead>
       <tbody>${v.map(function (x) { return h`<tr><th scope="row">${x.name}</th><td class="s4-num" data-value="${x.invoices}">${x.invoices}</td><td class="s4-num" data-value="${x.early}">${count(x.early)}</td><td class="s4-num" data-value="${x.no_po}">${count(x.no_po)}</td><td class="s4-num" data-value="${x.open}">${count(x.open)}</td><td class="s4-num">${amounts(x.open_amounts)}</td><td class="s4-num" data-value="${x.oldest_days == null ? -1 : x.oldest_days}">${old(x.oldest_days)}</td></tr>`; })}</tbody></table></div>
-      ${since() ? h`<p class="am-note">“Came Without a PO” counts what AP saw itself, ${since()[0].toLowerCase() + since().slice(1)}.</p>` : ''}</section>`);
+      ${since() ? h`<p class="am-note">“No PO When First Seen” counts what AP saw itself, ${since()[0].toLowerCase() + since().slice(1)}.</p>` : ''}</section>`);
     AP.draw($('metrics-vendor-charts'), h`${fig('m-most', 'bar', 'Most Invoices')}${top('open').length ? fig('m-open', 'bar', 'Most Open Now') : ''}`);
   }
   function top(key) { return P().vendors.filter(function (x) { return x[key]; }).sort(function (a, b) { return b[key] - a[key]; }).slice(0, 6); }
