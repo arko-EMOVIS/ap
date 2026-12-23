@@ -389,6 +389,9 @@ p.am-next { color: var(--md-sys-color-on-surface-variant); }
 /* a clicked field's line stays neutral: Orion tints it with the brand, which reads as an error in this app (Orion issue 47) */
 .s4-text-field:not([data-error]) { --_quiet: color-mix(in oklab, var(--md-sys-color-on-surface) 45%, var(--md-sys-color-surface-container-highest)); }
 
+/* the name stays at the window's start; the empty space beside it is for dragging */
+.s4-titlebar > .s4-titlebar-title { flex: none; margin-inline: 0; }
+
 /* ==================== REMINDERS ==================== */
 /* ---------- the bar above the list ---------- */
 .am-rem { container: am-rem / inline-size; }
