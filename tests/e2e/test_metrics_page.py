@@ -61,8 +61,9 @@ def test_a_name_opens_the_person(app, page):
     page.evaluate("AP.go('metrics')")
     page.locator('#metrics-dash [data-page-id="Marcus Hale"]').first.click()
     work = page.locator("#person-work")
-    work.locator('[aria-label="Waiting Now"]').wait_for()
-    assert work.locator('[aria-label="Waiting Now"] tbody tr').count() == len(marcus["waiting"])
+    work.locator('section[aria-label="Waiting Now"]').wait_for()
+    waiting = work.locator('section[aria-label="Waiting Now"] tbody tr')
+    assert waiting.count() == len(marcus["waiting"])
     page.evaluate("""() => { window.copied = '';
         S4.copy.write = async t => { window.copied = String(t); return true; }; }""")
     page.click("#person-copy")

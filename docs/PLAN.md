@@ -53,8 +53,10 @@ Today, Reminders, Files, Shared Invoices, Purchase Orders, Metrics; History and 
    a file.
 4. **Shared Invoices.** One invoice is one table: each person with their lines, what was billed, the GR in SAP and the GR
    to post. A person's table can be copied.
-5. **Purchase Orders.** What needs action first. One PO: what to do, one bar, and everything on it in order.
-6. **Metrics.** Who follows the purchasing process, then the invoices and the vendors. A number about a person counts only
+5. **Purchase Orders.** What needs action first. One PO: what to do, one bar, its months (and how many more it
+   covers, when it is billed monthly), and everything on it in order.
+6. **Metrics.** One screen of charts: who follows the purchasing process, then the invoices and the vendors. A name opens
+   that person's page. A number about a person counts only
    what is known.
 7. **History.** Everything done in AP, with Undo.
 
