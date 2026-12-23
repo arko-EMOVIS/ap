@@ -2,11 +2,14 @@ from __future__ import annotations
 
 import io
 import os
+import zipfile
 from datetime import date, datetime
 
 import openpyxl
 import pytest
+from openpyxl.styles import PatternFill
 
+from ap import export
 from ap.errors import APError
 from ap.export import VIEWS, build, clean_name, make_export, save, saved_before
 from ap.model import (
@@ -155,11 +158,16 @@ def test_only_an_untouched_export_is_replaced(snap, tmp_path):
     save(path, data)
     assert saved_before(path) is not None and path.read_bytes() == data
 
-    # saved again in Excel with another width: the same values
-    book = openpyxl.load_workbook(path)
-    book.active.column_dimensions["A"].width = 40
-    book.save(path)
+    # OneDrive adds parts of its own when it syncs a workbook: still untouched
+    with zipfile.ZipFile(path, "a") as parts:
+        parts.writestr("customXml/item1.xml", "<x/>")
     assert saved_before(path) is not None
+    save(path, data)
+    # a colored row, nothing typed: a person's work too
+    book = openpyxl.load_workbook(path)
+    book.active["A2"].fill = PatternFill("solid", start_color="FFFF00")
+    book.save(path)
+    assert refusal(path) == "changed"
     # something typed into it: kept
     book.active["M2"] = "call them"
     book.save(path)
@@ -205,3 +213,20 @@ def test_a_file_open_in_excel_stays_as_it_was(snap, tmp_path, monkeypatch):
 def test_a_folder_that_cannot_be_reached_says_so(snap, tmp_path):
     with pytest.raises(APError, match="could not save there"):
         save(tmp_path / "gone" / "Today.xlsx", made(snap, "today"))
+
+
+def test_a_file_saved_during_the_check_is_kept(snap, tmp_path, monkeypatch):
+    path = tmp_path / "Today.xlsx"
+    save(path, made(snap, "today"))
+    real = export.digest
+
+    def slow(data):
+        found = real(data)
+        path.write_bytes(b"theirs")
+        os.utime(path, (1, 1))
+        return found
+
+    monkeypatch.setattr(export, "digest", slow)
+    with pytest.raises(APError):
+        save(path, made(snap, "today"), sleep=lambda s: None)
+    assert path.read_bytes() == b"theirs"

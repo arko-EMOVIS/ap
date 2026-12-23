@@ -5,7 +5,7 @@ header that stays put. Text from the tracker, SAP or a PDF is always written as 
 name that starts with "=" must never become a formula.
 
 It replaces only a file that AP made and nobody changed since: every export carries a mark and a
-digest of its cells.
+digest of its contents.
 """
 
 from __future__ import annotations
@@ -52,10 +52,8 @@ RISKY = ("=", "+", "-", "@", "\t", "\r")
 MAX_TEXT = 32000
 WIDEST = 60
 AUTHOR = "AP"
-MARK = "AP export "  # in the workbook's keywords, followed by the digest of its cells
+MARK = "AP export "  # in the workbook's keywords, followed by its digest
 LARGEST = 50_000_000  # no export is near it; a bigger file is not one of ours
-# what a person adds to a workbook that is not a cell's value
-ADDED = ("xl/comments", "xl/threadedComments", "xl/charts", "xl/media", "xl/pivot")
 LONGEST_NAME = 120
 LONGEST_PATH = 259  # what Excel on Windows opens
 ILLEGAL_NAME = re.compile(r'[<>:"/\\|?*]')
@@ -396,26 +394,13 @@ def make_export(snapshot: Snapshot, view: str, ids: Iterable[str] | None) -> Exp
 # -- the file --------------------------------------------------------------------------------------
 
 
-def _said(value: Any) -> str:
-    if isinstance(value, bool) or not isinstance(value, int | float):
-        return value.isoformat() if isinstance(value, datetime | date) else str(value)
-    return format(float(value), ".10g")  # Excel may write 5.0 back as 5
-
-
 def digest(data: bytes) -> str:
-    """A fingerprint of every sheet's values. Saving the file again in Excel with other widths or
-    filters keeps it; a typed, changed or removed value does not."""
+    """A fingerprint of everything a person can change in the workbook. OneDrive adds parts of its
+    own outside ``xl/`` when a file is synced: those do not count."""
     found = hashlib.sha256()
-    book = load_workbook(io.BytesIO(data), read_only=True)
-    try:
-        for ws in book.worksheets:
-            found.update(repr(ws.title).encode())
-            for r, row in enumerate(ws.iter_rows(values_only=True), start=1):
-                for c, value in enumerate(row, start=1):
-                    if value is not None and value != "":
-                        found.update(repr((r, c, _said(value))).encode("utf-8", "surrogatepass"))
-    finally:
-        book.close()
+    with zipfile.ZipFile(io.BytesIO(data)) as parts:
+        for name in sorted(n for n in parts.namelist() if n.startswith("xl/")):
+            found.update(name.encode() + b"\0" + hashlib.sha256(parts.read(name)).digest())
     return found.hexdigest()
 
 
@@ -463,9 +448,7 @@ def saved_before(path: Path) -> float | None:
         book.close()
         if author != AUTHOR or not words.startswith(MARK):
             raise APError("not_ours", _not_ours(name))
-        with zipfile.ZipFile(io.BytesIO(data)) as parts:
-            added = any(p.startswith(ADDED) for p in parts.namelist())
-        changed = added or words != MARK + digest(data)
+        changed = words != MARK + digest(data)
     except APError:
         raise
     except Exception as exc:  # anything that is not a workbook openpyxl reads
@@ -492,7 +475,9 @@ def save(path: Path, data: bytes, *, sleep: Callable[[float], None] = time.sleep
     temp = path.with_name(f"~{os.getpid()}.{secrets.token_hex(4)}.tmp")
 
     def swap() -> None:
-        saved_before(path)
+        seen = saved_before(path)
+        if seen != (path.stat().st_mtime if path.exists() else None):  # saved during the check
+            raise APError("changed", f"“{path.name}” changed just now. Try again.")
         os.replace(temp, path)
 
     try:

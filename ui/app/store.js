@@ -82,18 +82,16 @@
       if (AP.isError(r)) { if (S.mine[key] === mine) { delete S.mine[key]; if (before) S.marks[key] = before; else delete S.marks[key]; delete S.acked[key]; } AP.emit('data'); AP.say(r.error.message); return false; }
       mine.saved = Date.now();
       if (r.mark && S.mine[key] === mine) S.marks[key] = mine.mark = r.mark;
-      S.readActs();
       return r.act || true;
     });
   };
-  /* Undo. `back` is the mark there was before, when there was one */
-  S.unmark = function (key, back) {
+  /* put an item back that was marked before, however long ago */
+  S.unmark = function (key) {
     var now = S.marks[key];
-    if (back) S.marks[key] = back; else delete S.marks[key];
-    delete S.acked[key];
-    var mine = S.mine[key] = { mark: back || null, saved: 0 };
+    delete S.marks[key]; delete S.acked[key];
+    var mine = S.mine[key] = { mark: null, saved: 0 };
     AP.emit('data');
-    return (back ? AP.api.set_mark(key, back.status, back.note || '') : AP.api.clear_mark(key)).then(function (r) {
+    return AP.api.clear_mark(key).then(function (r) {
       if (AP.isError(r)) { if (S.mine[key] === mine) { delete S.mine[key]; if (now) S.marks[key] = now; } AP.emit('data'); AP.say(r.error.message); return false; }
       mine.saved = Date.now();
       return true;
@@ -103,23 +101,32 @@
   S.acts = [];
   S.readActs = function () { return AP.api.activity().then(function (r) { if (!AP.isError(r)) { S.acts = r.acts; AP.emit('acts'); } }); };
   S.lastAct = function () { return S.acts.filter(function (a) { return a.undo && !a.undone; })[0] || null; };
+  /* what is being saved now, so Undo never takes back the one before it */
+  var saving = Promise.resolve();
+  function queue(p) { saving = Promise.all([saving, p]).then(function () {}, function () {}); return p; }
+  ['set_mark', 'clear_mark', 'assign_line', 'remove_line_rule', 'export_excel', 'open_reminders'].forEach(function (m) {
+    var call = AP.api[m];
+    AP.api[m] = function () { return queue(call.apply(null, arguments).then(function (r) { S.readActs(); return r; })); };
+  });
   /* Undo one act, the last one when none is named. What it changed comes back from Python */
   S.undo = function (id) {
-    var act = id ? S.acts.filter(function (a) { return a.id === id; })[0] : S.lastAct();
-    if (!act && !id) return Promise.resolve(false);
     AP.unsay();
-    return AP.api.undo_act(id || act.id).then(function (r) {
+    return queue(saving.then(S.readActs).then(function () {
+      var act = id ? { id: id } : S.lastAct();
+      return act ? AP.api.undo_act(act.id) : null;
+    }).then(function (r) {
+      if (!r) return false;
       if (AP.isError(r)) { AP.say(r.error.message); return false; }
-      var key = r.act.undo && r.act.undo.do === 'mark' && r.act.undo.key;
-      if (key) delete S.mine[key];
+      var undo = r.act.undo || {};
+      if (undo.do === 'mark') { delete S.mine[undo.key]; delete S.acked[undo.key]; }
       AP.say('Undone: ' + r.act.text);
       AP.emit('undone', r.act);
       return Promise.all([S.readActs(), AP.api.snapshot()]).then(function (a) {
         if (a[1] && a[1].snapshot) { take(a[1].snapshot); AP.emit('data'); }
-        if (r.act.undo && r.act.undo.do !== 'mark') S.recheck(); else if (r.act.kind === 'wrong') S.recheck();
+        if (undo.do !== 'mark' || r.act.kind === 'wrong') S.recheck();
         return true;
       });
-    });
+    }));
   };
   S.field = function (key) { var p = key.split('|'); return p[p.length - 2]; };
   /* the new value a change's key names, as a person writes it: the key itself is in capitals and without spaces */

@@ -50,3 +50,14 @@ def test_history_lists_filters_and_undoes(app, page):
 
     rows.filter(has_text="Marked wrong").locator(".am-hist-time").click()
     expect(page.locator('.s4-subpage[data-page="invoice"]')).to_be_visible()
+
+
+def test_undo_while_saving_takes_back_the_newest(app, page):
+    ready(app, page)
+    kept = page.evaluate("""async () => {
+        const [a, b] = AP.store.pending().map(c => c.key);
+        AP.store.mark(a, 'done'); AP.store.mark(b, 'done');
+        await AP.store.undo();
+        return [!!AP.store.marks[a], !!AP.store.marks[b]];
+    }""")
+    assert kept == [True, False]

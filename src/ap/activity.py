@@ -8,6 +8,7 @@ is kept in memory for this session.
 
 from __future__ import annotations
 
+import json
 import logging
 import secrets
 import threading
@@ -20,7 +21,7 @@ from pydantic import ValidationError
 
 from ap.errors import APError
 from ap.io.jsondoc import JsonDoc
-from ap.io.safe import WriteArea
+from ap.io.safe import WriteArea, open_shared
 from ap.model import Act
 
 log = logging.getLogger(__name__)
@@ -38,10 +39,12 @@ class Activity:
     def __init__(
         self, area: WriteArea, folder: Path, backups: Path, *, now: Callable[[], datetime]
     ) -> None:
+        self.folder = folder
         self.now = now
         self.undoers: dict[str, Undoer] = {}
         self._unsaved: list[Act] = []
         self._undoing = threading.Lock()
+        self._saving = threading.RLock()  # ``_unsaved``
         self.doc = JsonDoc(
             area, folder / NAME, backups,
             section="acts", kind=list, what="The history of what you did", now=now,
@@ -51,11 +54,37 @@ class Activity:
         """Write down what was just done. ``undo`` holds plain JSON values only."""
         text = " ".join(str(text).split())[:TEXT_MAX]
         act = Act(id=secrets.token_hex(8), at=self.now(), kind=kind, text=text, undo=undo)
-        self._save([*self._unsaved, act])
+        with self._saving:
+            self._save([*self._unsaved, act])
         return act
+
+    def _merge_conflicts(self, raw: dict[str, Any]) -> bool:
+        """Bring in what OneDrive's conflict copies have: every act, and what was undone."""
+        changed = False
+        have = {x.get("id"): x for x in raw["acts"] if isinstance(x, dict)}
+        for path in sorted(self.folder.glob("ap-activity-*.json")):
+            try:
+                with open_shared(path) as fh:
+                    other = json.loads(fh.read().decode("utf-8-sig"))
+                theirs = [x for x in other["acts"] if _act(x) is not None]
+            except (OSError, ValueError, KeyError, TypeError, RecursionError):
+                log.warning("could not read the conflict copy %s", path.name)
+                continue
+            for x in theirs:
+                ours = have.get(x["id"])
+                if ours is None:
+                    raw["acts"].append(x)
+                    have[x["id"]] = x
+                elif x.get("undone") and not ours.get("undone"):
+                    ours["undone"] = x["undone"]
+                else:
+                    continue
+                changed = True
+        return changed
 
     def _save(self, acts: list[Act]) -> None:
         def change(raw: dict[str, Any]) -> bool:
+            self._merge_conflicts(raw)
             have = {x.get("id") for x in raw["acts"] if isinstance(x, dict)}
             raw["acts"] += [a.model_dump(mode="json") for a in acts if a.id not in have]
             oldest = self.now() - KEEP
@@ -72,7 +101,9 @@ class Activity:
     def load(self) -> list[Act]:
         """Newest first."""
         found: dict[str, Act] = {}
-        for x in [*self.doc.read()["acts"], *self._unsaved]:
+        raw = self.doc.read()
+        self._merge_conflicts(raw)
+        for x in [*raw["acts"], *self._unsaved]:
             act = x if isinstance(x, Act) else _act(x)
             if act is not None:
                 found[act.id] = act
@@ -81,7 +112,8 @@ class Activity:
     def undo(self, act_id: str) -> Act:
         """Take one act back. It is marked as undone only after that worked."""
         with self._undoing:
-            act = next((a for a in self.load() if a.id == act_id), None)
+            acts = self.load()
+            act = next((a for a in acts if a.id == act_id), None)
             if act is None:
                 raise APError("invalid_input", "AP does not have that in its history.")
             if act.undone is not None:
@@ -89,22 +121,35 @@ class Activity:
             undoer = self.undoers.get(str((act.undo or {}).get("do")))
             if undoer is None:
                 raise APError("not_possible", "That cannot be undone.")
+            for newer in acts[: acts.index(act)]:
+                if newer.undone is None and _same_item(newer, act):
+                    raise APError("changed", "It changed again since. Undo the newer one first.")
             undoer(act.undo or {})
             done = act.model_copy(update={"undone": self.now()})
             self._mark(done)
             return done
 
+    def taken_back(self, key: str) -> None:
+        """An item was put back without Undo: none of its acts counts any more."""
+        now = self.now()
+        with self._undoing:
+            for act in self.load():
+                if act.undone is None and (act.undo or {}).get("key") == key:
+                    self._mark(act.model_copy(update={"undone": now}))
+
     def _mark(self, done: Act) -> None:
         def change(raw: dict[str, Any]) -> bool:
+            self._merge_conflicts(raw)
             for x in raw["acts"]:
                 if isinstance(x, dict) and x.get("id") == done.id:
                     x["undone"] = done.model_dump(mode="json")["undone"]
                     return True
             return False
 
-        if any(a.id == done.id for a in self._unsaved):
-            self._unsaved = [done if a.id == done.id else a for a in self._unsaved]
-            return
+        with self._saving:
+            if any(a.id == done.id for a in self._unsaved):
+                self._unsaved = [done if a.id == done.id else a for a in self._unsaved]
+                return
         try:
             self.doc.update(change)
         except (APError, OSError):
@@ -112,7 +157,12 @@ class Activity:
 
     @property
     def warnings(self) -> list[str]:
-        return list(self.doc.kept)
+        return [*self.doc.kept, *([self.doc.problem] if self.doc.problem else [])]
+
+
+def _same_item(a: Act, b: Act) -> bool:
+    one, two = a.undo or {}, b.undo or {}
+    return bool(two.get("key")) and (one.get("do"), one.get("key")) == (two["do"], two["key"])
 
 
 def _act(raw: Any) -> Act | None:

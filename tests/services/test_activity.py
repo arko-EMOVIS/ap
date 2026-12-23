@@ -1,3 +1,4 @@
+import json
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -74,3 +75,25 @@ def test_acts_older_than_a_year_go(log):
     Clock.at += timedelta(days=401)
     log.add("done", "New")
     assert [a.text for a in log.load()] == ["New"]
+
+
+def test_the_newest_of_an_item_first(log):
+    log.undoers["thing"] = lambda _: None
+    first = log.add("done", "One", {"do": "thing", "key": "a"})
+    other = log.add("done", "Other", {"do": "thing", "key": "b"})
+    second = log.add("wrong", "Two", {"do": "thing", "key": "a"})
+    with pytest.raises(APError, match="newer one first"):
+        log.undo(first.id)
+    assert log.undo(other.id).undone
+    assert log.undo(second.id).undone and log.undo(first.id).undone
+
+
+def test_onedrives_second_file_is_read(log):
+    act = log.add("done", "Here")
+    raw = json.loads(log.doc.path.read_text("utf-8"))
+    theirs = {**raw["acts"][0], "id": "f" * 16, "text": "On the other PC"}
+    raw["acts"] = [{**raw["acts"][0], "undone": raw["acts"][0]["at"]}, theirs]
+    log.doc.path.with_name("ap-activity-PC2.json").write_text(json.dumps(raw), "utf-8")
+    assert {a.text: bool(a.undone) for a in log.load()} == {"Here": True, "On the other PC": False}
+    log.add("done", "Later")
+    assert "On the other PC" in log.doc.path.read_text("utf-8") and act.id in str(log.load())

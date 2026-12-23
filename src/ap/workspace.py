@@ -215,6 +215,7 @@ class Workspace:
         with self._lock:
             typed = self._workbook_marks.get(key) if isinstance(key, str) else None
         self.marks.clear(key, typed.mark if typed else None)
+        self.activity.taken_back(key)
 
     def give_line(self, fields: Any) -> LineRule:
         """Saves whose a line is. Not a PR that became several POs: nobody can tell which."""
@@ -512,23 +513,30 @@ class Workspace:
         before = self.current_marks().get(key) if isinstance(key, str) else None
         mark = self.marks.set(key, status, note, label, self._billed().get(key))
         kind, said = _SAID.get(status, ("mark", "Marked"))
-        saved = {"do": "mark", "key": key, "at": mark.at.isoformat()}
+        saved = {"do": "mark", "key": key, "status": mark.status, "note": mark.note}
         if before is not None:
             saved["before"] = before.model_dump(mode="json")
         return mark, self.activity.add(kind, f"{said}: {label or key.replace('|', ' ')}", saved)
 
     def _undo_mark(self, saved: dict[str, Any]) -> None:
-        """Put the mark back as it was, unless the item was marked again since."""
-        key, now = saved["key"], self.current_marks().get(saved["key"])
-        before = Mark.model_validate(saved["before"]) if saved.get("before") else None
-        if now is None or (before and (now.status, now.note) == (before.status, before.note)):
-            return  # taken back already, on Today or in the workbook
-        if now.at.isoformat() != saved["at"]:
-            raise APError("changed", "It was marked again since. Undo the newer one first.")
-        if before is None:
-            self.clear_mark(key)
-        else:
-            self.marks.set(key, before.status, before.note, before.label, before.amount)
+        """Put the mark back as it was, unless AP's mark is another one by now. A mark typed in the
+        workbook since stays."""
+        key, made = saved["key"], (saved["status"], saved["note"])
+        if key not in self.marks.load():
+            return  # taken back already
+        if saved.get("before"):
+            old = Mark.model_validate(saved["before"])
+            self.marks.set(key, old.status, old.note, old.label, old.amount, only=made)
+            return
+        with self._lock:
+            typed = self._workbook_marks.get(key)
+        same = typed is not None and typed.mark.status == saved["status"]
+        self.marks.clear(
+            key,
+            typed.mark if same else None,
+            only=made,
+            leave=typed.mark if typed and not same else None,
+        )
 
     def _billed(self) -> dict[str, float]:
         """What each person's part of a shared invoice is, by its mark key."""
