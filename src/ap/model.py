@@ -391,6 +391,8 @@ class StageTotal(M):
     stage: Stage
     count: int
     amounts: list[Money2]
+    ages: list[int] = []  # how many in each of ``Metrics.aging``'s first four
+    oldest_days: int | None = None
 
 
 class MonthPoint(M):
@@ -415,7 +417,85 @@ class DayPoint(M):
     by_stage: dict[str, int]
 
 
+class Typical(M):
+    """A median, with how many invoices it stands on: a few prove nothing."""
+
+    days: float | None = None  # None: nothing to work it out from yet
+    of: int = 0
+
+
+class PoFirst(M):
+    """How often a PR or PO was there when the invoice came. Only invoices received since AP began
+    to watch count: nothing says what was there before that."""
+
+    yes: int = 0
+    of: int = 0
+
+
+class Waiting(M):
+    """What an invoice waits for from one person now."""
+
+    invoice_id: str
+    missing: Literal["PO", "PA", "GR"]
+    amount: Money  # their part, of a shared invoice
+    currency: str
+    days: int | None = None
+
+
+class EarlyInvoice(M):
+    """An invoice that came before there was a PR or PO."""
+
+    invoice_id: str
+    days: int | None = None  # until the PO; None: there is a PR and no PO yet
+
+
+class PersonMetrics(M):
+    name: str
+    invoices: int = 0  # received in the period
+    po_first: PoFirst = Field(default_factory=PoFirst)
+    to_po: Typical = Field(default_factory=Typical)  # of those that came without one
+    to_gr: Typical = Field(default_factory=Typical)
+    to_record: Typical = Field(default_factory=Typical)
+    no_po: int = 0  # now, whatever the period; so are the rest
+    no_po_amounts: list[Money2] = []
+    no_gr: int = 0
+    no_gr_amounts: list[Money2] = []
+    oldest_days: int | None = None
+    waiting: list[Waiting] = []  # oldest first
+    early: list[EarlyInvoice] = []  # they have one by now; the newest first
+
+
+class VendorMetrics(M):
+    name: str
+    invoices: int = 0  # received in the period
+    early: int = 0  # of those, seen without a PR or PO
+    open: int = 0  # now
+    open_amounts: list[Money2] = []
+    no_po: int = 0  # now
+    oldest_days: int | None = None
+
+
+class DayStep(M):
+    key: Literal["po", "gr", "gr_record", "record", "pay"]
+    typical: Typical
+
+
+class Period(M):
+    """The same numbers over another stretch of time."""
+
+    key: Literal["12", "year", "3"]
+    label: str
+    since: date  # invoices received on or after it
+    people: list[PersonMetrics] = []  # who needs attention first
+    everyone: PersonMetrics
+    vendors: list[VendorMetrics] = []
+    steps: list[DayStep] = []
+
+
 class Metrics(M):
+    watched_since: date | None = None  # the first day of ``ap-progress.json``
+    periods: list[Period] = []
+    unnamed: int = 0  # open invoices that name nobody, or several people and no parts
     stages: list[StageTotal] = []
     months: list[MonthPoint] = []  # the last 12, oldest first
     aging: list[NamedCount] = []  # "0 to 30 Days"… of open invoices
