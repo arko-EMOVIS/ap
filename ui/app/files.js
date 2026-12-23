@@ -1,7 +1,7 @@
 /* Files: PDFs that are missing, misnamed or in the wrong folder. AP never moves or renames a file: it shows where it is and
    where it belongs, copies the right folder or name, and shows the file in its folder. */
 (function () {
-  var AP = window.AP, h = AP.h, S = AP.store, P = AP.proof, WRONG = 'files-wrong', TWICE = 400, q, side, foot, last = null, told = '', copyClick = 0, settledAt = 0, leaving = false, wanted = '', wantedAt = 0, back = null;
+  var AP = window.AP, h = AP.h, S = AP.store, P = AP.proof, WRONG = 'files-wrong', TWICE = 400, q, side, foot, last = null, told = '', copyClick = 0, settledAt = 0, leaving = false, undoNow = false, wanted = '', wantedAt = 0, back = null;
   var KIND = [['move', 'Move'], ['rename', 'Rename'], ['missing', 'Not Found'], ['other', 'Look At']];
 
   function list() {
@@ -60,26 +60,30 @@
   }
   function paint(f) { AP.$('files-told').textContent = told || (f.kind === 'move' ? 'You move it. AP never does.' : f.kind === 'rename' ? 'You rename it. AP never does.' : f.kind === 'missing' ? 'Once it is saved there, it shows here after a refresh.' : ''); }
   function settle(status, note) {
-    var f = get(q.current); if (!f || leaving || Date.now() - settledAt < TWICE) return;
+    var f = get(q.current); if (!f || leaving || q.held() || Date.now() - settledAt < TWICE) return;
     var i = S.inv[f.invoice_id];
     q.acted = true; leaving = true; settledAt = Date.now();
+    var over; S.queue(new Promise(function (done) { over = done; }));
     q.leave(function () {
-      leaving = false;
+      leaving = false; q.acted = true;
       var saved = S.mark(f.key, status, note);
       AP.say((status === 'done' ? 'Done: ' : 'Marked wrong: ') + (i ? i.vendor + ' ' + i.number : named(f)), 'Undo', back = function () {
         back = null;
         saved.then(function (act) { if (typeof act === 'string') S.undo(act); });
       });
+      saved.then(over, over);
+      if (undoNow) { undoNow = false; back(); }
     });
   }
   function want(key) { wanted = key; wantedAt = Date.now(); }
-  function undo() { if (back) back(); else S.undo(); }
+  function undo() { if (leaving) undoNow = true; else if (back) back(); else S.undo(); }
   AP.on('view', function () { back = null; });
   AP.on('undone', function (act) { back = null; if (act.undo && act.undo.do === 'mark' && !AP.foot.busy) want(act.undo.key); });
   function copy() {
     var f = get(q.current), act = f && main(f); if (!act) return;
     function tell(text) { if (q.current === f.key) { told = text; paint(f); } }
-    (act[1] ? S4.copy.write(act[1], {}) : Promise.resolve()).then(function () {
+    (act[1] ? AP.toClipboard(act[1]) : Promise.resolve(true)).then(function (ok) {
+      if (!ok) return tell('Not copied. Try again.');
       if (!f.file_id) return tell('Copied.');
       return AP.api.show_in_folder(f.file_id).then(function (r) { tell((act[1] ? 'Copied. ' : '') + (AP.isError(r) ? r.error.message : 'The file is selected in its folder.')); });
     });

@@ -13,18 +13,21 @@
   function items() {
     var late = S.late('change').map(lateChange), seen = {}, lateKeys = late.map(function (c) { return c.key; }), out = late.slice();
     S.pending().forEach(function (c) { if (lateKeys.indexOf(c.key) < 0) out.push(c); });
-    var list = [];
+    /* two values for the same cell are a choice between them: each is an item of its own, never done together */
+    function place(c) { return [c.invoice_id, c.sure, c.field].join('|'); }
+    var list = [], many = {}, choice = {};
+    S.snap.changes.forEach(function (c) { if (many[place(c)]) choice[c.invoice_id + '|' + c.sure] = true; many[place(c)] = true; });
     out.forEach(function (c) {
-      var id = (c.late ? 'late:' + c.key : c.invoice_id + (c.sure ? '' : ':maybe'));
+      var id = (c.late ? 'late:' + c.key : c.invoice_id + (c.sure ? '' : ':maybe') + (choice[c.invoice_id + '|' + c.sure] ? ':' + c.key : ''));
       if (!S.inv[c.invoice_id]) return;
-      if (!seen[id]) list.push(seen[id] = { id: id, inv: S.inv[c.invoice_id], changes: [], group: c.late ? 0 : c.sure ? 1 : 2 });
+      if (!seen[id]) list.push(seen[id] = { id: id, inv: S.inv[c.invoice_id], changes: [], choice: !c.late && !!choice[c.invoice_id + '|' + c.sure], group: c.late ? 0 : c.sure ? 1 : 2 });
       seen[id].changes.push(c);
     });
     list.forEach(function (x) { x.changes.sort(function (a, b) { return FIELDS.indexOf(a.field) - FIELDS.indexOf(b.field); }); });
     return list;
   }
   function shown() { return items().filter(function (x) { return !company || x.inv.company === company; }); }
-  function what(x) { return x.changes.length > 1 ? 'PR/PO and GR' : x.changes[0].title; }
+  function what(x) { return x.changes.length > 1 ? 'PR/PO and GR' : x.choice ? x.changes[0].field + ' ' + x.changes[0].to : x.changes[0].title; }
   function sections() {
     var all = shown(), pr = function (x) { return x.changes[0].field === 'PR/PO'; };
     return [
@@ -81,7 +84,7 @@
   function why(x) { return x.changes.map(function (c) { return c.late || c.why || c.title + '.'; }).filter(function (t, k, a) { return a.indexOf(t) === k; }).join(' '); }
 
   /* ---------- copy: which line is next, and what was just copied. Changed in place, never drawn again ---------- */
-  var line = 0, copied = {}, told = '', going = false, copyAt = 0, copyClick = 0;
+  var line = 0, copied = {}, told = '', going = false, copyAt = 0, copyClick = 0, other = null;
   function paint() {
     var x = item(), b = AP.$('today-copy'); if (!x || !b) return;
     if (!x.changes[line]) line = 0;
@@ -92,27 +95,35 @@
   }
   function copy() {
     var x = item(), c = x && x.changes[line]; if (!c || going || Date.now() - copyAt < TWICE) return;
-    var i = x.inv, id = q.current; going = true; copyAt = Date.now();
+    var i = x.inv, id = q.current; going = true; copyAt = Date.now(); other = null;
     function say(text) { if (q.current === id) { told = text; paint(); } }
-    S4.copy.write(c.to, {}).then(function () { return AP.api.go_to_cell(i.id, c.field); }).then(function (r) {
-      copied[c.key] = true; copyAt = Date.now();
-      if (!AP.isError(r)) say(r.hidden ? 'Copied. ' + (r.message || 'A filter hides that row in Excel.') : 'Copied, ' + r.cell + ' is selected in Excel.');
-      else if (r.error.code === 'tracker_not_open') { say('Copied. The tracker is not open.'); AP.say('The tracker is not open.', 'Open Tracker', AP.openTracker); }
-      else say('Copied. ' + r.error.message);
-      var now = q.current === id && item(), next = now && !AP.isError(r) ? now.changes.findIndex(function (y) { return !copied[y.key]; }) : -1;
-      if (next >= 0) { line = next; paint(); }
+    /* a value clicked while Excel was still on its way is the one on the clipboard: its cell is the one to end on */
+    function go(c) {
+      return AP.api.go_to_cell(i.id, c.field).then(function (r) { if (!other || other.key === c.key) return [r, c]; var d = other; other = null; return go(d); });
+    }
+    AP.toClipboard(c.to).then(function (ok) {
+      if (!ok) { say('Not copied. Try again.'); return; }
+      return go(c).then(function (a) {
+        var r = a[0], c = a[1]; copied[c.key] = true; copyAt = Date.now();
+        if (!AP.isError(r)) say(r.hidden ? 'Copied. ' + (r.message || 'A filter hides that row in Excel.') : 'Copied, ' + r.cell + ' is selected in Excel.');
+        else if (r.error.code === 'tracker_not_open') { say('Copied. The tracker is not open.'); AP.say('The tracker is not open.', 'Open Tracker', AP.openTracker); }
+        else say('Copied. ' + r.error.message);
+        var now = q.current === id && item(), next = now && !AP.isError(r) ? now.changes.findIndex(function (y) { return !copied[y.key]; }) : -1;
+        if (next >= 0) { line = next; paint(); }
+      });
     }).then(function () { going = false; }, function () { going = false; });
   }
 
   /* ---------- done and wrong ---------- */
-  var leaving = false, settledAt = 0, wanted = '', wantedAt = 0, back = null;
+  var leaving = false, undoNow = false, settledAt = 0, wanted = '', wantedAt = 0, back = null;
   function settle(status, note, some) {
-    var x = item(); if (!x || leaving || Date.now() - settledAt < TWICE) return;
+    var x = item(); if (!x || leaving || q.held() || Date.now() - settledAt < TWICE) return;
     var list = x.changes.filter(function (c) { return !some || some.indexOf(c.key) >= 0; }); if (!list.length) return;
     var name = x.inv.vendor + ' ' + x.inv.number;
     q.acted = true; leaving = true; settledAt = Date.now(); told = '';
+    var over; S.queue(new Promise(function (done) { over = done; }));      /* Undo from the menu waits for this one too */
     function save() {
-      leaving = false;
+      leaving = false; q.acted = true;         /* a refresh in between may have drawn the list */
       var saved = list.map(function (c) { return S.mark(c.key, status, note); });
       /* Undo is offered at once and waits for the marks: saving can take a while on a slow folder */
       AP.say((status === 'done' ? 'Done: ' : 'Marked wrong: ') + name, 'Undo', back = function () {
@@ -121,13 +132,15 @@
           acts.filter(function (a) { return typeof a === 'string'; }).forEach(function (a) { S.undo(a); });
         });
       });
+      Promise.all(saved).then(over, over);
+      if (undoNow) { undoNow = false; back(); }
     }
     if (list.length < x.changes.length) save(); else q.leave(save);
   }
   /* what was taken back opens again; not when it is done from the foot of the list, where several can go back in a row */
   function want(key) { wanted = key; wantedAt = Date.now(); }
   /* U: the last thing done here, also while it is still being saved */
-  function undo() { if (back) back(); else S.undo(); }
+  function undo() { if (leaving) undoNow = true; else if (back) back(); else S.undo(); }
   AP.on('view', function () { back = null; });
   AP.on('undone', function (act) { back = null; if (act.undo && act.undo.do === 'mark' && !AP.foot.busy) want(act.undo.key); });
   function reopen() {
@@ -147,7 +160,7 @@
   document.addEventListener('click', function (e) {
     var b = e.target.closest('button'); if (!b) return;
     var own = b.closest('#today-work [data-line]');
-    if (own) { line = +own.dataset.line; told = 'Copied.'; paint(); }
+    if (own) { line = +own.dataset.line; if (going) other = item().changes[line]; told = 'Copied.'; paint(); }
     if (b.id === 'today-twins-open') { q.clear(); var again = AP.$('today-twins-open'); if (again) again.focus({ preventScroll: true }); }
     else if (b.id === 'today-copy') { copyClick = Date.now(); copy(); }
     else if (b.id === 'today-done') { if (Date.now() - copyClick > TWICE) settle('done'); }

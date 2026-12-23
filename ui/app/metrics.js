@@ -167,7 +167,7 @@
   });
   $('metrics').addEventListener('click', function (e) {
     if (e.target.closest('#metrics-remind')) AP.go('reminders');
-    if (e.target.closest('#metrics-copy')) S4.copy.write(who + '\n' + summary(byName(who)), {}).then(function () { AP.say('Summary for ' + who + ' copied'); });
+    if (e.target.closest('#metrics-copy')) AP.toClipboard(who + '\n' + summary(byName(who)), {}).then(function (ok) { if (ok) AP.say('Summary for ' + who + ' copied'); });
   });
   AP.on('data', render);
   new ResizeObserver(charts).observe($('metrics'));

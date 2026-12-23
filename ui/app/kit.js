@@ -107,6 +107,10 @@
     return function (text) { text = text.toLowerCase(); return words.every(function (w) { return text.indexOf(w) >= 0; }); };
   };
   /* typing in a field: the screens' own keys stay out of the way */
+  /* copy, and say so when Windows refused: what is pasted next would be an older copy. Gives false then */
+  AP.toClipboard = function (text, opt) {
+    return S4.copy.write(text, opt || {}).then(function (ok) { if (ok === false) AP.say('Windows did not let AP copy. Try again.'); return ok !== false; });
+  };
   AP.typing = function (e) { return !!(e.target.closest && e.target.closest('input, textarea, select, [contenteditable]')); };
 
   /* what differs between two names or two folders, one phrase at a time: [[text, isDifferent], …] for each side.

@@ -26,6 +26,13 @@
       if (to && to.getClientRects().length) { to.focus({ preventScroll: true }); q.took = document.activeElement === document.body; }
     };
 
+    /* the open item was swapped by a refresh, not by the person: what they press next was meant for the one that left. Keys and
+       Done wait for a moment; after typing a note they wait until the person chooses something */
+    var MOMENT = 1200, heldTo = 0;
+    q.held = function () { return Date.now() < heldTo; };
+    function hold(typing) { heldTo = typing ? Infinity : Date.now() + MOMENT; }
+    document.addEventListener('pointerdown', function () { if (heldTo === Infinity) heldTo = 0; }, true);
+
     q.visible = function () {
       return !list.closest('.s4-view').hidden && !S4.pages.current(AP.app()) && !document.querySelector('dialog[open]') && AP.store.phase === 'ready';
     };
@@ -36,6 +43,10 @@
       else if (order.indexOf(q.current) < 0) {
         /* the item that came after the one that left, still in the list; else the one before it */
         var at = q.order.indexOf(q.current), after = at < 0 ? [] : q.order.slice(at + 1).concat(q.order.slice(0, at).reverse());
+        if (q.current && o.keys && !q.acted) {
+          var at2 = document.activeElement, typing = split.contains(at2) && at2.matches('textarea'); hold(typing);
+          if (typing) AP.say('That item left the list, so its note was not used.');
+        }
         q.current = after.filter(function (id) { return order.indexOf(id) >= 0; })[0] || order[0] || null;
       }
       q.order = order;
@@ -49,6 +60,7 @@
     q.el = function () { return list.querySelector('[aria-selected="true"]'); };
     q.select = function (id, focus) {
       if (q.order.indexOf(id) < 0) return false;
+      if (focus) heldTo = 0;
       q.current = id; q.off = false;
       list.querySelectorAll('[role="option"]').forEach(function (x) { var on = x.dataset.value === id; x.setAttribute('aria-selected', String(on)); x.tabIndex = on ? 0 : -1; });
       list._apHtml = null;                       /* the marks on screen moved without a redraw */
@@ -64,15 +76,19 @@
       if (!li || !list.offsetParent) return after();
       Promise.resolve(S4.transition.reveal(li, { open: false })).then(after, after);
     };
-    list.addEventListener('s4-change', function (e) { if (e.target === list && e.detail.value !== q.current) q.select(e.detail.value); });
+    list.addEventListener('s4-change', function (e) { if (e.target === list && e.detail.value !== q.current) { heldTo = 0; q.select(e.detail.value); } });
 
     var OWN = '[role="menu"], .s4-button-group, table, .am-viewer-pages, .s4-split-grip, .s4-nav-rail, .am-people';
+    /* an open menu has the keyboard */
+    function menuOpen(e) {
+      return !!e.target.closest('[role="menu"], [role="menubar"]') || Array.prototype.some.call(document.querySelectorAll('[role="menu"]'), function (m) { return m.getClientRects().length > 0; });
+    }
     document.addEventListener('keydown', function (e) {
-      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || AP.typing(e) || !q.visible()) return;
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || AP.typing(e) || !q.visible() || menuOpen(e)) return;
       var t = e.target, key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
       if ((key === 'ArrowDown' || key === 'ArrowUp') && !t.closest(OWN)) {
         var i = q.order.indexOf(q.current) + (key === 'ArrowDown' ? 1 : -1);
-        e.preventDefault(); e.stopPropagation();
+        e.preventDefault(); e.stopPropagation(); heldTo = 0;
         if (q.order[i]) q.select(q.order[i], true); else if (i < 0 && q.current && o.above) o.above();
         return;
       }
@@ -80,7 +96,9 @@
       /* Enter on a control is that control's; but the menu link of the screen already open leads nowhere, so after a click on it Enter
          does what the button says */
       if (key === 'Enter' && t.closest('button, a, summary, table, .s4-nav-rail') && !t.closest('.s4-nav-rail [aria-current]')) return;
-      e.preventDefault(); e.stopPropagation(); act();
+      e.preventDefault(); e.stopPropagation();
+      if (q.held()) { if (heldTo !== Infinity) hold(); return; }
+      act();
     }, true);
     return q;
   };
@@ -143,11 +161,14 @@
   AP.askWrong = function (id) { S4.expand.open(id); setTimeout(function () { var t = AP.$(id + '-note'); if (!t) return; t.dispatchEvent(new Event('input', { bubbles: true })); t.focus({ preventScroll: true }); AP.reveal(t.closest('form')); }, 60); };
   /* draw a pane that holds a note: an open note stays open, with its words and its cursor, when the pane is drawn again */
   AP.drawWithNote = function (el, html, id) {
-    var t = AP.$(id + '-note'), f = t && t.closest('form'), was = f && !AP.$(id).hidden ? f.dataset.wrong : null, typing = was && document.activeElement === t, at = typing ? t.selectionStart : 0;
+    var t = AP.$(id + '-note'), f = t && t.closest('form'), was = f && !AP.$(id).hidden ? f.dataset.wrong : null, typing = was && document.activeElement === t, at = typing ? t.selectionStart : 0,
+      off = was ? Array.prototype.map.call(f.querySelectorAll('[data-wrong-parts] [aria-pressed="false"]'), function (b) { return b.value; }) : [];
     if (!AP.draw(el, html)) return false;
     t = AP.$(id + '-note'); if (!t) return true;
     f = t.closest('form'); t.value = drafts[f.dataset.wrong] || '';
-    if (was === f.dataset.wrong) { AP.$(id).hidden = false; if (typing) { t.focus({ preventScroll: true }); t.setSelectionRange(at, at); } }
+    if (was === f.dataset.wrong) {
+      f.querySelectorAll('[data-wrong-parts] button').forEach(function (b) { if (off.indexOf(b.value) >= 0) b.setAttribute('aria-pressed', 'false'); });
+      AP.$(id).hidden = false; if (typing) { t.focus({ preventScroll: true }); t.setSelectionRange(at, at); } }
     return true;
   };
   document.addEventListener('input', function (e) { var f = e.target.closest('form[data-wrong]'); if (f) drafts[f.dataset.wrong] = e.target.value; });

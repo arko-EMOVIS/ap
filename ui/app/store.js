@@ -109,6 +109,7 @@
     S.saving += 1; p.then(over, over);
     saving = Promise.all([saving, p]).then(function () {}, function () {}); return p;
   }
+  S.queue = queue;
   ['set_mark', 'clear_mark', 'assign_line', 'remove_line_rule', 'export_excel', 'open_reminders'].forEach(function (m) {
     var call = AP.api[m];
     AP.api[m] = function () { return queue(call.apply(null, arguments).then(function (r) { S.readActs(); return r; })); };

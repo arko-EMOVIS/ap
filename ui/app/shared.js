@@ -170,7 +170,7 @@
       var field = AP.$('give-person'); if (field) field.focus(); return;
     }
     var p = s.shares.filter(function (x) { return x.key === b.dataset.shareCopy; })[0], m = mail(s, p);
-    S4.copy.write(m.text, { html: m.html }).then(function () { AP.say('Table for ' + p.person + ' copied.'); });
+    AP.toClipboard(m.text, { html: m.html }).then(function (ok) { if (ok) AP.say('Table for ' + p.person + ' copied.'); });
   });
   AP.bar('shared', function () {
     var owing = S.snap.shared.filter(function (s) { return S.owing(s).length; }), who = [];

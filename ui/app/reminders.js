@@ -10,8 +10,11 @@
   /* ---------- loading: with every snapshot, and after everything saved ---------- */
   var asked = 0, taken = 0;
   /* every answer brings the whole list. An older one that arrives late is not used */
-  function ask(call) {
+  /* what is on its way to the file: an email is made from the file, so opening waits for it */
+  var flying = [], failedAt = 0;
+  function ask(call, reads) {
     var mine = ++asked;
+    if (!reads) { flying.push(call); call.then(function (r) { flying.splice(flying.indexOf(call), 1); if (AP.isError(r)) failedAt = Date.now(); }); }
     return call.then(function (r) { if (!AP.isError(r) && r.reminders && mine > taken) { taken = mine; take(r.reminders); } return r; });
   }
   function take(list) {
@@ -20,7 +23,7 @@
     rows().forEach(function (x) { if (saving[x.id]) x.on = saving[x.id].on; });
     render(); renderDirectory(); fillSettings();
   }
-  function load() { return ask(AP.api.reminders()).then(function (r) { if (AP.isError(r) && !data) { error = r.error.message; render(); } }); }
+  function load() { return ask(AP.api.reminders(), true).then(function (r) { if (AP.isError(r) && !data) { error = r.error.message; render(); } }); }
   function rows() { return data ? [].concat.apply([], data.people.map(function (p) { return p.rows; })) : []; }
   function person(name) { return data && data.people.filter(function (p) { return p.person.name === name; })[0]; }
   function on(list) { return list.filter(function (r) { return r.on; }); }
@@ -353,10 +356,19 @@
   /* ---------- opening in Outlook ---------- */
   function redraw() { render(); }
   function ccFor(names) { var out = {}; names.forEach(function (n) { out[n] = copies(person(n)); }); return out; }
+  /* go() once everything is saved. When something was not, nobody gets an email that says something else than the list */
+  function saved(go) {
+    flush();
+    Promise.all(flying).then(function (all) {
+      /* also one that failed a moment ago, while the question before this was open */
+      if (!all.some(AP.isError) && Date.now() - failedAt > 5000) return go();
+      failedAt = 0; busy = null; redraw(); AP.say('A change was not saved, so no email was opened. Check the list, then try again.');
+    });
+  }
   function openAll(names) {
     if (busy || !names.length) return;
     busy = { done: 0, total: names.length }; failed = []; told = {}; redraw();
-    ask(AP.api.open_reminders(names, ccFor(names))).then(function (r) {
+    saved(function () { ask(AP.api.open_reminders(names, ccFor(names)), true).then(function (r) {
       busy = null;
       if (AP.isError(r)) { redraw(); return AP.say(r.error.message); }
       failed = r.failed; Object.keys(r.warnings).forEach(function (n) { told[n] = { warnings: r.warnings[n] }; });
@@ -364,17 +376,17 @@
       var k = r.opened.length, noted = Object.keys(r.warnings).length;
       if (k) AP.say('Opened ' + AP.n(k, 'email') + ' in Outlook' + (noted ? '. ' + AP.n(noted, 'person has', 'people have') + ' a note: open their row.' : ''));
       S.readActs();
-    });
+    }); });
   }
   function openOne(name) {
     if (busy) return;
     busy = { done: 0, total: 1 }; failed = failed.filter(function (f) { return f.name !== name; }); redraw();
-    ask(AP.api.open_reminder(name, copies(person(name)))).then(function (r) {
+    saved(function () { ask(AP.api.open_reminder(name, copies(person(name))), true).then(function (r) {
       busy = null;
       if (AP.isError(r)) { failed.push({ name: name, message: r.error.message }); redraw(); return AP.say(r.error.message); }
       told[name] = { warnings: r.warnings }; redraw();
       AP.say('Opened the email for ' + name + ' in Outlook'); S.readActs();
-    });
+    }); });
   }
   AP.on('reminder_progress', function (p) { if (busy) { busy.done = p.done; bar(); } });
   /* once for the same invoices; the line above the list stays */
@@ -447,7 +459,7 @@
       var n = b.dataset.copy;
       AP.api.reminder_message(n, copies(person(n))).then(function (m) {
         if (AP.isError(m)) return AP.say(m.error.message);
-        m = m.message; return S4.copy.write(m.text, { html: m.html }).then(function () { told[n] = Object.assign({ warnings: [] }, told[n], { copied: true }); AP.say('Message for ' + n + ' copied'); render(); });
+        m = m.message; return AP.toClipboard(m.text, { html: m.html }).then(function (ok) { if (!ok) return; told[n] = Object.assign({ warnings: [] }, told[n], { copied: true }); AP.say('Message for ' + n + ' copied'); render(); });
       });
     }
   });
