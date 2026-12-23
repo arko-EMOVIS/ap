@@ -120,11 +120,40 @@ def hwnd(tmp_path_factory):
         time.sleep(1)
         shot("1-window")
         yield found[0]
-        log = local / "AP" / "logs" / "ap.log"
-        if log.is_file():
-            print(log.read_text(encoding="utf-8")[-3000:])
+        for log in local.rglob("*.log"):
+            if "AP" in log.parts and "logs" in log.parts:
+                print(log.name, log.read_text(encoding="utf-8", errors="replace")[-3000:])
     finally:
         app.kill()
+
+
+def tell(hwnd, name):
+    """What is under the mouse, for the build's log: its pictures cannot always be fetched."""
+    x, y = grip(hwnd)
+    user32.SetCursorPos(x, y)
+    time.sleep(0.5)
+    user32.WindowFromPoint.argtypes = [wintypes.POINT]
+    user32.WindowFromPoint.restype = wintypes.HWND
+    user32.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, ctypes.c_size_t, ctypes.c_ssize_t]
+    print(f"\n{name}: window {outer(hwnd)} page {inner(hwnd)} dpi {user32.GetDpiForWindow(hwnd)}"
+          f" mouse {(x, y)} in front {user32.GetForegroundWindow() == hwnd}")
+    at, title = user32.WindowFromPoint(wintypes.POINT(x, y)), ctypes.create_unicode_buffer(80)
+    while at:
+        user32.GetClassNameW(at, title, 80)
+        print("  under it:", title.value, "hit test", user32.SendMessageW(at, 0x84, 0, y << 16 | x))
+        at = user32.GetParent(at)
+    left, top, right, _ = inner(hwnd)
+    script = (
+        "Add-Type -AssemblyName System.Drawing;"
+        f"$i=New-Object System.Drawing.Bitmap {right - left},300;"
+        f"[System.Drawing.Graphics]::FromImage($i).CopyFromScreen({left},{top},0,0,$i.Size);"
+        "$m=New-Object System.IO.MemoryStream;"
+        "$i.Save($m,[System.Drawing.Imaging.ImageFormat]::Jpeg);"
+        "'PICTURE '+[Convert]::ToBase64String($m.ToArray())"
+    )
+    done = subprocess.run(["powershell", "-NoProfile", "-Command", script], timeout=60,
+                          check=False, capture_output=True, text=True)
+    print(done.stdout.strip() or done.stderr[-500:])
 
 
 def grip(hwnd):
@@ -143,7 +172,9 @@ def test_it_is_an_ordinary_window_with_the_page_at_the_top(hwnd):
 
 def test_double_click_maximizes_beside_the_taskbar_and_goes_back(hwnd):
     click(*grip(hwnd), times=2)
-    assert wait_for(lambda: user32.IsZoomed(hwnd))
+    if not wait_for(lambda: user32.IsZoomed(hwnd)):
+        tell(hwnd, "a double click did nothing")
+        raise AssertionError("Windows did not maximize it")
     time.sleep(1)
     shot("2-maximized")
     assert inner(hwnd) == work_area()
