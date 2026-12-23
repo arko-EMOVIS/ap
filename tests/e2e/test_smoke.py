@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 from openpyxl import load_workbook
+from playwright.sync_api import expect
 
 from ap.app.selftest import refresh_once
 
@@ -73,28 +74,41 @@ def test_export_to_excel_writes_the_rows_on_screen(app, page):
     page.goto(app.url)
     page.wait_for_function("window.AP && AP.store.phase === 'ready'", timeout=30_000)
     have = {
-        "today": snapshot["changes"],
-        "orders": snapshot["pos"],
-        "files": snapshot["files"],
-        "shared": snapshot["shared"],
-        "invoices": snapshot["invoices"],
-        "metrics": snapshot["metrics"]["people"],
+        "today": ("Today", snapshot["changes"]),
+        "orders": ("Purchase Orders", snapshot["pos"]),
+        "files": ("Files to Fix", snapshot["files"]),
+        "shared": ("Shared Invoices", snapshot["shared"]),
+        "metrics": ("Metrics", snapshot["metrics"]["people"]),
+        "invoices": ("Open Invoices", snapshot["invoices"]),
     }
     folder = app.api._current().folders.data / "Exports"
-    for view, rows in have.items():
+    window = page.locator("#export")
+    for view, (name, rows) in have.items():
         assert rows, view
-        before = set(folder.glob("*.xlsx"))
-        page.evaluate("v => AP.go(v)", view)
+        page.evaluate("v => AP.go(v)", "today" if view == "invoices" else view)
         page.wait_for_timeout(500)
-        page.evaluate("document.querySelector('[data-cmd=export]').click()")
-        for _ in range(50):
-            if new := set(folder.glob("*.xlsx")) - before:
-                break
-            page.wait_for_timeout(100)
-        assert len(new) == 1, view
-        book = load_workbook(new.pop())
+        page.keyboard.press("Control+e")
+        if view == "invoices":
+            window.get_by_role("button", name="All Open Invoices").click()
+        expect(page.locator("#export-name")).to_have_value(f"{name}.xlsx")
+        window.get_by_role("button", name="Export", exact=True).click()
+        expect(window).to_be_hidden()
+        book = load_workbook(folder / f"{name}.xlsx")
         assert book.worksheets[0].max_row > 1, view
         assert book.worksheets[0]["A2"].value, view
+
+    # again: the same file, said before it is replaced, and Enter is enough
+    page.evaluate("AP.go('today')")
+    page.keyboard.press("Control+e")
+    expect(page.locator("#export-state")).to_contain_text("Replaces the one from")
+    page.keyboard.press("Enter")
+    expect(window).to_be_hidden()
+    assert len(list(folder.glob("*.xlsx"))) == len(have)
+    # the tracker's name is refused, in words
+    page.keyboard.press("Control+e")
+    page.locator("#export-name").fill("2026 Accounts Payable")
+    expect(page.locator("#export-state")).to_contain_text("AP never saves over")
+    expect(page.locator("#export-go")).to_have_attribute("aria-disabled", "true")
 
 
 def ready(app, page):
