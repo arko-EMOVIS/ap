@@ -43,6 +43,7 @@ class Activity:
         self.now = now
         self.undoers: dict[str, Undoer] = {}
         self._unsaved: list[Act] = []
+        self._undone: dict[str, Act] = {}  # undone, but the file could not take it yet
         self._undoing = threading.Lock()
         self._saving = threading.RLock()  # ``_unsaved``
         self.doc = JsonDoc(
@@ -87,13 +88,14 @@ class Activity:
             self._merge_conflicts(raw)
             have = {x.get("id") for x in raw["acts"] if isinstance(x, dict)}
             raw["acts"] += [a.model_dump(mode="json") for a in acts if a.id not in have]
+            self._put_undone(raw)
             oldest = self.now() - KEEP
             raw["acts"] = [x for x in raw["acts"] if not _older(x, oldest)]
             return True
 
         try:
             self.doc.update(change)
-            self._unsaved = []
+            self._unsaved, self._undone = [], {}
         except (APError, OSError):
             log.warning("what was done was not saved in the history yet", exc_info=True)
             self._unsaved = acts
@@ -106,7 +108,7 @@ class Activity:
         for x in [*raw["acts"], *self._unsaved]:
             act = x if isinstance(x, Act) else _act(x)
             if act is not None:
-                found[act.id] = act
+                found[act.id] = self._undone.get(act.id, act)
         return sorted(found.values(), key=lambda a: a.at.timestamp(), reverse=True)
 
     def undo(self, act_id: str) -> Act:
@@ -137,23 +139,15 @@ class Activity:
                 if act.undone is None and (act.undo or {}).get("key") == key:
                     self._mark(act.model_copy(update={"undone": now}))
 
-    def _mark(self, done: Act) -> None:
-        def change(raw: dict[str, Any]) -> bool:
-            self._merge_conflicts(raw)
-            for x in raw["acts"]:
-                if isinstance(x, dict) and x.get("id") == done.id:
-                    x["undone"] = done.model_dump(mode="json")["undone"]
-                    return True
-            return False
+    def _put_undone(self, raw: dict[str, Any]) -> None:
+        for x in raw["acts"]:
+            if isinstance(x, dict) and x.get("id") in self._undone:
+                x["undone"] = self._undone[x["id"]].model_dump(mode="json")["undone"]
 
+    def _mark(self, done: Act) -> None:
         with self._saving:
-            if any(a.id == done.id for a in self._unsaved):
-                self._unsaved = [done if a.id == done.id else a for a in self._unsaved]
-                return
-        try:
-            self.doc.update(change)
-        except (APError, OSError):
-            log.warning("the undo was not saved in the history", exc_info=True)
+            self._undone[done.id] = done
+            self._save(self._unsaved)
 
     @property
     def warnings(self) -> list[str]:

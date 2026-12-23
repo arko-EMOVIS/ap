@@ -1,11 +1,12 @@
 """Undo of marks: the way back is one step at a time, and never takes more than its own."""
 
+import json
 import os
 from datetime import timedelta
 
 import pytest
 
-from ap.errors import APError
+from ap.errors import APError, FileBusy
 from tests.services.conftest import KEY, NOW, save_workbook
 
 
@@ -48,21 +49,66 @@ def test_the_middle_one_waits_for_the_newest(ws):
     assert state(ws) == ("wrong", "x")
 
 
-def test_a_mark_typed_in_the_workbook_since_stays(ws, root):
-    act = ws.mark(KEY, "done", "")[1]
+def type_in(ws, root, status, note="", read=True):
     book = root / "AP Matching.xlsx"
     save_workbook(
-        book, marks=[(KEY, "Wrong", "their reason")], keys=[KEY],
-        state={"run": "2026-12-22", "wrong_keys": []},
-    )  # fmt: skip
+        book, marks=[(KEY, status, note)], keys=[KEY], state={"run": "2026-12-22", "wrong_keys": []}
+    )
     at = (ws.now() + timedelta(minutes=5)).timestamp()
     os.utime(book, (at, at))
     ws.now.t += timedelta(minutes=10)
-    ws.refresh_now()
+    if read:
+        ws.refresh_now()
+
+
+@pytest.mark.parametrize("read", [True, False])
+def test_a_mark_typed_in_the_workbook_since_stays(ws, root, read):
+    act = ws.mark(KEY, "done", "")[1]
+    type_in(ws, root, "Wrong", "their reason", read=read)
     ws.activity.undo(act.id)
-    assert state(ws) == ("wrong", "their reason")
     ws.refresh_now()
     assert state(ws) == ("wrong", "their reason")
+    assert ws.marks.still_wrong({KEY: (ws.now() - timedelta(minutes=30)).isoformat()}) or not read
+
+
+def test_a_mark_typed_since_beats_the_one_before(ws, root):
+    ws.mark(KEY, "emailed", "")
+    act = ws.mark(KEY, "done", "")[1]
+    type_in(ws, root, "Wrong", "no")
+    ws.activity.undo(act.id)
+    assert state(ws) == ("wrong", "no")
+
+
+def test_a_mark_that_was_in_the_workbook_all_along_is_not_since(ws, root):
+    type_in(ws, root, "Emailed")
+    ws.mark(KEY, "done", "")
+    last = ws.mark(KEY, "wrong", "x")[1]
+    ws.activity.undo(last.id)
+    assert state(ws)[0] == "done"
+
+
+def test_undoing_wrong_forgets_what_claude_learned(ws):
+    act = ws.mark(KEY, "wrong", "x")[1]
+    learned = ws.now().isoformat()
+    ws.activity.undo(act.id)
+    assert state(ws) is None and not ws.marks.still_wrong({KEY: learned})
+
+
+def test_undo_while_the_history_is_locked_does_not_stick(ws, monkeypatch):
+    first, last = ws.mark(KEY, "done", "")[1], ws.mark(KEY, "wrong", "x")[1]
+    real = ws.activity.doc.update
+
+    def busy(change):
+        raise FileBusy("in use")
+
+    monkeypatch.setattr(ws.activity.doc, "update", busy)
+    assert ws.activity.undo(last.id).undone
+    ws.activity.undo(first.id)
+    assert state(ws) is None
+    monkeypatch.setattr(ws.activity.doc, "update", real)
+    ws.activity.add("export", "Later")
+    raw = json.loads(ws.activity.doc.path.read_text("utf-8"))
+    assert [bool(x["undone"]) for x in raw["acts"]] == [True, True, False]
 
 
 def test_a_mark_made_elsewhere_since_stays(ws):

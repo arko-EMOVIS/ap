@@ -212,8 +212,10 @@ class MarkStore:
         cleared, left = raw.get("cleared"), raw.get("left_typed")
         if not isinstance(cleared, dict) or key not in cleared:
             return False
-        if isinstance(left, dict) and left.get(key) == [typed.mark.status, typed.mark.note]:
-            return False
+        if isinstance(left, dict) and key in left:  # one act was undone, not the workbook's mark
+            seen = raw.get("cleared_typed")
+            seen = seen.get(key) if isinstance(seen, dict) else None
+            return seen == [typed.mark.status, typed.mark.note]
         undone = _when(cleared[key])
         if undone >= _when(typed.mark.at):
             return True
@@ -246,6 +248,9 @@ class MarkStore:
         for key, at in keys.items():
             mark = raw["marks"].get(key)
             wrong = isinstance(mark, dict) and mark.get("status") == "wrong"
+            left = raw.get("left_typed")
+            left = left.get(key) if isinstance(left, dict) else None
+            wrong = wrong or (isinstance(left, list) and left[:1] == ["wrong"])
             said = LONG_AGO if wrong else self._latest(raw, key)
             learned = _when(at) if at else LONG_AGO
             if said == LONG_AGO or said < learned <= now:
@@ -330,8 +335,9 @@ class MarkStore:
         only: tuple[str, str] | None = None,
         leave: Mark | None = None,
     ) -> None:
-        """Take the mark back, also the workbook's ``typed`` one if there is one. ``leave`` is a
-        workbook mark that stays: it was typed after the one that is taken back."""
+        """Take the mark back, also the workbook's ``typed`` one if there is one. With ``only``
+        just AP's own is meant: a workbook mark that is not ``typed`` stays, also one AP has not
+        read yet. ``leave`` is the one AP knows of."""
         key = check_key(key)
 
         def change(raw: dict[str, Any]) -> bool:
@@ -343,8 +349,9 @@ class MarkStore:
             self._cleared(raw)[key] = at.isoformat()
             if typed is not None:
                 self._cleared(raw, "cleared_typed")[key] = [typed.status, typed.note]
-            if leave is not None:
-                self._cleared(raw, "left_typed")[key] = [leave.status, leave.note]
+            if only is not None:
+                kept = [leave.status, leave.note] if leave else True
+                self._cleared(raw, "left_typed")[key] = kept
             return True
 
         self.doc.update(change)

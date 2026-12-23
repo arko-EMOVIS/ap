@@ -516,10 +516,14 @@ class Workspace:
 
     def mark(self, key: str, status: str, note: str) -> tuple[Mark, Act]:
         label = self._label(key)
-        before = self.current_marks().get(key) if isinstance(key, str) else None
+        before, typed = None, None
+        if isinstance(key, str):
+            before, typed = self.current_marks().get(key), self._typed(key)
         mark = self.marks.set(key, status, note, label, self._billed().get(key))
         kind, said = _SAID.get(status, ("mark", "Marked"))
         saved = {"do": "mark", "key": key, "status": mark.status, "note": mark.note}
+        if typed is not None:
+            saved["typed"] = [typed.status, typed.note]  # in the workbook at that moment
         if before is not None:
             saved["before"] = before.model_dump(mode="json")
         return mark, self.activity.add(kind, f"{said}: {label or key.replace('|', ' ')}", saved)
@@ -528,21 +532,25 @@ class Workspace:
         """Put the mark back as it was, unless AP's mark is another one by now. A mark typed in the
         workbook since stays."""
         key, made = saved["key"], (saved["status"], saved["note"])
-        if key not in self.marks.load():
+        own = self.marks.load().get(key)
+        if own is None:
             return  # taken back already
-        if saved.get("before"):
-            old = Mark.model_validate(saved["before"])
+        old = Mark.model_validate(saved["before"]) if saved.get("before") else None
+        if old and (own.status, own.note) == (old.status, old.note) != made:
+            return
+        typed = self._typed(key)
+        since = typed is not None and [typed.status, typed.note] != saved.get("typed")
+        if old and not since:
             self.marks.set(key, old.status, old.note, old.label, old.amount, only=made)
             return
+        same = typed is not None and typed.status == saved["status"]
+        self.marks.clear(key, typed if same else None, only=made, leave=None if same else typed)
+
+    def _typed(self, key: str) -> Mark | None:
+        """What the AP Matching workbook says about the item."""
         with self._lock:
             typed = self._workbook_marks.get(key)
-        same = typed is not None and typed.mark.status == saved["status"]
-        self.marks.clear(
-            key,
-            typed.mark if same else None,
-            only=made,
-            leave=typed.mark if typed and not same else None,
-        )
+        return typed.mark if typed else None
 
     def _billed(self) -> dict[str, float]:
         """What each person's part of a shared invoice is, by its mark key."""
