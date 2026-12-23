@@ -40,7 +40,7 @@ def app_files() -> list[tuple[Path, str]]:
         for f in sorted((ROOT / folder).rglob("*")):
             rel = f.relative_to(ROOT)
             skip = "__pycache__" in rel.parts or any(p.endswith(".egg-info") for p in rel.parts)
-            if f.is_file() and not skip and rel.parts[:3] != ("ui", "app", "mock"):
+            if f.is_file() and not skip:
                 found.append((f, f"{TOP}/app/{rel.as_posix()}"))
     return found
 

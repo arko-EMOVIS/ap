@@ -1,4 +1,4 @@
-/* The window around the screens: first run, first load, the one banner, the badges, the status bar. */
+/* The window around the screens: first run, first load, the one banner, the badges, Undo and how fresh the data is. */
 (function () {
   var AP = window.AP, h = AP.h, S = AP.store, $ = AP.$;
   S4.theme.restore('ap-theme', { mode: 'system', seed: '#ce0057', variant: 'fidelity' }, { only: ['mode'] });
@@ -7,7 +7,7 @@
   function cover() {
     var on = S.phase !== 'ready', app = AP.app(), el = $('cover'), s = S.setup || {};
     app.dataset.phase = S.phase; el.hidden = !on;
-    app.querySelectorAll('.s4-nav-rail, .s4-app-body, .s4-statusbar').forEach(function (x) { x.inert = on; });
+    app.querySelectorAll('.s4-nav-rail, .s4-app-body, .am-search, .am-fresh, #refresh, #undo, .s4-menubar').forEach(function (x) { x.inert = on; });
     if (!on) return;
     if (S.phase === 'first-run') {
       var bad = (s.folder || s.refused) && (s.problems || []).length;
@@ -27,8 +27,8 @@
     }
   }
 
-  /* what matters most right now, on one slim line above Today; the other screens carry a mark in the status bar
-     (ap.css shows the one or the other). What else the run had to say opens from it */
+  /* what matters most right now, on one slim line above Today; everywhere else the dot in the title bar
+     says it. What else the run had to say opens from it */
   var more = false, mark = null;
   function banner() {
     var el = $('banner'), r = S.snap && S.snap.run, b = null, rest = []; mark = null;
@@ -50,16 +50,29 @@
   function status() {
     $('made-up').hidden = !((S.snap && S.snap.run.demo) || S.info.demo);
     if (!S.snap) return;
-    var r = S.snap.run;
-    AP.draw($('statusbar'), h`
-      <span class="s4-statusbar-item"><span class="s4-statusbar-dot" data-tone="${r.exports_fresh ? 'success' : 'warning'}"></span>SAP exports ${r.exports_date ? 'from ' + (r.exports_date === S.today ? 'today' : AP.monthDay(r.exports_date)) : 'missing'}</span>
-      <span class="s4-statusbar-item">Tracker saved ${AP.when(r.tracker_saved_at, S.today)}</span>
-      <span class="s4-statusbar-item">${r.claude_run_at ? 'Claude ran ' + AP.when(r.claude_run_at, S.today) : r.claude_results === 'unreadable' ? 'Claude’s results could not be read' : 'Claude has not run yet'}${r.held_suggestions ? ', ' + AP.n(r.held_suggestions, 'suggestion') + ' held back' : ''}</span>
-      ${mark ? h`<button class="s4-statusbar-item am-link am-note-mark" type="button" data-go="today"><span class="s4-statusbar-dot" data-tone="${mark[1]}"></span>${mark[0]}</button>` : ''}
-      <span class="s4-statusbar-spacer"></span>
-      ${S.refreshing ? h`<span class="s4-statusbar-item"><span class="am-busy" style="--am-part: ${S.step ? S.step.step / S.step.steps : 0}"></span></span>` : ''}
-      <span class="s4-statusbar-item" role="status">${S.refreshing ? (S.step ? S.step.label : 'Refreshing') : 'Refreshed ' + AP.when(r.refreshed_at, S.today)}</span>`);
+    var r = S.snap.run, exports = r.exports_date ? (r.exports_date === S.today ? 'today' : AP.monthDay(r.exports_date)) : 'missing';
+    AP.draw($('fresh'), S.refreshing
+      ? h`<span class="am-busy" style="--am-part: ${S.step ? S.step.step / S.step.steps : 0}"></span><span role="status">${S.step ? S.step.label : 'Refreshing'}</span>`
+      : h`<span class="am-dot" data-tone="${S.error || (mark && mark[1] === 'error') ? 'error' : r.exports_fresh ? 'success' : 'warning'}"></span><span>${S.error ? 'Refresh did not work' : 'SAP ' + exports + ', tracker ' + AP.when(r.tracker_saved_at, S.today)}</span>`);
+    AP.draw($('fresh-more'), h`<dl class="s4-dl">
+      <div class="s4-dl-row"><dt>SAP Exports</dt><dd>${r.exports_date ? AP.dayName(r.exports_date) + ', ' + AP.monthDay(r.exports_date) : 'Not found'}</dd></div>
+      <div class="s4-dl-row"><dt>Tracker Saved</dt><dd>${AP.when(r.tracker_saved_at, S.today)}</dd></div>
+      <div class="s4-dl-row"><dt>Claude Ran</dt><dd>${r.claude_run_at ? AP.when(r.claude_run_at, S.today) : r.claude_results === 'unreadable' ? 'Results could not be read' : 'Not yet'}</dd></div>
+      ${r.held_suggestions ? h`<div class="s4-dl-row"><dt>Held Back</dt><dd>${AP.n(r.held_suggestions, 'suggestion')}, until Claude checks</dd></div>` : ''}
+      <div class="s4-dl-row"><dt>Refreshed</dt><dd>${AP.when(r.refreshed_at, S.today)}</dd></div></dl>
+      ${mark ? h`<button class="s4-button" data-variant="tonal" data-color="neutral" type="button" data-go="today">${mark[0]}</button>` : ''}`);
   }
+  function fresh(on) { $('fresh-more').hidden = !on; $('fresh').setAttribute('aria-expanded', String(on)); }
+  $('fresh').addEventListener('click', function () { fresh($('fresh-more').hidden); });
+  document.addEventListener('mousedown', function (e) { if (!e.target.closest('#fresh, #fresh-more')) fresh(false); });
+  $('fresh-more').addEventListener('click', function (e) { if (e.target.closest('button')) fresh(false); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') fresh(false); });
+
+  /* Undo in the title bar: it says what it would take back */
+  function undo() { var a = S.lastAct(), b = $('undo'); b.setAttribute('aria-disabled', String(!a)); b.dataset.tooltip = a ? 'Undo: ' + a.text : 'Nothing to undo'; S4.commands.refresh(); }
+  $('undo').addEventListener('click', function () { if (S.lastAct()) S.undo(); });
+  AP.on('acts', undo);
+  AP.on('view', function () { AP.bar.draw(); });
   function badge(id, n, what) {
     var el = $('count-' + id), t = n ? (n > 999 ? '999+' : String(n)) : '';
     if (el.textContent !== t) { if (el.textContent && t && S4.transition.roll) S4.transition.roll(el, t); else el.textContent = t; }
@@ -70,7 +83,7 @@
     badge('orders', S.orders().filter(function (x) { return x.lane === 'short' || x.lane === 'convert' || x.lane === 'closed_wbs'; }).length, 'need you');
     badge('files', AP.filesView.list().length, 'to fix');
     badge('shared', S.snap.shared.filter(function (s) { return S.owing(s).length; }).length, 'with a GR to post');
-    status(); S4.commands.refresh();
+    status(); S4.commands.refresh(); AP.bar.draw();
   });
   AP.on('reminders', function () { var n = AP.remindersView.ready(); badge('reminders', n, n === 1 ? 'person to remind' : 'people to remind'); S4.commands.refresh(); });
   AP.on('state', function () {

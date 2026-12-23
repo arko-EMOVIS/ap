@@ -28,7 +28,11 @@ from pydantic import BaseModel, Field, StrictBool, StringConstraints
 
 from ap import __version__, excel, export, folders
 from ap.app import events
+from ap.app.bridge_activity import ActivityApi
 from ap.app.bridge_base import BRIDGE_MARK, _api, error  # noqa: F401 - BRIDGE_MARK: the tests
+from ap.app.bridge_export import ExportApi
+from ap.app.bridge_metrics import MetricsApi
+from ap.app.bridge_reminders import RemindersApi
 from ap.errors import APError
 from ap.io.safe import WriteArea, is_inside, read_steady
 from ap.model import Person
@@ -45,6 +49,10 @@ Text = Annotated[str, StringConstraints(min_length=1, max_length=600)]
 
 class _WindowIn(BaseModel):
     action: Literal["minimize", "maximize", "restore", "toggle", "close"]
+
+
+class _ZoomIn(BaseModel):
+    zoom: Literal[90, 100, 110, 125, 150]
 
 
 class _FileIn(BaseModel):
@@ -155,7 +163,7 @@ def _pick_workbook(window: Any, start: Path | None) -> Path | None:
     return Path(picked if isinstance(picked, str) else picked[0])
 
 
-class Api:
+class Api(ActivityApi, ExportApi, MetricsApi, RemindersApi):
     """Exposed to the page as ``window.pywebview.api``. ``window.py`` makes it, attaches the
     window, and starts the watch for changed files. Everything after ``demo`` is for tests."""
 
@@ -197,7 +205,6 @@ class Api:
         self._dialog = threading.Lock()
         self._window: Any = None
         self._maximized = False
-        self._before_maximize: Callable[[], None] | None = None
         self._stop = threading.Event()
         self._watcher: threading.Thread | None = None
 
@@ -334,7 +341,39 @@ class Api:
             "demo": self._demo,
             "orion": _orion_version(),
             "windows": sys.platform == "win32",
+            "zoom": self._zoom(),
+            "native_zoom": self._native_zoom(self._zoom()),
         }
+
+    def _zoom(self) -> int:
+        zoom = self._settings.values.get("zoom")
+        return zoom if zoom in (90, 100, 110, 125, 150) else 100
+
+    def _native_zoom(self, zoom: int) -> bool:
+        """Windows' own zoom of the page. False: the page has to do it itself."""
+        form = getattr(self._window, "native", None)
+        if form is None:
+            return False
+        try:  # pragma: no cover - needs Windows
+            from System import Action  # type: ignore[import-not-found]
+
+            view = form.browser.webview
+
+            def change() -> None:
+                view.ZoomFactor = zoom / 100
+
+            form.Invoke(Action(change))
+            return True
+        except Exception:
+            log.warning("Windows could not change the text size", exc_info=True)
+            return False
+
+    @_api
+    def set_zoom(self, zoom: Any = None) -> dict[str, Any]:
+        """The text size, kept for the next start."""
+        want = _ZoomIn(zoom=zoom).zoom
+        self._settings.save(zoom=want)
+        return {"zoom": want, "native": self._native_zoom(want)}
 
     @_api
     def window_action(self, action: Any = None) -> dict[str, Any]:
@@ -347,8 +386,6 @@ class Api:
         if act == "minimize":
             win.minimize()
         elif act == "maximize":
-            if self._before_maximize is not None:
-                self._before_maximize()
             win.maximize()
             self._maximized = True
         elif act == "restore":
@@ -448,8 +485,8 @@ class Api:
     @_api
     def set_mark(self, key: Any = None, status: Any = None, note: Any = "") -> dict[str, Any]:
         data = _MarkIn(key=key, status=status)
-        mark = self._need().set_mark(data.key, data.status, note)
-        return {"mark": mark.model_dump(mode="json")}
+        mark, act = self._need().mark(data.key, data.status, note)
+        return {"mark": mark.model_dump(mode="json"), "act": act.id}
 
     @_api
     def clear_mark(self, key: Any = None) -> dict[str, Any]:

@@ -44,7 +44,7 @@
   S.load = function () {
     return AP.api.snapshot().then(function (r) {
       if (r.snapshot) { take(r.snapshot); AP.emit('data'); } else S.phase = 'loading';
-      S.refreshing = !!r.refreshing; AP.emit('state');
+      S.readActs(); S.refreshing = !!r.refreshing; AP.emit('state');
       if (!S.refreshing) return S.refresh(true);
     });
   };
@@ -61,7 +61,7 @@
   AP.on('snapshot', function (p) {
     var quiet = S.quiet !== false;
     S.refreshing = false; S.quiet = true; S.step = null;
-    take(p.snapshot); AP.emit('data'); AP.emit('state');
+    take(p.snapshot); AP.emit('data'); AP.emit('state'); S.readActs();
     if (!quiet) AP.emit('fresh');
     if (S.again) { S.again = false; S.refresh(true); }
   });
@@ -82,7 +82,8 @@
       if (AP.isError(r)) { if (S.mine[key] === mine) { delete S.mine[key]; if (before) S.marks[key] = before; else delete S.marks[key]; delete S.acked[key]; } AP.emit('data'); AP.say(r.error.message); return false; }
       mine.saved = Date.now();
       if (r.mark && S.mine[key] === mine) S.marks[key] = mine.mark = r.mark;
-      return true;
+      S.readActs();
+      return r.act || true;
     });
   };
   /* Undo. `back` is the mark there was before, when there was one */
@@ -96,6 +97,28 @@
       if (AP.isError(r)) { if (S.mine[key] === mine) { delete S.mine[key]; if (now) S.marks[key] = now; } AP.emit('data'); AP.say(r.error.message); return false; }
       mine.saved = Date.now();
       return true;
+    });
+  };
+  /* ---------- what was done, and taking it back (src/ap/activity.py) ---------- */
+  S.acts = [];
+  S.readActs = function () { return AP.api.activity().then(function (r) { if (!AP.isError(r)) { S.acts = r.acts; AP.emit('acts'); } }); };
+  S.lastAct = function () { return S.acts.filter(function (a) { return a.undo && !a.undone; })[0] || null; };
+  /* Undo one act, the last one when none is named. What it changed comes back from Python */
+  S.undo = function (id) {
+    var act = id ? S.acts.filter(function (a) { return a.id === id; })[0] : S.lastAct();
+    if (!act && !id) return Promise.resolve(false);
+    AP.unsay();
+    return AP.api.undo_act(id || act.id).then(function (r) {
+      if (AP.isError(r)) { AP.say(r.error.message); return false; }
+      var key = r.act.undo && r.act.undo.do === 'mark' && r.act.undo.key;
+      if (key) delete S.mine[key];
+      AP.say('Undone: ' + r.act.text);
+      AP.emit('undone', r.act);
+      return Promise.all([S.readActs(), AP.api.snapshot()]).then(function (a) {
+        if (a[1] && a[1].snapshot) { take(a[1].snapshot); AP.emit('data'); }
+        if (r.act.undo && r.act.undo.do !== 'mark') S.recheck(); else if (r.act.kind === 'wrong') S.recheck();
+        return true;
+      });
     });
   };
   S.field = function (key) { var p = key.split('|'); return p[p.length - 2]; };

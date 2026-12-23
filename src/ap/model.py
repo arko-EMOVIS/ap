@@ -9,7 +9,7 @@ Money of different currencies is never added together.
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
@@ -358,6 +358,21 @@ class LineRule(M):
     since: date | None = None  # "from now on": invoices dated on or after this one
     from_po: str = ""  # the PO or PR the line was on, for an invoice with the name on several
     at: datetime
+
+
+# -- what was done in AP ----------------------------------------------------------------------
+ActKind = Literal["done", "wrong", "mark", "reminder", "line", "export"]
+
+
+class Act(M):
+    """One thing a person did, for the History page (``ap-activity.json``)."""
+
+    id: str
+    at: datetime
+    kind: ActKind
+    text: str  # "Marked done: Harbor Telecom HT-90211, GR Yes"
+    undo: dict[str, Any] | None = None  # what taking it back needs; None: it cannot be
+    undone: datetime | None = None
 
 
 # -- since last time, metrics ----------------------------------------------------------------

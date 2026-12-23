@@ -32,14 +32,10 @@ one build. Until then no long test rounds.
 - **While the minutes are used up:** `packaging/portable_folder.py` packs AP for Windows on any computer, as a zip with
   `Open AP.bat`. It proves nothing on Windows by itself, so nothing merges on it alone.
 - **Design questions** go to Arko in the chat, with one picture per option, named "Option 1A - …". No quiz page.
-- **Asked for, waits on the pictures:** no "this to this" boxes; Reminders as a list of people that open to their
-  invoices, everything ticked, one obvious button, text settings, and a small note when someone was opened before (no
-  tracking of what was sent); a History page with Undo; an Export window with the path, replacing instead of "(1)";
-  Metrics about people (is there a PO before the invoice, days to a PO and a GR); a simpler Purchase Orders screen;
-  Pending, Recorded and Paid as folder names; text size and contrast; search apart from the command palette; Done never
-  where Copy and Go to Cell was.
-- **Asked for, new:** stamp SAP numbers on invoice PDFs and move them, as the `apply-sap-number` skill does. This changes
-  hard rules 1 and 4 in `CLAUDE.md`; change them with that piece, not before.
+- **Chosen by Arko on December 23, 2026:** `docs/REDESIGN.md`, with the contract for the build. A misplaced PDF is still moved
+  by the person, not by AP (7B). The build is on the branch `claude/zen-meitner-b4a709`.
+- **Asked for, waits for Arko:** stamp SAP numbers on invoice PDFs and move them, as the `apply-sap-number` skill does. It
+  changes hard rules 1 and 4 in `CLAUDE.md`; Arko sees the wording first.
 - **Later:** help with recording in SAP: Ready to Record rows with copy boxes beside the PDF.
 
 ## Decisions

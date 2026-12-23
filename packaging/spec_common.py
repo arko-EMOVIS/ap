@@ -28,13 +28,12 @@ PYWIN32 = [
 
 
 def datas():
-    # the page, Orion and PDF.js; found through sys._MEIPASS. Not the made-up answers the page's
-    # tests use: they must never be able to show up in the installed app
+    # the page, Orion and PDF.js; found through sys._MEIPASS
     ui = ROOT / "ui"
     found = [
         (str(f), str(f.parent.relative_to(ROOT)))
         for f in sorted(ui.rglob("*"))
-        if f.is_file() and ui / "app" / "mock" not in f.parents
+        if f.is_file()
     ]
     found += collect_data_files("webview")
     # the dist-info, so importlib.metadata can name the versions shown in Settings -> About

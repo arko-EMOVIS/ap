@@ -1,9 +1,7 @@
 /* AP.api: the page's one way to reach Python.
    - AP.api.<method>(...) returns a Promise of the method's JSON result. An error is { error: { code, message } }
      (from Python, or made here when the bridge itself fails), never a thrown exception.
-   - Calls go to window.pywebview.api. Only ?mock (or ?state=) in the address, for tests and screenshots, sends them to
-     the made-up answers in ui/app/mock/ instead. Never as a fallback: made-up invoices must not pass for real ones.
-     The folder is left out of the installed app.
+   - Calls go to window.pywebview.api. The tests put the real Python behind it too (tests/e2e/harness.py).
    - AP.on(name, fn) / AP.emit(name, payload): the event bus. Python calls AP.emit('progress' | 'snapshot' |
      'refresh_failed' | 'window', payload). */
 (function () {
@@ -16,37 +14,23 @@
   };
 
   function pyReady() { return !!(window.pywebview && window.pywebview.api && typeof window.pywebview.api.app_info === 'function'); }
-  function loadMock() {
-    return ['snapshot.js', 'pdf.js', 'mock.js'].reduce(function (p, f) {
-      return p.then(function () {
-        return new Promise(function (ok, no) {
-          var s = document.createElement('script');
-          s.src = new URL('app/mock/' + f, document.baseURI).href; s.onload = ok; s.onerror = no;
-          document.head.appendChild(s);
-        });
-      });
-    }, Promise.resolve());
-  }
-
   /* Which backend. pywebview adds window.pywebview just after the page loads; its 'pywebviewready' event was once
      missed after a reload, so its api is also looked for every 100 ms and the event alone is never trusted. */
   AP.backend = null;
   AP.ready = new Promise(function (resolve) {
-    if (/(^|[?&])(mock|state)(=|&|$)/.test(location.search.slice(1))) return resolve('mock');
     if (pyReady()) return resolve('python');
     window.addEventListener('pywebviewready', function () { if (pyReady()) resolve('python'); });
     var lost = false, started = Date.now(), poll = setInterval(function () {
       if (pyReady()) { clearInterval(poll); if (lost) location.reload(); else resolve('python'); }
       else if (!lost && Date.now() - started > 20000) { lost = true; resolve('none'); }   /* keeps looking */
     }, 100);
-  }).then(function (b) { return b === 'mock' ? loadMock().then(function () { return b; }) : b; })
-    .then(function (b) { AP.backend = b; return b; });
+  }).then(function (b) { AP.backend = b; return b; });
 
   function failed(message) { return { error: { code: 'bridge_failed', message: message } }; }
   function call(name, args) {
     return AP.ready.then(function (b) {
       if (b === 'none') return { error: { code: 'no_bridge', message: 'AP did not start properly. Close it and open it again.' } };
-      var api = b === 'python' ? window.pywebview.api : AP.mock;
+      var api = window.pywebview.api;
       if (!api || typeof api[name] !== 'function') return failed('AP cannot do that yet.');
       return Promise.resolve(api[name].apply(api, args)).then(function (r) { return r == null ? {} : r; });
     }).catch(function (e) {
@@ -58,7 +42,9 @@
   ['app_info', 'window_action', 'setup_status', 'choose_folder', 'snapshot', 'refresh', 'set_mark', 'clear_mark', 'go_to_cell',
     'open_tracker', 'pdf', 'open_file', 'show_in_folder', 'export_excel', 'open_export', 'set_demo', 'line_rules', 'assign_line', 'remove_line_rule',
     'reminders', 'save_person', 'remove_person', 'set_ticks', 'set_reminder_settings', 'reminder_message', 'open_reminder', 'check_sent',
-    'mark_sent', 'import_reminders'].forEach(function (name) {
+    'mark_sent', 'import_reminders', 'set_zoom',
+    /* history */ 'activity', 'undo_act', /* export */ 'export_info', 'choose_export_folder', 'show_export',
+    /* reminders */ 'open_reminders'].forEach(function (name) {
     AP.api[name] = function () { return call(name, Array.prototype.slice.call(arguments)); };
   });
   AP.isError = function (r) { return !!(r && r.error); };

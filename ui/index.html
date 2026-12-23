@@ -5,40 +5,49 @@
 <meta name="orion" content="2.2.1">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>AP</title>
-<script>(function (k) { try { var t = JSON.parse(localStorage.getItem(k) || 'null'); if (t && t.mode && t.mode !== 'system') document.documentElement.dataset.theme = t.mode; } catch (e) {} document.documentElement.dataset.rail = innerWidth < 1680 ? 'collapsed' : 'auto'; })('ap-theme');</script>
+<script>(function (k) { try { var t = JSON.parse(localStorage.getItem(k) || 'null'); if (t && t.mode && t.mode !== 'system') document.documentElement.dataset.theme = t.mode; } catch (e) {} document.documentElement.dataset.rail = innerWidth < 1400 ? 'collapsed' : 'auto'; })('ap-theme');</script>
 <link rel="preload" href="vendor/orion/inter-variable.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="vendor/orion/orion.min.css">
 <link rel="stylesheet" href="vendor/orion/brand.css">
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="app/ap.css">
+<link rel="stylesheet" href="app/today.css">
+<link rel="stylesheet" href="app/reminders.css">
+<link rel="stylesheet" href="app/metrics.css">
+<link rel="stylesheet" href="app/history.css">
 </head>
 <body>
 <div class="s4-app" data-window data-phase="starting">
   <header class="s4-titlebar">
-    <span class="s4-titlebar-title">AP</span>
+    <div class="s4-menubar" aria-label="Application" data-menus="ap"></div>
+    <button class="s4-icon-button" type="button" id="undo" aria-label="Undo" data-tooltip="Nothing to undo"><span class="s4-icon" data-icon="undo"></span></button>
     <span class="s4-status" data-tone="warning" id="made-up" hidden>Made-Up Data</span>
     <span class="s4-titlebar-spacer"></span>
-    <button class="am-find" type="button" data-palette aria-label="Search everything"><span class="s4-icon" data-icon="search"></span><span>Search Invoices, Vendors, POs and GRs</span><kbd class="s4-kbd" aria-hidden="true">Ctrl K</kbd></button>
+    <div class="am-search" id="search" role="search"><span class="s4-icon" data-icon="search"></span><input type="search" id="search-box" placeholder="Search invoices, vendors, POs, people" aria-label="Search invoices, vendors, POs and people" role="combobox" aria-expanded="false" aria-controls="search-results" autocomplete="off" spellcheck="false"><kbd class="s4-kbd" aria-hidden="true">Ctrl F</kbd></div>
     <span class="s4-titlebar-spacer"></span>
+    <button class="am-fresh" type="button" id="fresh" aria-expanded="false" aria-controls="fresh-more"></button>
+    <button class="s4-icon-button" type="button" id="refresh" data-cmd="refresh" aria-label="Refresh" data-tooltip="Refresh"><span class="s4-icon" data-icon="refresh"></span></button>
     <div class="s4-window-controls" id="window-controls" hidden>
       <button class="s4-window-control" type="button" data-window-action="minimize" aria-label="Minimize"></button>
       <button class="s4-window-control" type="button" data-window-action="maximize" aria-label="Maximize"></button>
       <button class="s4-window-control" type="button" data-window-action="close" aria-label="Close"></button>
     </div>
   </header>
+  <div class="am-results s4-glass" id="search-results" role="listbox" aria-label="Search results" hidden></div>
+  <div class="am-fresh-more s4-glass" id="fresh-more" role="group" aria-label="How fresh the data is" hidden></div>
 
   <nav class="s4-nav-rail" aria-label="Main">
     <div class="s4-nav-rail-header"><button class="s4-icon-button" type="button" data-rail-toggle aria-expanded="false" aria-label="Expand Sidebar" data-label-expand="Expand Sidebar" data-label-collapse="Collapse Sidebar"><span class="s4-icon" data-icon="menu"></span></button></div>
     <div class="s4-nav-rail-items">
       <a class="s4-nav-item" href="#today" data-view="today" aria-current="page"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="inbox"></span></span><span class="s4-nav-label">Today</span><span class="am-count" id="count-today"></span></a>
-      <a class="s4-nav-item" href="#orders" data-view="orders"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="cart"></span></span><span class="s4-nav-label">Purchase Orders</span><span class="am-count" id="count-orders"></span></a>
+      <a class="s4-nav-item" href="#reminders" data-view="reminders"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="mail"></span></span><span class="s4-nav-label">Reminders</span><span class="am-count" id="count-reminders"></span></a>
       <a class="s4-nav-item" href="#files" data-view="files"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="folder"></span></span><span class="s4-nav-label">Files</span><span class="am-count" id="count-files"></span></a>
       <a class="s4-nav-item" href="#shared" data-view="shared"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="people"></span></span><span class="s4-nav-label">Shared Invoices</span><span class="am-count" id="count-shared"></span></a>
-      <a class="s4-nav-item" href="#reminders" data-view="reminders"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="mail"></span></span><span class="s4-nav-label">Reminders</span><span class="am-count" id="count-reminders"></span></a>
-      <a class="s4-nav-item" href="#invoices" data-view="invoices"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="bills"></span></span><span class="s4-nav-label">Invoices</span></a>
+      <a class="s4-nav-item" href="#orders" data-view="orders"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="cart"></span></span><span class="s4-nav-label">Purchase Orders</span><span class="am-count" id="count-orders"></span></a>
       <a class="s4-nav-item" href="#metrics" data-view="metrics"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="chart"></span></span><span class="s4-nav-label">Metrics</span></a>
     </div>
     <div class="s4-nav-rail-footer">
+      <a class="s4-nav-item" href="#history" data-view="history"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="history"></span></span><span class="s4-nav-label">History</span></a>
       <a class="s4-nav-item" href="#settings" data-view="settings"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="settings"></span></span><span class="s4-nav-label">Settings</span></a>
     </div>
   </nav>
@@ -46,10 +55,8 @@
   <div class="s4-app-body">
     <header class="s4-top-app-bar">
       <div class="s4-app-bar-title-group"><h1 class="s4-app-bar-title">Today</h1></div>
-      <div class="s4-app-bar-actions">
-        <button class="s4-button" data-variant="text" data-color="neutral" type="button" id="export" data-cmd="export"><span class="s4-icon" data-icon="export"></span>Export to Excel</button>
-        <button class="s4-button" data-variant="text" data-color="neutral" type="button" id="refresh" data-cmd="refresh"><span class="s4-icon" data-icon="refresh"></span>Refresh</button>
-      </div>
+      <div class="am-bar-note" id="bar-note" role="status"></div>
+      <div class="s4-app-bar-actions" id="bar-actions"></div>
     </header>
     <div class="am-banner" id="banner" hidden></div>
 
@@ -131,43 +138,9 @@
         </div>
       </section>
 
-      <section class="s4-view am-fill" data-view="invoices" data-title="Invoices" hidden>
-        <div class="am-register">
-          <div class="am-stages" id="stages" role="group" aria-label="Stage"></div>
-          <div class="am-tools">
-            <div class="s4-search" role="search"><span class="s4-icon" data-icon="search"></span><input class="s4-search-input" type="search" id="invoices-find" placeholder="Find an Invoice, Paid Ones Too" aria-label="Find an invoice, paid ones too"></div>
-            <span class="am-muted am-grow" id="invoices-count" role="status"></span>
-            <span id="invoices-twins"></span>
-            <div class="s4-button-group" id="invoices-group" data-connected data-select="single" data-fit="content" aria-label="Order">
-              <button class="s4-button" type="button" value="" aria-pressed="true">Oldest First</button>
-              <button class="s4-button" type="button" value="waiting">By Person</button>
-              <button class="s4-button" type="button" value="vendor">By Vendor</button>
-            </div>
-          </div>
-          <div class="s4-states am-table-states" id="invoices-states" data-state="loading">
-            <div data-when="loading" data-table-skeleton="12"></div>
-            <div class="s4-table-wrap" data-when="ready" data-sticky>
-              <table class="s4-table" id="invoices-table" data-key="ap-invoices" data-resizable aria-label="Invoices">
-                <thead><tr>
-                  <th scope="col" data-field="vendor" data-primary data-fill aria-sort="none"><button type="button" class="s4-table-sort">Vendor<span class="s4-icon" data-icon="chevron-down"></span></button></th>
-                  <th scope="col" data-field="number" aria-sort="none"><button type="button" class="s4-table-sort">Invoice<span class="s4-icon" data-icon="chevron-down"></span></button></th>
-                  <th scope="col" data-field="amount" class="s4-num" aria-sort="none"><button type="button" class="s4-table-sort">Amount<span class="s4-icon" data-icon="chevron-down"></span></button></th>
-                  <th scope="col" data-field="step">Next Step</th>
-                  <th scope="col" data-field="waiting" data-priority="1" aria-sort="none"><button type="button" class="s4-table-sort">Waiting On<span class="s4-icon" data-icon="chevron-down"></span></button></th>
-                  <th scope="col" data-field="days" class="s4-num" aria-sort="none"><button type="button" class="s4-table-sort">Days<span class="s4-icon" data-icon="chevron-down"></span></button></th>
-                  <th scope="col" data-field="prpo" data-priority="2">PR/PO</th>
-                  <th scope="col" data-field="company" data-priority="3" aria-sort="none"><button type="button" class="s4-table-sort">Company<span class="s4-icon" data-icon="chevron-down"></span></button></th>
-                </tr></thead><tbody></tbody>
-              </table>
-            </div>
-            <div data-when="empty" class="s4-empty"><span class="s4-empty-icon"><span class="s4-icon" data-icon="bills"></span></span><h2 class="s4-empty-title">No Invoices Yet</h2><p class="s4-empty-text">Rows of the tracker show up here after a refresh.</p></div>
-            <div data-when="no-results" class="s4-empty"><span class="s4-empty-icon"><span class="s4-icon" data-icon="search"></span></span><h2 class="s4-empty-title">Nothing Found</h2><p class="s4-empty-text">Try another word, or show every stage.</p><button class="s4-button" data-variant="tonal" data-color="neutral" type="button" id="invoices-clear">Show Everything Open</button></div>
-          </div>
-        </div>
-      </section>
-
       <section class="s4-view" data-view="metrics" data-title="Metrics" hidden><div class="am-metrics" id="metrics"></div></section>
-      <section class="s4-view" data-view="settings" data-title="Settings" data-width="reading" hidden><div class="s4-stack" id="settings"></div></section>
+      <section class="s4-view" data-view="settings" data-title="Settings" hidden><div class="am-settings" id="settings"></div></section>
+      <section class="s4-view" data-view="history" data-title="History" hidden><div class="am-history" id="history"></div></section>
 
       <section class="s4-subpage am-fill" data-page="invoice" data-title="Invoice" hidden>
         <div class="am-duo"><div class="am-main" id="invoice-work"></div><aside class="am-side" id="invoice-side" aria-label="The PDF"></aside></div>
@@ -192,7 +165,6 @@
     </main>
   </div>
 
-  <footer class="s4-statusbar" id="statusbar" aria-label="Status"></footer>
 </div>
 <dialog class="s4-dialog" id="behind" aria-labelledby="behind-title">
   <h2 class="s4-dialog-headline" id="behind-title">Update the tracker first?</h2>
@@ -214,7 +186,10 @@
 <script src="app/files.js"></script>
 <script src="app/shared.js"></script>
 <script src="app/reminders.js"></script>
-<script src="app/invoices.js"></script>
+<script src="app/invoice.js"></script>
+<script src="app/export.js"></script>
+<script src="app/history.js"></script>
+<script src="app/search.js"></script>
 <script src="app/metrics.js"></script>
 <script src="app/settings.js"></script>
 <script src="app/commands.js"></script>

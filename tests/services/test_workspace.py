@@ -40,7 +40,8 @@ def test_a_refresh_writes_only_its_own_files(make_ws, root, home, tmp_path):
     after = tree(home)
     data = os.path.relpath(root / "AP Matching Data", home)
     new = {k for k in after if k not in before}
-    assert new == {data, os.path.join(data, "ap-marks.json"), os.path.join(data, "ap-history.json")}
+    assert new == {data, os.path.join(data, "ap-marks.json"), os.path.join(data, "ap-history.json"),
+                   os.path.join(data, "ap-activity.json")}
     assert {k: after[k] for k in before} == before
     assert {p.name for p in tmp_path.iterdir()} == {"home", "local"}
 

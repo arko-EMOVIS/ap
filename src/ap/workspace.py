@@ -23,6 +23,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from ap import claude_run, excel, folders, listing, metrics, sources
+from ap.activity import Activity
 from ap.duplicates import find_duplicates, not_dismissed
 from ap.errors import APError
 from ap.export_check import Counts
@@ -31,7 +32,17 @@ from ap.history import History
 from ap.io.safe import WriteArea, read_steady
 from ap.lines import LineStore, check
 from ap.marks import LONG_AGO, MarkStore, Typed
-from ap.model import EngineInput, Invoice, LineRule, Mark, ReminderList, Review, RunInfo, Snapshot
+from ap.model import (
+    Act,
+    EngineInput,
+    Invoice,
+    LineRule,
+    Mark,
+    ReminderList,
+    Review,
+    RunInfo,
+    Snapshot,
+)
 from ap.reminders import ReminderStore, build_list, starts_unticked
 
 log = logging.getLogger(__name__)
@@ -97,6 +108,13 @@ def _without(state: dict[str, Any], keys: set[str]) -> dict[str, Any]:
     return {**state, "wrong_keys": left, "feedback": feedback}
 
 
+_SAID = {
+    "done": ("done", "Marked done"),
+    "wrong": ("wrong", "Marked wrong"),
+    "emailed": ("mark", "Marked emailed"),
+}
+
+
 class Workspace:
     def __init__(
         self,
@@ -121,6 +139,8 @@ class Workspace:
         self.marks = MarkStore(self.area, self.folders.data, backups, now=now)
         self.lines = LineStore(self.area, self.folders.data, backups, now=now)
         self.history = History(self.area, self.folders.data, backups, now=now)
+        self.activity = Activity(self.area, self.folders.data, backups, now=now)
+        self.activity.undoers.update(mark=self._undo_mark, line=self._undo_line)
         self.reminder_store = ReminderStore(self.area, self.folders.data, backups, now=now)
         self.copies = sources.Copies(self.area, cache, sleep)
         self.counts = Counts(self.area, cache / "export-counts.json")
@@ -204,7 +224,17 @@ class Workspace:
             from ap.engine.lines import became  # pandas comes with it, so only when needed
 
             raise APError("invalid_input", became(ref, pos))
-        return self.lines.add(fields)
+        rule = self.lines.add(fields)
+        when = f"invoice {rule.invoice}" if rule.invoice else "from now on"
+        self.activity.add(
+            "line",
+            f"Gave the {rule.item} line to {rule.person}, {when}",
+            {"do": "line", "rule": rule.model_dump(mode="json")},
+        )
+        return rule
+
+    def _undo_line(self, saved: dict[str, Any]) -> None:
+        self.lines.remove(saved.get("rule"))
 
     def snapshot(self) -> Snapshot | None:
         """The last result with the marks as they are now."""
@@ -213,7 +243,8 @@ class Workspace:
         if snap is None:
             return None
         marks = self.current_marks()
-        notes = [*self.marks.warnings, *self.lines.warnings, *self.history.warnings]
+        notes = [*self.marks.warnings, *self.lines.warnings, *self.history.warnings,
+                 *self.activity.warnings]
         warnings = list(dict.fromkeys([*notes, *snap.run.warnings]))
         run = snap.run.model_copy(update={"warnings": warnings, "demo": self.demo})
         return snap.model_copy(
@@ -474,7 +505,30 @@ class Workspace:
 
     # -- marks -------------------------------------------------------------------------------
     def set_mark(self, key: str, status: str, note: str) -> Mark:
-        return self.marks.set(key, status, note, self._label(key), self._billed().get(key))
+        return self.mark(key, status, note)[0]
+
+    def mark(self, key: str, status: str, note: str) -> tuple[Mark, Act]:
+        label = self._label(key)
+        before = self.current_marks().get(key) if isinstance(key, str) else None
+        mark = self.marks.set(key, status, note, label, self._billed().get(key))
+        kind, said = _SAID.get(status, ("mark", "Marked"))
+        saved = {"do": "mark", "key": key, "at": mark.at.isoformat()}
+        if before is not None:
+            saved["before"] = before.model_dump(mode="json")
+        return mark, self.activity.add(kind, f"{said}: {label or key.replace('|', ' ')}", saved)
+
+    def _undo_mark(self, saved: dict[str, Any]) -> None:
+        """Put the mark back as it was, unless the item was marked again since."""
+        key, now = saved["key"], self.current_marks().get(saved["key"])
+        before = Mark.model_validate(saved["before"]) if saved.get("before") else None
+        if now is None or (before and (now.status, now.note) == (before.status, before.note)):
+            return  # taken back already, on Today or in the workbook
+        if now.at.isoformat() != saved["at"]:
+            raise APError("changed", "It was marked again since. Undo the newer one first.")
+        if before is None:
+            self.clear_mark(key)
+        else:
+            self.marks.set(key, before.status, before.note, before.label, before.amount)
 
     def _billed(self) -> dict[str, float]:
         """What each person's part of a shared invoice is, by its mark key."""

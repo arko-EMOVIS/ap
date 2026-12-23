@@ -219,3 +219,9 @@ class Settings:
         self.values = {**self.values, "version": 1, "folder": str(folder)}
         self.broken = False
         self.area.write_json(self.path, self.values)
+
+    def save(self, **values: object) -> None:
+        """Something small to remember. Not while the file cannot be read: it would replace it."""
+        self.values = {**self.values, "version": 1, **values}
+        if not self.broken:
+            self.area.write_json(self.path, self.values)

@@ -24,19 +24,36 @@ def test_the_page_shows_what_python_found(app, page):
     assert any(name == "snapshot" for name, _ in app.calls)
 
 
+def test_search_finds_an_invoice_and_opens_it(app, page):
+    snapshot = ready(app, page)
+    paid = next(i for i in snapshot["invoices"] if i["stage"] == "paid")
+    page.keyboard.press("Control+f")
+    page.keyboard.type(paid["number"])
+    page.locator("#search-results [aria-selected=true]", has_text=paid["number"]).wait_for()
+    page.keyboard.press("Enter")
+    page.locator("[data-page=invoice]", has_text=paid["vendor"]).wait_for()
+
+
+def test_the_title_bar_takes_a_mark_back(app, page):
+    ready(app, page)
+    page.locator("#today-list [aria-selected=true]").focus()
+    first = page.evaluate("document.activeElement.dataset.value")
+    page.keyboard.press("d")
+    page.locator("#undo[aria-disabled=false]").click()
+    page.locator(f'#today-list [data-value="{first}"]').wait_for()
+    page.locator("#undo[aria-disabled=true]").wait_for()
+
+
 def test_without_python_the_page_never_shows_made_up_invoices(browser, app):
-    """Made-up answers are for ``?mock`` only: a slow start must not pass them off as real."""
+    """A slow start says so; it never fills the page with something else."""
     context = browser.new_context()
     page = context.new_page()
-    asked = []
-    page.on("request", lambda r: asked.append(r.url))
     page.clock.install()
     page.goto(app.url)
     page.clock.run_for(5_000)
     assert page.evaluate("AP.backend") is None
     page.clock.run_for(20_000)
     page.get_by_text("AP Did Not Start Properly").wait_for(timeout=10_000)
-    assert not [u for u in asked if "/mock/" in u]
     context.close()
 
 
@@ -171,7 +188,7 @@ def test_ctrl_f_reaches_the_search_from_any_screen(app, page):
     ready(app, page)
     page.keyboard.press("Control+f")
     page.wait_for_timeout(700)
-    assert page.evaluate("document.activeElement.id") == "invoices-find"
+    assert page.evaluate("document.activeElement.id") == "search-box"
 
 
 def test_undo_brings_the_focus_back_too(app, page):
@@ -183,14 +200,6 @@ def test_undo_brings_the_focus_back_too(app, page):
     page.wait_for_timeout(300)
     page.keyboard.press("u")
     page.wait_for_function("v => document.activeElement.dataset.value === v", arg=first)
-
-
-def test_oldest_first_undoes_a_sort(app, page):
-    ready(app, page)
-    page.evaluate("AP.go('invoices')")
-    page.locator("#invoices-table th[data-field=amount] .s4-table-sort").click()
-    page.locator("#invoices-group [value='']").click()
-    assert page.locator("#invoices-table th[aria-sort=ascending]").count() == 0
 
 
 def test_the_shared_table_fits_the_smallest_window(app, page):

@@ -210,7 +210,7 @@
   document.addEventListener('click', function (e) {
     var b = e.target.closest('[data-next], #today-peek-back'); if (!b) return;
     if (b.dataset.next === 'twins' || b.id) { peek = !b.id; finished(); var to = AP.$('today-finished').querySelector(peek ? '#today-peek-back' : '[data-next="twins"]'); if (to) to.focus({ preventScroll: true }); AP.$('today-finished').scrollTop = 0; }
-    else if (b.dataset.next === 'ready') AP.invoicesView.show('ready'); else AP.go(b.dataset.next);
+    else if (b.dataset.next === 'ready') AP.search.show('ready'); else AP.go(b.dataset.next);
   });
   function render() { top(); if (q.off && !S.twins().length) q.off = false; q.render(); finished(); }
 

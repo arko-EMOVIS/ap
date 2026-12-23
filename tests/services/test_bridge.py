@@ -27,7 +27,7 @@ PUBLIC = {
     "export_excel", "open_export", "set_demo", "line_rules", "assign_line", "remove_line_rule",
     "reminders", "save_person", "remove_person",
     "set_ticks", "set_reminder_settings", "reminder_message", "open_reminder", "check_sent",
-    "mark_sent", "import_reminders",
+    "mark_sent", "import_reminders", "set_zoom", "activity", "undo_act",
 }  # fmt: skip
 
 
@@ -358,7 +358,8 @@ def test_the_window(make_api):
 def test_app_info(make_api):
     info = make_api(frameless=False).app_info()
     assert set(info) == {
-        "version", "build", "built", "commit", "frameless", "demo", "orion", "windows",
+        "version", "build", "built", "commit", "frameless", "demo", "orion",
+        "zoom", "native_zoom", "windows",
     }  # fmt: skip
     project = tomllib.loads((Path(__file__).parents[2] / "pyproject.toml").read_text("utf-8"))
     assert ap.__version__ == project["project"]["version"]
@@ -378,3 +379,21 @@ def test_a_line_is_given_and_taken_back(make_api, root):
     assert api.line_rules() == {"rules": [rule]}
     assert api.remove_line_rule(rule) == {"removed": True}
     assert api.line_rules() == {"rules": []}
+
+
+def test_the_text_size_is_kept(make_api):
+    api = make_api()
+    assert api.app_info()["zoom"] == 100
+    assert api.set_zoom(125) == {"zoom": 125, "native": False}
+    assert failed(api.set_zoom(300)) == "invalid_input"
+    assert make_api().app_info()["zoom"] == 125
+
+
+def test_a_mark_is_undone_from_the_history(make_api):
+    api = make_api()
+    refreshed(api)
+    act = api.set_mark("77120|900104|GR|YES", "wrong", "no")["act"]
+    assert api.activity()["acts"][0]["id"] == act
+    assert api.undo_act(act)["act"]["undone"]
+    assert "77120|900104|GR|YES" not in api.snapshot()["snapshot"]["marks"]
+    assert failed(api.undo_act("nope")) == "invalid_input"

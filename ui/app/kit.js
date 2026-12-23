@@ -90,6 +90,15 @@
   AP.empty = function (icon, title, text, action) {
     return h`<div class="s4-empty"><span class="s4-empty-icon">${AP.icon(icon)}</span><h2 class="s4-empty-title">${title}</h2><p class="s4-empty-text">${text}</p>${action || ''}</div>`;
   };
+  /* what a screen says beside its title, and its own buttons at the end of that line. Drawn while the screen is in front.
+     AP.bar('files', function () { return { note: '4 PDFs to fix', actions: h`…` }; }); call AP.bar.draw() when it changed */
+  var bars = {};
+  AP.bar = function (view, fn) { bars[view] = fn; AP.bar.draw(); };
+  AP.bar.draw = function () {
+    if (!AP.view || !AP.store.snap) return;
+    var sub = S4.pages.current(AP.app()), fn = sub ? bars['page:' + (sub.page || sub)] : bars[AP.view()], b = (fn && fn()) || {};
+    AP.draw(AP.$('bar-note'), h`${b.note || ''}`); AP.draw(AP.$('bar-actions'), h`${b.actions || ''}`);
+  };
   AP.openTracker = function () { return AP.api.open_tracker().then(function (r) { if (AP.isError(r)) AP.say(r.error.message); }); };
   AP.reveal = function (el) { if (el) el.scrollIntoView({ block: 'nearest' }); };
   /* any words of a search, in any order */
