@@ -12,7 +12,7 @@ It replaces the *AP Matching* workbook, not the tracker.
 | Part | Reads | Writes |
 |---|---|---|
 | Claude's daily run | tracker, exports, PDFs, `ap-marks.json`, `ap-lines.json` | `ap-results.json` (and, for now, `AP Matching.xlsx`) |
-| The app | all of the above | `ap-marks.json`, `ap-history.json`, `ap-reminders.json`, `ap-lines.json`, `Exports/` in the data folder; its cache in `%LOCALAPPDATA%\AP` |
+| The app | all of the above | `ap-marks.json`, `ap-history.json`, `ap-reminders.json`, `ap-lines.json`, `ap-activity.json`, `ap-progress.json`, `Exports/` in the data folder; its cache in `%LOCALAPPDATA%\AP` |
 | Arko | the app | the tracker, by hand |
 
 - The data folder is `AP Matching Data`, inside the 1391 `Accounts Payable` folder. One writer per file.
@@ -30,6 +30,8 @@ It replaces the *AP Matching* workbook, not the tracker.
   keywords, items and AWS splits read on PDFs, feedback, wrong keys, last rows); `suggestions` the keys Claude offered.
 - `ap-marks.json`: `{version, marks: {key: Mark}}`. Written whole, to a temporary file, then swapped in.
 - `ap-reminders.json` and `ap-lines.json`: `docs/REMINDERS.md`.
+- `ap-activity.json`: what was done in AP, for History and Undo.
+- `ap-progress.json`: when AP first saw each invoice, its PO and its GR, for Metrics.
 - `ap-history.json`: `{version, days: [{day, open, by_stage, held}]}`, one entry a day.
 - `ap-setup.json`: `model.Setup`: who owns which cloud account, closed projects. Real names and PO numbers live here,
   never in the code.
