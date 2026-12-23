@@ -26,6 +26,7 @@
 .am-search > input::placeholder { color: var(--md-sys-color-on-surface-variant); opacity: 1; }
 .am-search > input::-webkit-search-cancel-button { display: none; }
 .am-results, .am-fresh-more { position: fixed; z-index: 40; inset-block-start: calc(var(--s4-size-titlebar) + var(--s4-space-1)); box-sizing: border-box; padding: var(--s4-space-2); border-radius: var(--md-sys-shape-corner-large-increased); }
+.am-results, .am-fresh-more { background: var(--md-sys-color-surface-container-high); box-shadow: 0 0 0 var(--s4-size-hairline) var(--md-sys-color-outline-variant); }
 .am-results { inset-inline: 0; margin-inline: auto; inline-size: min(calc(var(--s4-space-16) * 11), 94vw); max-block-size: min(72vh, calc(var(--s4-space-16) * 10)); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 .am-results[hidden], .am-fresh-more[hidden] { display: none; }
 .am-hits { display: flex; justify-content: space-between; margin: 0; padding: var(--s4-space-3) var(--s4-space-3) var(--s4-space-1); font-size: var(--md-sys-typescale-label-large-size); font-weight: var(--md-sys-typescale-emphasized-label-large-weight); }
