@@ -1,7 +1,7 @@
 """Open the AP window with pywebview.
 
-- Frameless by default: Orion's title bar is the window's title bar. Dragging uses pywebview's
-  drag region (``.pywebview-drag-region``), only on the bar's empty space, never its buttons.
+- Orion's title bar is the window's title bar, on an ordinary Windows window (``nativeframe``), so
+  dragging, snapping and double-click are Windows' own.
 - ``framed=True`` is the fallback with Windows' own title bar; the page then hides Orion's
   window buttons (``app_info().frameless`` is false).
 - ``ui/`` is served by pywebview's own HTTP server on 127.0.0.1 and a random port. It serves
@@ -25,7 +25,6 @@ log = logging.getLogger(__name__)
 TITLE = "AP"
 MIN_SIZE = (1100, 700)  # the smallest the page is designed for
 START_SIZE = (1500, 940)
-DRAG_SELECTOR = ".pywebview-drag-region"
 WEBVIEW2_KEYS = (
     r"SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}",
     r"SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}",
@@ -82,15 +81,13 @@ def screen_room(webview: Any) -> tuple[int, int] | None:
         return None
 
 
-def window_options(*, framed: bool = False,
-                   screen: tuple[int, int] | None = None) -> dict[str, Any]:
+def window_options(*, screen: tuple[int, int] | None = None) -> dict[str, Any]:
     """The arguments for ``webview.create_window`` (without ``js_api``). Pure: tested."""
     return {
         "title": TITLE,
         "url": str(ui_root() / "index.html"),
         **fit_size(screen),
-        "frameless": not framed,
-        "easy_drag": False,
+        "frameless": False,  # a real frame; nativeframe gives its title bar to the page
         "text_select": True,  # Orion keeps chrome unselectable itself; content must select
         "zoomable": False,  # Ctrl+= and Ctrl+- belong to the PDF viewer
         "confirm_close": False,
@@ -206,18 +203,16 @@ def _open(*, framed: bool, debug: bool, demo: bool) -> int:
 
     import webview  # lazily: needs a GUI
 
-    from ap.app import workarea
+    from ap.app import nativeframe
     from ap.app.bridge import Api
     from ap.app.events import wire_window_events
 
-    webview.settings["DRAG_REGION_SELECTOR"] = DRAG_SELECTOR
-    webview.settings["DRAG_REGION_DIRECT_TARGET_ONLY"] = True  # buttons in the bar never drag
     api = Api(frameless=not framed, demo=demo)
     window = webview.create_window(
-        js_api=api, **window_options(framed=framed, screen=screen_room(webview)))
+        js_api=api, **window_options(screen=screen_room(webview)))
     api._attach(window)
     wire_window_events(window, api)
-    workarea.wire(window, frameless=not framed)
+    nativeframe.prepare(api._set_frameless, framed=framed)
     one.listen(lambda: one.bring_forward(window))
     storage_dir().mkdir(parents=True, exist_ok=True)
     fix_mime_types()

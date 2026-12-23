@@ -206,6 +206,10 @@ class Api:
         self._window = window
         self._watch()
 
+    def _set_frameless(self, frameless: bool) -> None:
+        """Whether the page draws the title bar (nativeframe says so before the page loads)."""
+        self._frameless = frameless
+
     def _set_maximized(self, on: bool) -> None:
         self._maximized = on
 

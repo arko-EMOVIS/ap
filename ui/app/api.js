@@ -63,44 +63,11 @@
   });
   AP.isError = function (r) { return !!(r && r.error); };
 
-  /* the frameless window: Orion's window buttons ask Python, and the window's state comes back */
+  /* Orion's window buttons ask Python, and the window's state comes back. Dragging and double-click on the title bar
+     are Windows' own (src/ap/app/nativeframe.py) */
   document.addEventListener('s4-window', function (e) {
     AP.api.window_action(e.detail.action).then(function (r) { if (AP.isError(r)) AP.say(r.error.message); });
   });
-  /* the title bar's empty space, as in any Windows app: double-click to maximize, and again to go back */
-  function bar(e) { return e.button === 0 && e.target.matches && e.target.matches('.pywebview-drag-region') && AP.store.info.frameless; }
-  document.addEventListener('dblclick', function (e) {
-    if (bar(e)) AP.api.window_action('toggle').then(function (r) { if (AP.isError(r)) AP.say(r.error.message); });
-  });
-  /* dragging a maximized window makes it small again under the mouse, and it follows from there. pywebview's own
-     dragging only moves the window, so it gets its mousedown once the window is small */
-  var held = null;
-  document.addEventListener('mousedown', function (e) {
-    if (!e.isTrusted || !bar(e) || !/maximized/.test(document.documentElement.dataset.windowState || '')) return;
-    e.stopPropagation();
-    held = { el: e.target, x: e.screenX, y: e.screenY, at: e.clientX / window.innerWidth, top: e.clientY, now: e, going: false };
-  }, true);
-  window.addEventListener('mousemove', function (e) {
-    var d = held; if (!d || !e.isTrusted) return;
-    if (!(e.buttons & 1)) { held = null; return; }
-    d.now = e;
-    if (d.going || Math.hypot(e.screenX - d.x, e.screenY - d.y) < 5) return;
-    d.going = true;
-    var wide = window.innerWidth;
-    AP.api.window_action('restore').then(function (r) {
-      if (AP.isError(r)) { held = null; return AP.say(r.error.message); }
-      var tries = 0;
-      (function follow() {                       /* the page learns its new size a moment later */
-        if (held !== d) return;
-        if (window.innerWidth === wide && ++tries < 20) return void setTimeout(follow, 15);
-        held = null;
-        function tell(to, type, x, y) { to.dispatchEvent(new MouseEvent(type, { bubbles: true, button: 0, buttons: 1, clientX: x, clientY: y, screenX: d.now.screenX, screenY: d.now.screenY })); }
-        tell(d.el, 'mousedown', Math.round(d.at * window.innerWidth), d.top);
-        tell(window, 'mousemove', d.now.clientX, d.now.clientY);
-      })();
-    });
-  }, true);
-  window.addEventListener('mouseup', function () { held = null; }, true);
   AP.on('window', function (s) {
     var root = document.documentElement, words = [s.fullscreen && 'fullscreen', s.maximized && 'maximized'].filter(Boolean);
     root.toggleAttribute('data-window-blurred', s.focused === false);

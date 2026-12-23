@@ -389,13 +389,6 @@ p.am-next { color: var(--md-sys-color-on-surface-variant); }
 /* a clicked field's line stays neutral: Orion tints it with the brand, which reads as an error in this app (Orion issue 47) */
 .s4-text-field:not([data-error]) { --_quiet: color-mix(in oklab, var(--md-sys-color-on-surface) 45%, var(--md-sys-color-surface-container-highest)); }
 
-/* the window buttons are soft pills, 40 by 28, like the other controls in the bar; the whole height of the bar still
-   presses them. Orion's own stretch to a tall title bar and come out taller than wide (Orion issue 48) */
-.s4-window-controls { --_inset: calc((100% - var(--s4-space-6) - var(--s4-space-1)) / 2) calc(var(--s4-space-hairline) * 2); padding-inline-end: var(--s4-space-2); }
-.s4-window-control { inline-size: var(--s4-space-12); }
-.s4-window-control::before, .s4-window-control[data-window-action="close"]::before { border-radius: var(--md-sys-shape-corner-full); }
-.s4-window-control:not(:hover, :active, :focus-visible) { --_on: 1; --_fill: var(--md-sys-color-surface-container-high); }
-
 /* ==================== REMINDERS ==================== */
 /* ---------- the bar above the list ---------- */
 .am-rem { container: am-rem / inline-size; }

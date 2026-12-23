@@ -2,7 +2,7 @@
 
 Start here. Older history: `docs/archive/`.
 
-## Now (December 22, 2026)
+## Now (December 23, 2026)
 
 The helper app is on `main`: engine, services, six screens, the made-up company, and AP Beta (one file, remade on every
 merge). Arko did a dry run with the real files; the app and the `ap-matching` skill agreed on every change.
@@ -17,10 +17,26 @@ merge). Arko did a dry run with the real files; the app and the `ap-matching` sk
   confirmed in `docs/REMINDERS.md`.
 - **Tried by Arko on Windows:** Go to Cell (also with filters and sorting), the title bar double-click, and Reminders with
   Outlook. After that try: the list never moves when something is unticked, the tracker comes first in Reminders (a bar
-  and a question), the window itself cannot scroll, dragging a maximized window makes it small, and the window buttons
-  are soft pills.
-- **Not proven yet:** on real Windows, that dragging, the new buttons, the Excel export, and OneDrive files that are only
-  in the cloud. The scroll bar over the title bar was never seen in a test; the page is now unable to show one.
+  and a question), and the window itself cannot scroll.
+- **Not proven yet:** on real Windows, the Excel export and OneDrive files that are only in the cloud.
+
+### The redesign round (December 23, 2026)
+
+Arko tried AP Beta 148 and is not happy with how it looks and works. Agreed: pictures first, Arko corrects them, then
+one build. Until then no long test rounds.
+
+- **Title bar:** the window is an ordinary Windows window now, and Windows gives its title bar to the page
+  (`src/ap/app/nativeframe.py`), so dragging, snapping and double-click are Windows' own. The window buttons are Orion's.
+  Tested with a real mouse on the build machine (`tests/platform/test_native_window.py`). Arko has not tried it yet.
+- **Asked for, waits on the pictures:** no "this to this" boxes; Reminders as a list of people that open to their
+  invoices, everything ticked, one obvious button, text settings, and a small note when someone was opened before (no
+  tracking of what was sent); a History page with Undo; an Export window with the path, replacing instead of "(1)";
+  Metrics about people (is there a PO before the invoice, days to a PO and a GR); a simpler Purchase Orders screen;
+  Pending, Recorded and Paid as folder names; text size and contrast; search apart from the command palette; Done never
+  where Copy and Go to Cell was.
+- **Asked for, new:** stamp SAP numbers on invoice PDFs and move them, as the `apply-sap-number` skill does. This changes
+  hard rules 1 and 4 in `CLAUDE.md`; change them with that piece, not before.
+- **Later:** help with recording in SAP: Ready to Record rows with copy boxes beside the PDF.
 
 ## Decisions
 

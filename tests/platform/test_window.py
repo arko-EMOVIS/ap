@@ -4,7 +4,7 @@ from wsgiref.simple_server import WSGIServer
 
 import pytest
 
-from ap.app import window, workarea
+from ap.app import nativeframe, window
 
 
 @pytest.fixture(autouse=True)
@@ -41,8 +41,7 @@ def test_screen_room_is_scaled():
 
 def test_window_and_start_options():
     options = window.window_options()
-    assert options["frameless"] and not options["easy_drag"] and options["url"].endswith(".html")
-    assert window.window_options(framed=True)["frameless"] is False
+    assert options["frameless"] is False and options["url"].endswith(".html")
     start = window.start_options(platform="win32")
     assert start["gui"] == "edgechromium" and start["http_server"] and not start["debug"]
     assert not start["private_mode"] and start["storage_path"].endswith("webview")
@@ -84,30 +83,43 @@ def test_a_start_that_fails_says_so_and_logs(monkeypatch, tmp_path):
     assert "no window today" in (tmp_path / "AP" / "logs" / "ap.log").read_text(encoding="utf-8")
 
 
-class _Event:
-    def __init__(self):
-        self.handlers = []
-
-    def __iadd__(self, handler):
-        self.handlers.append(handler)
-        return self
-
-    def __call__(self):
-        for handler in self.handlers:
-            handler()
+def test_the_page_reaches_the_top_edge_and_the_other_sides_stay_windows():
+    whole, usual = (100, 50, 1600, 990), (108, 81, 1592, 982)
+    assert nativeframe.client_rect(whole, usual, maximized=False, frame=8) == (108, 50, 1592, 982)
+    # maximized, the window hangs 8 pixels over the screen on every side
+    whole, usual = (-8, -8, 1928, 1048), (0, 23, 1920, 1040)
+    full = nativeframe.client_rect(whole, usual, maximized=True, frame=8)
+    assert full == (0, 0, 1920, 1040)
+    hidden = nativeframe.client_rect(whole, usual, maximized=True, frame=8, autohide=True)
+    assert hidden == (0, 0, 1920, 1038)
 
 
-def test_maximize_keeps_clear_of_the_taskbar():
-    assert workarea.maximized_bounds((1920, 0, 1920, 1040), (1920, 0, 1920, 1080)) == (
-        0, 0, 1920, 1040)
-    form = SimpleNamespace(Move=_Event(), Resize=_Event(), LocationChanged=_Event())
-    shown = _Event()
-    win = SimpleNamespace(native=form, events=SimpleNamespace(shown=shown))
-    fix = workarea.WorkAreaFix(screen_of=lambda f: ((0, 0, 1920, 1040), (0, 0, 1920, 1080)),
-                               rectangle=lambda r: r, invoke=lambda f, fn: fn())
-    workarea.wire(win, frameless=False, fix=fix, platform="win32")
-    workarea.wire(win, frameless=True, fix=fix, platform="linux")
-    assert not shown.handlers
-    workarea.wire(win, frameless=True, fix=fix, platform="win32")
-    shown()
-    assert form.MaximizedBounds == (0, 0, 1920, 1040)
+@pytest.mark.parametrize("works", [True, False])
+def test_a_window_that_keeps_its_title_bar_says_so(works):
+    calls, said = [], []
+
+    class Chrome:
+        def __init__(self, form):
+            calls.append("made")
+
+        def on_webview_ready(self, sender, args):
+            settings = sender.CoreWebView2.Settings
+            calls.append(getattr(settings, "IsNonClientRegionSupportEnabled", 0))
+
+    def take(hwnd):
+        if not works:
+            raise OSError("no")
+
+    nativeframe.patch(Chrome, said.append, take)
+    chrome = Chrome(SimpleNamespace(Handle=SimpleNamespace(ToInt64=lambda: 5)))
+    sender = SimpleNamespace(CoreWebView2=SimpleNamespace(Settings=SimpleNamespace()))
+    chrome.on_webview_ready(sender, SimpleNamespace(IsSuccess=True))
+    # the drag regions are on before pywebview opens the page
+    assert said == [works] and calls == ["made", True if works else 0]
+
+
+def test_the_framed_window_draws_no_buttons():
+    said = []
+    nativeframe.prepare(said.append, framed=True, platform="win32")
+    nativeframe.prepare(said.append, framed=False, platform="linux")
+    assert said == [False, True]
