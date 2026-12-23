@@ -413,3 +413,11 @@ def test_conflict_copies(progress):
     saved = progress.doc.path.read_bytes()
     progress.save([row, bare(2, 0)], {}, TODAY)  # the copy is still there: nothing new in it
     assert progress.doc.path.read_bytes() == saved
+
+
+def test_old_sap_exports_say_nothing_about_a_person(progress):
+    assert not progress.save([bare(1, 0)], {}, TODAY, fresh=False).invoices
+    seen = progress.save([bare(1, 0)], {}, TODAY)
+    assert list(seen.invoices) == [bare(1, 0).id]
+    seen = progress.save([bare(1, 0), bare(2, 0)], {}, TODAY, fresh=False)
+    assert list(seen.invoices) == [bare(1, 0).id]

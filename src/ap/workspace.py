@@ -426,7 +426,7 @@ class Workspace:
         invoices = [self._with_file(i) for i in review.invoices]
         days = self.history.save_day(metrics.day_entry(invoices, review.held, today))
         posted = posted_days(review.pos, review.shared)
-        seen = self.progress.save(invoices, posted, today)
+        seen = self.progress.save(invoices, posted, today, fresh=exports.fresh)
         snap = Snapshot(
             run=RunInfo(
                 today=today,

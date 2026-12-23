@@ -294,9 +294,14 @@ class Progress:
             out.append(other)
         return out
 
-    def save(self, invoices: list[Invoice], posted: dict[str, Posted], today: date) -> Watched:
+    def save(
+        self, invoices: list[Invoice], posted: dict[str, Posted], today: date, *, fresh: bool = True
+    ) -> Watched:
         """Write down what this refresh saw first. It is not worth failing a refresh for: when the
-        file is locked, the next refresh tries again."""
+        file is locked, the next refresh tries again. With SAP exports that are not ``fresh``
+        nothing is written: SAP may have a PO or a GR they do not show."""
+        if not fresh:
+            return watched(self.doc.read())
         copies = self._copies()
         try:
             raw = self.doc.update(lambda raw: note_down(raw, invoices, posted, today, copies))
