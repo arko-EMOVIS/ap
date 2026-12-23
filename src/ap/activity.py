@@ -131,7 +131,9 @@ class Activity:
             act = x if isinstance(x, Act) else _act(x)
             if act is not None:
                 found[act.id] = self._undone.get(act.id) or self._amended.get(act.id, act)
-        return sorted(found.values(), key=lambda a: a.at.timestamp(), reverse=True)
+        # two can have the same time: the one written later is the newer
+        latest = reversed(list(found.values()))
+        return sorted(latest, key=lambda a: a.at.timestamp(), reverse=True)
 
     def undo(self, act_id: str) -> Act:
         """Take one act back. It is marked as undone only after that worked."""

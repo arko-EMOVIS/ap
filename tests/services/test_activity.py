@@ -36,6 +36,13 @@ def test_newest_first_and_undo_once(log):
     assert log.load()[1].undone
 
 
+def test_of_two_at_the_same_moment_the_later_one_is_first(log):
+    log.now = lambda: datetime(2026, 12, 23, 9, 0, tzinfo=UTC)
+    for text in ("One", "Two", "Three"):
+        log.add("done", text)
+    assert [a.text for a in log.load()] == ["Three", "Two", "One"]
+
+
 def test_what_has_no_undo_says_so(log):
     act = log.add("export", "Exported a file")
     with pytest.raises(APError, match="cannot be undone"):

@@ -109,9 +109,15 @@
     S.saving += 1; p.then(over, over);
     saving = Promise.all([saving, p]).then(function () {}, function () {}); return p;
   }
+  /* Python runs calls side by side: marks go one after the other, so the history has them in the order they were made */
+  var turn = Promise.resolve();
+  function inTurn(call) {
+    return function () { var a = arguments, r = turn.then(function () { return call.apply(null, a); }); turn = r.then(null, function () {}); return r; };
+  }
   S.queue = queue;
   ['set_mark', 'clear_mark', 'assign_line', 'remove_line_rule', 'export_excel', 'open_reminders'].forEach(function (m) {
     var call = AP.api[m];
+    if (m === 'set_mark' || m === 'clear_mark') call = inTurn(call);
     AP.api[m] = function () { return queue(call.apply(null, arguments).then(function (r) { S.readActs(); return r; })); };
   });
   /* Undo one act, the last one when none is named. What it changed comes back from Python */
