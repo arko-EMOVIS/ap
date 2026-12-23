@@ -41,3 +41,10 @@ def test_a_wheel_cannot_write_outside_the_folder(tmp_path):
     zipped(tmp_path / "bad.whl", {"../bad.py": ""})
     with pytest.raises(ValueError, match="unsafe"):
         packer.build(python, tmp_path, tmp_path / "out.zip")
+
+
+def test_a_missing_library_stops_it(tmp_path):
+    zipped(tmp_path / "pandas-3.0-py3-none-any.whl", {})
+    with pytest.raises(SystemExit, match="pywebview") as stop:
+        packer.check(tmp_path)
+    assert "pandas" not in str(stop.value).split(": ")[-1]

@@ -45,11 +45,15 @@ def app_files() -> list[tuple[Path, str]]:
     return found
 
 
-def build(python: Path, wheels: Path, out: Path) -> None:
+def check(wheels: Path) -> None:
+    """Stop when a library AP needs is not there: the zip would not open."""
     have = {w.name.split("-")[0].lower() for w in wheels.glob("*.whl")}
     if missing := {"openpyxl", "pandas", "pydantic", "pymupdf", "pythonnet", "pywebview",
                    "pywin32"} - have:
         raise SystemExit(f"Not in {wheels}: {', '.join(sorted(missing))}")
+
+
+def build(python: Path, wheels: Path, out: Path) -> None:
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         with zipfile.ZipFile(python) as src:
             for name in src.namelist():
@@ -72,4 +76,5 @@ def build(python: Path, wheels: Path, out: Path) -> None:
 
 
 if __name__ == "__main__":
+    check(Path(sys.argv[2]))
     build(Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3]))
