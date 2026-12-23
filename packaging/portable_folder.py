@@ -46,6 +46,10 @@ def app_files() -> list[tuple[Path, str]]:
 
 
 def build(python: Path, wheels: Path, out: Path) -> None:
+    have = {w.name.split("-")[0].lower() for w in wheels.glob("*.whl")}
+    if missing := {"openpyxl", "pandas", "pydantic", "pymupdf", "pythonnet", "pywebview",
+                   "pywin32"} - have:
+        raise SystemExit(f"Not in {wheels}: {', '.join(sorted(missing))}")
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         with zipfile.ZipFile(python) as src:
             for name in src.namelist():
