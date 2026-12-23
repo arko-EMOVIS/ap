@@ -38,6 +38,11 @@ one build. Until then no long test rounds.
   changes hard rules 1 and 4 in `CLAUDE.md`; Arko sees the wording first.
 - **Export:** saves "Today.xlsx" and so on in the folder its window shows, and replaces its own earlier file. Claude's reading, not
   confirmed: a file AP did not make, or one whose values someone changed since, is never replaced; AP asks for another name.
+- **Metrics:** SAP does not say when a PO was made, so AP writes down each day what it sees (`ap-progress.json`): "PO Before the
+  Invoice" and "Days to a PO" count from the first day on. Claude's readings, not confirmed: people are ordered by invoices
+  with no PO now, then no GR, then the oldest; a PR counts as "before the invoice"; a suggested, cancelled or too small PO
+  counts as neither; a PO first seen over 7 days after the invoice came does not count as in time; credit memos are left out
+  of People and Vendors; red is over 30 days, or under 50%.
 - **Later:** help with recording in SAP: Ready to Record rows with copy boxes beside the PDF.
 
 ## Decisions

@@ -34,7 +34,7 @@ from openpyxl.worksheet.table import Table, TableStyleInfo
 from ap.errors import APError
 from ap.folders import TRACKER, WORKBOOK
 from ap.io.safe import open_shared, retry_locked
-from ap.model import Snapshot
+from ap.model import Period, Snapshot
 
 FONT = "Aptos Narrow"
 BLACK = PatternFill("solid", fgColor="000000")
@@ -246,15 +246,37 @@ def _invoices(s: Snapshot, ids: list[str] | None) -> list[Sheet]:
     return [Sheet("Open Invoices", heads.split(","), rows)]
 
 
+def _process(p: Period) -> list[Sheet]:
+    """Who follows the process, and the vendors, over the last 12 months."""
+    people = []
+    for x in p.people:
+        rate = round(100 * x.po_first.yes / x.po_first.of) if x.po_first.of >= 3 else None
+        people.append(
+            [x.name, x.invoices, x.no_po, x.no_gr, x.oldest_days, rate, x.po_first.of,
+             x.to_po.days, x.to_po.of, x.to_gr.days, x.to_gr.of, x.to_record.days, x.to_record.of]
+        )  # fmt: skip
+    heads = (
+        "Person,Invoices,No PO Now,No GR Now,Oldest Days,PO Before the Invoice %,Invoices Known,"
+        "Days to a PO,Invoices with a PO After,Days to a GR,Invoices with a GR,Days to Record,"
+        "Invoices Recorded"
+    )
+    vendors = [[v.name, v.invoices, v.early, v.open, v.no_po, v.oldest_days] for v in p.vendors]
+    vendor_heads = "Vendor,Invoices,Came Without a PO,Open Now,No PO Now,Oldest Days"
+    return [
+        Sheet("People", heads.split(","), people),
+        Sheet("Vendors", vendor_heads.split(","), vendors),
+    ]
+
+
 def _metrics(s: Snapshot, ids: list[str] | None) -> list[Sheet]:
     m = s.metrics
     groups = [
         ("Open by Stage", "Stage", [(STAGES[t.stage], t) for t in m.stages]),
         ("Aging", "Age", [(n.name, n) for n in m.aging]),
         ("Waiting On", "Person", [(n.name, n) for n in m.people]),
-        ("Vendors", "Vendor", [(n.name, n) for n in m.vendors]),
+        ("Most Open", "Vendor", [(n.name, n) for n in m.vendors]),
     ]
-    out = []
+    out = _process(m.periods[0]) if m.periods else []
     for title, first, items in groups:
         currencies = list(dict.fromkeys(a.currency for _, x in items for a in x.amounts))
         rows = []

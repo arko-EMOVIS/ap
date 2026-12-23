@@ -43,6 +43,7 @@ from ap.model import (
     RunInfo,
     Snapshot,
 )
+from ap.progress import Progress, posted_days
 from ap.reminders import ReminderStore, build_list, starts_unticked
 
 log = logging.getLogger(__name__)
@@ -139,6 +140,7 @@ class Workspace:
         self.marks = MarkStore(self.area, self.folders.data, backups, now=now)
         self.lines = LineStore(self.area, self.folders.data, backups, now=now)
         self.history = History(self.area, self.folders.data, backups, now=now)
+        self.progress = Progress(self.area, self.folders.data, backups, now=now)
         self.activity = Activity(self.area, self.folders.data, backups, now=now)
         self.activity.undoers.update(mark=self._undo_mark, line=self._undo_line)
         self.reminder_store = ReminderStore(self.area, self.folders.data, backups, now=now)
@@ -245,7 +247,7 @@ class Workspace:
             return None
         marks = self.current_marks()
         notes = [*self.marks.warnings, *self.lines.warnings, *self.history.warnings,
-                 *self.activity.warnings]
+                 *self.progress.warnings, *self.activity.warnings]
         warnings = list(dict.fromkeys([*notes, *snap.run.warnings]))
         run = snap.run.model_copy(update={"warnings": warnings, "demo": self.demo})
         return snap.model_copy(
@@ -423,6 +425,8 @@ class Workspace:
             notes.append(f"{bad} amounts could not be read and show as 0. Check them in Excel.")
         invoices = [self._with_file(i) for i in review.invoices]
         days = self.history.save_day(metrics.day_entry(invoices, review.held, today))
+        posted = posted_days(review.pos, review.shared)
+        seen = self.progress.save(invoices, posted, today)
         snap = Snapshot(
             run=RunInfo(
                 today=today,
@@ -439,7 +443,9 @@ class Workspace:
             **{name: getattr(review, name) for name in _FROM_REVIEW},
             invoices=invoices,
             duplicates=find_duplicates(invoices),
-            metrics=metrics.make_metrics(invoices, today, days),
+            metrics=metrics.make_metrics(
+                invoices, today, days, seen, posted, review.shared, review.pos
+            ),
         )
         with self._lock:
             self._snapshot = snap

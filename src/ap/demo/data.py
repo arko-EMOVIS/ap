@@ -1,14 +1,18 @@
-"""``AP Matching Data``: what Claude's last run left (``ap-results.json``), the setup, the marks
-and a month of history."""
+"""``AP Matching Data``: what Claude's last run left (``ap-results.json``), the setup, the marks,
+a month of history and what AP saw first."""
 
 from __future__ import annotations
 
 import datetime as dt
 import json
+import random
 from pathlib import Path
 
 from ap.demo.model import Row, World, status_of
 
+WATCHED = 100  # days since this AP began to look
+NO_PO_FIRST = {"Marcus Hale": 0.7, "Dana Whitlock": 0.5, "Theo Lindqvist": 0.35,
+               "Elena Voss": 0.2, "Priya Nair": 0.08}  # how often the invoice comes first
 GONE = {"row": 9, "status": "Pending", "vendor": "Redwing Glass", "invoice": "RG-300",
         "amount": 410.0, "cur_prpo": "No", "cur_gr": "No", "sap_prpo": "No", "sap_gr": "No",
         "flags": ["No PO"]}
@@ -72,6 +76,31 @@ def _history(w: World) -> list[dict]:
     return days
 
 
+def _progress(w: World) -> dict:
+    """What AP saw first, day by day. Its own random numbers, so the rest of the world stays."""
+    rng = random.Random(20261223)
+    start, yesterday = w.day(WATCHED), w.day(1)
+    out: dict[str, dict] = {}
+    for r in w.rows:
+        cell, came = str(r.prpo), r.received
+        if cell == "N/A" or r.amount < 0 or (r.recorded and came < start) or came > yesterday:
+            continue
+        seen = max(came, start)
+        late = rng.random() < NO_PO_FIRST.get(r.requestor, 0)
+        x = {"seen": seen.isoformat(), "had": "no" if cell == "No" or late else "yes"}
+        if "459" in cell:
+            took = rng.randrange(3, 30) if late else 0
+            last = r.recorded or yesterday
+            x["po"] = min(seen + dt.timedelta(days=took), max(last, seen)).isoformat()
+        if r.gr == "Yes":
+            before = (r.recorded or yesterday) - dt.timedelta(days=rng.randrange(1, 6))
+            x["gr"] = max(before, seen).isoformat()
+        if r.recorded:
+            x["recorded"] = r.recorded.isoformat()
+        out.setdefault(f"{r.number}|{r.vendor_id or ''}", x)
+    return {"version": 1, "start": start.isoformat(), "invoices": out}
+
+
 def _dump(path: Path, data: dict) -> None:
     path.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
 
@@ -97,3 +126,4 @@ def write_data(w: World, folder: Path) -> None:
                       "label": m["label"]}
     _dump(folder / "ap-marks.json", {"version": 1, "marks": marks})
     _dump(folder / "ap-history.json", {"version": 1, "days": _history(w)})
+    _dump(folder / "ap-progress.json", _progress(w))

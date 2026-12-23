@@ -1,9 +1,30 @@
 /* Metrics. Orion's tokens only; prefix am-. */
-/* ---------- Metrics and Settings ---------- */
-.am-metrics { container: am-metrics / inline-size; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4-space-4); padding-block-end: var(--s4-space-8); }
-@container s4-app (width >= 1000px) { .am-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } .am-lead { grid-column: 1 / -1; } }
-.am-lead .s4-stat-value { white-space: nowrap; }
-.am-lead .s4-stat-row[data-many="true"] { --s4-stat-min: 0px; }
-.am-lead .s4-stat-row[data-many="true"] .s4-stat:not([data-size]) .s4-stat-value { font-size: var(--md-sys-typescale-headline-medium-size); line-height: var(--md-sys-typescale-headline-medium-line-height); }
-@container am-metrics (width < 1100px) { .am-lead .s4-stat-row[data-many="true"] .s4-stat:not([data-size]) .s4-stat-value { font-size: var(--md-sys-typescale-headline-small-size); line-height: var(--md-sys-typescale-headline-small-line-height); } .am-lead .s4-stat:not([data-size]) .s4-stat-value { font-size: var(--md-sys-typescale-headline-medium-size); line-height: var(--md-sys-typescale-headline-medium-line-height); } }
-
+#metrics-slot .s4-tabs { inline-size: fit-content; }
+.am-metrics > .s4-tabs { display: none; }  /* until they stand beside the screen's name */
+.am-metrics { container: am-metrics / inline-size; }
+.am-metrics-cols:not([hidden]) { display: flex; flex-direction: column; gap: var(--s4-space-3); flex: 1 1 0; min-block-size: 0; overflow-y: auto; overscroll-behavior: contain; padding-block-end: var(--s4-space-4); scrollbar-width: thin; }
+.am-metrics-col { display: flex; flex-direction: column; gap: var(--s4-space-3); min-inline-size: 0; }
+.am-metrics-col > .s4-pane { flex: none; display: flex; flex-direction: column; gap: var(--s4-space-3); --s4-pane-padding: var(--s4-space-4); }
+.am-metrics-col :is(h2, h3, p, dl):where(:not(.s4-empty *)) { margin: 0; }
+.am-metrics-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s4-space-4); }
+.am-metrics .am-facts { grid-template-columns: repeat(auto-fit, minmax(calc(var(--s4-space-16) * 2.2), 1fr)); }
+.am-metrics .s4-table tbody th { font-weight: var(--md-sys-typescale-emphasized-body-medium-weight); text-align: start; }
+.am-metrics .am-table :is(tbody td, tbody th) { padding-block: var(--s4-space-2); }
+.am-who tr[aria-selected="true"] > :is(td, th) { background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 12%, transparent); }
+.am-who tr > :first-child { border-start-start-radius: var(--md-sys-shape-corner-medium); border-end-start-radius: var(--md-sys-shape-corner-medium); }
+.am-who tr > :last-child { border-start-end-radius: var(--md-sys-shape-corner-medium); border-end-end-radius: var(--md-sys-shape-corner-medium); }
+.am-rate { display: flex; align-items: center; gap: var(--s4-space-3); font-variant-numeric: tabular-nums; }
+.am-rate > i { flex: none; inline-size: calc(var(--s4-space-16) * 1.5); block-size: var(--s4-space-2); border-radius: var(--md-sys-shape-corner-full); background: linear-gradient(to right, var(--md-sys-color-on-surface-variant) var(--am-part), var(--md-sys-color-surface-container-highest) 0); }
+.am-rate[data-low="true"] > i { background: linear-gradient(to right, var(--md-sys-color-error) var(--am-part), var(--md-sys-color-surface-container-highest) 0); }
+.am-rate[data-low="true"] > span { color: var(--md-sys-color-error); font-weight: var(--md-sys-typescale-emphasized-body-medium-weight); }
+@container am-metrics (width >= 900px) {
+  .am-metrics-cols:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); overflow: hidden; padding-block-end: 0; }
+  .am-metrics-col { overflow-y: auto; overscroll-behavior: contain; padding-block-end: var(--s4-space-4); scrollbar-width: thin; }
+}
+@container am-metrics (width < 1300px) { .am-rate > i { display: none; } }
+.am-metrics .s4-table :is(tbody th, small, .am-note, .am-old, .am-po) { white-space: nowrap; }
+@container am-metrics (width < 1300px) {
+  .am-metrics .s4-table { --s4-size-table-header: var(--s4-space-12); }
+  .am-metrics .s4-table thead :is(th, .s4-table-sort) { white-space: normal; text-wrap: balance; }
+  .am-metrics .am-table :is(th, td) { padding-inline: var(--s4-space-2); }
+}

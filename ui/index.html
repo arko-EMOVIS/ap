@@ -138,7 +138,21 @@
         </div>
       </section>
 
-      <section class="s4-view" data-view="metrics" data-title="Metrics" hidden><div class="am-metrics" id="metrics"></div></section>
+      <section class="s4-view am-fill am-metrics" data-view="metrics" data-title="Metrics" id="metrics" hidden>
+        <div class="s4-tabs" role="tablist" aria-label="Metrics" id="metrics-tabs">
+          <button class="s4-tab" type="button" role="tab" id="metrics-tab-people" aria-controls="metrics-people" aria-selected="true">People</button>
+          <button class="s4-tab" type="button" role="tab" id="metrics-tab-invoices" aria-controls="metrics-invoices" aria-selected="false">Invoices</button>
+          <button class="s4-tab" type="button" role="tab" id="metrics-tab-vendors" aria-controls="metrics-vendors" aria-selected="false">Vendors</button>
+        </div>
+        <div class="s4-tab-panel am-metrics-cols" role="tabpanel" id="metrics-people" aria-labelledby="metrics-tab-people"><div class="am-metrics-col" id="metrics-who"></div><div class="am-metrics-col" id="metrics-person" aria-live="polite"></div></div>
+        <div class="s4-tab-panel am-metrics-cols" role="tabpanel" id="metrics-invoices" aria-labelledby="metrics-tab-invoices" hidden><div class="am-metrics-col" id="metrics-stages"></div><div class="am-metrics-col" id="metrics-days"></div></div>
+        <div class="s4-tab-panel am-metrics-cols" role="tabpanel" id="metrics-vendors" aria-labelledby="metrics-tab-vendors" hidden><div class="am-metrics-col" id="metrics-vendor-list"></div><div class="am-metrics-col" id="metrics-vendor-charts"></div></div>
+        <div class="s4-menu" id="metrics-periods" aria-label="Period" data-align="end">
+          <button class="s4-menu-item" type="button" role="menuitemradio" aria-checked="true" data-period="12">Last 12 Months</button>
+          <button class="s4-menu-item" type="button" role="menuitemradio" aria-checked="false" data-period="year">This Year</button>
+          <button class="s4-menu-item" type="button" role="menuitemradio" aria-checked="false" data-period="3">Last 3 Months</button>
+        </div>
+      </section>
       <section class="s4-view" data-view="settings" data-title="Settings" hidden><div class="am-settings" id="settings"></div></section>
       <section class="s4-view" data-view="history" data-title="History" hidden><div class="am-history" id="history"></div></section>
 
