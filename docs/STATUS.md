@@ -63,7 +63,8 @@ one build. Until then no long test rounds.
   leaves it so; the "already opened" note replaces the days between reminders; "Put Back the Original Text" keeps the signature.
 - **Built and joined, tried by nobody on Windows yet (December 23, 2026):** every screen, reviewed once, the review's faults fixed.
   Arko has the Windows zip. To try first: drag the title bar to the top, text size, Export while the file is open in Excel,
-  several reminder emails at once in Outlook. Still open: an independent review of the title bar code, and the Windows tests.
+  several reminder emails at once in Outlook. The Windows tests passed the same day (dragging, maximizing, snapping, stamping
+  made-up PDFs) and made AP-Beta.exe from `7baee17`. Still open: an independent review of the title bar code.
 - **Acting on an item, Claude's readings, not confirmed:** several possible POs for one cell are separate items, marked one by one; D marks
   every change on the invoice and W lets the person pick; when a refresh takes the open item away, keys and Done wait a moment;
   a PO with more invoiced than received stays under Not Enough, but AP does not ask for another PO.
