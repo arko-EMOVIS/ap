@@ -148,3 +148,16 @@
 .am-band > li[data-you="true"] { background: var(--md-sys-color-primary); color: var(--md-sys-color-on-primary); }
 .am-band > li > b { font-size: var(--md-sys-typescale-headline-small-size); line-height: var(--md-sys-typescale-headline-small-line-height); font-weight: var(--md-sys-typescale-emphasized-headline-small-weight); }
 
+
+/* a PO by month: what was invoiced, then the months it still covers and the first it does not */
+.am-months { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--s4-space-2); }
+.am-months > li { display: grid; grid-template-rows: auto calc(var(--s4-space-16) * 1.5) auto auto; align-content: start; justify-items: center; text-align: center; font-size: var(--md-sys-typescale-body-small-size); line-height: var(--md-sys-typescale-body-small-line-height); font-variant-numeric: tabular-nums; }
+.am-months > li > i { align-self: end; inline-size: 100%; max-inline-size: var(--s4-space-12); block-size: max(var(--am-part), var(--s4-space-1)); border-radius: var(--md-sys-shape-corner-small); background: var(--md-sys-color-outline); }
+.am-months > li > span { padding-block-start: var(--s4-space-1); font-weight: var(--md-sys-typescale-emphasized-body-medium-weight); }
+.am-months > li > small { font-size: inherit; color: var(--md-sys-color-on-surface-variant); }
+.am-months > li > small > * { line-height: inherit; }
+.am-months > li[data-state="ready"] > i, .am-months > li[data-state="waiting"] > i { background: var(--md-sys-color-inverse-surface); }
+.am-months > li[data-state="none"] > i { background: var(--md-sys-color-surface-container-highest); }
+.am-months > li[data-state="ahead"] > i { background: var(--s4-color-success-container); }
+.am-months > li[data-state="over"] > i { background: var(--md-sys-color-error-container); }
+.am-months > li[data-state="over"] > small { color: var(--md-sys-color-error); }

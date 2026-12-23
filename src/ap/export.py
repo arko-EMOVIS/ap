@@ -34,7 +34,7 @@ from openpyxl.worksheet.table import Table, TableStyleInfo
 from ap.errors import APError
 from ap.folders import TRACKER, WORKBOOK
 from ap.io.safe import open_shared, retry_locked
-from ap.model import Period, Snapshot
+from ap.model import Period, PurchaseOrder, Snapshot
 
 FONT = "Aptos Narrow"
 BLACK = PatternFill("solid", fgColor="000000")
@@ -153,6 +153,11 @@ def _today(s: Snapshot, ids: list[str] | None) -> list[Sheet]:
     return [Sheet("Today", [*heads.split(","), "Your Mark", "Note"], rows)]
 
 
+def _covers(p: PurchaseOrder) -> list:
+    m = p.by_month
+    return [Cash(m.usual, p.currency), m.covers] if m and m.usual else [None, None]
+
+
 def _orders(s: Snapshot, ids: list[str] | None) -> list[Sheet]:
     pos = [
         [
@@ -160,7 +165,8 @@ def _orders(s: Snapshot, ids: list[str] | None) -> list[Sheet]:
             Cash(p.value, p.currency), Cash(p.received, p.currency),
             Cash(p.invoiced, p.currency), Cash(p.open_gr, p.currency),
             Cash(p.left, p.currency), Cash(p.left_after, p.currency),
-            len(p.queue), p.owner, p.delivery_date, p.coding, p.text, p.note,
+            len(p.queue), p.owner, p.delivery_date, *_covers(p),
+            p.coding, p.text, p.note,
         ]
         for p in _pick(s.pos, ids, lambda p: p.number)
     ]  # fmt: skip
@@ -173,7 +179,8 @@ def _orders(s: Snapshot, ids: list[str] | None) -> list[Sheet]:
     ]  # fmt: skip
     po_heads = (
         "PO,Company,Vendor,SAP Status,State,Currency,Value,Received,Invoiced,GR Not Invoiced,"
-        "Left,Left After Waiting,Invoices Waiting,GR Owner,Delivery Date,Coding,Text,Note"
+        "Left,Left After Waiting,Invoices Waiting,GR Owner,Delivery Date,"
+        "Usual Month,More Months Covered,Coding,Text,Note"
     )
     pr_heads = (
         "PR,Company,Vendor,SAP Status,Currency,Value,Owner,Delivery Date,PO,To Convert,Text,Note"

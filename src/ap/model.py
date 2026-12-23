@@ -105,6 +105,25 @@ class Queued(M):
     fits: bool = True  # the PO has room for this one, after the ones before it
 
 
+class PoMonth(M):
+    """The invoices on a PO that are dated in one month."""
+
+    month: str  # "2026-11"
+    amount: Money | None  # None: on several POs, and nothing says how much is on this one
+    state: Literal["recorded", "ready", "waiting", "none"]  # none: no invoice is dated in it
+    invoice_ids: list[str] = []
+
+
+class PoMonths(M):
+    """``usual`` is None when the PO is not billed about every month for about the same: then
+    nothing is said about the months to come."""
+
+    months: list[PoMonth]  # up to 12, oldest first, to the last one with an invoice
+    usual: Money | None = None  # the median month
+    covers: int | None = None  # how many more usual months fit, after the waiting invoices
+    last: str = ""  # the last month it covers
+
+
 class PurchaseOrder(M):
     number: str
     company: str
@@ -128,6 +147,7 @@ class PurchaseOrder(M):
     note: str = ""  # "Room for about 1 more invoice"
     grs: list[GrDoc] = []  # newest first
     queue: list[Queued] = []  # the invoices waiting on it, oldest first
+    by_month: PoMonths | None = None  # made by the service from the invoices
 
 
 class PurchaseRequest(M):

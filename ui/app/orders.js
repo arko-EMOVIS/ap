@@ -9,11 +9,12 @@
     var gap = S.short(p);
     return gap ? [AP.money(gap, p.currency) + ' short'] : [AP.money(p.left_after, p.currency) + ' left'];
   }
+  function covers(p) { var b = p.by_month; return b && b.covers ? AP.n(b.covers, 'more month') : ''; }
   function sections() {
     var hit = AP.matcher(find.value), all = S.orders().filter(function (x) { var p = x.o; return hit([x.no, p.vendor, p.owner, p.text, p.company].join(' ')); });
     return S.LANES.map(function (l) {
       return { title: LANE[l[0]] || l[1], items: all.filter(function (x) { return x.lane === l[0]; }).map(function (x) {
-        var n = note(x); return { id: x.no, title: x.o.vendor || x.o.text, text: (x.pr ? 'PR ' : 'PO ') + x.no, amount: n[0], note: '', bar: x.pr ? '' : P.mini(x.o) };
+        var n = note(x); return { id: x.no, title: x.o.vendor || x.o.text, text: (x.pr ? 'PR ' : 'PO ') + x.no, amount: n[0], note: covers(x.o), bar: x.pr ? '' : P.mini(x.o) };
       }) };
     });
   }

@@ -43,6 +43,7 @@ from ap.model import (
     RunInfo,
     Snapshot,
 )
+from ap.po_months import by_month
 from ap.progress import Progress, posted_days
 from ap.reminders import ReminderStore, build_list, starts_unticked
 
@@ -442,6 +443,9 @@ class Workspace:
             ),
             **{name: getattr(review, name) for name in _FROM_REVIEW},
             invoices=invoices,
+            pos=[
+                p.model_copy(update={"by_month": by_month(p, invoices, today)}) for p in review.pos
+            ],
             duplicates=find_duplicates(invoices),
             metrics=metrics.make_metrics(
                 invoices, today, days, seen, posted, review.shared, review.pos
@@ -672,4 +676,4 @@ class Workspace:
         return path.name, data
 
 
-_FROM_REVIEW = ("changes", "checked", "pos", "prs", "split_prs", "files", "shared", "news")
+_FROM_REVIEW = ("changes", "checked", "prs", "split_prs", "files", "shared", "news")

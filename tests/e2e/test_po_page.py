@@ -153,3 +153,19 @@ def test_every_po_of_the_made_up_company_agrees_with_the_engine(app, page):
         if balances(got)[-1] != last or (after and said != [want]):
             wrong.append(json.dumps([p["number"], want, got["bar"], got["rows"]]))
     assert wrong == []
+
+
+def test_a_monthly_po_shows_its_months(app, page):
+    snapshot = ready(app, page)
+    found = {p["vendor"].upper(): p for p in snapshot["pos"] if (p["by_month"] or {}).get("usual")}
+    low = found["QUILL & MARROW LLP"]
+    read = """no => { const d = document.createElement('div');
+        d.innerHTML = String(AP.proof.months(AP.store.po[no]));
+        return [d.textContent, [...d.querySelectorAll('li')].map(x => x.dataset.state)]; }"""
+    text, states = page.evaluate(read, low["number"])
+    assert "Covers about 1 more month" in text
+    assert states == [m["state"] for m in low["by_month"]["months"]] + ["ahead", "over"]
+    text, states = page.evaluate(read, found["JUNIPER SOFTWARE"]["number"])
+    assert "Nothing left after" in text and "none" in states and states[-1] == "over"
+    once = next(p for p in snapshot["pos"] if not p["by_month"])
+    assert page.evaluate(read, once["number"])[0] == ""

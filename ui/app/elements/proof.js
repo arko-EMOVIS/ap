@@ -230,6 +230,26 @@
     return h`<div class="s4-table-wrap am-table am-story" data-layout="scroll"><table class="s4-table" data-copy-cells><thead><tr><th scope="col">Date</th><th scope="col">What</th><th scope="col">Number</th><th scope="col" class="s4-num">${p.currency === 'CAD' ? 'Before Tax' : 'Amount'}</th><th scope="col" class="s4-num">Left on the PO</th></tr></thead><tbody>${rows}</tbody></table></div>`;
   };
 
+  /* the PO by the month of its invoices, and the months it still covers (src/ap/po_months.py) */
+  var MONTH = { recorded: 'Recorded', ready: 'Ready', waiting: 'Waiting', none: 'No Invoice' };
+  function ym(m, n) { var k = +m.slice(0, 4) * 12 + +m.slice(5, 7) - 1 + n; return Math.floor(k / 12) + '-' + ('0' + (k % 12 + 1)).slice(-2); }
+  function year(m) { return AP.month(m) + ' ' + m.slice(0, 4); }
+  P.months = function (p) {
+    var b = p.by_month; if (!b || !b.usual && b.months.filter(function (x) { return x.state !== 'none'; }).length < 3) return '';
+    var ahead = [], end = b.months[b.months.length - 1].month, k;
+    if (b.usual) {
+      for (k = 1; k <= Math.min(b.covers, 6); k++) ahead.push({ month: ym(end, k), amount: b.usual, state: 'ahead' });
+      if (b.covers < 6) ahead.push({ month: ym(end, b.covers + 1), amount: b.usual, state: 'over' });
+    }
+    var list = b.months.slice(-(12 - Math.min(ahead.length, 6))).concat(ahead), top = Math.max.apply(null, list.map(function (x) { return x.amount || 0; })) || 1;
+    var say = !b.usual ? '' : !b.covers ? 'Nothing left after ' + year(b.last) : 'Covers about ' + AP.n(b.covers, 'more month') + ', to ' + year(b.last);
+    return h`<section class="s4-pane" aria-label="By month"><div class="am-line"><h3 class="s4-pane-title am-grow">By Month</h3>${say ? h`<span class="${b.covers ? '' : 'am-short'}"><b>${say}</b></span>` : ''}</div>
+      <ol class="am-months">${list.map(function (x) {
+        var one = x.invoice_ids && x.invoice_ids.length === 1 && S.inv[x.invoice_ids[0]], word = x.state === 'ahead' ? 'Covered' : x.state === 'over' ? 'Short' : MONTH[x.state];
+        return h`<li data-state="${x.state}" style="--am-part: ${Math.max(0, Math.round(100 * (x.amount || 0) / top))}%"><b>${x.state === 'none' ? h`&nbsp;` : x.amount == null ? 'Not known' : (x.amount < 1e5 ? AP.money : AP.short)(x.amount, p.currency).replace(/\.00$/, '')}</b><i aria-hidden="true"></i><span>${AP.month(x.month).slice(0, 3)}${x.month.slice(5) === '01' ? ' ' + x.month.slice(0, 4) : ''}</span><small>${one ? AP.link('invoice', one.id, word) : h`<span>${word}</span>`}</small></li>`;
+      })}</ol><p class="am-note">By invoice date.${b.usual ? ' A usual month is ' + AP.money(b.usual, p.currency) + '.' : ''}</p></section>`;
+  };
+
   /* the whole PO or PR: its page, and the pane beside the list */
   P.order = function (no) {
     var p = S.po[no], pr = S.pr[no];
@@ -242,6 +262,7 @@
         <div class="am-stack"><p class="am-muted am-bar-of"><span>The PO, ${AP.money(p.value, p.currency)}</span><span>Received ${AP.money(p.received, p.currency)}${p.open_gr ? ', ' + AP.money(p.open_gr, p.currency) + ' not invoiced yet' : ''}</span></p>${P.bar(p)}</div>
         ${ask ? h`<div class="s4-row"><button class="s4-button" type="button" data-ask="${p.owner}">${AP.icon('mail')}Remind ${p.owner}</button>${P.copyButton('Copy Request', 'PO ' + p.number + (p.text ? ' (' + p.text + ')' : '') + ': ' + say[0].charAt(0).toLowerCase() + say[0].slice(1) + '.' + (S.short(p) ? ' Please submit another PO, or add ' + AP.money(S.short(p), p.currency) + ' to this one.' : ' Please submit another PO.'))}</div>` : ''}
       </section>
+      ${P.months(p)}
       <section class="s4-pane" aria-label="Everything on this PO"><h3 class="s4-pane-title">Everything on This PO</h3>${P.story(p)}</section>
       <section class="s4-pane" aria-label="Details"><dl class="am-facts">${P.fact('Posts the GR', p.owner)}${P.fact('Company', p.company)}${P.fact('Vendor ID', p.vendor_id)}${P.fact('Coding', p.coding)}${P.fact('Delivery Date', AP.date(p.delivery_date))}</dl></section>`;
   };
