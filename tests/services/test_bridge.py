@@ -22,6 +22,7 @@ from .conftest import ROWS as WORLD
 from .test_excel import ROWS, WEB, Book, Door
 
 PUBLIC = {
+    "page_missed",
     "app_info", "window_action", "setup_status", "choose_folder", "snapshot", "refresh",
     "set_mark", "clear_mark", "go_to_cell", "open_tracker", "pdf", "open_file", "show_in_folder",
     "export_excel", "open_export", "show_export", "export_info", "choose_export_folder",

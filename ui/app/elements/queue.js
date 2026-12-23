@@ -14,7 +14,7 @@
   }
 
   AP.queue = function (o) {
-    var q = { current: null, order: [], off: false, acted: false, took: false }, list = AP.$(o.list), pane = list.closest('.am-scroll') || list, split = list.closest('.am-split'), shown = null;
+    var q = { current: null, order: [], off: false, acted: false, mine: null, took: false }, list = AP.$(o.list), pane = list.closest('.am-scroll') || list, split = list.closest('.am-split'), shown = null;
     /* open the item, and keep the keyboard somewhere: drawing the pane again throws away the button that had the focus. After an
        act it goes to the open row, so the next key works on the next item; after a refresh, back to the same button */
     q.show = function (id, from) {
@@ -29,6 +29,7 @@
     /* the open item was swapped by a refresh, not by the person: what they press next was meant for the one that left. Keys and
        Done wait for a moment; after typing a note they wait until the person chooses something */
     var MOMENT = 1200, heldTo = 0;
+    /* q.mine: the item the person is settling. Two changes are two marks and two redraws, and it only leaves at the second */
     q.held = function () { return Date.now() < heldTo; };
     function hold(typing) { heldTo = typing ? Infinity : Date.now() + MOMENT; }
     document.addEventListener('pointerdown', function () { if (heldTo === Infinity) heldTo = 0; }, true);
@@ -43,11 +44,11 @@
       else if (order.indexOf(q.current) < 0) {
         /* the item that came after the one that left, still in the list; else the one before it */
         var at = q.order.indexOf(q.current), after = at < 0 ? [] : q.order.slice(at + 1).concat(q.order.slice(0, at).reverse());
-        if (q.current && o.keys && !q.acted) {
+        if (q.current && o.keys && !q.acted && q.mine !== q.current) {
           var at2 = document.activeElement, typing = split.contains(at2) && at2.matches('textarea'); hold(typing);
           if (typing) AP.say('That item left the list, so its note was not used.');
         }
-        q.current = after.filter(function (id) { return order.indexOf(id) >= 0; })[0] || order[0] || null;
+        q.current = after.filter(function (id) { return order.indexOf(id) >= 0; })[0] || order[0] || null; q.mine = null;
       }
       q.order = order;
       var from = document.activeElement, had = list.contains(from), top = pane.scrollTop;
@@ -61,7 +62,7 @@
     q.select = function (id, focus) {
       if (q.order.indexOf(id) < 0) return false;
       if (focus) heldTo = 0;
-      q.current = id; q.off = false;
+      q.current = id; q.off = false; q.mine = null;
       list.querySelectorAll('[role="option"]').forEach(function (x) { var on = x.dataset.value === id; x.setAttribute('aria-selected', String(on)); x.tabIndex = on ? 0 : -1; });
       list._apHtml = null;                       /* the marks on screen moved without a redraw */
       var el = q.el(); if (focus && el) el.focus({ preventScroll: true });

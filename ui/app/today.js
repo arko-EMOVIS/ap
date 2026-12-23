@@ -123,7 +123,7 @@
     q.acted = true; leaving = true; settledAt = Date.now(); told = '';
     var over; S.queue(new Promise(function (done) { over = done; }));      /* Undo from the menu waits for this one too */
     function save() {
-      leaving = false; q.acted = true;         /* a refresh in between may have drawn the list */
+      leaving = false; q.acted = true; q.mine = list.length === x.changes.length ? q.current : null;         /* a refresh in between may have drawn the list */
       var saved = list.map(function (c) { return S.mark(c.key, status, note); });
       /* Undo is offered at once and waits for the marks: saving can take a while on a slow folder */
       AP.say((status === 'done' ? 'Done: ' : 'Marked wrong: ') + name, 'Undo', back = function () {

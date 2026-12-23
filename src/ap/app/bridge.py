@@ -23,7 +23,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, StrictBool, StringConstraints
+from pydantic import BaseModel, Field, StrictBool, StringConstraints
 
 from ap import __version__, excel, folders
 from ap.app import events
@@ -47,6 +47,10 @@ Text = Annotated[str, StringConstraints(min_length=1, max_length=600)]
 
 class _WindowIn(BaseModel):
     action: Literal["minimize", "maximize", "restore", "toggle", "close"]
+
+
+class _MissedIn(BaseModel):
+    files: list[Annotated[str, Field(pattern=r"^[\w./-]{1,100}$")]] = Field(max_length=20)
 
 
 class _ZoomIn(BaseModel):
@@ -363,6 +367,12 @@ class Api(ActivityApi, ExportApi, MetricsApi, RemindersApi, StampingApi):
         want = _ZoomIn(zoom=zoom).zoom
         self._settings.save(zoom=want)
         return {"zoom": want, "native": self._native_zoom(want)}
+
+    @_api
+    def page_missed(self, files: Any = None) -> dict[str, Any]:
+        """The page's own files that did not arrive the first time, for the log."""
+        log.warning("the page had to ask again for: %s", ", ".join(_MissedIn(files=files).files))
+        return {"ok": True}
 
     @_api
     def window_action(self, action: Any = None) -> dict[str, Any]:

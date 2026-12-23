@@ -47,7 +47,11 @@ one build. Until then no long test rounds.
   `AP Matching.xlsx` and the app's `ap-results.json`, so the older task is paused while it runs.
 - **The zip did not open on Arko's computer (December 23, 2026):** Windows marks a downloaded zip's files and .NET then refuses
   pythonnet's DLL. `portable_folder.py` now adds `pythonw.exe.config` with `loadFromRemoteSources`; Arko also ticks Unblock on
-  the zip. Not confirmed yet that it opens.
+  the zip. It opened with AP Test 3.
+- **First try of the redesign (December 23, 2026):** `today.css` did not load once on Arko's computer (cause unknown), so the page
+  now asks again for a file that did not arrive and says so in `ap.log`. Fixed too: after an invoice with two changes, Done and
+  its key were dead for a second, longer when pressed again; Help and the last PDF button in a small window.
+- **GitHub Actions run only when asked (December 23, 2026):** label `windows` or `try-app` on the PR, and pushes to `main`.
 - **Export:** saves "Today.xlsx" and so on in the folder its window shows, and replaces its own earlier file. Claude's reading, not
   confirmed: a file AP did not make, or one whose values someone changed since, is never replaced; AP asks for another name.
 - **Metrics:** SAP does not say when a PO was made, so AP writes down each day what it sees (`ap-progress.json`): "PO Before the

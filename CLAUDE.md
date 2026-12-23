@@ -60,8 +60,8 @@ In a cloud session (Linux) the window and Excel do not run, and two tests are Wi
 virtual environment outside the repo, use `PYTHONPATH=src python -m pytest -q -n auto` and `python -m ruff check .`.
 
 Run ruff and pytest before every commit, each as its own command: piping them into `tail` hides a failure. GitHub
-Actions runs both on Windows for every PR and push to `main`, then builds the installer (`packaging/`). Only that run
-proves the Windows parts, and nothing but Arko's computer proves Go to Cell with real Excel.
+Actions costs minutes: on a PR it runs only when the label `windows` (tests, once, when ready to merge) or `try-app` (tests
+and an exe for Arko) is put on, and it builds and releases on push to `main`. Only that run proves the Windows parts, and nothing but Arko's computer proves Go to Cell with real Excel.
 
 In Git Bash on Arko's computer, long heredocs break and `sed` mangles Windows paths and `$` in amounts: write a script to
 a file and run it, and change files with the Edit tool.

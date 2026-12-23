@@ -99,6 +99,10 @@
   AP.on('fresh', function () { AP.say('Everything is up to date'); });
   document.addEventListener('click', function (e) { var b = e.target.closest('[data-cmd-run]'); if (b) S4.commands.run(b.dataset.cmdRun); });
 
+  AP.ready.then(function (b) {
+    if (b === 'none' || !window.apMissed.length) return;
+    AP.api.page_missed(window.apMissed.slice(0, 20)); window.apMissed.length = 0; try { sessionStorage.removeItem('ap-missed'); } catch (e) {}
+  });
   AP.ready.then(function () { return S.start(); }).then(function () {
     $('window-controls').hidden = !S.info.frameless;
     document.querySelector('.s4-titlebar').hidden = false;

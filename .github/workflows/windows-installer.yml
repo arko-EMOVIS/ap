@@ -1,8 +1,11 @@
 # Builds AP on Windows: ruff, tests, the end-to-end tests in Edge, the installer (PyInstaller and
 # Inno Setup, per user) and the portable beta exe. Both builds are then started with --self-test.
-# Pull requests build everything as a check but upload nothing (artifacts filled the repo's storage
-# quota, November 24, 2026). On push to main the installer is kept 3 days as a run artifact (never
-# failing the run) and AP-Beta.exe becomes the rolling "AP Beta" pre-release (tag "beta"):
+# Minutes cost money (the account ran out, December 2026), so a pull request runs nothing by itself:
+#   label "windows"  the Windows tests, once, when the work is ready to merge
+#   label "try-app"  the same, then the portable exe as an artifact for Arko to try (kept 3 days)
+# To run it again, take the label off and put it back. On push to main (not for documents only) the
+# installer is kept 3 days as a run artifact (never failing the run) and AP-Beta.exe becomes the
+# rolling "AP Beta" pre-release (tag "beta"):
 # https://github.com/arko-EMOVIS/ap/releases/download/beta/AP-Beta.exe
 # No code signing (Arko, November 22, 2026).
 name: Windows builds
@@ -10,7 +13,9 @@ name: Windows builds
 on:
   push:
     branches: [main]
+    paths-ignore: ["docs/**", "**/*.md"]
   pull_request:
+    types: [labeled]
   workflow_dispatch:
 
 permissions:
@@ -19,13 +24,14 @@ permissions:
 # One run per ref; a newer push cancels the older run. So two pushes to main never reach the
 # release step together: the older run is cancelled, or has finished before the newer one starts.
 concurrency:
-  group: installer-${{ github.ref }}
+  group: installer-${{ github.ref }}-${{ github.event.label.name }}
   cancel-in-progress: true
 
 jobs:
   build:
+    if: github.event_name != 'pull_request' || contains(fromJSON('["windows", "try-app"]'), github.event.label.name)
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     # Write access only for the last step (the rolling pre-release), which runs on push to main only.
     # It is in this job so the 100 MB exe needs no artifact hand-over. Every PR here is from this repo.
     permissions:
@@ -81,6 +87,7 @@ jobs:
               out.write(f"version={version}\n")
 
       - name: Record which build this is
+        if: github.event_name != 'pull_request' || github.event.label.name == 'try-app'
         shell: python
         run: |
           import datetime, os, subprocess
@@ -92,9 +99,11 @@ jobs:
               fh.write(f'BUILT = "{built}"\n')
 
       - name: Build the app (PyInstaller)
+        if: github.event_name != 'pull_request'
         run: python -m PyInstaller --noconfirm --clean packaging/ap.spec
 
       - name: Smoke run of the build
+        if: github.event_name != 'pull_request'
         timeout-minutes: 5
         shell: pwsh
         run: |
@@ -105,6 +114,7 @@ jobs:
           if ($p.ExitCode -ne 0) { throw "AP.exe --self-test failed with exit code $($p.ExitCode)" }
 
       - name: Install Inno Setup if missing
+        if: github.event_name != 'pull_request'
         shell: pwsh
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
@@ -112,6 +122,7 @@ jobs:
           if (-not (Test-Path $iscc)) { throw "Inno Setup was not found after install" }
 
       - name: Build the installer (Inno Setup)
+        if: github.event_name != 'pull_request'
         shell: pwsh
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
@@ -129,9 +140,11 @@ jobs:
           retention-days: 3
 
       - name: Build the portable beta (PyInstaller, one file)
+        if: github.event_name != 'pull_request' || github.event.label.name == 'try-app'
         run: python -m PyInstaller --noconfirm --clean packaging/ap-portable.spec
 
       - name: Smoke run of the portable beta
+        if: github.event_name != 'pull_request' || github.event.label.name == 'try-app'
         timeout-minutes: 5
         shell: pwsh
         run: |
@@ -140,6 +153,15 @@ jobs:
             -ArgumentList "--self-test", "--self-test-report", "`"$report`""
           if (Test-Path $report) { Get-Content $report }
           if ($p.ExitCode -ne 0) { throw "AP-Beta.exe --self-test failed with exit code $($p.ExitCode)" }
+
+      - name: Keep the portable beta for a try
+        if: github.event_name == 'pull_request' && github.event.label.name == 'try-app'
+        uses: actions/upload-artifact@v4
+        with:
+          name: AP-Beta
+          path: dist/AP-Beta.exe
+          if-no-files-found: error
+          retention-days: 3
 
       # The one thing here other people see: it deletes and remakes the "beta" tag and release, which
       # is what the download link points at. A wrong tag or condition is a visible mistake; keep it

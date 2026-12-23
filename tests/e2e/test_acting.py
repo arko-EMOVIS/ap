@@ -3,6 +3,8 @@ taken back."""
 
 from __future__ import annotations
 
+from collections import Counter
+
 import pytest
 
 from .test_smoke import ready
@@ -154,3 +156,18 @@ def test_remind_on_a_po_opens_that_person(app, page):
     name = ask.get_attribute("data-ask")
     ask.click()
     page.locator(f'[data-toggle="{name}"][aria-expanded=true]').wait_for()
+
+
+def test_done_works_again_at_once_after_an_invoice_with_two_changes(app, page):
+    """Its two marks are two redraws; the second was taken for a refresh, and the keys went dead."""
+    snapshot = ready(app, page)
+    count = Counter(c["invoice_id"] for c in snapshot["changes"])
+    page.evaluate("""ids => { const at = [...document.querySelectorAll('#today-list [role=option]')]
+        .find(r => ids.includes(r.dataset.value)); at.click(); }""",
+                  [i for i, n in count.items() if n == 2])
+    for _ in range(2):
+        page.wait_for_timeout(500)  # past the guard against a double click
+        value = current(page)
+        page.keyboard.press("d")
+        gone = page.locator(f'#today-list [data-value="{value}"]')
+        gone.wait_for(state="detached", timeout=1_100)

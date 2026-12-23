@@ -263,3 +263,44 @@ def test_undo_works_while_the_mark_is_still_being_saved(app, page):
     page.keyboard.press("u")
     page.wait_for_function("v => document.activeElement.dataset.value === v", arg=first)
     assert page.evaluate("Object.keys(AP.store.marks).length") == marks
+
+
+@pytest.mark.parametrize("name", ["app/today.css", "vendor/orion/orion.min.css", "app/today.js"])
+def test_a_file_of_the_page_that_did_not_arrive_is_asked_for_again(app, browser, name):
+    """On Arko's computer today.css once did not load, and Today was drawn without it."""
+    context = browser.new_context(viewport={"width": 1440, "height": 900})
+    context.add_init_script(path=str(SHIM))
+    page, lost = context.new_page(), []
+
+    def lose(route):
+        lost.append(route.request.url)
+        route.abort() if len(lost) == 1 else route.continue_()
+
+    page.route(f"**/{name}*", lose)
+    page.goto(app.url)
+    with_rules = """([n, js]) => window.AP && AP.store && AP.store.phase === 'ready'
+        && !window.apMissed.length && (js || [...document.styleSheets].some(
+            s => (s.href || '').includes(n + '?again') && s.cssRules.length))"""
+    page.wait_for_function(with_rules, arg=[name, name.endswith(".js")], timeout=20_000)
+    page.locator("#today-list [aria-selected=true]").wait_for()
+    assert len(lost) == 2
+    assert [name] in [list(a[0]) for n, a in app.calls if n == "page_missed"]
+    context.close()
+
+
+@pytest.mark.parametrize("width", [1100, 1240, 1500])
+def test_the_title_bar_and_the_pdf_bar_fit(app, page, width):
+    page.set_viewport_size({"width": width, "height": 700})
+    ready(app, page)
+    bars = [".s4-titlebar"]
+    if width > 1100:  # the narrowest window has no PDF beside the work
+        page.locator("#today-side .am-viewer-bar").wait_for()
+        bars.append("#today-side .am-viewer-bar")
+    tops = page.eval_on_selector_all(
+        ".s4-titlebar > .s4-menubar > *",
+        "els => els.map(e => Math.round(e.getBoundingClientRect().top))")
+    assert len(set(tops)) == 1
+    for bar in bars:
+        assert page.eval_on_selector(
+            bar, "b => Math.max(...[...b.querySelectorAll('button')].map("
+            "x => x.getBoundingClientRect().right)) <= b.getBoundingClientRect().right + 1"), bar
