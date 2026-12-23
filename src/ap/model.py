@@ -288,6 +288,7 @@ class ReminderRow(M):
     warning: str = ""  # why to leave it out: "The GR is in SAP. Update the tracker first."
     update: bool = False  # Today has a sure change to make in the tracker first
     file_id: str = ""  # empty: no PDF found
+    held: bool = False  # the rules start it unticked; ticking a person or everyone leaves it
 
 
 class ReminderPerson(M):
@@ -299,6 +300,7 @@ class ReminderPerson(M):
     # an email like it is in Sent Items, without AP's mark: a person says whether it is the one
     probably_sent: datetime | None = None
     problem: str = ""  # nothing can be sent before this is solved: "No email address."
+    opens: list[datetime] = []  # when a reminder was opened, today and the 6 days before
 
 
 class ReminderSettings(M):
@@ -309,6 +311,36 @@ class ReminderSettings(M):
     pending_approval: bool = False  # also remind about POs waiting for approval
     contacts: list[Person] = []  # up to two names in "feel free to also reach out to"
     signature: str = "Accounts Payable"  # lines, separated by a line break
+    # The email's words. {Name}-style placeholders are filled in by ``ap.message``; an empty box
+    # leaves its line out, an empty subject is the original one.
+    subject: str = "Action Required: Invoices Missing {Missing} ({Summary})"
+    greeting: str = "Hello {FirstName},"
+    intro: str = (
+        "The invoices below are pending in Accounts Payable and can't be recorded in SAP until "
+        "the missing {Missing} is in place."
+    )
+    attached: str = "Please see the attached invoices for reference."
+    po_heading: str = "Missing PO ({POCount})"
+    po_request: str = (
+        "Please submit a PO for the invoices below as soon as possible. If a PR or PO has already "
+        "been submitted, please reply with the PR or PO number."
+    )
+    po_partly: str = "Invoices with a current PO listed are only partly covered by that PO."
+    po_more: str = "Please submit an additional PO for the remaining amount."
+    pa_heading: str = "Pending Approval ({PACount})"
+    pa_request: str = (
+        "The PRs and POs for the invoices below are pending approval. Please follow up with the "
+        "approvers so they are approved as soon as possible."
+    )
+    gr_heading: str = "Missing GR ({GRCount})"
+    gr_request: str = (
+        "Please submit a goods receipt (GR) for the invoices below as soon as possible. If a GR "
+        "has already been submitted, please provide the goods receipt."
+    )
+    gr_deadline: str = "Please note that goods receipts need to be submitted by {GRDeadline}."
+    contact: str = "If you have any questions, please reply to this email."
+    contact_people: str = "Please feel free to also reach out to {Contacts}."
+    closing: str = "Thank you,"
 
 
 class ReminderList(M):
@@ -322,6 +354,7 @@ class ReminderList(M):
     settings: ReminderSettings = Field(default_factory=ReminderSettings)
     directory: list[Person] = []
     warnings: list[str] = []
+    defaults: ReminderSettings = Field(default_factory=ReminderSettings)  # the original text
 
 
 class Attachment(M):

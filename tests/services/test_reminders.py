@@ -782,3 +782,39 @@ def test_a_change_marked_wrong_is_not_something_to_update():
     s = snap(inv(stage="ready"), changes=[change()])
     s.marks[s.changes[0].key] = Mark(status="wrong", at=NOW)
     assert listed(s).to_update == []
+
+
+# -- already opened, and what the rules hold back ------------------------------------------------
+def test_opens_count_today_and_the_six_days_before():
+    name = PRIYA.name
+    times = [NOW - timedelta(days=n) for n in (7, 6, 0)]
+    log = [
+        sent(id="old", name=name, opened=times[0], sent=None),
+        sent(id="six", name=name.upper(), opened=times[1], sent=None),
+        sent(id="now", name=name, opened=times[2], sent=None),
+        sent(id="workbook", name=name, opened=None, sent=NOW - timedelta(days=1), how="workbook"),
+        sent(id="other", name="Marcus Hale"),
+        sent(id="ahead", name=name, opened=NOW + timedelta(days=30), sent=None),
+    ]
+    person = listed(snap(inv()), log=log).people[0]
+    assert person.opens == sorted([times[1], times[2], NOW - timedelta(days=1)])
+
+
+def test_a_row_the_rules_start_unticked_stays_held_after_a_tick():
+    settled = snap(inv(prpo="4599000001", stage="waiting_gr"), changes=[change("GR", "Yes")])
+    row = listed(settled, ticks={ROW: True}, insisted={ROW}).people[0].rows[0]
+    assert row.on and row.held
+    assert not listed(snap(inv())).people[0].rows[0].held
+
+
+def test_the_email_text_is_saved_and_checked(store):
+    assert store.set_settings({"greeting": "Hi {FirstName},\r\nAll good?  "}).greeting == (
+        "Hi {FirstName},\nAll good?"
+    )
+    store.set_settings({"cc": "a@example.com"})
+    kept = store.load().settings
+    assert kept.greeting.startswith("Hi {FirstName}") and kept.closing == "Thank you,"
+    for bad in ({"subject": "two\nlines"}, {"intro": "x" * 2001}, {"closing": "a\x00b"}):
+        with pytest.raises(APError):
+            store.set_settings(bad)
+    assert store.load().settings.greeting == kept.greeting

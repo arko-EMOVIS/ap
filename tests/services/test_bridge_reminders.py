@@ -254,3 +254,45 @@ def test_the_old_workbook(make_api, tmp_path):  # noqa: F811
     assert got["people"] == got["sent"] == 0
     assert api.import_reminders() == {"cancelled": True}
     assert failed(api.import_reminders()) == "invalid_input"
+
+
+def acts(api) -> list[str]:
+    return [a["text"] for a in api.activity()["acts"] if a["kind"] == "reminder"]
+
+
+def test_several_open_at_once_and_one_failing_does_not_stop_the_others(api, monkeypatch):
+    api.save_person(person())
+    answer = api.open_reminders(["Priya Nair", "Nobody", "Priya Nair"])
+    assert answer["opened"] == ["Priya Nair"]
+    assert [f["name"] for f in answer["failed"]] == ["Nobody"] and answer["failed"][0]["message"]
+    assert priya(answer)["opens"] and acts(api) == ["Opened a reminder to Priya Nair, 1 invoice"]
+
+    def broken(*args):
+        raise outlook.APError("outlook_error", "Outlook said no.")
+
+    monkeypatch.setattr(outlook, "open_message", broken)
+    answer = api.open_reminders(["Priya Nair"])
+    assert answer["opened"] == [] and answer["failed"] == [
+        {"name": "Priya Nair", "message": "Outlook said no."}
+    ]
+    assert len(acts(api)) == 1  # nothing opened, nothing written down
+
+
+def test_many_opened_are_one_line_of_history(api):
+    ws = api._current()
+    api._opened_act(ws, [("A", 1, []), ("B", 2, [])])
+    assert acts(api) == ["Opened 2 reminders"]
+
+
+def test_open_reminders_copies_the_manager_when_told(api, world):  # noqa: F811
+    api.save_person(person(**BOSS))
+    api.open_reminders(["Priya Nair"], {"Priya Nair": True})
+    assert {d[0]: d[1] for d in world.did if len(d) > 1}["mail.CC"] == "dana@example.com"
+    assert failed(api.open_reminders([])) == "invalid_input"
+    assert failed(api.open_reminders(["Priya Nair"], {"Priya Nair": "yes"})) == "invalid_input"
+
+
+def test_the_demo_opens_none_of_them(api, world):  # noqa: F811
+    api.set_demo(True)
+    refreshed(api)
+    assert failed(api.open_reminders(["Priya Nair"])) == "demo" and world.did == []

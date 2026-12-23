@@ -58,6 +58,13 @@ WATCHED = timedelta(days=30)  # how long an opened message is looked for in Sent
 KEEP_TICKS = timedelta(days=90)
 TEXT_MAX = 200
 SETTING_TEXT_MAX = 1000
+EMAIL_TEXT_MAX = 2000
+ONE_LINE = ("subject", "po_heading", "pa_heading", "gr_heading")
+EMAIL_TEXT = (
+    *ONE_LINE, "greeting", "intro", "attached", "po_request", "po_partly", "po_more",
+    "pa_request", "gr_request", "gr_deadline", "contact", "contact_people", "closing",
+)  # fmt: skip
+RECENT = timedelta(days=6)  # "already opened" counts today and the six days before
 
 
 # -- what is missing ----------------------------------------------------------------------------
@@ -193,6 +200,7 @@ def build_list(snapshot: Snapshot | None, saved: Saved, today: date, now: dateti
 
     for who, credit, row in _rows(snapshot) if snapshot else ():
         row.last_sent = sends.get(row.id)
+        row.held = not row.on
         if row.update:
             to_update[row.invoice_id] = None
         if who is None:
@@ -235,6 +243,14 @@ def build_list(snapshot: Snapshot | None, saved: Saved, today: date, now: dateti
             opened = None
         probably = [_when(e.probably) for e in waiting if e.probably and _when(e.opened) == opened]
         ago = (today - last.astimezone(now.tzinfo).date()).days if last else None
+        # "sent" without "opened": the old workbook's entries, and copies sent by hand
+        opens = [
+            at
+            for e in saved.log
+            if name_key(e.name) == key and (at := _when(e.opened or e.sent)) != LONG_AGO
+            if at <= now + timedelta(days=1)
+            and at.astimezone(now.tzinfo).date() >= today - RECENT
+        ]
         people.append(
             ReminderPerson(
                 person=person,
@@ -244,6 +260,7 @@ def build_list(snapshot: Snapshot | None, saved: Saved, today: date, now: dateti
                 opened=opened,
                 probably_sent=max(probably, default=None),
                 problem=_problem(person),
+                opens=sorted(opens),
             )
         )
 
@@ -506,15 +523,23 @@ def clean_settings(s: ReminderSettings) -> ReminderSettings:
     signature = s.signature.replace("\r\n", "\n").strip()
     if len(signature) > SETTING_TEXT_MAX or not signature.replace("\n", "").isprintable():
         raise APError("invalid_input", "The signature is too long, or has odd characters.")
-    return ReminderSettings(
-        sender=clean_email(s.sender, "The sender"),
-        cc="; ".join(clean_email(x, "The CC address") for x in cc.split(";") if x.strip()),
-        days_between=s.days_between,
-        gr_deadline_day=s.gr_deadline_day,
-        pending_approval=s.pending_approval,
-        contacts=[clean_person(p) for p in s.contacts],
-        signature=signature,
+    return s.model_copy(
+        update={
+            **{name: _clean_text(name, getattr(s, name)) for name in EMAIL_TEXT},
+            "sender": clean_email(s.sender, "The sender"),
+            "cc": "; ".join(clean_email(x, "The CC address") for x in cc.split(";") if x.strip()),
+            "contacts": [clean_person(p) for p in s.contacts],
+            "signature": signature,
+        }
     )
+
+
+def _clean_text(name: str, value: str) -> str:
+    value = value.replace("\r\n", "\n").strip()
+    lines = value if name in ONE_LINE else value.replace("\n", "")
+    if len(value) > EMAIL_TEXT_MAX or not lines.replace("\t", "").isprintable():
+        raise APError("invalid_input", "That email text is too long, or has odd characters.")
+    return value
 
 
 # -- the file ------------------------------------------------------------------------------------
