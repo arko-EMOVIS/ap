@@ -4,17 +4,15 @@
   var AP = window.AP, h = AP.h, S = AP.store, root = AP.$('settings'), tabs = [], now = 'look';
   var SIZES = [90, 100, 110, 125, 150];
 
-  /* ---------- text size and contrast ---------- */
+  /* ---------- text size (Windows' own zoom of the page, set by Python) and contrast ---------- */
   AP.look = {
     zoom: function () { return S.info.zoom || 100; },
     set: function (z) {
-      S.info.zoom = z; paint(); AP.emit('look');
-      AP.api.set_zoom(z).then(function (r) { if (AP.isError(r)) AP.say(r.error.message); else { S.info.native_zoom = r.native; paint(); } });
+      S.info.zoom = z; AP.emit('look');
+      AP.api.set_zoom(z).then(function (r) { if (AP.isError(r)) AP.say(r.error.message); else if (!r.native) AP.say('Windows did not change the text size. Start AP again to see it.'); });
     },
     step: function (d) { var k = SIZES.indexOf(AP.look.zoom()); AP.look.set(SIZES[Math.max(0, Math.min(SIZES.length - 1, (k < 0 ? 1 : k) + d))]); }
   };
-  /* Windows' own zoom when AP runs in its window (Python sets it); the page's own otherwise */
-  function paint() { document.documentElement.style.zoom = S.info.native_zoom || AP.look.zoom() === 100 ? '' : AP.look.zoom() / 100; }
   document.addEventListener('keydown', function (e) {
     if (!(e.ctrlKey || e.metaKey) || e.altKey || !S.setup) return;
     if (S4.pages.current(AP.app()) === 'pdf' || (e.target.closest && e.target.closest('.am-pdf'))) return;   /* the viewer's own keys */
@@ -98,5 +96,5 @@
     AP.api.set_demo(e.target.checked).then(function (r) { if (AP.isError(r)) { e.target.checked = !e.target.checked; AP.say(r.error.message); } else location.reload(); });
   });
   var painted = false;
-  AP.on('state', function () { if (!painted && S.info.version) { painted = true; paint(); render(true); } else { AP.settings.redraw('folder'); AP.settings.redraw('about'); } });
+  AP.on('state', function () { if (!painted && S.info.version) { painted = true; render(true); } else { AP.settings.redraw('folder'); AP.settings.redraw('about'); } });
 })();

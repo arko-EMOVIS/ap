@@ -26,6 +26,7 @@
 .am-search > input::placeholder { color: var(--md-sys-color-on-surface-variant); opacity: 1; }
 .am-search > input::-webkit-search-cancel-button { display: none; }
 .am-results, .am-fresh-more { position: fixed; z-index: 40; inset-block-start: calc(var(--s4-size-titlebar) + var(--s4-space-1)); box-sizing: border-box; padding: var(--s4-space-2); border-radius: var(--md-sys-shape-corner-large-increased); }
+.am-results, .am-fresh-more { background: var(--md-sys-color-surface-container-high); box-shadow: 0 0 0 var(--s4-size-hairline) var(--md-sys-color-outline-variant); }
 .am-results { inset-inline: 0; margin-inline: auto; inline-size: min(calc(var(--s4-space-16) * 11), 94vw); max-block-size: min(72vh, calc(var(--s4-space-16) * 10)); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 .am-results[hidden], .am-fresh-more[hidden] { display: none; }
 .am-hits { display: flex; justify-content: space-between; margin: 0; padding: var(--s4-space-3) var(--s4-space-3) var(--s4-space-1); font-size: var(--md-sys-typescale-label-large-size); font-weight: var(--md-sys-typescale-emphasized-label-large-weight); }
@@ -43,9 +44,9 @@
 #undo[aria-disabled="true"] { opacity: .45; cursor: default; }
 @media (width < 1200px) { .am-fresh > span:last-child, .am-search > .s4-kbd { display: none; } }
 /* the line under the title bar: the screen's name, what it says about itself, its buttons */
-.s4-top-app-bar:has(> .am-bar-note) { display: flex; align-items: center; }
-.am-bar-note { flex: 1 1 0; min-inline-size: 0; color: var(--md-sys-color-on-surface-variant); font-size: var(--md-sys-typescale-body-large-size); font-variant-numeric: tabular-nums; }
-.s4-top-app-bar > .s4-app-bar-title-group { flex: 0 0 auto; }
+.am-bar-note { flex: 1 1 auto; min-inline-size: 0; color: var(--md-sys-color-on-surface-variant); font-size: var(--md-sys-typescale-body-large-size); font-variant-numeric: tabular-nums; }
+.s4-top-app-bar:has(> .am-bar-note) { grid-template-columns: auto auto minmax(0, 1fr) auto; grid-template-areas: "lead title note actions"; }
+.s4-top-app-bar > .am-bar-note { grid-area: note; padding-inline-start: var(--s4-space-3); }
 /* settings */
 .am-settings { display: grid; grid-template-columns: calc(var(--s4-space-16) * 4) minmax(0, calc(var(--s4-space-16) * 13)); gap: var(--s4-space-6); align-items: start; padding-block-end: var(--s4-space-8); }
 .am-settings .am-line { flex-wrap: wrap; }
@@ -249,3 +250,5 @@ p.am-next { color: var(--md-sys-color-on-surface-variant); }
 
 
 /* ==================== REMINDERS ==================== */
+/* the screen that came in has the focus; a frame around all of it says nothing */
+.s4-view:focus-visible, .s4-subpage:focus-visible { outline: none; }

@@ -54,8 +54,8 @@
         AP.say(r.error.message);
       });
     } else {
-      var key = b.dataset.notTwins, before = S.marks[key];
-      S.mark(key, 'wrong').then(function (ok) { if (ok) AP.say(key.split('|')[0] + ': not a duplicate', 'Undo', function () { S.unmark(key, before); }); });
+      var key = b.dataset.notTwins;
+      S.mark(key, 'wrong').then(function (act) { if (act) AP.say(key.split('|')[0] + ': not a duplicate', 'Undo', function () { S.undo(act); }); });
     }
   });
 

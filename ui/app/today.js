@@ -105,7 +105,7 @@
   }
 
   /* ---------- done and wrong ---------- */
-  var leaving = false, settledAt = 0, wanted = '', wantedAt = 0;
+  var leaving = false, settledAt = 0, wanted = '', wantedAt = 0, back = null;
   function settle(status, note, some) {
     var x = item(); if (!x || leaving || Date.now() - settledAt < TWICE) return;
     var list = x.changes.filter(function (c) { return !some || some.indexOf(c.key) >= 0; }); if (!list.length) return;
@@ -113,13 +113,12 @@
     q.acted = true; leaving = true; settledAt = Date.now(); told = '';
     function save() {
       leaving = false;
-      var saved = list.map(function (c) { var before = S.marks[c.key]; return S.mark(c.key, status, note).then(function (act) { return { act: act, key: c.key, before: before }; }); });
+      var saved = list.map(function (c) { return S.mark(c.key, status, note); });
       /* Undo is offered at once and waits for the marks: saving can take a while on a slow folder */
-      AP.say((status === 'done' ? 'Done: ' : 'Marked wrong: ') + name, 'Undo', function () {
-        Promise.all(saved).then(function (all) {
-          return all.filter(function (y) { return y.act; }).reduce(function (go, y) {
-            return go.then(function () { if (typeof y.act === 'string') return S.undo(y.act); want(y.key); return S.unmark(y.key, y.before); });
-          }, Promise.resolve());
+      AP.say((status === 'done' ? 'Done: ' : 'Marked wrong: ') + name, 'Undo', back = function () {
+        back = null;
+        Promise.all(saved).then(function (acts) {
+          acts.filter(function (a) { return typeof a === 'string'; }).forEach(function (a) { S.undo(a); });
         });
       });
     }
@@ -127,7 +126,10 @@
   }
   /* what was taken back opens again; not when it is done from the foot of the list, where several can go back in a row */
   function want(key) { wanted = key; wantedAt = Date.now(); }
-  AP.on('undone', function (act) { if (act.undo && act.undo.do === 'mark' && !AP.foot.busy) want(act.undo.key); });
+  /* U: the last thing done here, also while it is still being saved */
+  function undo() { if (back) back(); else S.undo(); }
+  AP.on('view', function () { back = null; });
+  AP.on('undone', function (act) { back = null; if (act.undo && act.undo.do === 'mark' && !AP.foot.busy) want(act.undo.key); });
   function reopen() {
     if (!wanted) return;
     if (Date.now() - wantedAt > 8000) { wanted = ''; return; }
@@ -227,7 +229,7 @@
 
   side = P.side(AP.$('today-side')); foot = AP.foot(AP.$('today-foot'), ['PR/PO', 'GR', 'DUP', 'GRREQ']);
   q = AP.queue({ above: function () { var b = AP.$('today-twins-open'); if (b) b.click(); }, list: 'today-list', sections: sections, open: open, keys: {
-    Enter: copy, d: function () { settle('done'); }, w: function () { if (item()) AP.askWrong(WRONG); }
+    Enter: copy, d: function () { settle('done'); }, w: function () { if (item()) AP.askWrong(WRONG); }, u: undo
   } });
   AP.on('data', render);
 })();

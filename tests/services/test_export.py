@@ -1,13 +1,17 @@
 from __future__ import annotations
 
 import io
+import os
+import zipfile
 from datetime import date, datetime
 
 import openpyxl
 import pytest
+from openpyxl.styles import PatternFill
 
+from ap import export
 from ap.errors import APError
-from ap.export import VIEWS, make_export
+from ap.export import VIEWS, build, clean_name, make_export, save, saved_before
 from ap.model import (
     Change,
     FileIssue,
@@ -69,14 +73,17 @@ def snap() -> Snapshot:
     )  # fmt: skip
 
 
+def made(snap, view, ids=None) -> bytes:
+    return build(make_export(snap, view, ids).sheets)
+
+
 def opened(data: bytes):
     return openpyxl.load_workbook(io.BytesIO(data))
 
 
 @pytest.mark.parametrize("view", list(VIEWS))
 def test_every_view(snap, view):
-    name, data = make_export(snap, view, None, NOW)
-    assert name.startswith("AP ") and name.endswith(" 2026-12-22 0905.xlsx")
+    data = made(snap, view)
     tables = set()
     for ws in opened(data):
         assert ws.freeze_panes == "A2" and len(ws.tables) == 1
@@ -92,7 +99,7 @@ def test_every_view(snap, view):
 
 
 def test_text_stays_text_and_numbers_are_numbers(snap):
-    ws = opened(make_export(snap, "invoices", None, NOW)[1]).active
+    ws = opened(made(snap, "invoices")).active
     assert ws.max_row == 2  # the paid one only when asked for
     row = {h.value: c for h, c in zip(ws[1], ws[2], strict=True)}
     assert row["Vendor"].value == EVIL and row["Vendor"].data_type == "s"
@@ -103,14 +110,123 @@ def test_text_stays_text_and_numbers_are_numbers(snap):
 
 
 def test_ids_choose_and_order(snap):
-    ws = opened(make_export(snap, "invoices", ["1|1", "77120|1", "gone|1"], NOW)[1]).active
+    ws = opened(made(snap, "invoices", ["1|1", "77120|1", "gone|1"])).active
     assert [ws.cell(r, 5).value for r in (2, 3)] == ["1", "77120"]
-    ws = opened(make_export(snap, "today", [KEY], NOW)[1]).active
+    ws = opened(made(snap, "today", [KEY])).active
     assert ws.max_row == 2 and [c.value for c in ws[2]][-2:] == ["Wrong", "=1+1"]
-    ws = opened(make_export(snap, "today", [], NOW)[1]).active
+    ws = opened(made(snap, "today", [])).active
     assert ws.max_row == 1 and ws.tables  # nothing on the list: an empty table
 
 
 def test_no_such_view(snap):
     with pytest.raises(APError):
-        make_export(snap, "payroll", None, NOW)
+        make_export(snap, "payroll", None)
+
+
+@pytest.mark.parametrize(
+    ("typed", "kept"),
+    [
+        ("Open Invoices", "Open Invoices.xlsx"),
+        ("  Q4.XLSX ", "Q4.xlsx"),
+        ("a<b>:c|d?*", "a-b--c-d--.xlsx"),
+        ("..\\..\\2026/x", "-..-2026-x.xlsx"),
+        ("~$lock. . .", "lock.xlsx"),
+        ("tab\there\x00", "tabhere.xlsx"),
+        ("x" * 300, "x" * 120 + ".xlsx"),
+    ],
+)
+def test_the_name_is_made_safe(typed, kept):
+    assert clean_name(typed) == kept
+
+
+@pytest.mark.parametrize("typed", ["", "  ", "...", ".xlsx", "///", "CON", "nul.old", "Com1.xlsx"])
+def test_a_name_windows_does_not_take(typed):
+    with pytest.raises(APError):
+        clean_name(typed)
+
+
+def refusal(path) -> str:
+    with pytest.raises(APError) as no:
+        saved_before(path)
+    return no.value.code
+
+
+def test_only_an_untouched_export_is_replaced(snap, tmp_path):
+    path = tmp_path / "Today.xlsx"
+    data = made(snap, "today")
+    assert saved_before(path) is None
+    save(path, data)
+    assert saved_before(path) is not None and path.read_bytes() == data
+
+    # OneDrive adds parts of its own when it syncs a workbook: still untouched
+    with zipfile.ZipFile(path, "a") as parts:
+        parts.writestr("customXml/item1.xml", "<x/>")
+    assert saved_before(path) is not None
+    save(path, data)
+    # a colored row, nothing typed: a person's work too
+    book = openpyxl.load_workbook(path)
+    book.active["A2"].fill = PatternFill("solid", start_color="FFFF00")
+    book.save(path)
+    assert refusal(path) == "changed"
+    # something typed into it: kept
+    book.active["M2"] = "call them"
+    book.save(path)
+    assert refusal(path) == "changed"
+    with pytest.raises(APError):
+        save(path, data)
+    assert openpyxl.load_workbook(path).active["M2"].value == "call them"
+    assert [p.name for p in tmp_path.iterdir()] == ["Today.xlsx"]
+
+
+def test_another_workbook_is_never_replaced(snap, tmp_path):
+    theirs = tmp_path / "Theirs.xlsx"
+    openpyxl.Workbook().save(theirs)
+    junk = tmp_path / "Junk.xlsx"
+    junk.write_bytes(b"not a workbook")
+    (tmp_path / "Folder.xlsx").mkdir()
+    for path in (theirs, junk, tmp_path / "Folder.xlsx"):
+        assert refusal(path) == "not_ours"
+    before = theirs.read_bytes()
+    with pytest.raises(APError):
+        save(theirs, made(snap, "today"))
+    assert theirs.read_bytes() == before
+    for name in ("2026 Accounts Payable.xlsx", "AP Matching.xlsx"):
+        assert refusal(tmp_path / name) == "not_allowed"
+    assert not list(tmp_path.glob("*.tmp"))
+
+
+def test_a_file_open_in_excel_stays_as_it_was(snap, tmp_path, monkeypatch):
+    path = tmp_path / "Today.xlsx"
+    save(path, made(snap, "today"))
+    before = path.read_bytes()
+
+    def held(src, dst):
+        raise PermissionError(13, "in use")
+
+    monkeypatch.setattr(os, "replace", held)
+    with pytest.raises(APError, match="Close it in Excel"):
+        save(path, made(snap, "today", [KEY]), sleep=lambda s: None)
+    assert path.read_bytes() == before
+    assert [p.name for p in tmp_path.iterdir()] == ["Today.xlsx"]
+
+
+def test_a_folder_that_cannot_be_reached_says_so(snap, tmp_path):
+    with pytest.raises(APError, match="could not save there"):
+        save(tmp_path / "gone" / "Today.xlsx", made(snap, "today"))
+
+
+def test_a_file_saved_during_the_check_is_kept(snap, tmp_path, monkeypatch):
+    path = tmp_path / "Today.xlsx"
+    save(path, made(snap, "today"))
+    real = export.digest
+
+    def slow(data):
+        found = real(data)
+        path.write_bytes(b"theirs")
+        os.utime(path, (1, 1))
+        return found
+
+    monkeypatch.setattr(export, "digest", slow)
+    with pytest.raises(APError):
+        save(path, made(snap, "today"), sleep=lambda s: None)
+    assert path.read_bytes() == b"theirs"
