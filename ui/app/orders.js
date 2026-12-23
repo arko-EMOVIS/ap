@@ -23,7 +23,7 @@
     if (last !== id) el.scrollTop = 0; last = id;
   }, none: function () { return find.value ? AP.empty('search', 'Nothing Found', 'Try another word.') : AP.empty('cart', 'Nothing Here', 'No PO or PR is in use.'); } });
   AP.bar('orders', function () {
-    var n = function (lane) { return S.orders().filter(function (x) { return x.lane === lane; }).length; }, a = n('short'), b = n('convert'), c = n('closed_wbs');
+    var n = function (lane) { return S.orders().filter(function (x) { return x.lane === lane && (lane !== 'short' || P.asks(x.o)); }).length; }, a = n('short'), b = n('convert'), c = n('closed_wbs');
     return { note: [a ? a + (a === 1 ? ' needs' : ' need') + ' another PO' : '', c ? c + ' on a closed project' : '', b ? AP.n(b, 'PR') + ' to convert' : ''].filter(Boolean).join(', '), actions: AP.exportButton };
   });
   AP.ordersView = { ids: function () { return find.value.trim() ? q.order.slice() : null; } };

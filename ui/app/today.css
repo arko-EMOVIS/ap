@@ -92,6 +92,7 @@
 :is(.am-mini, .am-fuel) > i[data-part="wait"] { background: var(--md-sys-color-inverse-surface); }
 :is(.am-mini, .am-fuel) > i[data-part="left"] { background: var(--s4-color-success); }
 :is(.am-mini, .am-fuel) > i[data-part="over"] { background: var(--md-sys-color-error); }
+:is(.am-mini, .am-fuel) > i[data-part="gone"], .am-legend > li[data-part="gone"]::before { background: var(--md-sys-color-outline-variant); }
 .am-queue [aria-selected="true"] > .am-mini > i[data-part="wait"] { background: var(--md-sys-color-inverse-on-surface); }
 .am-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--s4-space-1) var(--s4-space-5); font-size: var(--md-sys-typescale-body-medium-size); font-variant-numeric: tabular-nums; }
 .am-legend > li { display: flex; align-items: center; gap: var(--s4-space-2); color: var(--md-sys-color-on-surface-variant); }

@@ -62,6 +62,8 @@
   /* ---------- three-way match ---------- */
   var LINK = { ok: 'tick', check: 'warning', wrong: 'error', open: 'minus' };
   function link(state, word) { return h`<li class="am-match-link" data-state="${state}"><span class="am-joint">${AP.icon(LINK[state])}</span><span>${word}</span></li>`; }
+  /* a sum for each currency */
+  function money(list, by) { return list.map(function (x) { return x.currency; }).filter(function (c, k, a) { return a.indexOf(c) === k; }).map(function (c) { return AP.money(sum(list.filter(function (x) { return x.currency === c; }), by), c); }).join(' + '); }
   function node(label, value, sub, off) { return h`<li class="am-match-node" data-off="${!!off}"><span>${label}</span><b>${value}</b><span>${sub}</span></li>`; }
   P.match = function (i, c, grToo) {
     var nos = c && c.field === 'PR/PO' ? c.po_numbers : c && c.po_numbers.length ? c.po_numbers : i.po_numbers;
@@ -83,8 +85,8 @@
     else b = gr === 'Yes' ? ['ok', 'Covers it'] : ['check', gr === 'Partial' ? 'Covers part' : 'Tracker says ' + (gr || 'nothing')];
     return h`<ol class="am-match" aria-label="Invoice, PO and GR">
       ${node('Invoice', AP.money(i.net, cur), i.number + (taxed ? ', before tax' : ''))}${link(a[0], a[1])}
-      ${node(pr && !pos.length ? 'PR' : pos.length > 1 ? pos.length + ' POs, Left' : 'PO, Left', pos.length ? AP.money(sum(pos, 'left'), pos[0].currency) : pr ? AP.money(pr.value, pr.currency) : 'None', nos.join(', ') || 'Nobody has sent one', !pos.length && !pr)}${link(b[0], b[1])}
-      ${node(docs.length > 1 ? docs.length + ' GRs' : 'GR', docs.length ? AP.money(sum(docs, 'amount'), docs[0].currency) : 'None', docs.length ? docs[0].posted_by : 'Nothing posted', !docs.length)}
+      ${node(pr && !pos.length ? 'PR' : pos.length > 1 ? pos.length + ' POs, Left' : 'PO, Left', pos.length ? money(pos, 'left') : pr ? AP.money(pr.value, pr.currency) : 'None', nos.join(', ') || 'Nobody has sent one', !pos.length && !pr)}${link(b[0], b[1])}
+      ${node(docs.length > 1 ? docs.length + ' GRs' : 'GR', docs.length ? money(docs, 'amount') : 'None', docs.length ? docs[0].posted_by : 'Nothing posted', !docs.length)}
     </ol>`;
   };
 
@@ -100,10 +102,31 @@
   };
 
   /* ---------- a purchase order's money ---------- */
+  /* The engine's numbers are the answer: p.left before the waiting invoices, p.left_after once they are in. Nothing here counts
+     them again; books() only names what stands between them, so the bar, the headline and the table all end on the engine's. */
+  function cents(n) { return Math.round(n * 100) / 100; }
+  function some(n) { return Math.abs(n) > 0.004; }
+  function books(p) {
+    var waits = p.queue.map(function (q) { return { q: q, i: S.inv[q.invoice_id] }; }), odd = waits.filter(function (x) { return x.i && x.i.currency !== p.currency; })[0];
+    var b = { waits: waits, odd: odd && odd.i.currency, credits: [],
+      gone: cents(p.value - p.invoiced - p.left),              /* on a line that takes no more invoices; below 0: a line is invoiced above its value */
+      back: cents(sum(p.queue, 'amount') - (p.left - p.left_after)) };              /* credit taken off what waits */
+    b.goneName = /Partly closed/.test(p.note) ? 'On a Closed Line' : 'Closed by SAP';
+    var memos = !b.odd && b.back > 0.004 ? S.snap.invoices.filter(function (i) {
+      return i.net < 0 && i.currency === p.currency && i.po_numbers.length === 1 && i.po_numbers[0] === p.number && ['to_pay', 'paid', 'na'].indexOf(i.stage) < 0 && !p.queue.some(function (q) { return q.invoice_id === i.id; });
+    }) : [];
+    if (memos.length && !some(sum(memos, 'net') + b.back)) b.credits = memos;
+    b.told = !b.odd && (!some(b.back) || !!b.credits.length);              /* the rows add up to the engine's number */
+    return b;
+  }
   function parts(p) {
-    var wait = sum(p.queue, 'amount'), r = function (n) { return Math.round(n * 100) / 100; }, over = r(Math.max(0, p.invoiced + wait - p.value)), who = p.queue.length === 1 && S.inv[p.queue[0].invoice_id];
-    var name = who ? who.number : 'Waiting';
-    return [['used', 'Invoiced', p.invoiced], ['wait', name === 'Waiting' ? over ? 'Waiting, Covered' : name : name + (over ? ', Covered' : ', Waiting'), r(wait - over)], ['over', name === 'Waiting' ? 'Not Covered' : name + ', Not Covered', over], ['left', 'Left', r(p.value - p.invoiced - wait)]].filter(function (x) { return x[2] > 0.004; });
+    var b = books(p), who = b.waits.length === 1 && b.waits[0].i, over = cents(Math.max(0, -p.left_after)), name = who && !b.credits.length ? who.number + ', ' : '';
+    var list = [['used', 'Invoiced', p.invoiced], ['gone', b.goneName, b.gone]];
+    /* amounts in two currencies are never put together: only what is left before that invoice */
+    list = list.concat(b.odd ? [['left', 'Left Before the Waiting Invoices', p.left]] : [
+      ['wait', name ? name + (over ? 'Covered' : 'Waiting') : over ? 'Waiting, Covered' : b.back > 0.004 ? 'Waiting, Less Credit' : 'Waiting', cents(p.left - Math.max(0, p.left_after))],
+      ['over', name + 'Not Covered', over], ['left', 'Left', p.left_after]]);
+    return list.filter(function (x) { return x[2] > 0.004; });
   }
   function strip(list) { return list.map(function (x) { return h`<i data-part="${x[0]}" style="flex-grow: ${x[2]}"></i>`; }); }
   P.mini = function (p) { return h`<span class="am-mini" aria-hidden="true">${strip(parts(p))}</span>`; };
@@ -117,20 +140,24 @@
     return h`<ul class="am-bar" aria-label="The PO’s money">${list.map(function (x) { return h`<li data-part="${x[0]}" style="flex-grow: ${x[2]}"><span>${x[1]}</span><b>${AP.money(x[2], p.currency)}</b></li>`; })}</ul>`;
   };
   /* what to do about it: [the headline, then a sentence or two] */
+  /* another PO is only asked for when the engine says that this one is too small, not when SAP has more invoices than GRs on it */
+  P.asks = function (p) { return p.lane === 'short' && !books(p).odd && !/is invoiced .* more than it received/.test(p.note); };
   P.headline = function (p) {
-    var gap = S.short(p), m = function (n) { return AP.money(n, p.currency); }, own = p.owner || 'the PO’s owner', add = 'Ask ' + own + ' for another PO, or to add ' + m(gap) + ' to this one.';
+    var gap = S.short(p), m = function (n) { return AP.money(n, p.currency); }, asks = P.asks(p), own = p.owner || 'the PO’s owner', add = asks ? 'Ask ' + own + ' for another PO, or to add ' + m(gap) + ' to this one.' : '', odd = books(p).odd;
+    if (p.lane === 'closed_wbs') return ['This PO is on a closed project', ''];
+    if (odd) return ['An invoice in ' + odd + ' waits on this ' + p.currency + ' PO', 'Check which PO it belongs to. ' + m(p.left) + ' is left before it.'];
     if (gap && p.left_after < 0) {
       var no = p.queue.filter(function (x) { return !x.fits; }), last = p.queue[p.queue.length - 1], one = no.length === 1 && no[0] === last && S.inv[last.invoice_id];
       return [(one ? 'Invoice ' + one.number + ' needs ' : 'The waiting invoices need ') + m(gap) + ' more than this PO has', add];
     }
     if (gap) return ['The GRs still to post need ' + m(gap) + ' more than this PO has', add];
-    if (p.lane === 'short') return ['Only ' + m(p.left_after) + ' is left, not enough for the next invoice', 'Ask ' + own + ' for another PO.'];
-    if (p.lane === 'closed_wbs') return ['This PO is on a closed project', ''];
+    if (asks) return ['Not enough is left for an invoice waiting on this PO', 'Ask ' + own + ' for another PO.'];
+    if (p.lane === 'short') return ['More is invoiced than received on this PO', ''];
     if (!p.usable) return ['Waiting for approval in SAP', ''];
-    return [(Math.abs(p.left_after) < 0.005 ? 'Nothing' : m(p.left_after)) + ' is left' + (p.queue.length ? ' after the waiting ' + (p.queue.length > 1 ? 'invoices' : 'invoice') : ''), ''];
+    return [(p.lane === 'low' && p.left_after > 0.004 ? 'Running low: ' : '') + (some(p.left_after) ? m(p.left_after) : 'Nothing') + ' is left' + (p.queue.length ? ' after the waiting ' + (p.queue.length > 1 ? 'invoices' : 'invoice') : ''), ''];
   };
   /* the headline already says how much is short or left: keep only what the note adds ("On the way: …") */
-  function rest(note) { return note.replace(/^(\S+ short for the (invoices waiting on it|GRs still to post)|Needs another PO|Nothing is left after the waiting invoices)\.?\s*/i, ''); }
+  function rest(note) { return note.replace(/^(\S+ short for the (invoices waiting on it|GRs still to post)|Needs another PO|Not enough left for an invoice waiting on it|Nothing is left after the waiting invoices)\.?\s*/i, ''); }
   function tone(p) { return p.usable && p.lane !== 'closed_wbs' ? '' : 'warning'; }
 
   /* the reference once, then what the GR is for. The label is "77120, waiting", or words alone ("Not used yet"): its number
@@ -162,38 +189,44 @@
     if (!p) return h`<section class="s4-pane" aria-label="PO ${no}"><h3 class="s4-pane-title">PO ${no}</h3><p class="am-muted">This number is not in the SAP exports.</p></section>`;
     return h`<section class="s4-pane" aria-label="PO ${no}">
       <div class="am-line"><div class="am-grow"><h3 class="s4-pane-title">${AP.link('order', no, 'PO ' + no)}</h3><p class="am-muted">${p.text}</p></div>${AP.status(p.status, tone(p))}</div>
-      ${P.fuel(p)}<dl class="am-facts">${P.fact('PO Value', AP.money(p.value, p.currency))}${P.fact('Left After Waiting', p.queue.length ? AP.money(p.left_after, p.currency) : '')}${P.fact('Coding', p.coding)}</dl>${P.grs(p.grs, invoiceId, mark, certain)}</section>`;
+      ${P.fuel(p)}<dl class="am-facts">${P.fact('PO Value', AP.money(p.value, p.currency))}${P.fact('Left After Waiting', p.queue.length && !books(p).odd ? AP.money(p.left_after, p.currency) : '')}${P.fact('Coding', p.coding)}</dl>${P.grs(p.grs, invoiceId, mark, certain)}</section>`;
   };
 
   /* everything on a PO in order: what SAP and the tracker have on it by date, then the invoices that wait, and what each leaves.
-     What an invoice left is only said when the recorded ones add up to what SAP has invoiced; else SAP's total is one line */
+     What a row left is only said when the rows add up to the engine's number; else the engine's number stands alone at the end */
   P.story = function (p) {
-    var m = function (n) { return AP.money(n, p.currency); }, doc = function (d) { return d.replace(/^\d{4}\//, ''); };
+    var b = books(p), doc = function (d) { return d.replace(/^\d{4}\//, ''); };
     var known = S.snap.invoices.filter(function (i) { return (i.stage === 'to_pay' || i.stage === 'paid') && i.po_numbers.indexOf(p.number) >= 0; });
-    var other = Math.round((p.invoiced - sum(known, 'net')) * 100) / 100, exact = other > -0.005 && known.every(function (i) { return i.po_numbers.length === 1 && i.currency === p.currency; }), left = p.value;
-    function row(date, what, sub, no, amount, after, copy) {
-      return h`<tr><td>${AP.date(date)}</td><td>${what}${sub ? h`<small>${sub}</small>` : ''}</td><td${copy ? h` data-copy-value="${copy}"` : ''}>${no}</td><td class="s4-num" data-copy-value="${AP.plain(amount)}">${m(amount)}</td><td class="s4-num">${after == null ? '' : after < -0.004 ? h`<span class="am-short">${m(-after)} short</span>` : m(after)}</td></tr>`;
+    var alone = known.every(function (i) { return i.po_numbers.length === 1 && i.currency === p.currency; }), other = alone ? cents(p.invoiced - sum(known, 'net')) : 0;
+    var exact = alone && other > -0.005 && b.gone > -0.005, left = p.value, rows = [];
+    function row(date, what, sub, no, amount, after, copy, cur) {
+      rows.push(h`<tr><td>${date ? AP.date(date) : ''}</td><td>${what}${sub ? h`<small>${sub}</small>` : ''}</td><td${copy ? h` data-copy-value="${copy}"` : ''}>${no}</td>${amount == null ? h`<td></td>` : h`<td class="s4-num" data-copy-value="${AP.plain(amount)}">${AP.money(amount, cur || p.currency)}</td>`}<td class="s4-num">${after == null ? '' : after < -0.004 ? h`<span class="am-short">${AP.money(-after, p.currency)} short</span>` : AP.money(after, p.currency)}</td></tr>`);
     }
-    function take(n) { left = Math.round((left - n) * 100) / 100; return left; }
+    function take(n) { left = cents(left - n); return left; }
     function gives(t) { return !t ? '' : t.indexOf(', ') > 0 ? 'for ' + t : t === 'Not known' ? 'not known for which invoice' : t.charAt(0).toLowerCase() + t.slice(1); }
-    var waits = p.queue.map(function (q) { var i = S.inv[q.invoice_id]; return { date: i && i.received, i: i, q: q }; });
-    var past = known.map(function (i) { return { date: i.date_recorded || i.received, i: i }; }).concat(p.grs.map(function (g) { return { date: g.date, g: g }; }))
-      .sort(function (a, b) { return String(a.date || '').localeCompare(String(b.date || '')); });
-    var rows = [row(null, 'The PO', '', p.number, p.value, p.value, p.number)];
-    if (exact && other > 0.004) rows.push(row(null, 'Other invoices in SAP', 'Not matched to a row of the tracker', '', other, take(other)));
+    function kind(n) { return n < 0 ? 'Credit memo ' : 'Invoice '; }
+    function recorded(i) { row(i.date_recorded || i.received, kind(i.net) + (i.stage === 'paid' ? 'recorded and paid' : 'recorded'), i.po_numbers.length > 1 ? 'On ' + i.po_numbers.length + ' POs, this is all of it' : i.currency !== p.currency ? 'In ' + i.currency + ', the PO is in ' + p.currency : '', AP.link('invoice', i.id, i.number), i.net, exact ? take(i.net) : null, i.number, i.currency); }
+    function received(g) { row(g.date, g.amount < 0 ? 'GR reversed' : 'GR posted', [g.posted_by, gives(g.counts_label)].filter(Boolean).join(', '), doc(g.doc), g.amount, null, doc(g.doc), g.currency); }
+    function waiting(x) { row(x.i && x.i.received, kind(x.q.amount) + 'waiting', x.i ? 'GR ' + (x.i.gr || 'blank') : '', x.i ? AP.link('invoice', x.i.id, x.i.number) : x.q.invoice_id, x.q.amount, b.told ? take(x.q.amount) : null, x.i && x.i.number, x.i && x.i.currency); }
+    function day(x) { return (x.g ? x.g.date : x.q ? x.i && x.i.received : x.i.date_recorded || x.i.received) || ''; }
+    /* what no invoice can use any more goes before the first one that waits */
+    var closed = b.gone > 0.004;
+    function close() { if (closed) { closed = false; row(null, b.goneName, 'No more invoices can go on it', '', b.gone, exact ? take(b.gone) : p.left); } }
+
+    row(null, 'The PO', '', p.number, p.value, p.value, p.number);
+    if (exact && other > 0.004) row(null, 'Other invoices in SAP', 'Not matched to a row of the tracker', '', other, take(other));
     /* the waiting ones stand among the GRs by date, unless one came in before the last recorded one: then what is left would be
        counted in the wrong order, and they come last */
-    function day(x) { return x.date || ''; }
-    var latest = past.reduce(function (d, x) { return !x.g && day(x) > d ? day(x) : d; }, ''), inOrder = waits.every(function (x, k) { return x.date && day(x) >= latest && (!k || day(x) >= day(waits[k - 1])); });
-    if (exact && inOrder) { past = past.concat(waits).sort(function (a, b) { return day(a).localeCompare(day(b)); }); waits = []; }
-    function waiting(x) { return row(x.date, 'Invoice waiting', x.i ? 'GR ' + (x.i.gr || 'blank') : '', x.i ? AP.link('invoice', x.i.id, x.i.number) : x.q.invoice_id, x.q.amount, take(x.q.amount), x.i && x.i.number); }
-    past.forEach(function (x) {
-      if (x.q) rows.push(waiting(x));
-      else if (x.g) rows.push(row(x.date, x.g.amount < 0 ? 'GR reversed' : 'GR posted', [x.g.posted_by, gives(x.g.counts_label)].filter(Boolean).join(', '), doc(x.g.doc), x.g.amount, null, doc(x.g.doc)));
-      else rows.push(row(x.date, x.i.stage === 'paid' ? 'Invoice recorded and paid' : 'Invoice recorded', x.i.po_numbers.length > 1 ? 'On ' + x.i.po_numbers.length + ' POs, this is all of it' : '', AP.link('invoice', x.i.id, x.i.number), x.i.net, exact ? take(x.i.net) : null, x.i.number));
-    });
-    if (!exact) { rows.push(row(null, 'All invoices in SAP', 'This is what counts', '', p.invoiced, p.left)); }
-    if (waits.length) { left = p.left; waits.forEach(function (x) { rows.push(waiting(x)); }); }
+    var past = known.map(function (i) { return { i: i }; }).concat(p.grs.map(function (g) { return { g: g }; })), waits = b.waits;
+    var latest = past.reduce(function (d, x) { return !x.g && day(x) > d ? day(x) : d; }, '');
+    if (exact && b.told && !b.credits.length && waits.every(function (x, k) { return day(x) && day(x) >= latest && (!k || day(x) >= day(waits[k - 1])); })) { past = past.concat(waits); waits = []; }
+    past.sort(function (x, y) { return day(x).localeCompare(day(y)); }).forEach(function (x) { if (x.q) { close(); waiting(x); } else if (x.g) received(x.g); else recorded(x.i); });
+    if (!exact) row(null, 'All invoices in SAP', b.gone < -0.004 ? 'This is what counts. Part of it is above the value of its line' : 'This is what counts', '', p.invoiced, closed ? null : p.left);
+    close();
+    left = exact && !waits.length ? left : p.left;
+    b.credits.forEach(function (i) { row(i.received, 'Credit memo waiting', 'Taken off what waits', AP.link('invoice', i.id, i.number), i.net, take(i.net), i.number); });
+    waits.forEach(waiting);
+    if (!b.told) row(null, b.odd ? 'Left before the waiting invoices' : 'Left after the waiting invoices', '', '', null, b.odd ? p.left : p.left_after);
     return h`<div class="s4-table-wrap am-table am-story" data-layout="scroll"><table class="s4-table" data-copy-cells><thead><tr><th scope="col">Date</th><th scope="col">What</th><th scope="col">Number</th><th scope="col" class="s4-num">${p.currency === 'CAD' ? 'Before Tax' : 'Amount'}</th><th scope="col" class="s4-num">Left on the PO</th></tr></thead><tbody>${rows}</tbody></table></div>`;
   };
 
@@ -202,7 +235,7 @@
     var p = S.po[no], pr = S.pr[no];
     if (pr) return P.request(pr);
     if (!p) return AP.empty('cart', 'Not in the SAP Exports', 'PO ' + no + ' was not in the newest files. Check the number in the tracker.');
-    var say = P.headline(p), ask = p.lane === 'short' && p.owner;
+    var say = P.headline(p), ask = P.asks(p) && p.owner;
     return h`<header class="am-head"><div class="am-grow"><h2 class="s4-headline-small">${p.vendor || 'No Vendor Yet'}</h2><p class="am-muted">PO ${p.number}${p.text ? ', ' + p.text : ''}</p></div>${P.copyButton('Copy PO', p.number)}</header>
       <section class="s4-pane am-act" aria-label="What to do">
         <div class="am-line"><h3 class="s4-title-large am-grow">${say[0]}</h3>${AP.status(p.status, tone(p))}</div>${sentence(say[1])}${sentence(rest(p.note))}
