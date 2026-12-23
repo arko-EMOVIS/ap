@@ -436,17 +436,19 @@ class Waiting(M):
     """What an invoice waits for from one person now."""
 
     invoice_id: str
-    missing: Literal["PO", "PA", "GR"]
+    # check: it cannot be said yet that a PO or a GR is missing; ``why`` says what to look at
+    missing: Literal["PO", "PA", "GR", "check"]
+    why: str = ""
     amount: Money  # their part, of a shared invoice
     currency: str
     days: int | None = None
 
 
 class EarlyInvoice(M):
-    """An invoice that came before there was a PR or PO."""
+    """An invoice without a PR or PO when AP first saw it."""
 
     invoice_id: str
-    days: int | None = None  # until the PO; None: there is a PR and no PO yet
+    days: int | None = None  # until the PO; None: no PO yet, or AP was closed when it came
 
 
 class PersonMetrics(M):
@@ -460,7 +462,7 @@ class PersonMetrics(M):
     no_po_amounts: list[Money2] = []
     no_gr: int = 0
     no_gr_amounts: list[Money2] = []
-    oldest_days: int | None = None
+    oldest_days: int | None = None  # not of one that is still to check
     waiting: list[Waiting] = []  # oldest first
     early: list[EarlyInvoice] = []  # they have one by now; the newest first
 
@@ -468,7 +470,7 @@ class PersonMetrics(M):
 class VendorMetrics(M):
     name: str
     invoices: int = 0  # received in the period
-    early: int = 0  # of those, seen without a PR or PO
+    early: int = 0  # of those, without a PR or PO when AP first saw them
     open: int = 0  # now
     open_amounts: list[Money2] = []
     no_po: int = 0  # now

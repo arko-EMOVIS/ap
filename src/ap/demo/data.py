@@ -87,7 +87,8 @@ def _progress(w: World) -> dict:
             continue
         seen = max(came, start)
         late = rng.random() < NO_PO_FIRST.get(r.requestor, 0)
-        x = {"seen": seen.isoformat(), "had": "no" if cell == "No" or late else "yes"}
+        x = {"seen": seen.isoformat(), "had": "no" if cell == "No" or late else "yes",
+             "received": came.isoformat(), "vendor": r.vendor.casefold()}
         if "459" in cell:
             took = rng.randrange(3, 30) if late else 0
             last = r.recorded or yesterday
@@ -98,7 +99,8 @@ def _progress(w: World) -> dict:
         if r.recorded:
             x["recorded"] = r.recorded.isoformat()
         out.setdefault(f"{r.number}|{r.vendor_id or ''}", x)
-    return {"version": 1, "start": start.isoformat(), "invoices": out}
+    days = [w.day(n).isoformat() for n in range(WATCHED, 0, -1)]
+    return {"version": 1, "start": start.isoformat(), "days": days, "invoices": out}
 
 
 def _dump(path: Path, data: dict) -> None:

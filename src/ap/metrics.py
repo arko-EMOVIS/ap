@@ -7,6 +7,7 @@ dates in the wrong order is a typing slip and is left out of it.
 from __future__ import annotations
 
 import math
+import re
 from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -37,12 +38,13 @@ from ap.model import (
     Waiting,
 )
 from ap.progress import OPEN as OPEN_STAGES
-from ap.progress import Watched, needs_po
+from ap.progress import Posted, Watched, had_order, needs_po, to_check
 
 CURRENCY_ORDER = ("USD", "CAD", "EUR", "GBP")
 AGES = (("0 to 30 Days", 30), ("31 to 60 Days", 60), ("61 to 90 Days", 90), ("Over 90 Days", None))
 NO_DATE = "No Date"
 NOBODY = "Not Known"
+NO_NAME = ("", "na", "no", "none", "tbd")  # what is written for nobody, as letters alone
 MONTHS = 12
 VENDORS = 15
 HISTORY = 400
@@ -170,7 +172,7 @@ class Part:
 
     invoice: Invoice
     name: str
-    share: Share | None = None
+    shares: tuple[Share, ...] = ()  # all of this person's groups on it
     waiting: Waiting | None = None
 
 
@@ -180,7 +182,7 @@ class Facts:
 
     today: date
     seen: Watched
-    posted: dict[str, date]  # the last GR in SAP, by invoice
+    posted: dict[str, Posted]  # SAP's GR dates, by invoice
 
     def gr_day(self, i: Invoice) -> date | None:
         """When all of its GR was there. A GR that was there before AP looked has no known day,
@@ -190,14 +192,17 @@ class Facts:
         x = self.seen.invoices.get(i.id)
         if x and x.posted:
             return x.posted
-        return self.posted.get(i.id) or (x.gr if x and x.gr and x.gr > x.seen else None)
+        if i.id in self.posted:
+            return self.posted[i.id].last
+        return self.seen.known(x.gr) if x and x.gr and x.gr > x.seen else None
 
     def gr_days(self, part: Part) -> int | None:
         """From the invoice to its GR. One posted before the invoice came took no days."""
-        came, share = part.invoice.received, part.share
-        if share:
-            days = [g.date for g in share.grs if g.date and g.amount > 0]
-            done = max(days, default=None) if share.to_post <= 0 else None
+        came, shares = part.invoice.received, part.shares
+        if shares:
+            days = [g.date for x in shares for g in x.grs if g.date and g.amount > 0]
+            open_ = any(x.to_post > 0 or x.doubt for x in shares)
+            done = None if open_ else max(days, default=None)
         else:
             done = self.gr_day(part.invoice)
         return max((done - came).days, 0) if done and came else None
@@ -205,9 +210,13 @@ class Facts:
     def po_days(self, i: Invoice) -> int | None:
         """How long the PO took, for one that came without a PR or PO."""
         x = self.seen.invoices.get(i.id)
-        if self.seen.po_first(i) is not False or not x or not x.po or not i.received:
+        if self.seen.po_first(i) is not False or not x or not i.received:
             return None
-        return (x.po - i.received).days
+        return self.until_po(i)
+
+    def until_po(self, i: Invoice) -> int | None:
+        x = self.seen.invoices.get(i.id)
+        return _between(_arrived(i), self.seen.known(x.po)) if x else None
 
 
 def typical(days: Iterable[int | None]) -> Typical:
@@ -219,11 +228,50 @@ def _between(start: date | None, end: date | None) -> int | None:
     return (end - start).days if start and end and end >= start else None
 
 
+def person_name(text: str) -> str:
+    """One way to write a name: "Last, First" becomes "First Last". Empty when it is nobody."""
+    name = " ".join(text.split())
+    last, comma, first = name.partition(",")
+    if comma and "," not in first and last.strip() and first.strip():
+        name = f"{first.strip()} {last.strip()}"
+    return "" if re.sub(r"[\W_]", "", name).casefold() in NO_NAME else name
+
+
 def _missing(i: Invoice) -> Waiting | None:
     what = MISSING.get(i.stage)
     if what is None or i.amount < 0:
         return None
-    return Waiting(invoice_id=i.id, missing=what, amount=i.amount, currency=i.currency, days=i.days)
+    why = to_check(i)
+    return Waiting(
+        invoice_id=i.id,
+        missing="check" if why else what,
+        why=why,
+        amount=i.amount,
+        currency=i.currency,
+        days=i.days,
+    )
+
+
+def _share_waits(i: Invoice, shares: list[Share], known: Snapshot) -> Waiting | None:
+    """What one person still has to do on a shared invoice: one line, however many groups they
+    have on it. With several things missing, it is the one nearest to done."""
+    from ap.reminders import share_missing
+
+    owed: dict[str, float] = defaultdict(float)
+    for x in shares:
+        if x.to_post > 0:
+            owed["check" if x.doubt else share_missing(x, known)[0]] += x.to_post
+    what = next((k for k in ("check", "GR", "PA", "PO") if k in owed), None)
+    if what is None or i.stage not in MISSING:
+        return None
+    return Waiting(
+        invoice_id=i.id,
+        missing=what,
+        why="GR to Check" if what == "check" else "",
+        amount=owed[what],
+        currency=i.currency,
+        days=i.days,
+    )
 
 
 def parts(
@@ -232,7 +280,7 @@ def parts(
     """Every invoice by the person it is about, a shared one by the owners of its lines; and how
     many open ones have nobody to put them on. Credit memos are left out."""
     # here, not at the top: reminders needs duplicates, which needs this module
-    from ap.reminders import NO_OWNER, _several, share_missing
+    from ap.reminders import NO_OWNER, _several
 
     known = Snapshot.model_construct(pos=list(pos))
     by_id = {s.invoice_id: s for s in shared}
@@ -240,23 +288,18 @@ def parts(
     for i in invoices:
         if i.amount < 0:
             continue
-        shares = by_id[i.id].shares if i.id in by_id else []
-        owned = [x for x in shares if x.person and x.person != NO_OWNER]
-        for x in owned:
-            waiting = None
-            if i.stage in MISSING and x.to_post > 0:
-                waiting = Waiting(
-                    invoice_id=i.id,
-                    missing=share_missing(x, known)[0],
-                    amount=x.to_post,
-                    currency=i.currency,
-                    days=i.days,
-                )
-            out.append(Part(i, x.person, x, waiting))
-        if owned:
+        owners: dict[str, list[Share]] = defaultdict(list)
+        for x in by_id[i.id].shares if i.id in by_id else []:
+            if x.person != NO_OWNER and (name := person_name(x.person)):
+                owners[name.casefold()].append(x)
+        for mine in owners.values():
+            name = person_name(mine[0].person)
+            out.append(Part(i, name, tuple(mine), _share_waits(i, mine, known)))
+        if owners:
             continue
-        if i.requestor.strip() and not _several(i.requestor):
-            out.append(Part(i, i.requestor, None, _missing(i)))
+        name = "" if _several(i.requestor) else person_name(i.requestor)
+        if name:
+            out.append(Part(i, name, waiting=_missing(i)))
         elif i.stage in OPEN_STAGES:
             unnamed += 1
     return out, unnamed
@@ -264,7 +307,7 @@ def parts(
 
 def _person(name: str, rows: list[Part], since: date, facts: Facts) -> PersonMetrics:
     recent = [p for p in rows if (d := _arrived(p.invoice)) and d >= since]
-    whole = [p.invoice for p in recent if p.share is None and needs_po(p.invoice)]
+    whole = [p.invoice for p in recent if not p.shares and needs_po(p.invoice)]
     first = [x for i in whole if (x := facts.seen.po_first(i)) is not None]
     waiting = sorted((p.waiting for p in rows if p.waiting), key=lambda w: -(w.days or 0))
     no_po = [w for w in waiting if w.missing == "PO"]
@@ -285,15 +328,9 @@ def _person(name: str, rows: list[Part], since: date, facts: Facts) -> PersonMet
         no_po_amounts=amounts(no_po),
         no_gr=len(no_gr),
         no_gr_amounts=amounts(no_gr),
-        oldest_days=_oldest(waiting),
+        oldest_days=_oldest(w for w in waiting if w.missing != "check"),
         waiting=waiting,
-        early=[
-            EarlyInvoice(
-                invoice_id=i.id,
-                days=_between(_arrived(i), facts.seen.invoices[i.id].po),
-            )
-            for i in early
-        ],
+        early=[EarlyInvoice(invoice_id=i.id, days=facts.until_po(i)) for i in early],
     )
 
 
@@ -306,8 +343,7 @@ def _people(rows: list[Part], since: date, facts: Facts) -> list[PersonMetrics]:
     shown: dict[str, str] = {}
     groups: dict[str, list[Part]] = defaultdict(list)
     for p in rows:
-        name = " ".join(p.name.split())
-        groups[shown.setdefault(name.casefold(), name)].append(p)
+        groups[shown.setdefault(p.name.casefold(), p.name)].append(p)
     found = [_person(name, mine, since, facts) for name, mine in groups.items()]
     return sorted((p for p in found if p.invoices or p.waiting), key=_attention)
 
@@ -323,10 +359,13 @@ def _vendors(invoices: list[Invoice], since: date, facts: Facts) -> list[VendorM
             VendorMetrics(
                 name=name,
                 invoices=len(recent),
-                early=sum(i.stage == "no_po" or facts.seen.came_early(i) for i in recent),
+                early=sum(
+                    needs_po(i) and (had_order(i) == "no" or facts.seen.came_early(i))
+                    for i in recent
+                ),
                 open=len(still),
                 open_amounts=amounts(still),
-                no_po=sum(i.stage == "no_po" for i in still),
+                no_po=sum(had_order(i) == "no" for i in still),
                 oldest_days=_oldest(still),
             )
         )
@@ -377,13 +416,13 @@ def make_metrics(
     today: date,
     days: Iterable[Any] = (),
     seen: Watched | None = None,
-    posted: dict[str, date] | None = None,
+    posted: dict[str, Posted] | None = None,
     shared: Iterable[SharedInvoice] = (),
     pos: Iterable[PurchaseOrder] = (),
 ) -> Metrics:
     counted = [i for i in invoices if i.stage != "na"]
     still_open = open_invoices(counted)
-    facts = Facts(today, seen or Watched(), posted or {})
+    facts = Facts(today, (seen or Watched()).about(invoices), posted or {})
     rows, unnamed = parts(counted, shared, pos)
     return Metrics(
         watched_since=facts.seen.start,

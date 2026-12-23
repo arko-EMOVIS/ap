@@ -20,7 +20,7 @@ def test_people_invoices_and_vendors(app, page):
     first = marcus["po_first"]
     side = page.locator("#metrics-person")
     assert (
-        f"{first['of'] - first['yes']} of {first['of']} invoices came in before"
+        f"no PR or PO for {first['of'] - first['yes']} of {first['of']} invoices"
         in side.inner_text()
     )
     assert page.locator('#metrics-rows tr[aria-selected="true"]').count() == 1
