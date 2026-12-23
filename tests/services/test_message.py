@@ -495,3 +495,31 @@ def test_the_made_up_company(tmp_path):
             assert {a.invoice_id.split("|")[0] for a in m.attachments} == {i.number} | memos
             asked += 1
     assert asked == 6
+
+
+# -- the email's words -----------------------------------------------------------------------------
+def test_edited_words_fill_their_placeholders_and_are_escaped():
+    i = invoice("A-1", prpo=MAIN, description="")
+    settings = ReminderSettings(
+        subject="{Name}: {InvoiceCount} waiting {Oops}",
+        greeting="Dear {FirstName} <&>",
+        gr_heading="GR ({GRCount}) for {POCount} {PACount}",
+        intro="",
+        attached="",
+        closing="Bye,\n{FirstName}",
+        contacts=[Person(name="Dana Whitlock", email="dana@example.com")],
+        contact_people="Or ask {Contacts}!",
+    )
+    m = send([ask(i, "GR")], snapshot([i]), settings)
+    assert m.subject == "Priya Nair: 1 waiting {Oops}"
+    assert m.text.startswith("Dear Priya <&>\n\nGR (1) for 0 0\n\n")
+    assert "Dear Priya &lt;&amp;&gt;" in m.html and "<&>" not in m.html
+    assert "Bye,<br>Priya" in m.html and "Bye,\nPriya" in m.text
+    assert "Or ask Dana Whitlock!" in m.text and 'href="mailto:dana@example.com"' in m.html
+    assert "can't be recorded" not in m.text
+
+
+def test_an_empty_subject_is_the_original_one():
+    i = invoice("A-1", prpo=MAIN)
+    m = send([ask(i, "GR")], snapshot([i]), ReminderSettings(subject=""))
+    assert m.subject == "Action Required: Invoices Missing GR (1 missing GR)"

@@ -1,10 +1,11 @@
-/* Reminders: every pending invoice by person, each with a checkbox; then one person at a time, opened in Outlook, where a
-   person presses Send. The Directory is the page with everyone's address and manager. The shapes are in src/ap/model.py. */
+/* Reminders: one list of people, each opening to their invoices with tick boxes. One press opens every ticked person's
+   message in Outlook, where a person presses Send; AP never sends. People and Emails is the page with everyone's address
+   and manager. Settings has the email's words. The shapes are in src/ap/model.py. */
 (function () {
   var AP = window.AP, h = AP.h, S = AP.store, $ = AP.$;
-  var data = null, error = '', mode = 'list', open = null, edit = null, drafts = {}, saving = {}, cc = {}, skipped = {}, copied = {}, told = {}, trouble = [], last = null, busy = false, q;
-  var find = $('rem-find'), wrap = $('rem-wrap'), table = $('rem-table');
-  var MISSING = { PO: 'PO', PA: 'Approval', GR: 'GR' };
+  var data = null, error = '', edit = null, drafts = {}, saving = {}, cc = {}, told = {}, failed = [], opened = {}, peek = {}, busy = null, last = null;
+  var find = $('rem-find'), scroll = $('rem-scroll'), people = $('rem-people');
+  var NEEDS = { PO: 'PO', PA: 'Approval', GR: 'GR' };
 
   /* ---------- loading: with every snapshot, and after everything saved ---------- */
   var asked = 0, taken = 0;
@@ -17,39 +18,20 @@
     error = ''; data = list;
     /* a tick on its way to the file is not in this answer yet: what the person just did stays */
     rows().forEach(function (x) { if (saving[x.id]) x.on = saving[x.id].on; });
-    render(); renderDirectory(); settings();
+    render(); renderDirectory(); fillSettings();
   }
   function load() { return ask(AP.api.reminders()).then(function (r) { if (AP.isError(r) && !data) { error = r.error.message; render(); } }); }
   function rows() { return data ? [].concat.apply([], data.people.map(function (p) { return p.rows; })) : []; }
   function person(name) { return data && data.people.filter(function (p) { return p.person.name === name; })[0]; }
-  function on(p) { return p.rows.filter(function (r) { return r.on; }); }
+  function on(list) { return list.filter(function (r) { return r.on; }); }
   function manager(p) { return p.person.manager || p.person.manager_email; }
   function copies(p) { var n = p.person.name; return !!manager(p) && (n in cc ? cc[n] : p.person.cc_manager); }
-  function today(p) { return !!p.last_sent && AP.local(p.last_sent).slice(0, 10) === S.today; }
-  /* where a person stands: to send, opened, sent today, put aside, or without an address */
-  function place(p) {
-    if (p.opened) return 'opened';
-    if (today(p)) return 'sent';
-    if (!on(p).length) return mode === 'send' && open === p.person.name ? 'none' : '';     /* the last tick can still go back */
-    return p.problem ? 'blocked' : skipped[p.person.name] ? 'skipped' : 'send';
-  }
-  function reminded(p) {
-    if (!p.last_sent) return '';
-    var d = AP.local(p.last_sent), gap = Math.round((new Date(S.today + 'T12:00') - new Date(d.slice(0, 10) + 'T12:00')) / 864e5);
-    return 'Reminded ' + (gap === 0 ? 'Today' : gap === 1 ? 'Yesterday' : AP.date(d).slice(0, 5));
-  }
-  /* "No email address." is a sentence; on a pill it is a label */
-  function label(t) { return t.replace(/\.$/, '').replace(/\b[a-z](?=[a-z]{2})/g, function (c) { return c.toUpperCase(); }); }
-  function noAddress(p) { return /address|email/i.test(p.problem); }
+  function sendable(p) { return !!on(p.rows).length && !p.problem; }
+  function day(iso) { return AP.local(iso).slice(0, 10); }
+  function ticked() { return data ? data.people.filter(function (p) { return on(p.rows).length; }) : []; }
 
-  /* ---------- pieces both screens draw ---------- */
-  function age(n) { return n == null ? '' : h`<span class="am-age" data-age="${n >= 30 ? 30 : n >= 20 ? 20 : n >= 10 ? 10 : ''}">${n}</span>`; }
-  function pos(r) {
-    if (!r.pos.length) return h`<span class="am-muted">None</span>`;
-    var show = r.pos.length > 2 ? r.pos.slice(0, 1) : r.pos, more = r.pos.length - show.length;
-    return h`${show.map(function (n) { return h`<span class="am-po">${n}</span>`; })}${more ? h`<span class="am-po am-muted" data-tooltip="${r.pos.slice(1).join(', ')}">${more} More</span>` : r.partly && r.pos.length === 1 ? h`<small>Covers Part</small>` : ''}`;
-  }
-  function invoice(r) { return S.inv[r.invoice_id] || { vendor: 'Not in the Tracker Now', number: r.invoice_id.split('|')[0], description: '', file_name: '' }; }
+  /* ---------- words ---------- */
+  function invoice(r) { return S.inv[r.invoice_id] || { vendor: 'Not in the Tracker Now', number: r.invoice_id.split('|')[0], description: '' }; }
   /* the shared invoice and this person's part of it, when the row is one */
   function share(r) {
     var s = r.id !== r.invoice_id && S.snap.shared.filter(function (x) { return x.invoice_id === r.invoice_id; })[0], p = s && s.shares.filter(function (x) { return x.key === r.id; })[0];
@@ -59,126 +41,350 @@
     if (r.id === r.invoice_id) return invoice(r).description || '';
     var x = share(r); return 'Their part, ' + (!x ? r.id.split('|').pop().toLowerCase() : x.p.lines.length === 1 ? x.p.lines[0].item : x.p.group);
   }
-  function tickbox(r) { var i = invoice(r); return h`<label class="s4-checkbox"><input type="checkbox" data-k="r:${r.id}" data-tick="${r.id}" ${r.on ? h`checked` : ''} aria-label="${i.vendor}, invoice ${i.number}${r.id === r.invoice_id ? '' : ', ' + what(r)}"><span class="s4-checkbox-box"></span></label>`; }
-  function line(r, box, short) {
-    var i = invoice(r), text = what(r);
-    return h`<tr class="am-rem-row" data-on="${box ? r.on : true}"><td>${box ? tickbox(r) : ''}</td>
-      <td><span class="am-cut">${i.vendor}</span><small class="am-cut am-rem-under">${text}</small></td>
-      <td><span class="am-cut"><button class="am-link" type="button" data-k="i:${r.id}" data-page-open="invoice" data-page-id="${r.invoice_id}">${i.number}</button></span></td>
-      <td class="am-rem-text"><span class="am-cut">${text}</span></td><td class="s4-num"><span class="am-cut">${AP.money(r.amount, r.currency)}</span></td><td>${pos(r)}</td>${short ? '' : h`<td>${MISSING[r.missing] || r.missing}</td>`}<td class="s4-num">${age(r.days)}</td>
-      <td class="am-rem-note" data-two="${!!(box && r.warning && r.notes)}">${box && r.warning ? h`<span class="am-warn">${AP.icon('warning')}<span class="am-cut">${r.warning}</span></span>` : ''}${r.notes ? h`<span class="am-cut">${r.notes}</span>` : ''}</td></tr>${short && (r.warning || r.notes) ? h`<tr class="am-rem-below"><td></td><td colspan="6">${r.warning ? warn(r.warning) : ''}${r.notes ? h`<p class="am-muted">${r.notes}</p>` : ''}</td></tr>` : ''}${!box && r.warning ? h`<tr class="am-rem-why"><td></td><td colspan="8">${warn(r.warning)}</td></tr>` : ''}`;
+  function owes(list) {
+    var n = { GR: 0, PO: 0, PA: 0 }; list.forEach(function (r) { n[r.missing]++; });
+    return [n.GR && AP.n(n.GR, 'missing GR', 'missing GRs'), n.PO && n.PO + ' no PO', n.PA && n.PA + ' pending approval'].filter(Boolean).join(', ') || 'Nothing ticked';
   }
-  function chip(p, k) {
-    return h`<button class="s4-chip" data-type="filter" type="button" data-k="${k}:${p.person.name}" data-cc="${p.person.name}" aria-pressed="${copies(p)}" aria-label="Copy ${manager(p)} on the message to ${p.person.name}"><span class="am-cut">CC ${manager(p)}</span></button>`;
+  function total(list) {
+    var by = {}; list.forEach(function (r) { by[r.currency] = (by[r.currency] || 0) + Math.round(r.amount * 100); });
+    return Object.keys(by).map(function (c) { return AP.money(by[c] / 100, c); }).join(' + ');
   }
+  /* shown when one was opened today, or two or more times in the last 7 days. It never says "sent" */
+  function already(p) {
+    var list = p.opens || [], n = list.length, latest = n && list[n - 1], today = latest && day(latest) === S.today;
+    if (!today && n < 2) return '';
+    var at = today && AP.local(latest).length > 10 ? ' at ' + AP.time(latest) : '';
+    if (n > 2 || !today) return 'Opened ' + n + ' times this week' + (today ? ', last' + at : '');
+    var other = n === 2 && day(list[0]);
+    return 'Opened today' + at + (other && other !== S.today ? ' and on ' + AP.date(other).slice(0, 5) : n === 2 ? ', twice' : '');
+  }
+  /* what the tracker still has to say before anyone is asked: gone as soon as Today has it as done */
+  function behind(names) {
+    var open = S.pending().concat(S.late('change')).filter(function (c) { return c.sure !== false; }).map(function (c) { return c.invoice_id || (S.change[c.key] || {}).invoice_id; });
+    var theirs = names && [].concat.apply([], names.map(function (n) { return (person(n) || { rows: [] }).rows.map(function (r) { return r.invoice_id; }); }));
+    return data.to_update.filter(function (id) { return open.indexOf(id) >= 0 && S.inv[id] && (!theirs || theirs.indexOf(id) >= 0); });
+  }
+  /* the small notes on a closed row: [icon, words, tone] */
+  function notes(p) {
+    var n = p.person.name, out = [], again = already(p), held = !on(p.rows).length && p.rows.filter(function (r) { return r.held && r.warning; })[0];
+    if (failed.some(function (f) { return f.name === n; })) out.push(['warning', 'Not opened', 'warning']);
+    if (p.problem) out.push(['warning', /address/i.test(p.problem) && !p.person.email ? 'No email address' : p.problem.replace(/\.$/, ''), 'warning']);
+    if (again) out.push(['history', again, 'warning']);
+    if (behind([n]).length) out.push(['refresh', 'Update the tracker first', 'info']);
+    if (held) out.push(['info', held.warning, '']);
+    return out;
+  }
+
+  /* ---------- pieces ---------- */
+  function warn(t) { return h`<p class="am-warn">${AP.icon('warning')}<span>${t}</span></p>`; }
   function field(id, name, text, type, value) { return h`<div class="s4-text-field"><input id="${id}-${name}" name="${name}" type="${type || 'text'}" autocomplete="off" spellcheck="false" value="${value || ''}"><label for="${id}-${name}">${text}</label></div>`; }
   function form(p, kind) {
-    var n = p.person.name, id = mode + '-' + kind;
+    var n = p.person.name, id = 'row-' + kind;
     return h`<form class="am-rem-form" data-person="${n}" data-what="${kind}" data-draft="${kind}|${n}" novalidate>${kind === 'email' ? field(id, 'email', n + '’s Email', 'email', p.person.email) : h`${field(id, 'manager', n + '’s Manager', '', p.person.manager)}${field(id, 'manager_email', 'Manager’s Email', 'email', p.person.manager_email)}`}
-      ${mode === 'send' && kind === 'email' ? '' : h`<button class="s4-button" data-variant="text" data-color="neutral" type="button" data-form-close>Cancel</button>`}<button class="s4-button" data-variant="tonal" data-color="neutral" type="submit">Save</button></form>`;
+      <button class="s4-button" data-variant="text" data-color="neutral" type="button" data-form-close>Cancel</button><button class="s4-button" data-variant="tonal" data-color="neutral" type="submit">Save</button></form>`;
+  }
+  function tickbox(r, label) { return h`<label class="s4-checkbox"><input type="checkbox" data-k="r:${r.id}" data-tick="${r.id}" aria-label="${label}"><span class="s4-checkbox-box"></span></label>`; }
+  function age(n) { return n == null ? '' : h`<span class="am-age" data-late="${n > 30}">${n}</span>`; }
+  function pos(r) {
+    if (!r.pos.length) return h`<span class="am-muted">None</span>`;
+    return h`${r.pos.slice(0, 2).map(function (n) { return h`<span class="am-po">${AP.link('order', n, n)}</span>`; })}${r.pos.length > 2 ? h`<span class="am-muted" data-tooltip="${r.pos.slice(2).join(', ')}">${r.pos.length - 2} More</span>` : r.partly ? h`<small>Covers part</small>` : ''}`;
+  }
+  /* what a part of a shared invoice is made of, as the email's table says it */
+  function partLines(r) {
+    var x = share(r); if (!x) return '';
+    var a = x.p, m = function (n) { return AP.money(n, x.s.currency); };
+    return h`<tr class="am-rem-more" data-row="${r.id}"><td></td><td colspan="7"><span class="am-muted">${x.s.period ? x.s.period + ': ' : ''}${a.lines.map(function (l, k) { return h`${k ? ', ' : ''}${l.item} ${m(l.amount)}${l.page ? ' (page ' + l.page + ')' : ''}`; })}. GR in SAP ${a.existing_gr ? m(a.existing_gr) : 'none'}, GR to post <b>${m(a.to_post)}</b>.</span></td></tr>`;
+  }
+  function said(r) {
+    var x = r.id !== r.invoice_id && share(r), short = x && x.p.short > 0 ? 'New PO needed: this one is ' + AP.money(x.p.short, x.s.currency) + ' short.' : '';
+    var own = x ? x.p.notes.filter(function (n) { return !short || !/new P[OR]|nothing left|short/i.test(n); }) : [];
+    var list = [r.warning, short].concat(own, !r.file_id && r.missing !== 'PA' ? 'No PDF was found, so none is attached.' : '').filter(Boolean);
+    return h`${list.map(warn)}${r.notes ? h`<p class="am-muted">${r.notes}</p>` : ''}`;
+  }
+  function invoiceRow(r, box) {
+    var i = invoice(r), text = what(r);
+    return h`<tr class="am-rem-row" data-row="${r.id}"><td>${box ? tickbox(r, i.vendor + ', invoice ' + i.number + (r.id === r.invoice_id ? '' : ', ' + text)) : ''}</td>
+      <td><span class="am-cut">${i.vendor}</span>${text ? h`<small class="am-cut">${text}</small>` : ''}</td>
+      <td><button class="am-link" type="button" data-k="i:${r.id}" data-page-open="invoice" data-page-id="${r.invoice_id}">${i.number}</button></td>
+      <td>${NEEDS[r.missing] || r.missing}</td><td>${pos(r)}</td><td class="s4-num">${AP.money(r.amount, r.currency)}</td><td class="s4-num">${age(r.days)}</td>
+      <td class="am-rem-note">${said(r)}</td></tr>${partLines(r)}`;
+  }
+  function invoiceTable(list, box, label) {
+    return h`<div class="s4-table-wrap" data-layout="scroll"><table class="s4-table am-rem-table" aria-label="${label}"><colgroup><col data-c="tick"><col data-c="vendor"><col data-c="number"><col data-c="needs"><col data-c="po"><col data-c="amount"><col data-c="days"><col></colgroup>
+      <thead><tr><th scope="col"><span class="s4-visually-hidden">Include</span></th><th scope="col">Vendor</th><th scope="col">Invoice #</th><th scope="col">Needs</th><th scope="col">PR/PO</th><th scope="col" class="s4-num">Amount</th><th scope="col" class="s4-num">Days</th><th scope="col">Note</th></tr></thead>
+      <tbody>${list.map(function (r) { return invoiceRow(r, box); })}</tbody></table></div>`;
   }
   function editing(p, kind) { return !!edit && edit.name === p.person.name && edit.what === kind; }
-  function addManager(p, k) { return h`<button class="s4-button" data-size="xs" data-variant="text" data-color="neutral" type="button" data-k="${k}:${p.person.name}" data-fix="manager" data-name="${p.person.name}" aria-expanded="${editing(p, 'manager')}">Add Manager</button>`; }
-  function warn(t) { return h`<p class="am-warn">${AP.icon('warning')}<span>${t}</span></p>`; }
+  function fix(p, kind, text) { return h`<button class="s4-button" data-size="xs" data-variant="text" data-color="neutral" type="button" data-k="${kind}:${p.person.name}" data-fix="${kind}" data-name="${p.person.name}" aria-expanded="${editing(p, kind)}">${text}</button>`; }
 
-  /* an email like it is in Sent Items, without AP's own mark: only a person knows whether it is the one */
-  function maybe(p) { return h`<button class="s4-button" data-size="xs" data-variant="tonal" data-color="neutral" type="button" data-k="y:${p.person.name}" data-was="yes" data-name="${p.person.name}">Yes, Sent</button><button class="s4-button" data-size="xs" data-variant="text" data-color="neutral" type="button" data-k="n:${p.person.name}" data-was="no" data-name="${p.person.name}">Not This One</button>`; }
-
-  /* ---------- the list ---------- */
-  function many(p) { var k = on(p).length; return k === p.rows.length ? AP.n(k, 'invoice') : k + ' of ' + AP.n(p.rows.length, 'invoice'); }
-  function band(p, seen) {
-    var n = p.person.name, r = reminded(p);
-    return h`<tr class="am-rem-person"><th colspan="9" scope="rowgroup"><div class="am-rem-band">
-      <label class="s4-checkbox"><input type="checkbox" data-k="p:${n}" data-all="${n}" ${seen.every(function (x) { return x.on; }) ? h`checked` : ''} aria-label="Every invoice of ${n}"><span class="s4-checkbox-box"></span></label>
-      <b class="am-cut">${n}</b><span class="am-muted" data-many>${many(p)}</span>
-      ${p.probably_sent ? h`${AP.status('Probably Sent', 'info')}${maybe(p)}` : p.opened ? AP.status('Opened, Not Seen as Sent Yet', 'info') : r ? AP.status(r, p.recent ? 'warning' : '') : ''}
-      ${p.problem ? h`${AP.status(label(p.problem), 'warning')}${noAddress(p) ? h`<button class="s4-button" data-size="xs" data-variant="tonal" data-color="neutral" type="button" data-k="e:${n}" data-fix="email" data-name="${n}" aria-expanded="${editing(p, 'email')}">Add Email</button>` : ''}` : ''}
-      <span class="am-grow"></span>${manager(p) ? chip(p, 'c') : addManager(p, 'm')}
-      <button class="s4-icon-button" type="button" data-k="g:${n}" data-to="${n}" ${on(p).length || p.opened || today(p) ? '' : h`disabled`} aria-label="Go to the message for ${n}" data-tooltip="Go to the Message">${AP.icon('forward')}</button></div>
-      ${edit && edit.name === n ? form(p, edit.what) : ''}</th></tr>`;
+  /* ---------- a person: the row, and what it opens to. What a tick changes is not in these: patch() sets it ---------- */
+  function topHtml(p) {
+    var n = p.person.name;
+    return h`<label class="s4-checkbox"><input type="checkbox" data-k="p:${n}" data-all="${n}" aria-label="Every invoice of ${n}"><span class="s4-checkbox-box"></span></label>
+      <button class="am-per-name" type="button" data-k="t:${n}" data-toggle="${n}" aria-expanded="false"><b class="am-cut">${n}</b></button>
+      <span class="am-per-notes" data-part="notes"></span><span class="am-per-count" data-part="count"></span><span data-part="owes"></span>
+      <span class="am-per-total" data-part="total"></span><span class="am-per-days" data-part="days"></span><span class="am-per-chevron" aria-hidden="true">${AP.icon('chevron-down')}</span>`;
   }
-  function found(r, name, hit) { var i = S.inv[r.invoice_id] || {}; return hit([name, i.vendor, i.number, i.description, i.requestor, r.pos.join(' '), r.notes, r.amount == null ? '' : AP.plain(r.amount)].join(' ')); }
-  /* what the search leaves: a person's name brings all of their invoices */
-  function groups() {
-    var hit = AP.matcher(find.value), out = data.people.map(function (p) {
-      return { key: 'p:' + p.person.name, p: p, rows: hit(p.person.name) ? p.rows : p.rows.filter(function (r) { return found(r, p.person.name, hit); }) };
-    }), check = data.check.filter(function (r) { return found(r, 'need a look', hit); });
-    return out.concat({ key: 'check', rows: check }).filter(function (g) { return g.rows.length; });
+  function bodyHtml(p) {
+    var d = p.person, n = d.name, s = data.settings, t = told[n] || {}, bad = failed.filter(function (f) { return f.name === n; })[0];
+    return h`<div class="am-per-head"><dl class="am-rem-to"><div><dt>To</dt><dd>${d.email || 'No address yet'} ${fix(p, 'email', d.email ? 'Change' : 'Add Email')}</dd></div>${s.cc ? h`<div><dt>CC</dt><dd>${s.cc}</dd></div>` : ''}${s.sender ? h`<div><dt>From</dt><dd>${s.sender}</dd></div>` : ''}</dl>
+        ${manager(p) ? h`<span class="am-per-cc"><label class="s4-switch"><input type="checkbox" role="switch" data-k="c:${n}" data-cc="${n}"><span class="s4-switch-track"><span class="s4-switch-handle"></span></span><span>CC Manager, ${manager(p)}</span></label>${fix(p, 'manager', 'Change')}</span>` : fix(p, 'manager', 'Add Manager')}</div>
+      ${edit && edit.name === n ? form(p, edit.what) : ''}
+      ${p.problem ? warn(p.problem + ' The message can be opened once this is solved.') : ''}
+      ${bad ? warn('Not opened: ' + bad.message) : ''}${(t.warnings || []).map(warn)}
+      ${t.copied ? h`<p class="am-muted" role="status">Copied. Paste it into a new message and send it there.</p>` : ''}
+      ${invoiceTable(p.rows, true, 'Invoices of ' + n)}
+      <div class="am-per-acts"><button class="s4-button" data-variant="text" data-color="neutral" type="button" data-k="y:${n}" data-copy="${n}">${AP.icon('copy')}Copy Email</button><button class="s4-button" data-variant="tonal" data-color="neutral" type="button" data-k="o:${n}" data-one="${n}">${AP.icon('mail')}Open Only This One</button></div>`;
   }
-  function html(g) {
-    if (!g.p) return h`<tr class="am-rem-person"><th colspan="9" scope="rowgroup"><div class="am-rem-band" data-look>${AP.icon('visible')}<b>Need a Look</b><span class="am-muted">${AP.n(g.rows.length, 'invoice')}, in nobody’s reminder</span></div></th></tr>${g.rows.map(function (r) { return line(r, false); })}`;
-    return h`${band(g.p, g.rows)}${g.rows.map(function (r) { return line(r, true); })}`;
+  var CHECK = ' check';
+  function cardOf(key) { return Array.prototype.filter.call(people.children, function (c) { return c.dataset.name === key; })[0]; }
+  function card(key) {
+    var c = document.createElement('div'); c.className = 'am-per'; c.dataset.name = key;
+    c.innerHTML = '<div class="am-per-top"></div><div class="am-per-body" hidden></div>';
+    return c;
   }
-  var shown = [];
-  function half(body, g) { var box = body.querySelector('[data-all]'); if (box) { var n = g.rows.filter(function (r) { return r.on; }).length; box.checked = n === g.rows.length; box.indeterminate = n > 0 && n < g.rows.length; } }
-  /* keep the keyboard where it was when a piece is drawn again */
-  function keeping(box, draw) {
+  /* keep the keyboard where it was when a piece is drawn again, and what was half written */
+  function keeping(box, html) {
     var a = document.activeElement, inside = box.contains(a), key = inside && a.dataset.k, name = inside && a.name;
-    draw();
+    if (!AP.draw(box, html)) return false;
     var f = box.querySelector('form[data-draft]'), d = f && drafts[f.dataset.draft];
     if (d) Object.keys(d).forEach(function (k) { if (f.elements[k]) f.elements[k].value = d[k]; });
     if (inside && document.activeElement !== a) { var to = key ? at(box, key) : name && box.querySelector('form [name="' + name + '"]'); if (to) to.focus({ preventScroll: true }); }
+    return true;
   }
   function at(box, key) { return Array.prototype.filter.call(box.querySelectorAll('[data-k]'), function (x) { return x.dataset.k === key; })[0]; }
-  /* only the people who changed are drawn again; the scroll position, the focus and a half-written address stay */
-  function drawList() {
-    var top = wrap.scrollTop, have = {};
-    shown = groups();
-    Array.prototype.forEach.call(table.tBodies, function (b) { have[b.dataset.group] = b; });
-    keeping(table, function () {
-      shown.forEach(function (g, n) {
-        var b = have[g.key] || document.createElement('tbody'); delete have[g.key]; b.dataset.group = g.key;
-        if (table.tBodies[n] !== b) table.insertBefore(b, table.tBodies[n] || null);
-        AP.draw(b, html(g)); half(b, g);
-      });
-      Object.keys(have).forEach(function (k) { have[k].remove(); });
-    });
-    wrap.scrollTop = top;
-  }
-  /* a tick changes the row and the person's line in place, so the box can finish its move */
-  function patch(names) {
-    shown.forEach(function (g, n) {
-      var b = table.tBodies[n]; if (!g.p || !b || names.indexOf(g.p.person.name) < 0) return;
-      g.rows.forEach(function (r, k) { var tr = b.rows[k + 1]; tr.dataset.on = r.on; tr.querySelector('[data-tick]').checked = r.on; });
-      b.querySelector('[data-many]').textContent = many(g.p);
-      b.querySelector('[data-to]').disabled = !(on(g.p).length || g.p.opened || today(g.p));
-      half(b, g); b._apHtml = String(html(g));
-    });
-  }
+  function isOpen(key) { return !!opened[key] || !!peek[key]; }
+  function text(el, words) { if (el.textContent !== words) el.textContent = words; }
+  function half(box, list) { var n = on(list).length; box.checked = !!list.length && n === list.length; box.indeterminate = n > 0 && n < list.length; }
+  /* the search: a person's name brings all of their invoices, else only the rows that match */
+  /* who: the person, or for an invoice in nobody's reminder whoever the tracker names */
+  function found(r, who, hit) { var i = S.inv[r.invoice_id] || {}; return hit([who || i.requestor, i.vendor, i.number, i.description, r.pos.join(' '), r.notes, r.amount == null ? '' : AP.plain(r.amount)].join(' ')); }
+  function shownRows(p) { var hit = AP.matcher(find.value), n = p.person.name; return hit(n) ? p.rows : p.rows.filter(function (r) { return found(r, n, hit); }); }
 
-  /* the switches above the list */
-  function monthEnd() { return new Date(+S.today.slice(0, 4), +S.today.slice(5, 7), 0).getDate(); }
+  /* everything a tick changes, set in place so Orion's movement plays */
+  function patch(c) {
+    var p = person(c.dataset.name), body = c.lastChild;
+    if (p) {
+      var mine = on(p.rows), top = c.firstChild, part = function (n) { return top.querySelector('[data-part="' + n + '"]'); };
+      var days = Math.max.apply(null, (mine.length ? mine : p.rows).map(function (r) { return r.days || 0; }).concat(0));
+      half(top.querySelector('[data-all]'), shownRows(p));
+      c.dataset.off = String(!mine.length);
+      text(part('count'), mine.length + ' of ' + p.rows.length); text(part('owes'), owes(mine)); text(part('total'), total(mine));
+      text(part('days'), days ? AP.n(days, 'day') : ''); part('days').dataset.late = days > 30;
+      AP.draw(part('notes'), h`${notes(p).map(function (x) { return h`<span class="am-note-pill" data-tone="${x[2]}">${AP.icon(x[0])}<span class="am-cut">${x[1]}</span></span>`; })}`);
+    }
+    if (body.hidden) return;
+    var list = p ? p.rows : data.check;
+    list.forEach(function (r) {
+      body.querySelectorAll('[data-row]').forEach(function (tr) { if (tr.dataset.row === r.id) tr.dataset.on = p ? r.on : true; });
+      body.querySelectorAll('[data-tick]').forEach(function (b) { if (b.dataset.tick === r.id) b.checked = r.on; });
+    });
+    var show = p ? shownRows(p) : list.filter(function (r) { return found(r, '', AP.matcher(find.value)); });
+    body.querySelectorAll('[data-row]').forEach(function (tr) { tr.hidden = !show.some(function (r) { return r.id === tr.dataset.row; }); });
+    if (!p) return;
+    var sw = body.querySelector('[data-cc]'); if (sw) sw.checked = copies(p);
+    var one = body.querySelector('[data-one]');
+    one.setAttribute('aria-disabled', String(!sendable(p) || !!busy));
+  }
+  function drawBody(c) {
+    var key = c.dataset.name, p = person(key);
+    keeping(c.lastChild, p ? bodyHtml(p) : h`<p class="am-muted">These are in nobody’s reminder.</p>${invoiceTable(data.check, false, 'Invoices that need a look')}`);
+  }
+  /* only what changed is drawn again, so the scroll position, the focus and a half-written address stay */
+  function drawList() {
+    var top = scroll.scrollTop, hit = AP.matcher(find.value), want = [];
+    data.people.forEach(function (p) { var list = shownRows(p); if (list.length) want.push({ key: p.person.name, p: p, peek: !!find.value && !hit(p.person.name) }); });
+    var check = data.check.filter(function (r) { return found(r, '', hit); });
+    if (check.length) want.push({ key: CHECK, p: null, peek: !!find.value });
+    var have = {}; Array.prototype.forEach.call(people.children, function (c) { have[c.dataset.name] = c; });
+    peek = {};
+    want.forEach(function (w, n) {
+      var c = have[w.key] || card(w.key); delete have[w.key];
+      if (people.children[n] !== c) people.insertBefore(c, people.children[n] || null);
+      if (w.peek) peek[w.key] = true;
+      if (w.p) keeping(c.firstChild, topHtml(w.p));
+      else AP.draw(c.firstChild, h`<span class="am-per-icon" aria-hidden="true">${AP.icon('visible')}</span><button class="am-per-name" type="button" data-k="t:check" data-toggle="${CHECK}" aria-expanded="false"><b>Need a Look</b></button><span class="am-per-notes am-muted">${AP.n(data.check.length, 'invoice')}, in nobody’s reminder</span><span></span><span></span><span></span><span></span><span class="am-per-chevron" aria-hidden="true">${AP.icon('chevron-down')}</span>`);
+      var open = isOpen(w.key), body = c.lastChild;
+      if (open) { body.hidden = false; drawBody(c); } else if (!c.dataset.closing) body.hidden = true;
+      c.toggleAttribute('data-open', open);
+      c.firstChild.querySelector('[data-toggle]').setAttribute('aria-expanded', open);
+      patch(c);
+    });
+    Object.keys(have).forEach(function (k) { have[k].remove(); });
+    scroll.scrollTop = top;
+  }
+  function toggle(key, want) {
+    var c = cardOf(key); if (!c) return;
+    var open = want == null ? !isOpen(key) : want; if (open === isOpen(key)) return;
+    var body = c.lastChild;
+    if (open) opened[key] = true; else { delete opened[key]; delete peek[key]; }
+    c.toggleAttribute('data-open', open); c.firstChild.querySelector('[data-toggle]').setAttribute('aria-expanded', open);
+    if (open) { delete c.dataset.closing; body.hidden = false; drawBody(c); patch(c); S4.transition.reveal(body, { open: true }).then(function () { S4.transition.restore(body); body.style.overflow = ''; }); }
+    else { c.dataset.closing = '1'; S4.transition.reveal(body, { open: false }).then(function (done) { if (done) { body.hidden = true; delete c.dataset.closing; S4.transition.restore(body); } }); }
+    expandWord();
+  }
+  function keys() { return Array.prototype.map.call(people.children, function (c) { return c.dataset.name; }); }
+  function expandWord() { var all = keys(); $('rem-expand').textContent = all.length && all.every(isOpen) ? 'Collapse All' : 'Expand All'; $('rem-expand').hidden = !all.length; }
+
+  /* ---------- the title bar: how many, and the one button ---------- */
+  function barWords() {
+    var who = ticked(), can = who.filter(sendable).length, ids = {};
+    who.forEach(function (p) { on(p.rows).forEach(function (r) { ids[r.invoice_id] = true; }); });
+    return { note: data ? AP.n(who.length, 'person', 'people') + ', ' + AP.n(Object.keys(ids).length, 'invoice') : '', can: can,
+      label: busy ? 'Opening ' + Math.min(busy.done + 1, busy.total) + ' of ' + busy.total + '…' : can ? 'Open ' + can + ' in Outlook' : 'Open in Outlook' };
+  }
+  function barHtml() {
+    var w = barWords();
+    return { note: h`${w.note}`, actions: h`<button class="s4-button" data-variant="text" data-color="neutral" type="button" id="rem-text">${AP.icon('edit')}Email Text</button><button class="s4-button" type="button" id="rem-open-all" aria-disabled="${!w.can || !!busy}">${AP.icon('mail')}<span data-label>${w.label}</span></button>` };
+  }
+  /* the button stays the same element, so it keeps the keyboard while its number changes */
+  function bar() {
+    var b = $('rem-open-all');
+    if (b) {
+      var w = barWords(); b.setAttribute('aria-disabled', String(!w.can || !!busy)); text(b.querySelector('[data-label]'), w.label);
+      $('bar-actions')._apHtml = String(barHtml().actions);
+    }
+    AP.bar.draw();
+  }
+  AP.bar('reminders', barHtml);
+
   function options() {
-    var s = data.settings, pa = s.pending_approval ? rows().filter(function (r) { return r.missing === 'PA'; }).length : data.left_out, day = s.gr_deadline_day, box = $('rem-options'), a = document.activeElement, id = box.contains(a) && a.id;
-    AP.draw(box, h`
-      <label class="s4-switch"><input type="checkbox" role="switch" id="rem-pa" ${s.pending_approval ? h`checked` : ''}><span class="s4-switch-track"><span class="s4-switch-handle"></span></span><span>Include Pending Approval${pa ? h` <span class="am-sub">${pa}</span>` : ''}</span></label>
-      <span class="am-rem-day"><label class="s4-switch"><input type="checkbox" role="switch" id="rem-deadline" ${day ? h`checked` : ''}><span class="s4-switch-track"><span class="s4-switch-handle"></span></span><span>GR Deadline${day ? ', ' + AP.month(S.today) : ''}</span></label>
-      ${day ? h`<span class="s4-text-field s4-number-field" data-inline><input id="rem-dayno" aria-label="Day of ${AP.month(S.today)}" value="${day}" data-min="1" data-max="${monthEnd()}"></span>${day < +S.today.slice(8, 10) ? AP.status('Has Passed', 'warning') : ''}` : ''}</span>`);
-    if (id && document.activeElement !== a && $(id)) $(id).focus({ preventScroll: true });
+    var s = data.settings, pa = s.pending_approval ? rows().filter(function (r) { return r.missing === 'PA'; }).length : data.left_out, d = s.gr_deadline_day;
+    $('rem-pa').checked = s.pending_approval;
+    text($('rem-pa-count'), pa ? String(pa) : '');
+    text($('rem-deadline'), 'GR Deadline: ' + (!d ? 'Off' : AP.month(S.today).slice(0, 3) + ' ' + d + (d < +S.today.slice(8, 10) ? ', passed' : '')));
   }
   function counts() {
-    var all = rows(), n = all.filter(function (r) { return r.on; }).length, who = data.people.filter(function (p) { return on(p).length; }).length;
-    $('rem-count').textContent = all.length ? n + ' of ' + AP.n(all.length, 'invoice') + ', ' + AP.n(who, 'person', 'people') : '';
-    $('rem-review').disabled = !everyone().length;
-    AP.emit('reminders');
-  }
-  /* what the tracker still has to say before anyone is asked: gone as soon as Today has it as done */
-  function behind(name) {
-    var p = name && person(name), open = S.pending().concat(S.late('change')).filter(function (c) { return c.sure !== false; }).map(function (c) { return c.invoice_id || (S.change[c.key] || {}).invoice_id; });
-    return data.to_update.filter(function (id) { return open.indexOf(id) >= 0 && S.inv[id] && (!p || p.rows.some(function (r) { return r.invoice_id === id; })); });
+    var all = [].concat.apply([], (data ? data.people : []).map(shownRows));
+    half($('rem-all'), all); $('rem-all').disabled = !all.length;
+    bar(); AP.emit('reminders');
   }
   function drawBehind() {
     var ids = behind(), n = ids.length;
     $('rem-behind').hidden = !n;
-    AP.draw($('rem-behind'), n ? h`<button class="am-alert" type="button" id="rem-behind-open"><span class="am-alert-mark">${AP.icon('warning')}</span><span class="am-grow"><b>Update the Tracker for ${AP.n(n, 'Invoice')}</b><span>SAP is ahead of the tracker. Update it first, so nobody is asked for something they already did.</span></span><span class="am-alert-go">Show in Today</span>${AP.icon('chevron-right')}</button>` : h``);
+    AP.draw($('rem-behind'), n ? h`<div class="am-rem-behind">${AP.icon('refresh')}<span class="am-grow">SAP is ahead of the tracker for ${AP.n(n, 'invoice')}. Update the tracker first.</span><button class="s4-button" data-size="xs" data-variant="text" data-color="neutral" type="button" id="rem-behind-open">Show in Today</button></div>` : h``);
   }
-  /* once for the same invoices; the bar above the list stays */
+  function drawResult() {
+    var el = $('rem-result'); el.hidden = !failed.length;
+    AP.draw(el, failed.length ? h`<div class="am-rem-behind" data-tone="warning">${AP.icon('warning')}<div class="am-grow"><b>${AP.n(failed.length, 'email')} not opened</b>${failed.map(function (f) { return h`<p>${f.name}: ${f.message}</p>`; })}</div><button class="s4-button" data-size="xs" data-variant="text" data-color="neutral" type="button" id="rem-result-close">Close</button></div>` : h``);
+  }
+  function render() {
+    if (!S.snap) return;
+    var empty = !data || !(data.people.length || data.check.length), none = $('rem-none');
+    if (data) { options(); drawList(); drawBehind(); drawResult(); counts(); }
+    var tell = data ? data.warnings : [];
+    $('rem-warnings').hidden = !tell.length; AP.draw($('rem-warnings'), h`${tell.map(warn)}`);
+    scroll.hidden = !people.children.length; none.hidden = !scroll.hidden;
+    AP.draw(none, !data ? error ? AP.empty('warning', 'Reminders Could Not Be Read', error, h`<button class="s4-button" data-variant="tonal" data-color="neutral" type="button" id="rem-again">Try Again</button>`) : h``
+      : empty ? AP.empty('check', 'Nobody to Remind', 'No pending invoice is missing a PO or a GR.') : AP.empty('search', 'Nothing Found', 'Try another word.'));
+    expandWord();
+  }
+
+  /* ---------- ticks: on screen at once, put back when they could not be saved ---------- */
+  function ticksChanged() { Array.prototype.forEach.call(people.children, patch); counts(); }
+  function tick(ids, to) {
+    var was = {}, mine = { on: to };
+    rows().forEach(function (r) { if (ids.indexOf(r.id) >= 0 && r.on !== to) { was[r.id] = r.on; saving[r.id] = mine; r.on = to; } });
+    var moved = Object.keys(was); ticksChanged();
+    if (!moved.length) return;
+    ask(AP.api.set_ticks(moved, to)).then(function (r) {
+      var bad = AP.isError(r), back = moved.filter(function (id) { if (saving[id] !== mine) return false; delete saving[id]; return bad; });
+      if (!bad) return;
+      rows().forEach(function (x) { if (back.indexOf(x.id) >= 0) x.on = was[x.id]; });
+      ticksChanged();
+      AP.say('Not saved, so the ' + (moved.length === 1 ? 'tick is' : 'ticks are') + ' back as before. ' + r.error.message);
+    });
+  }
+  /* a box for many: ticks what would be ticked by itself (not what the rules hold back), and clears everything once that
+     is done already */
+  function all(list) {
+    var usual = list.filter(function (r) { return !r.held; }); if (!usual.length) usual = list;
+    var done = usual.every(function (r) { return r.on; });
+    tick((done ? list : usual).map(function (r) { return r.id; }), !done);
+  }
+  var BOXES = '[data-tick], [data-all]';
+  function visibleBoxes(which) { return Array.prototype.filter.call(people.querySelectorAll(which), function (x) { return x.getClientRects().length; }); }
+  $('rem-all').addEventListener('click', function () { all([].concat.apply([], data.people.map(shownRows))); counts(); });
+  people.addEventListener('mousedown', function (e) { if (e.shiftKey && e.target.closest('.s4-checkbox')) e.preventDefault(); });
+  people.addEventListener('click', function (e) {
+    var b = e.target;
+    if (b.matches(BOXES)) {
+      b.focus({ preventScroll: true });                             /* Shift+click selects a range, and so did not move the focus */
+      if (b.dataset.all) return all(shownRows(person(b.dataset.all)));
+      var list = visibleBoxes('[data-tick]').map(function (x) { return x.dataset.tick; }), here = list.indexOf(b.dataset.tick), from = e.shiftKey && last ? list.indexOf(last) : -1;
+      last = b.dataset.tick;
+      return tick(from >= 0 ? list.slice(Math.min(here, from), Math.max(here, from) + 1) : [last], b.checked);
+    }
+    var top = e.target.closest('.am-per-top');
+    if (top && !e.target.closest('.s4-checkbox')) toggle(top.parentNode.dataset.name);
+  });
+  people.addEventListener('change', function (e) {
+    var n = e.target.dataset.cc; if (!n) return;
+    cc[n] = e.target.checked;
+  });
+  /* Up and Down go from box to box and name to name; Space is the box's own */
+  people.addEventListener('keydown', function (e) {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    var which = e.target.matches(BOXES) ? BOXES : e.target.matches('[data-toggle]') ? '[data-toggle]' : ''; if (!which) return;
+    var list = visibleBoxes(which), to = list[list.indexOf(e.target) + (e.key === 'ArrowDown' ? 1 : -1)];
+    e.preventDefault(); if (to) { to.focus({ preventScroll: true }); AP.reveal(to.closest('tr, .am-per-top')); }
+  });
+  /* words that did not fit show in full on hover */
+  document.addEventListener('mouseover', function (e) {
+    var c = e.target.closest && e.target.closest('.am-cut'); if (!c || !c.closest('.am-rem')) return;
+    if (c.scrollWidth > c.clientWidth) c.dataset.tooltip = c.textContent; else delete c.dataset.tooltip;
+  }, true);
+  find.addEventListener('input', render);
+  $('rem-expand').addEventListener('click', function () {
+    var list = keys(), open = !list.every(isOpen);
+    list.forEach(function (k) { toggle(k, open); });
+  });
+  $('rem-pa').addEventListener('change', function (e) { setting({ pending_approval: e.target.checked }); });
+  $('rem-deadline').addEventListener('click', function () { AP.settings.show('reminders'); });
+
+  function setting(change) {
+    var before = data.settings; data.settings = Object.assign({}, before, change); options();
+    return ask(AP.api.set_reminder_settings(change)).then(function (r) {
+      if (!AP.isError(r)) return true;
+      data.settings = before; options(); fillSettings(); AP.say(r.error.message);
+    });
+  }
+
+  /* ---------- opening in Outlook ---------- */
+  function redraw() { render(); }
+  function ccFor(names) { var out = {}; names.forEach(function (n) { out[n] = copies(person(n)); }); return out; }
+  function openAll(names) {
+    if (busy || !names.length) return;
+    busy = { done: 0, total: names.length }; failed = []; told = {}; redraw();
+    ask(AP.api.open_reminders(names, ccFor(names))).then(function (r) {
+      busy = null;
+      if (AP.isError(r)) { redraw(); return AP.say(r.error.message); }
+      failed = r.failed; Object.keys(r.warnings).forEach(function (n) { told[n] = { warnings: r.warnings[n] }; });
+      redraw();
+      var k = r.opened.length, noted = Object.keys(r.warnings).length;
+      if (k) AP.say('Opened ' + AP.n(k, 'email') + ' in Outlook' + (noted ? '. ' + AP.n(noted, 'person has', 'people have') + ' a note: open their row.' : ''));
+      S.readActs();
+    });
+  }
+  function openOne(name) {
+    if (busy) return;
+    busy = { done: 0, total: 1 }; failed = failed.filter(function (f) { return f.name !== name; }); redraw();
+    ask(AP.api.open_reminder(name, copies(person(name)))).then(function (r) {
+      busy = null;
+      if (AP.isError(r)) { failed.push({ name: name, message: r.error.message }); redraw(); return AP.say(r.error.message); }
+      told[name] = { warnings: r.warnings }; redraw();
+      AP.say('Opened the email for ' + name + ' in Outlook'); S.readActs();
+    });
+  }
+  AP.on('reminder_progress', function (p) { if (busy) { busy.done = p.done; bar(); } });
+  /* once for the same invoices; the line above the list stays */
   var shownOnce = {}, onward = null;
-  function start(name, button) {
-    var ids = data ? behind(name) : [];
-    if (!ids.some(function (id) { return !shownOnce[id]; })) return review(name);
+  function start(names, button, go) {
+    var ids = behind(names);
+    if (!ids.some(function (id) { return !shownOnce[id]; })) return go();
     ids.forEach(function (id) { shownOnce[id] = true; });
-    onward = { name: name, first: ids[0] };
+    onward = { go: go, first: ids[0] };
+    $('behind').querySelector('[data-close="go-on"]').textContent = 'Open Anyway';
     AP.draw($('behind-text'), h`<p>SAP is ahead of the tracker for ${AP.n(ids.length, 'invoice')}:</p><ul class="am-behind">${ids.slice(0, 5).map(function (id) {
       var i = S.inv[id]; return h`<li><b>${i.vendor}</b> ${i.number}<span>${S.snap.changes.filter(function (c) { return c.invoice_id === id && c.sure; }).map(function (c) { return c.field + ' to ' + c.to; }).join(', ')}</span></li>`;
     })}</ul>${ids.length > 5 ? h`<p>And ${ids.length - 5} more.</p>` : ''}`);
@@ -186,88 +392,8 @@
   }
   $('behind').addEventListener('s4-close', function (e) {
     var to = onward, v = e.detail && e.detail.value; onward = null; if (!to) return;
-    if (v === 'today') AP.today.open(to.first); else if (v === 'go-on') review(to.name);
+    if (v === 'today') AP.today.open(to.first); else if (v === 'go-on') to.go();
   });
-  function everyone() { return data ? data.people.filter(place) : []; }
-
-  function render() {
-    if (!S.snap) return;
-    var none = $('rem-none'), empty = !data || !(data.people.length || data.check.length);
-    $('rem-list').hidden = mode !== 'list'; $('rem-send').hidden = mode !== 'send';
-    if (data) { options(); drawList(); counts(); drawBehind(); }
-    var tell = (data ? data.warnings : []).concat(trouble);
-    $('rem-warnings').hidden = !tell.length; AP.draw($('rem-warnings'), h`${tell.map(warn)}`);
-    wrap.hidden = !shown.length; none.hidden = !wrap.hidden;
-    AP.draw(none, !data ? error ? AP.empty('warning', 'Reminders Could Not Be Read', error, h`<button class="s4-button" data-variant="tonal" data-color="neutral" type="button" id="rem-again">Try Again</button>`) : h``
-      : empty ? AP.empty('check', 'Nobody to Remind', 'No pending invoice is missing a PO or a GR.') : AP.empty('search', 'Nothing Found', 'Try another word.'));
-    if (mode === 'send') { progress(); q.render(); }
-  }
-
-  /* ---------- ticks: on screen at once, put back when they could not be saved ---------- */
-  function ticked(names) { patch(names); if (mode === 'send') { progress(); q.render(); } counts(); }
-  function tick(ids, to) {
-    var was = {}, mine = { on: to }, names = [];
-    data.people.forEach(function (p) { p.rows.forEach(function (r) {
-      if (ids.indexOf(r.id) < 0) return;
-      if (names.indexOf(p.person.name) < 0) names.push(p.person.name);
-      if (r.on !== to) { was[r.id] = r.on; saving[r.id] = mine; r.on = to; }
-    }); });
-    var moved = Object.keys(was); ticked(names);
-    if (!moved.length) return;
-    ask(AP.api.set_ticks(moved, to)).then(function (r) {
-      var bad = AP.isError(r), back = moved.filter(function (id) { if (saving[id] !== mine) return false; delete saving[id]; return bad; });
-      if (!bad) return;
-      rows().forEach(function (x) { if (back.indexOf(x.id) >= 0) x.on = was[x.id]; });
-      ticked(names);
-      AP.say('Not saved, so the ' + (moved.length === 1 ? 'tick is' : 'ticks are') + ' back as before. ' + r.error.message);
-    });
-  }
-  var BOXES = '[data-tick], [data-all]';
-  function boxes(box, which) { return Array.prototype.slice.call(box.querySelectorAll(which)); }
-  [table, $('rem-parts')].forEach(function (box) {
-    box.addEventListener('mousedown', function (e) { if (e.shiftKey && e.target.closest('.s4-checkbox')) e.preventDefault(); });
-    box.addEventListener('click', function (e) {
-      var b = e.target; if (!b.matches(BOXES)) return;
-      b.focus({ preventScroll: true });                             /* Shift+click selects a range, and so did not move the focus */
-      if (b.dataset.all) {
-        var g = shown.filter(function (x) { return x.p && x.p.person.name === b.dataset.all; })[0];
-        /* partly ticked becomes all ticked, all ticked becomes none */
-        return tick(g.rows.map(function (r) { return r.id; }), !g.rows.every(function (r) { return r.on; }));
-      }
-      var all = boxes(box, '[data-tick]').map(function (x) { return x.dataset.tick; }), here = all.indexOf(b.dataset.tick), from = e.shiftKey && last ? all.indexOf(last) : -1;
-      last = b.dataset.tick;
-      tick(from >= 0 ? all.slice(Math.min(here, from), Math.max(here, from) + 1) : [last], b.checked);
-    });
-    /* Up and Down go from box to box; Space is the box's own */
-    box.addEventListener('keydown', function (e) {
-      if ((e.key !== 'ArrowDown' && e.key !== 'ArrowUp') || !e.target.matches(BOXES)) return;
-      var all = boxes(box, BOXES), to = all[all.indexOf(e.target) + (e.key === 'ArrowDown' ? 1 : -1)];
-      e.preventDefault(); if (to) { to.focus({ preventScroll: true }); AP.reveal(to.closest('tr')); }
-    });
-  });
-  /* words that did not fit show in full on hover */
-  document.addEventListener('mouseover', function (e) {
-    var c = e.target.closest && e.target.closest('.am-cut'); if (!c || !c.closest('.am-rem, #rem-send')) return;
-    if (c.scrollWidth > c.clientWidth || c.scrollHeight > c.clientHeight + 2) c.dataset.tooltip = c.textContent; else delete c.dataset.tooltip;
-  }, true);
-
-  function setting(change) {
-    var before = data.settings; data.settings = Object.assign({}, before, change); options();
-    return ask(AP.api.set_reminder_settings(change)).then(function (r) {
-      if (!AP.isError(r)) return true;
-      data.settings = before; $('rem-options')._apHtml = null; options(); AP.say(r.error.message);
-    });
-  }
-  var wait = 0, day = null;
-  $('rem-options').addEventListener('change', function (e) {
-    if (e.target.id === 'rem-pa') setting({ pending_approval: e.target.checked });
-    if (e.target.id === 'rem-deadline') { day = data.settings.gr_deadline_day || day; setting({ gr_deadline_day: e.target.checked ? day || monthEnd() : null }); }
-  });
-  $('rem-options').addEventListener('s4-change', function (e) {
-    var v = e.detail && e.detail.value; if (!e.target.closest('.s4-number-field') || !v || v === data.settings.gr_deadline_day) return;
-    clearTimeout(wait); wait = setTimeout(function () { day = v; setting({ gr_deadline_day: v }); }, 500);
-  });
-  find.addEventListener('input', render);
 
   /* ---------- an address or a manager, added where it is missing ---------- */
   function address(v, several) { return !v || (several ? v.split(/\s*;\s*/).filter(Boolean) : [v]).every(function (x) { return /^[^\s@;,]+@[^\s@;,]+\.[^\s@;,]+$/.test(x); }); }
@@ -276,15 +402,14 @@
     if (ok) box.removeAttribute('data-error'); else box.dataset.error = v ? 'This does not look like an email address.' : 'Enter an email address.';
     return ok;
   }
-  function said(r) { if (AP.isError(r)) AP.say(r.error.message); }
-  function drawPeople() { if (mode === 'send') q.render(); else drawList(); }
+  function problem(r) { if (AP.isError(r)) AP.say(r.error.message); }
   function openForm(name, kind) {
-    edit = edit && edit.name === name && edit.what === kind ? null : { name: name, what: kind }; drawPeople();
-    var f = edit && (mode === 'send' ? $('rem-head') : table).querySelector('.am-rem-form input'); if (f) f.focus({ preventScroll: true });
+    edit = edit && edit.name === name && edit.what === kind ? null : { name: name, what: kind }; drawList();
+    var f = edit && people.querySelector('.am-rem-form input'); if (f) f.focus({ preventScroll: true });
   }
   function closeForm() {
-    var e = edit; if (!e) return; delete drafts[e.what + '|' + e.name]; edit = null; drawPeople();
-    var b = at(mode === 'send' ? $('rem-head') : table, (e.what === 'email' ? 'e:' : 'm:') + e.name); if (b) b.focus({ preventScroll: true });
+    var e = edit; if (!e) return; delete drafts[e.what + '|' + e.name]; edit = null; drawList();
+    var b = at(people, e.what + ':' + e.name); if (b) b.focus({ preventScroll: true });
   }
   document.addEventListener('input', function (e) { var f = e.target.closest('form[data-draft]'); if (f) (drafts[f.dataset.draft] = drafts[f.dataset.draft] || {})[e.target.name] = e.target.value; });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && edit && e.target.closest('.am-rem-form')) { e.preventDefault(); closeForm(); } });
@@ -301,176 +426,31 @@
     ask(AP.api.save_person(next, known ? name : '')).then(function (r) {
       if (AP.isError(r)) { cc[name] = before; if (before == null) delete cc[name]; edit = shut; go.disabled = false; return AP.say(r.error.message); }
       delete drafts[f.dataset.draft];
-      var b = at(mode === 'send' ? $('rem-head') : table, mode === 'send' ? 'o:' + name : (kind === 'manager' ? 'c:' : 'g:') + name); if (b) b.focus({ preventScroll: true });
-      AP.say(name + ' saved', 'Undo', function () { delete cc[name]; ask(known ? AP.api.save_person(was, name) : AP.api.remove_person(name)).then(said); });
+      var b = at(people, kind + ':' + name); if (b) b.focus({ preventScroll: true });
+      AP.say(name + ' saved', 'Undo', function () { delete cc[name]; ask(known ? AP.api.save_person(was, name) : AP.api.remove_person(name)).then(problem); });
     });
   });
-
-  /* ---------- one person at a time ---------- */
-  function of(where) { return everyone().filter(function (p) { return where.indexOf(place(p)) >= 0; }); }
-  function asks(p) {
-    var n = { GR: 0, PO: 0, PA: 0 }; on(p).forEach(function (r) { n[r.missing]++; });
-    return [n.PO && AP.n(n.PO, 'PO'), n.PA && AP.n(n.PA, 'Approval'), n.GR && AP.n(n.GR, 'GR')].filter(Boolean).join(', ') || 'Nothing Ticked';
-  }
-  function clock(p) { var t = AP.local(p.last_sent); return t.length < 16 || t.slice(11, 16) === '00:00' ? 'Today' : AP.time(t); }
-  function item(p) {
-    var old = Math.max.apply(null, on(p).map(function (r) { return r.days || 0; }).concat(0)), w = place(p);
-    return { id: p.person.name, title: p.person.name, text: asks(p), amount: w === 'sent' || !old ? '' : AP.n(old, 'day'), tone: w === 'blocked' || (w === 'send' && p.recent) ? 'warning' : '',
-      note: w === 'sent' ? clock(p) : w === 'blocked' ? label(p.problem) : p.probably_sent ? 'Probably Sent' : w === 'opened' ? 'Opened ' + AP.when(p.opened, S.today) : reminded(p) || 'Never Reminded' };
-  }
-  function sections() {
-    if (mode !== 'send' || !data) return [];
-    return [[['send', 'none'], 'To Send'], [['opened'], 'Opened'], [['blocked'], 'Not Ready'], [['skipped'], 'Skipped'], [['sent'], 'Sent Today']].map(function (s) { return { title: s[1], items: of(s[0]).map(item) }; });
-  }
-  function progress() {
-    var sent = of(['sent']).length, all = sent + of(['send', 'opened']).length;
-    AP.draw($('rem-progress'), h`<p><b>${sent} of ${all}</b> sent</p><div class="am-rem-track" aria-hidden="true"><i style="--am-part: ${all ? sent / all : 0}"></i></div>`);
-  }
-
-  /* what the message will hold, in the app's own look. The email itself is seen in Outlook */
-  function section(p, kind, title, note) {
-    var list = p.rows.filter(function (r) { return r.missing === kind && !share(r); }); if (!list.length) return '';
-    return h`<section class="s4-pane am-rem-sec" aria-label="${title}"><h3 class="s4-pane-title">${title} <span class="am-sub">${tally(list)}</span>${note ? h`<span class="am-grow"></span><span class="am-muted">${note}</span>` : ''}</h3>
-      <div class="s4-table-wrap" data-layout="scroll"><table class="s4-table am-rem-table am-rem-short" aria-label="${title}"><colgroup><col data-c="tick"><col data-c="vendor"><col data-c="number"><col data-c="text"><col data-c="amount"><col data-c="po"><col data-c="days"><col></colgroup>
-      <thead><tr><th scope="col"><span class="s4-visually-hidden">Include</span></th><th scope="col">Vendor</th><th scope="col">Invoice #</th><th scope="col" class="am-rem-text">Description</th><th scope="col" class="s4-num">Amount</th><th scope="col">PR/PO</th><th scope="col" class="s4-num">Days</th><th scope="col">Notes</th></tr></thead>
-      <tbody>${list.map(function (r) { return line(r, true, true); })}</tbody></table></div></section>`;
-  }
-  function tally(list) { var k = list.filter(function (r) { return r.on; }).length; return k === list.length ? String(k) : k + ' of ' + list.length; }
-  function shares(p) {
-    var by = {}, ids = []; p.rows.forEach(function (r) { var x = share(r); if (!x) return; if (!by[r.invoice_id]) { by[r.invoice_id] = []; ids.push(r.invoice_id); } by[r.invoice_id].push({ r: r, s: x.s, p: x.p }); });
-    return ids.map(function (id) {
-      var list = by[id], i = invoice(list[0].r), s = list[0].s, m = function (n) { return AP.money(n, s.currency); };
-      return h`<section class="s4-pane am-rem-sec" aria-label="Part of ${i.vendor} ${i.number}"><h3 class="s4-pane-title"><span class="am-cut">Part of ${i.vendor}</span> ${AP.link('invoice', id, i.number)}<span class="am-grow"></span><span class="am-muted">${s.period}</span></h3>
-        <div class="s4-table-wrap am-split-table am-rem-split" data-layout="scroll"><table class="s4-table"><thead><tr><th scope="col"><span class="s4-visually-hidden">Include</span></th><th scope="col">Line</th><th scope="col">PO</th><th scope="col" class="s4-num">Page</th><th scope="col" class="s4-num">Billed</th><th scope="col" class="s4-num">GR in SAP</th><th scope="col" class="s4-num">GR to Post</th></tr></thead>
-        ${list.map(function (x, k) {
-          var a = x.p, short = a.short > 0 ? 'New PO needed: this one is ' + m(a.short) + ' short.' : '', words = [short].concat(a.notes.filter(function (n) { return !short || !/new P[OR]|nothing left|short/i.test(n); }), x.r.warning, x.r.notes).filter(Boolean);
-          var one = a.lines.length === 1 && a.lines[0];                    /* one line says it all: no second row that repeats it */
-          return h`<tbody data-on="${x.r.on}"><tr class="am-owner"><td>${tickbox(x.r)}</td><th scope="rowgroup">${one ? one.item : a.group}${one && one.account ? h`<small>${one.account}</small>` : ''}</th><td>${a.pos.length ? a.pos.map(function (n) { return h`<span class="am-po">${AP.link('order', n, n)}</span>`; }) : h`<span class="am-muted">None</span>`}</td><td class="s4-num">${(one && one.page) || ''}</td><td class="s4-num">${m(a.billed)}</td><td class="s4-num">${a.existing_gr ? m(a.existing_gr) : h`<span class="am-muted">None</span>`}</td><td class="s4-num"><b class="am-post">${m(a.to_post)}</b></td></tr>
-            ${(one ? [] : a.lines).map(function (l) { return h`<tr class="am-part"><td></td><td>${l.item}${l.account ? h`<small>${l.account}</small>` : ''}</td><td>${a.pos.length === 1 ? a.pos[0] : ''}</td><td class="s4-num">${l.page || ''}</td><td class="s4-num">${m(l.amount)}</td><td></td><td></td></tr>`; })}
-            ${words.map(function (t) { return h`<tr class="am-part"><td></td><td colspan="6">${t === x.r.notes ? t : warn(t)}</td></tr>`; })}${one && !words.length && k < list.length - 1 ? h`<tr class="am-rem-gap"><td colspan="7"></td></tr>` : ''}</tbody>`;
-        })}</table></div></section>`;
-    });
-  }
-  function pdfs(p) {
-    var had = {}, list = on(p).filter(function (r) { if (r.missing === 'PA' || had[r.invoice_id]) return false; return (had[r.invoice_id] = true); }), none = list.filter(function (r) { return !r.file_id; }); list = list.filter(function (r) { return r.file_id; });
-    if (!list.length && !none.length) return '';
-    return h`<section class="s4-pane am-rem-sec" aria-label="PDFs"><h3 class="s4-pane-title">PDFs <span class="am-sub">${list.length}</span></h3>
-      ${none.length ? warn('No PDF was found for ' + none.map(function (r) { return invoice(r).number; }).join(', ') + '.') : ''}
-      ${list.length ? h`<div class="am-rem-files">${list.map(function (r) { var n = invoice(r).file_name || invoice(r).number + '.pdf'; return h`<button class="s4-chip" type="button" data-k="f:${r.id}" data-page-open="pdf" data-page-id="${r.file_id}" aria-label="Open ${n}">${AP.icon('attach')}<span class="am-cut">${n}</span></button>`; })}</div>` : ''}</section>`;
-  }
-  function envelope(p) {
-    var d = p.person, s = data.settings, who = [copies(p) ? d.manager_email || d.manager : '', s.cc].filter(Boolean).join('; ');
-    return h`<dl class="am-rem-to"><div><dt>To</dt><dd>${d.email || 'No address yet'}</dd></div><div><dt>CC</dt><dd>${who || 'Nobody'}</dd></div>${s.sender ? h`<div><dt>From</dt><dd>${s.sender}</dd></div>` : ''}</dl>`;
-  }
-  function parts(p) {
-    var d = data.settings.gr_deadline_day, due = d && d >= +S.today.slice(8, 10) ? 'Due by ' + AP.month(S.today) + ' ' + d : '';
-    return h`${section(p, 'PO', 'Missing PO')}${section(p, 'PA', 'Pending Approval')}${section(p, 'GR', 'Missing GR', due)}${shares(p)}${pdfs(p)}`;
-  }
-
-  function show(name) {
-    var p = name && person(name), changed = open !== name; open = name;
-    if (mode !== 'send') return;
-    $('rem-head').hidden = $('rem-parts').hidden = !p; $('rem-done').hidden = !!p;
-    if (!p) return AP.draw($('rem-done'), done());
-    var w = place(p), next = after(name), k = on(p).length, off = k ? '' : h`disabled`;
-    function b(id, text, icon, main, dead) { return h`<button class="s4-button" ${main ? h`data-main` : h`data-variant="tonal" data-color="neutral"`} type="button" id="${id}" data-k="${main ? 'o:' + name : id}" ${dead || ''}>${icon ? AP.icon(icon) : ''}${text}</button>`; }
-    function plain(id, text) { return h`<button class="s4-button" data-variant="text" data-color="neutral" type="button" id="${id}" data-k="${id}">${text}</button>`; }
-    var note = p.probably_sent ? ['An email like this one is in Sent Items, from ' + AP.when(p.probably_sent, S.today) + '. Is it this reminder?', 'help'] : w === 'opened' ? ['Opened in Outlook. Press Send there.', 'mail'] : w === 'sent' ? ['Sent ' + (clock(p) === 'Today' ? 'today' : 'at ' + clock(p)) + '.', 'check'] : copied[name] ? ['Copied. Paste it into a new message and send it there.', 'copy'] : null;
-    keeping($('rem-head'), function () {
-      AP.draw($('rem-head'), h`<header class="am-head am-rem-top"><div class="am-rem-who"><h2 class="s4-headline-small">${name}</h2>${envelope(p)}</div>
-        <div class="am-rem-acts">${manager(p) ? chip(p, 's') : addManager(p, 'm')}
-          ${w === 'blocked' ? b('rem-next', next ? 'Next Person' : 'Finish', '', false) : h`
-          ${w === 'send' || w === 'none' ? plain('rem-skip', 'Skip') : w === 'skipped' ? plain('rem-unskip', 'Put Back') : ''}
-          ${b('rem-copy', 'Copy', 'copy', false, off)}
-          ${w === 'opened' || w === 'sent' ? h`${b('rem-open', 'Open Again', '', false, off)}${w === 'sent' || next ? b('rem-next', next ? 'Next Person' : 'Finish', next ? 'forward' : 'check', true) : p.probably_sent ? '' : b('rem-sent', 'Mark as Sent', 'check', true)}` : b('rem-open', 'Open in Outlook', 'mail', true, off)}`}</div></header>
-        ${note ? h`<div class="am-rem-said" role="status" data-tone="${w === 'sent' ? 'success' : 'info'}">${AP.icon(note[1])}<span class="am-grow">${note[0]}</span>${p.probably_sent ? maybe(p) : w === 'sent' ? h`<button class="s4-button" data-size="xs" data-variant="text" data-color="neutral" type="button" id="rem-unsent">Not Sent</button>` : w === 'opened' && !next ? '' : h`<button class="s4-button" data-size="xs" data-variant="tonal" data-color="neutral" type="button" id="rem-sent">Mark as Sent</button>`}</div>` : ''}
-        ${(told[name] || []).map(warn)}
-        ${p.recent && /send|skipped/.test(w) && !copied[name] ? h`<div class="am-rem-said" data-tone="warning">${AP.icon('warning')}<span>${reminded(p)}. You can still send this one.</span></div>` : ''}
-        ${w === 'blocked' ? h`<section class="s4-pane am-rem-sec" aria-label="What is missing">${warn(p.problem + ' The message can be opened once this is solved.')}${edit && edit.name === name ? form(p, edit.what) : noAddress(p) ? form(p, 'email') : ''}</section>` : edit && edit.name === name ? h`<section class="s4-pane am-rem-sec">${form(p, edit.what)}</section>` : ''}`);
-    });
-    keeping($('rem-parts'), function () { AP.draw($('rem-parts'), parts(p)); });
-    if (changed) $('rem-work').parentNode.scrollTop = 0;
-  }
-
-  /* the end: a plain page, from the top */
-  function done() {
-    var n = of(['sent']).length, left = of(['blocked']).length, aside = of(['skipped']).length, wait = of(['opened']).length;
-    return h`<div class="am-finish am-done"><div><h2 class="s4-headline-medium">${left ? AP.n(left, 'Person Has', 'People Have') + ' No Email Address' : n && !wait && !aside ? 'All Reminders Are Sent' : 'Nobody Left to Send To'}</h2>
-      <p>${[n ? AP.n(n, 'person', 'people') + ' reminded today.' : '', wait ? AP.n(wait, 'message') + ' opened in Outlook and not seen as sent yet.' : '', aside ? aside + ' skipped.' : '', left ? 'Pick one on the left to add it.' : ''].filter(Boolean).join(' ')}</p></div>
-      <div><button class="s4-button" data-variant="tonal" data-color="neutral" type="button" data-list>Back to the List</button></div></div>`;
-  }
-  /* who comes after: the next one to send, down the list and then from its top */
-  function after(name) {
-    var ids = q.order, k = ids.indexOf(name), round = ids.slice(k + 1).concat(ids.slice(0, Math.max(k, 0)));
-    return round.filter(function (n) { var p = person(n); return n !== name && p && place(p) === 'send'; })[0] || null;
-  }
-  function next() { var n = after(open); if (n) return q.select(n, true); open = null; q.clear(); var b = $('rem-done').querySelector('button'); if (b) b.focus({ preventScroll: true }); }
-  function review(name) {
-    if (!data) return;
-    find.value = ''; edit = null; mode = 'send'; q.off = false;
-    var first = of(['send'])[0] || of(['opened'])[0] || of(['blocked'])[0] || everyone()[0];
-    q.current = open = name || (first ? first.person.name : null);
-    render(); $('rem-work').parentNode.scrollTop = 0; var el = q.el(); if (el) el.focus({ preventScroll: true });
-  }
-  function list() {
-    var name = open; mode = 'list'; edit = null; open = null; render();
-    var b = name && at(table, 'g:' + name); if (b && !b.disabled) { b.focus({ preventScroll: true }); AP.reveal(b.closest('tr')); } else $('rem-review').focus({ preventScroll: true });
-  }
-  function act(call, then) {
-    if (busy) return; busy = true;
-    ask(call).then(function (r) { busy = false; if (AP.isError(r)) return AP.say(r.error.message); if (then) then(r); });
-  }
-  function sent(name, to) {
-    var p = person(name), mine = to && copied[name] && !(p && p.opened);     /* sent by hand: AP opened nothing */
-    act(mine ? AP.api.mark_sent(name, true, true, copies(p)) : AP.api.mark_sent(name, to), function () {
-      if (!to) return;
-      delete copied[name]; delete told[name];
-      AP.say(name + ' marked as sent', 'Undo', function () { if (mine) copied[name] = true; sent(name, false); });
-      if (open === name) next();
-    });
-  }
 
   document.addEventListener('click', function (e) {
-    var b = e.target.closest('button'); if (!b || b.disabled) return;
+    var b = e.target.closest('button'); if (!b || b.disabled || b.getAttribute('aria-disabled') === 'true') return;
     if (b.id === 'rem-again') return void load();
     if (!data) return;
-    var p = open && person(open), name = open;
-    if (b.dataset.cc) { cc[b.dataset.cc] = !copies(person(b.dataset.cc)); drawPeople(); }
-    else if (b.dataset.was) sent(b.dataset.name, b.dataset.was === 'yes');
-    else if (b.dataset.fix) openForm(b.dataset.name, b.dataset.fix);
+    if (b.dataset.fix) openForm(b.dataset.name, b.dataset.fix);
     else if ('formClose' in b.dataset) closeForm();
-    else if (b.dataset.to) start(b.dataset.to, b);
-    else if ('list' in b.dataset || b.id === 'rem-back') list();
-    else if (b.id === 'rem-review') start(null, b);
+    else if (b.id === 'rem-text') AP.settings.show('email');
+    else if (b.id === 'rem-people-page') { AP.go('reminders'); AP.open('directory'); }
+    else if (b.id === 'rem-open-all') { var names = ticked().filter(sendable).map(function (p) { return p.person.name; }); start(names, b, function () { openAll(names); }); }
+    else if (b.dataset.one) start([b.dataset.one], b, function () { openOne(b.dataset.one); });
     else if (b.id === 'rem-behind-open') AP.today.open(behind()[0]);
-    else if (b.id === 'rem-next') next();
-    else if (b.id === 'rem-skip') { var to = after(name); if (place(p) === 'send') skipped[name] = true; progress(); if (to) { q.current = to; q.render(); if (q.el()) q.el().focus({ preventScroll: true }); } else next(); }
-    else if (b.id === 'rem-unskip') { delete skipped[name]; progress(); q.render(); }
-    else if (b.id === 'rem-sent') sent(name, true);
-    else if (b.id === 'rem-unsent') sent(name, false);
-    else if (b.id === 'rem-copy') AP.api.reminder_message(name, copies(p)).then(function (m) {
-      if (AP.isError(m)) return AP.say(m.error.message);
-      m = m.message; return S4.copy.write(m.text, { html: m.html }).then(function () { copied[name] = true; AP.say('Message for ' + name + ' copied'); if (open === name) show(name); });
-    });
-    else if (b.id === 'rem-open') act(AP.api.open_reminder(name, copies(p)), function (r) { delete copied[name]; delete skipped[name]; told[name] = r.warnings || []; q.render(); });
+    else if (b.id === 'rem-result-close') { failed = []; render(); }
+    else if (b.dataset.copy) {
+      var n = b.dataset.copy;
+      AP.api.reminder_message(n, copies(person(n))).then(function (m) {
+        if (AP.isError(m)) return AP.say(m.error.message);
+        m = m.message; return S4.copy.write(m.text, { html: m.html }).then(function () { told[n] = Object.assign({ warnings: [] }, told[n], { copied: true }); AP.say('Message for ' + n + ' copied'); render(); });
+      });
+    }
   });
-  /* Alt+Left goes back here too: one person is one step inside the list */
-  document.addEventListener('keydown', function (e) { if (e.altKey && e.key === 'ArrowLeft' && !e.ctrlKey && q.visible()) { e.preventDefault(); list(); } });
-  /* was it sent? Asked quietly when the screen opens and on the way back from Outlook, at most every 30 seconds */
-  var looked = 0;
-  function look() {
-    if (!data || document.querySelector('.s4-view[data-view="reminders"]').hidden || Date.now() - looked < 30000) return; looked = Date.now();
-    ask(AP.api.check_sent(true)).then(function (r) {
-      if (AP.isError(r)) return;
-      trouble = r.problems || []; render();
-      if (r.found) AP.say(AP.n(r.found, 'message') + ' found in Sent Items');
-    });
-  }
-  window.addEventListener('focus', function () { if (of(['opened']).length) look(); });
-  document.addEventListener('s4-change', function (e) { if (e.detail && e.detail.view === 'reminders') setTimeout(look, 0); });
-
-  q = AP.queue({ list: 'rem-people', sections: sections, open: show, keys: { Enter: function () { var b = $('rem-head').querySelector('[data-main]'); if (b && !$('rem-head').hidden) b.click(); } } });
-  var front = q.visible; q.visible = function () { return mode === 'send' && front(); };
 
   /* ---------- the directory ---------- */
   var page = document.querySelector('[data-page="directory"]'), dirFind = $('dir-find'), order = [], body = $('dir-rows');
@@ -525,7 +505,7 @@
     function restore() { if (!entry(d.name)) data.directory.push(d); renderDirectory(true); }
     ask(AP.api.remove_person(d.name)).then(function (r) {
       if (AP.isError(r)) { restore(); return AP.say(r.error.message); }
-      AP.say(d.name + ' removed', 'Undo', function () { ask(AP.api.save_person(d, '')).then(said); });
+      AP.say(d.name + ' removed', 'Undo', function () { ask(AP.api.save_person(d, '')).then(problem); });
     });
   });
   function adding(yes) {
@@ -546,7 +526,7 @@
     ask(AP.api.save_person(x, '')).then(function (r) {
       if (AP.isError(r)) return AP.say(r.error.message);
       dirFind.value = ''; adding(false); renderDirectory(true); AP.reveal(row(x.name));
-      AP.say(x.name + ' added', 'Undo', function () { ask(AP.api.remove_person(x.name)).then(said); });
+      AP.say(x.name + ' added', 'Undo', function () { ask(AP.api.remove_person(x.name)).then(problem); });
     });
   });
   $('dir-add').addEventListener('click', function () { adding($('dir-form').hidden); });
@@ -562,45 +542,156 @@
   dirFind.addEventListener('input', function () { renderDirectory(true); });
   page.addEventListener('s4-open', function (e) { if (e.target !== page) return; dirFind.value = ''; order = []; $('dir-notes').hidden = true; $('dir-form').hidden = true; $('dir-form')._apHtml = null; $('dir-add').setAttribute('aria-expanded', false); renderDirectory(true); });
 
-  /* ---------- the Reminders part of Settings: each field saves when it is left ---------- */
-  function settings() {
-    var el = $('settings-reminders'); if (!el || !data) return;
-    if (el.contains(document.activeElement)) return;                  /* never under a cursor */
-    var s = data.settings, c = [0, 1].map(function (k) { return s.contacts[k] || { name: '', email: '' }; });
-    el.hidden = false;
-    AP.draw(el, h`<h2 class="s4-pane-title">Reminders</h2>
-      <div class="am-dir-fields">
-        <div class="s4-text-field"><input id="set-sender" data-set="sender" type="email" autocomplete="off" spellcheck="false" value="${s.sender}"><label for="set-sender">Send From</label><div class="s4-text-field-supporting">A shared mailbox. Empty: your own.</div></div>
-        <div class="s4-text-field"><input id="set-cc" data-set="cc" autocomplete="off" spellcheck="false" value="${s.cc}"><label for="set-cc">Always CC</label><div class="s4-text-field-supporting">On every reminder. Several with ; between them.</div></div>
-      </div>
-      <div class="am-set-row"><div class="am-grow"><b>Days Between Reminders</b><p class="am-muted">Sooner than this shows a warning. It never stops you.</p></div><span class="s4-text-field s4-number-field" data-inline><input id="set-days" aria-label="Days between reminders" value="${s.days_between}" data-min="0" data-max="60"></span></div>
-      <h3 class="am-set-title">Also Reach Out To</h3>
-      ${c.map(function (p, k) { return h`<div class="am-dir-fields" data-contact="${k}"><div class="s4-text-field"><input id="set-name-${k}" data-contact-name autocomplete="off" spellcheck="false" value="${p.name}"><label for="set-name-${k}">Name</label></div><div class="s4-text-field"><input id="set-email-${k}" data-contact-email type="email" autocomplete="off" spellcheck="false" value="${p.email}"><label for="set-email-${k}">Email</label></div></div>`; })}
-      <div class="s4-text-field"><textarea id="set-signature" data-set="signature" rows="2">${s.signature}</textarea><label for="set-signature">Signature</label></div>`);
+  /* ---------- Settings: the reminders' own switches, and the email's words ---------- */
+  var FIELDS = [
+    ['The Start', [['subject', 'Subject', 1], ['greeting', 'Greeting', 1], ['intro', 'Intro'], ['attached', 'Added When Invoices Are Attached']]],
+    ['Missing PO', [['po_heading', 'Heading', 1], ['po_request', 'Request'], ['po_partly', 'Added When a PO Covers Only Part'], ['po_more', 'When a PO Is Not Enough']]],
+    ['Pending Approval', [['pa_heading', 'Heading', 1], ['pa_request', 'Request']]],
+    ['Missing GR', [['gr_heading', 'Heading', 1], ['gr_request', 'Request'], ['gr_deadline', 'GR Deadline Line']]],
+    ['The End', [['contact', 'Contact Line'], ['contact_people', 'Contact People Line'], ['closing', 'Closing'], ['signature', 'Signature']]]
+  ];
+  var NAMES = [].concat.apply([], FIELDS.map(function (g) { return g[1].map(function (f) { return f[0]; }); }));
+  var HOLES = { FirstName: 'First Name', Name: 'Name', Missing: 'Missing', Summary: 'Summary', InvoiceCount: 'Invoice Count', POCount: 'PO Count', PACount: 'Approval Count', GRCount: 'GR Count', GRDeadline: 'GR Deadline', Contacts: 'Contacts' };
+  var typed = {}, lastBox = null, later = 0, shownName = null;
+  var grow = window.ResizeObserver ? new ResizeObserver(function (list) {
+    /* a box drawn while it is out of sight has no height to take: it takes it once it shows */
+    list.forEach(function (x) { var t = x.target, w = Math.round(x.contentRect.width); if (w && t._apWidth !== w) { t._apWidth = w; fit(t); } });
+  }) : null;
+  function fit(t) { if (t.tagName !== 'TEXTAREA' || !t.offsetWidth) return; t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; }
+  function box(f) {
+    var id = 'mail-' + f[0];
+    return h`<div class="am-mail-field" data-field="${f[0]}"><div class="s4-text-field">${f[2] ? h`<input id="${id}" data-mail="${f[0]}" autocomplete="off">` : h`<textarea id="${id}" data-mail="${f[0]}" rows="1"></textarea>`}<label for="${id}">${f[1]}</label></div>
+      <p class="am-warn" data-unknown hidden>${AP.icon('warning')}<span></span></p><button class="s4-button" data-size="xs" data-variant="text" data-color="neutral" type="button" data-reset="${f[0]}" aria-label="Original text for ${f[1]}" hidden>${AP.icon('undo')}Original Text</button></div>`;
   }
-  document.addEventListener('change', function (e) {
-    var t = e.target, box = $('settings-reminders'); if (!box || !box.contains(t) || !data) return;
-    var s = data.settings, key = t.dataset.set, change = {};
-    if (key) {
-      if (key !== 'signature' && !good(t, false, key === 'cc')) return;
+  function mail(el) {
+    AP.draw(el, h`<div class="am-mail" id="am-mail"><section class="s4-pane" aria-label="Reminder Email">
+        <div class="am-line"><h2 class="s4-pane-title am-grow">Reminder Email</h2><span class="am-muted" id="mail-saved" role="status"></span><button class="s4-button" data-variant="text" data-color="neutral" type="button" id="mail-reset" aria-disabled="true">${AP.icon('undo')}Put Back the Original Text</button></div>
+        <div class="am-mail-holes" aria-label="Click to insert"><span class="am-muted">Click to insert</span>${Object.keys(HOLES).map(function (k) { return h`<button class="s4-chip" type="button" data-hole="${k}">${HOLES[k]}</button>`; })}</div>
+        ${FIELDS.map(function (g) { return h`<h3 class="am-set-title">${g[0]}</h3>${g[1].map(box)}`; })}
+        <p class="am-muted">Saved as you type. An empty box leaves its line out.</p></section>
+      <section class="s4-pane am-mail-example" aria-label="Example"><h2 class="s4-pane-title">Example</h2><p class="am-muted" id="mail-who"></p><p><b id="mail-subject"></b></p><iframe id="mail-view" sandbox="" title="Example email"></iframe></section></div>`);
+    if (grow) el.querySelectorAll('textarea').forEach(function (t) { t._apWidth = 0; grow.observe(t); });
+    shownName = null; fillSettings();
+  }
+  function reminders(el) {
+    AP.draw(el, h`<section class="s4-pane am-remset" id="am-remset" aria-label="Reminders"><h2 class="s4-pane-title">Reminders</h2>
+      <div class="am-dir-fields">
+        <div class="s4-text-field"><input id="set-sender" data-set="sender" type="email" autocomplete="off" spellcheck="false"><label for="set-sender">Send From</label><div class="s4-text-field-supporting">A shared mailbox. Empty: your own.</div></div>
+        <div class="s4-text-field"><input id="set-cc" data-set="cc" autocomplete="off" spellcheck="false"><label for="set-cc">Always CC</label><div class="s4-text-field-supporting">On every reminder. Several with ; between them.</div></div>
+      </div>
+      <div class="am-line"><div class="am-grow"><b>GR Deadline</b><p class="am-muted">A day of this month. The line leaves the email once it has passed.</p></div><span class="s4-text-field s4-number-field" data-inline><input id="set-day" aria-label="Day of the month for the GR deadline" value="${data && data.settings.gr_deadline_day || monthEnd()}" data-min="1" data-max="31"></span><label class="s4-switch"><input type="checkbox" role="switch" id="set-deadline" aria-label="GR deadline"><span class="s4-switch-track"><span class="s4-switch-handle"></span></span></label></div>
+      <div class="am-line"><div class="am-grow"><b>Include Pending Approval</b><p class="am-muted">Also remind about POs waiting for approval.</p></div><label class="s4-switch"><input type="checkbox" role="switch" id="set-pa" aria-label="Include Pending Approval"><span class="s4-switch-track"><span class="s4-switch-handle"></span></span></label></div>
+      <h3 class="am-set-title">Also Reach Out To</h3>
+      ${[0, 1].map(function (k) { return h`<div class="am-dir-fields" data-contact="${k}"><div class="s4-text-field"><input id="set-name-${k}" data-contact-name autocomplete="off" spellcheck="false"><label for="set-name-${k}">Name</label></div><div class="s4-text-field"><input id="set-email-${k}" data-contact-email type="email" autocomplete="off" spellcheck="false"><label for="set-email-${k}">Email</label></div></div>`; })}
+      <div><button class="s4-button" data-variant="tonal" data-color="neutral" type="button" id="rem-people-page">${AP.icon('people')}People and Emails</button></div></section>`);
+    fillSettings();
+  }
+  function monthEnd() { return S.today ? new Date(+S.today.slice(0, 4), +S.today.slice(5, 7), 0).getDate() : 28; }
+  /* never under a cursor: a field a person is in keeps what they type */
+  function put(input, value) { if (input && input !== document.activeElement && input.value !== value) input.value = value; }
+  function fillSettings() {
+    if (!data) return;
+    var s = data.settings;
+    if ($('am-remset')) {
+      put($('set-sender'), s.sender); put($('set-cc'), s.cc);
+      $('set-deadline').checked = !!s.gr_deadline_day; $('set-pa').checked = s.pending_approval;
+      if (s.gr_deadline_day) put($('set-day'), String(s.gr_deadline_day));
+      [0, 1].forEach(function (k) { var c = s.contacts[k] || { name: '', email: '' }; if (!$('set-name-' + k).closest('[data-contact]').contains(document.activeElement)) { $('set-name-' + k).value = c.name; $('set-email-' + k).value = c.email; } });
+    }
+    if ($('am-mail')) {
+      NAMES.forEach(function (k) { var t = $('mail-' + k); if (!(k in typed)) put(t, s[k]); fit(t); check(t); });
+      example();
+    }
+  }
+  function changed() { return NAMES.filter(function (k) { return k !== 'signature' && $('mail-' + k).value.trim() !== data.defaults[k]; }); }
+  function check(t) {
+    var k = t.dataset.mail, row = t.closest('[data-field]'), unknown = (t.value.match(/\{[^{}]*\}/g) || []).filter(function (x) { return !(x.slice(1, -1) in HOLES); }), p = row.querySelector('[data-unknown]');
+    p.hidden = !unknown.length;
+    if (unknown.length) p.lastChild.textContent = unknown.join(', ') + (unknown.length > 1 ? ' are not placeholders' : ' is not a placeholder') + ' AP knows. It stays as typed.';
+    row.querySelector('[data-reset]').hidden = t.value.trim() === data.defaults[k];
+    $('mail-reset').setAttribute('aria-disabled', String(!changed().length));
+  }
+  /* the words as they are saved, on the first person who has something ticked */
+  function example() {
+    var p = ticked()[0] || data.people[0];
+    if (!p) { $('mail-who').textContent = 'Nobody to show it on yet.'; return; }
+    var n = p.person.name, key = JSON.stringify([n, data.settings, p.rows]);
+    if (key === shownName) return;
+    shownName = key;
+    AP.api.reminder_message(n, copies(p)).then(function (r) {
+      if (AP.isError(r) || !$('mail-view') || key !== shownName) return;
+      $('mail-who').textContent = 'The email to ' + n + ', as it is saved now.';
+      $('mail-subject').textContent = r.message.subject;
+      $('mail-view').srcdoc = r.message.html;
+    });
+  }
+  function save(change) {
+    Object.keys(change).forEach(function (k) { if (change[k].trim() === data.settings[k]) delete change[k]; });
+    if (!Object.keys(change).length) return Promise.resolve(true);
+    return ask(AP.api.set_reminder_settings(change)).then(function (r) {
+      var saved = $('mail-saved');
+      if (AP.isError(r)) { AP.say(r.error.message); if (saved) saved.textContent = 'Not saved'; return false; }
+      if (saved) saved.textContent = 'Saved';
+      return true;
+    });
+  }
+  function flush() { clearTimeout(later); var change = typed; typed = {}; return save(change); }
+  /* several boxes at once, with the way back */
+  function replace(values, said) {
+    var was = {}; Object.keys(values).forEach(function (k) { was[k] = $('mail-' + k).value; });
+    function write(x) { Object.keys(x).forEach(function (k) { var t = $('mail-' + k); if (t) { t.value = x[k]; fit(t); check(t); } }); return save(Object.assign({}, x)); }
+    flush(); write(values);
+    AP.say(said, 'Undo', function () { write(was); });
+  }
+  var settingsBox = $('settings'), wait = 0;
+  settingsBox.addEventListener('focusin', function (e) { if (e.target.dataset.mail) lastBox = e.target; });
+  settingsBox.addEventListener('input', function (e) {
+    var t = e.target, k = t.dataset.mail; if (!k) return;
+    typed[k] = t.value; check(t); $('mail-saved').textContent = '';
+    clearTimeout(later); later = setTimeout(flush, 700);
+  });
+  settingsBox.addEventListener('mousedown', function (e) { if (e.target.closest('[data-hole]')) e.preventDefault(); });
+  settingsBox.addEventListener('click', function (e) {
+    var b = e.target.closest('button'); if (!b || !data) return;
+    if (b.dataset.hole) {
+      var t = lastBox && lastBox.isConnected ? lastBox : null; if (!t) return AP.say('Click in a box first, then on what to insert.');
+      t.focus(); t.setRangeText('{' + b.dataset.hole + '}', t.selectionStart, t.selectionEnd, 'end');
+      t.dispatchEvent(new Event('input', { bubbles: true }));
+    } else if (b.dataset.reset) { var v = {}; v[b.dataset.reset] = data.defaults[b.dataset.reset]; replace(v, 'Original text put back'); }
+    else if (b.id === 'mail-reset' && b.getAttribute('aria-disabled') !== 'true') { var all = {}; changed().forEach(function (k) { all[k] = data.defaults[k]; }); replace(all, 'Original text put back'); }
+  });
+  settingsBox.addEventListener('change', function (e) {
+    var t = e.target, s = data && data.settings, key = t.dataset.set, change = {};
+    if (!s) return;
+    if (t.dataset.mail) return void flush();
+    if (t.id === 'set-pa') change.pending_approval = t.checked;
+    else if (t.id === 'set-deadline') change.gr_deadline_day = t.checked ? +$('set-day').value || monthEnd() : null;
+    else if (key) {
+      if (!good(t, false, key === 'cc')) return;
       if (t.value.trim() === s[key]) return; change[key] = t.value.trim();
     } else if ('contactName' in t.dataset || 'contactEmail' in t.dataset) {
       if (t.type === 'email' && !good(t)) return;
       /* a contact counts once it has a name; the email can come later */
-      change.contacts = Array.prototype.map.call(box.querySelectorAll('[data-contact]'), function (r) { return { name: r.querySelector('[data-contact-name]').value.trim(), email: r.querySelector('[data-contact-email]').value.trim() }; }).filter(function (p) { return p.name; });
+      change.contacts = Array.prototype.map.call($('am-remset').querySelectorAll('[data-contact]'), function (r) { return { name: r.querySelector('[data-contact-name]').value.trim(), email: r.querySelector('[data-contact-email]').value.trim() }; }).filter(function (p) { return p.name; });
       if (t.type === 'email' && !t.closest('[data-contact]').querySelector('[data-contact-name]').value.trim()) return;
     } else return;
     setting(change).then(function (ok) { if (ok) AP.say('Saved'); });
   });
-  document.addEventListener('s4-change', function (e) {
-    var box = $('settings-reminders'), v = e.detail && e.detail.value; if (!box || !box.contains(e.target) || !e.target.closest('.s4-number-field') || v == null || !data || v === data.settings.days_between) return;
-    clearTimeout(wait); wait = setTimeout(function () { setting({ days_between: v }); }, 500);
+  /* the day of the month: saved once the steppers rest, and only while the deadline is on */
+  settingsBox.addEventListener('s4-change', function (e) {
+    var v = e.detail && e.detail.value; if (!data || !e.target.closest('.s4-number-field') || !$('am-remset') || !v || !data.settings.gr_deadline_day || v === data.settings.gr_deadline_day) return;
+    clearTimeout(wait); wait = setTimeout(function () { setting({ gr_deadline_day: v }); }, 500);
+  });
+  /* settings.js is loaded after this file */
+  document.addEventListener('DOMContentLoaded', function () {
+    AP.settings.add({ id: 'email', label: 'Email Text', icon: 'mail', draw: mail }, 'folder');
+    AP.settings.add({ id: 'reminders', label: 'Reminders', icon: 'people', draw: reminders }, 'folder');
   });
 
   AP.remindersView = {
-    settings: settings,
-    ready: function () { return data ? of(['send']).length : 0; }, any: function () { return everyone().length > 0; }, loaded: function () { return !!data; },
-    review: function () { AP.go('reminders'); start(null, $('rem-review')); }, directory: function () { AP.go('reminders'); AP.open('directory'); }
+    ready: function () { return data ? data.people.filter(function (p) { return sendable(p) && !(p.opens || []).some(function (t) { return day(t) === S.today; }); }).length : 0; },
+    any: function () { return ticked().length > 0; }, loaded: function () { return !!data; },
+    directory: function () { AP.go('reminders'); AP.open('directory'); }
   };
   AP.on('data', function () { if (data) render(); load(); });
 })();

@@ -30,31 +30,7 @@ from ap.model import (
 from ap.reminders import clean_email
 
 CENT = 0.005
-SUBJECT = "Action Required: Invoices Missing {missing} ({summary})"
-GREETING = "Hello {first},"
-INTRO = (
-    "The invoices below are pending in Accounts Payable and can't be recorded in SAP until the "
-    "missing {missing} is in place."
-)
-SEE_ATTACHED = " Please see the attached invoices for reference."
-PO_REQUEST = (
-    "Please submit a PO for the invoices below as soon as possible. If a PR or PO has already "
-    "been submitted, please reply with the PR or PO number."
-)
-PO_PARTLY = " Invoices with a current PO listed are only partly covered by that PO."
-PO_MORE = "Please submit an additional PO for the remaining amount."
-PA_REQUEST = (
-    "The PRs and POs for the invoices below are pending approval. Please follow up with the "
-    "approvers so they are approved as soon as possible."
-)
-GR_REQUEST = (
-    "Please submit a goods receipt (GR) for the invoices below as soon as possible. If a GR has "
-    "already been submitted, please provide the goods receipt."
-)
-GR_DEADLINE = "Please note that goods receipts need to be submitted by {deadline}."
-CONTACT = "If you have any questions, please reply to this email."
-CONTACT_PEOPLE = " Please feel free to also reach out to "
-CLOSING = "Thank you,"
+PLACEHOLDER = re.compile(r"\{(\w+)\}")
 
 BODY = "font-family:Aptos,'Aptos Body',Calibri,sans-serif;font-size:11pt;color:#1F1F1F;"
 TABLE = "font-family:'Aptos Narrow',Aptos,Calibri,sans-serif;font-size:11pt;"
@@ -94,6 +70,16 @@ def deadline(day: int | None, today: date) -> str:
         return ""
     end = "th" if day in (11, 12, 13) else {1: "st", 2: "nd", 3: "rd"}.get(day % 10, "th")
     return f"{calendar.month_name[today.month]} {day}{end}"
+
+
+def fill(template: str, words: dict[str, str], marked: dict[str, str] | None = None):
+    """The template with its placeholders filled in, as (plain text, HTML). One that AP does not
+    know stays as typed. ``marked``: values that are HTML already, such as links."""
+    template = "\n".join(_clean(x) for x in str(template).split("\n")).strip()
+    safe = {k: escape(v) for k, v in words.items()} | (marked or {})
+    text = PLACEHOLDER.sub(lambda m: words.get(m[1], m[0]), template)
+    inner = PLACEHOLDER.sub(lambda m: safe.get(m[1], m[0]), escape(template))
+    return text, inner.replace("\n", "<br>")
 
 
 def _numbers(prpo: str) -> list[str]:
@@ -229,8 +215,18 @@ class Para:
         return self.text_
 
 
-def _heading(text: str) -> Para:
-    return Para(text, "16pt 0 2pt 0", "font-size:12pt;font-weight:bold;")
+def _paras(words: dict[str, str], *templates: str, margin: str = "0 0 10pt 0",
+           style: str = "", marked: dict[str, str] | None = None) -> list[Para]:  # fmt: skip
+    """One paragraph of these templates, or none when all of them are empty."""
+    filled = [fill(t, words, marked) for t in templates]
+    text = " ".join(t for t, _ in filled if t)
+    if not text:
+        return []
+    return [Para(text, margin, style, " ".join(h for t, h in filled if t))]
+
+
+def _heading(words: dict[str, str], template: str) -> list[Para]:
+    return _paras(words, template, margin="16pt 0 2pt 0", style="font-size:12pt;font-weight:bold;")
 
 
 def _link(address: str, name: str) -> str:
@@ -414,7 +410,9 @@ def _shared_table(columns: Columns, currency: str) -> Table:
     return Table(heads + periods + ["Total"] * many, rows, {heads[0]: DESCRIPTION_MAX}, least)
 
 
-def _shared_blocks(parts: list[Part]) -> list[Para | Table]:
+def _shared_blocks(
+    parts: list[Part], words: dict[str, str], more: str
+) -> list[Para | Table]:
     """One table per vendor; amounts in different currencies are never added together."""
     vendors: dict[tuple[str, str], Columns] = {}
     for p in parts:
@@ -426,7 +424,7 @@ def _shared_blocks(parts: list[Part]) -> list[Para | Table]:
         blocks.append(Para(_clean(some[0].invoice.vendor), "14pt 0 4pt 0", "font-weight:bold;"))
         blocks.append(_shared_table(columns, currency))
         if any(p.new for p in some):
-            blocks.append(Para(PO_MORE, "6pt 0 0 0"))
+            blocks += _paras(words, more, margin="6pt 0 0 0")
     return blocks
 
 
@@ -437,19 +435,21 @@ def _first(name: str) -> str:
     return (first.split() or last.split() or [""])[0]
 
 
-def _contact(settings: ReminderSettings) -> Para:
+def _contact(words: dict[str, str], settings: ReminderSettings) -> list[Para]:
     people = [(_clean(c.name or c.email), _clean(c.email)) for c in settings.contacts[:2]]
     people = [(name, email) for name, email in people if name]
-    if not people:
-        return Para(CONTACT, "16pt 0 0 0")
-    names = " or ".join(name for name, _ in people)
-    links = " or ".join(_link(e, n) if e else escape(n) for n, e in people)
-    before = CONTACT + CONTACT_PEOPLE
-    return Para(f"{before}{names}.", "16pt 0 0 0", inner=f"{escape(before)}{links}.")
+    templates, marked = [settings.contact], {}
+    if people:
+        templates.append(settings.contact_people)
+        links = " or ".join(_link(e, n) if e else escape(n) for n, e in people)
+        words = words | {"Contacts": " or ".join(name for name, _ in people)}
+        marked = {"Contacts": links}
+    return _paras(words, *templates, margin="16pt 0 0 0", marked=marked)
 
 
-def _signature(settings: ReminderSettings) -> list[Para]:
-    lines = [x for x in map(_clean, settings.signature.splitlines()) if x]
+def _signature(words: dict[str, str], settings: ReminderSettings) -> list[Para]:
+    filled = (fill(x, words)[0] for x in settings.signature.splitlines())
+    lines = [x for x in filled if x]
     sender = _clean(settings.sender)
     if sender and sender.casefold() not in (x.casefold() for x in lines):
         lines.append(sender)
@@ -567,34 +567,53 @@ def compose(
     summary = ", ".join(f"{n} {words}" for n, words in counts if n)
 
     name = _clean(person.person.name)
+    by = deadline(settings.gr_deadline_day, today)
+    contacts = [_clean(c.name or c.email) for c in settings.contacts[:2]]
+    words = {
+        "FirstName": _first(name),
+        "Name": name,
+        "POCount": str(len(po)),
+        "PACount": str(len(pa)),
+        "GRCount": str(len(gr)),
+        "InvoiceCount": str(len({r.invoice_id for r in rows})),
+        "Summary": summary,
+        "Missing": missing,
+        "GRDeadline": by,
+        "Contacts": " or ".join(x for x in contacts if x),
+    }
+    t = settings
     blocks: list[Para | Table] = [
-        Para(GREETING.format(first=_first(name))),
-        Para(INTRO.format(missing=missing) + (SEE_ATTACHED if files else "")),
+        *_paras(words, t.greeting),
+        *_paras(words, t.intro, t.attached if files else ""),
     ]
     if po:
         partly = any(r.partly for a in po for r in a.rows)
-        request = f"{PO_REQUEST}{PO_PARTLY} {PO_MORE}" if partly else PO_REQUEST
-        blocks += [_heading(f"Missing PO ({len(po)})"), Para(request, "0 0 6pt 0")]
+        request = (t.po_request, t.po_partly, t.po_more) if partly else (t.po_request,)
+        blocks += [*_heading(words, t.po_heading), *_paras(words, *request, margin="0 0 6pt 0")]
         blocks.append(_invoice_table(po, "PO"))
     if pa:
-        blocks += [_heading(f"Pending Approval ({len(pa)})"), Para(PA_REQUEST, "0 0 6pt 0")]
+        blocks += _heading(words, t.pa_heading)
+        blocks += _paras(words, t.pa_request, margin="0 0 6pt 0")
         blocks.append(_invoice_table(pa, "PA"))
     if gr:
-        blocks += [_heading(f"Missing GR ({len(gr)})"), Para(GR_REQUEST, "0 0 6pt 0")]
-        by = deadline(settings.gr_deadline_day, today)
+        blocks += _heading(words, t.gr_heading)
+        blocks += _paras(words, t.gr_request, margin="0 0 6pt 0")
         if by:
-            line = GR_DEADLINE.format(deadline=by)
-            blocks.append(Para(line, "0 0 6pt 0", "font-weight:bold;"))
+            bold = "font-weight:bold;"
+            blocks += _paras(words, t.gr_deadline, margin="0 0 6pt 0", style=bold)
         blocks.append(_invoice_table(gr, "GR"))
-        blocks += _shared_blocks(parts)
-    blocks += [_contact(settings), Para(CLOSING, "10pt 0 0 0"), *_signature(settings)]
+        blocks += _shared_blocks(parts, words, t.po_more)
+    blocks += _contact(words, t)
+    blocks += _paras(words, t.closing, margin="10pt 0 0 0")
+    blocks += _signature(words, t)
+    subject = fill(t.subject or ReminderSettings().subject, words)[0]
 
     return Message(
         name=name,
         to=_clean(person.person.email),
         cc=_copies(person, settings, cc_manager),
         sender=_clean(settings.sender),
-        subject=SUBJECT.format(missing=missing, summary=summary),
+        subject=_clean(subject),
         html='<html><head><meta charset="utf-8"></head><body>'
         f'<div style="{BODY}">{"".join(b.html() for b in blocks)}</div></body></html>',
         text="\n\n".join(b.text() for b in blocks) + "\n",
@@ -604,4 +623,4 @@ def compose(
     )
 
 
-__all__ = ["compose", "deadline", "money", "split_by_po"]
+__all__ = ["compose", "deadline", "fill", "money", "split_by_po"]

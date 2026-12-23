@@ -107,34 +107,22 @@
       </section>
 
       <section class="s4-view am-fill" data-view="reminders" data-title="Reminders" hidden>
-        <div class="am-register am-rem" id="rem-list">
+        <div class="am-rem">
           <div class="am-rem-bar">
+            <label class="s4-checkbox am-rem-all"><input type="checkbox" id="rem-all"><span class="s4-checkbox-box"></span>Everyone</label>
             <div class="s4-search" role="search"><span class="s4-icon" data-icon="search"></span><input class="s4-search-input" type="search" id="rem-find" placeholder="Find a Person or Invoice" aria-label="Find a person or invoice"></div>
-            <div class="am-rem-options" id="rem-options"></div>
+            <button class="s4-button" data-variant="text" data-color="neutral" type="button" id="rem-expand">Expand All</button>
             <div class="am-rem-end">
-              <span class="am-muted" id="rem-count" role="status"></span>
-              <button class="s4-button" data-variant="text" data-color="neutral" type="button" data-page-open="directory">Directory</button>
-              <button class="s4-button" type="button" id="rem-review"><span class="s4-icon" data-icon="mail"></span>Review and Send</button>
+              <label class="s4-switch"><input type="checkbox" role="switch" id="rem-pa"><span class="s4-switch-track"><span class="s4-switch-handle"></span></span><span>Include Pending Approval <span class="am-sub" id="rem-pa-count"></span></span></label>
+              <button class="s4-button" data-variant="text" data-color="neutral" type="button" id="rem-deadline">GR Deadline</button>
+              <button class="s4-button" data-variant="text" data-color="neutral" type="button" data-page-open="directory">People and Emails</button>
             </div>
           </div>
           <div id="rem-behind" hidden></div>
+          <div id="rem-result" hidden></div>
           <div class="am-rem-notes" id="rem-warnings" hidden></div>
-          <div class="s4-table-wrap am-rem-wrap" id="rem-wrap" data-layout="scroll" data-sticky hidden>
-            <table class="s4-table am-rem-table" id="rem-table" aria-label="Pending invoices by person">
-              <colgroup><col data-c="tick"><col data-c="vendor"><col data-c="number"><col data-c="text"><col data-c="amount"><col data-c="po"><col data-c="missing"><col data-c="days"><col></colgroup>
-              <thead><tr><th scope="col"><span class="s4-visually-hidden">Include</span></th><th scope="col">Vendor</th><th scope="col">Invoice #</th><th scope="col" class="am-rem-text">Description</th><th scope="col" class="s4-num">Amount</th><th scope="col">PR/PO</th><th scope="col">Missing</th><th scope="col" class="s4-num">Days</th><th scope="col">Notes</th></tr></thead>
-            </table>
-          </div>
+          <div class="am-rem-scroll" id="rem-scroll" hidden><div id="rem-people"></div></div>
           <div id="rem-none" hidden></div>
-        </div>
-        <div class="s4-split am-split" id="rem-send" data-resizable data-resize-key="ap-reminders" hidden>
-          <section class="s4-split-pane am-list" aria-label="People to remind">
-            <div class="am-list-top"><div><button class="s4-button" data-variant="text" data-color="neutral" type="button" id="rem-back"><span class="s4-icon" data-icon="back"></span>Back to the List</button></div><div class="am-rem-progress" id="rem-progress"></div></div>
-            <ul class="s4-list am-queue" id="rem-people" data-style="segmented" role="listbox" aria-label="People to remind"></ul>
-          </section>
-          <section class="s4-split-pane am-detail" aria-label="What the reminder holds">
-            <div class="am-main am-wide" id="rem-work"><div class="am-rem-head" id="rem-head"></div><div class="am-rem-parts" id="rem-parts"></div><div id="rem-done" hidden></div></div>
-          </section>
         </div>
       </section>
 
@@ -160,7 +148,7 @@
         <div class="am-duo"><div class="am-main" id="invoice-work"></div><aside class="am-side" id="invoice-side" aria-label="The PDF"></aside></div>
       </section>
       <section class="s4-subpage am-fill" data-page="order" data-title="Purchase Order" hidden><div class="am-main am-wide am-page" id="order-work"></div></section>
-      <section class="s4-subpage am-fill" data-page="directory" data-title="Directory" hidden>
+      <section class="s4-subpage am-fill" data-page="directory" data-title="People and Emails" hidden>
         <div class="am-register am-rem am-dir">
           <div class="am-rem-bar">
             <div class="s4-search" role="search"><span class="s4-icon" data-icon="search"></span><input class="s4-search-input" type="search" id="dir-find" placeholder="Find a Person" aria-label="Find a person"></div>
@@ -169,7 +157,7 @@
           <div class="am-rem-notes" id="dir-notes" hidden></div>
           <div id="dir-form" hidden></div>
           <div class="s4-table-wrap am-rem-wrap" id="dir-wrap" data-layout="scroll" data-sticky>
-            <table class="s4-table am-dir-table" aria-label="Directory"><colgroup><col data-c="name"><col><col data-c="name"><col><col data-c="cc"><col data-c="act"></colgroup>
+            <table class="s4-table am-dir-table" aria-label="People and Emails"><colgroup><col data-c="name"><col><col data-c="name"><col><col data-c="cc"><col data-c="act"></colgroup>
               <thead><tr><th scope="col">Name</th><th scope="col">Email</th><th scope="col">Manager</th><th scope="col">Manager’s Email</th><th scope="col">Always CC</th><th scope="col"><span class="s4-visually-hidden">Remove</span></th></tr></thead><tbody id="dir-rows"></tbody></table>
           </div>
           <div id="dir-none" hidden></div>
@@ -183,7 +171,7 @@
 <dialog class="s4-dialog" id="behind" aria-labelledby="behind-title">
   <h2 class="s4-dialog-headline" id="behind-title">Update the tracker first?</h2>
   <div class="s4-dialog-content" id="behind-text"></div>
-  <div class="s4-dialog-actions"><button class="s4-button" data-variant="tonal" data-color="neutral" type="button" data-close="go-on">Continue to Reminders</button><button class="s4-button" type="button" data-close="today">Show in Today</button></div>
+  <div class="s4-dialog-actions"><button class="s4-button" data-variant="tonal" data-color="neutral" type="button" data-close="go-on">Open Anyway</button><button class="s4-button" type="button" data-close="today">Show in Today</button></div>
 </dialog>
 <dialog class="s4-dialog am-export" id="export" aria-labelledby="export-title"></dialog>
 <div class="am-cover" id="cover" hidden></div>

@@ -43,6 +43,8 @@ one build. Until then no long test rounds.
   with no PO now, then no GR, then the oldest; a PR counts as "before the invoice"; a suggested, cancelled or too small PO
   counts as neither; a PO first seen over 7 days after the invoice came does not count as in time; credit memos are left out
   of People and Vendors; red is over 30 days, or under 50%.
+- **Reminders, Claude's readings, not confirmed:** an invoice that needs a tracker change first starts unticked, and ticking a person
+  leaves it so; the "already opened" note replaces the days between reminders; "Put Back the Original Text" keeps the signature.
 - **Later:** help with recording in SAP: Ready to Record rows with copy boxes beside the PDF.
 
 ## Decisions

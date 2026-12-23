@@ -1,6 +1,7 @@
 """Python to page: ``AP.emit(name, payload)`` run in the window.
 
-The events are ``progress``, ``snapshot``, ``refresh_failed`` and ``window``.
+The events are ``progress``, ``snapshot``, ``refresh_failed``, ``reminder_progress`` and
+``window``.
 """
 
 from __future__ import annotations

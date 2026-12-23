@@ -23,7 +23,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field, StrictBool, StringConstraints
+from pydantic import BaseModel, StrictBool, StringConstraints
 
 from ap import __version__, excel, folders
 from ap.app import events
@@ -33,9 +33,7 @@ from ap.app.bridge_export import ExportApi
 from ap.app.bridge_metrics import MetricsApi
 from ap.app.bridge_reminders import RemindersApi
 from ap.errors import APError
-from ap.io.safe import WriteArea, is_inside, read_steady
-from ap.model import Person
-from ap.reminders import make_message, named_files, new_tag
+from ap.io.safe import WriteArea, is_inside
 from ap.workspace import Engine, Workspace, run_engine
 
 log = logging.getLogger(__name__)
@@ -70,27 +68,6 @@ class _CellIn(BaseModel):
 
 class _DemoIn(BaseModel):
     on: StrictBool
-
-
-class _PersonIn(BaseModel):
-    person: Person
-    old_name: str = Field(default="", max_length=600)
-
-
-class _NameIn(BaseModel):
-    name: Text
-    cc_manager: StrictBool | None = None
-    sent: StrictBool = True
-    copied: StrictBool = False
-
-
-class _TicksIn(BaseModel):
-    ids: list[Text] = Field(max_length=20000)
-    on: StrictBool
-
-
-class _SettingsIn(BaseModel):
-    settings: dict[str, Any]
 
 
 def _build_info() -> dict[str, str]:
@@ -135,6 +112,23 @@ def _pick_folder(window: Any, start: Path | None) -> Path | None:
     if kind is None:
         kind = webview.FOLDER_DIALOG
     picked = window.create_file_dialog(kind, directory=str(start) if start else "")
+    if not picked:
+        return None
+    return Path(picked if isinstance(picked, str) else picked[0])
+
+
+def _pick_workbook(window: Any, start: Path | None) -> Path | None:
+    """Windows' own dialog to choose an Excel workbook."""
+    import webview
+
+    kind = getattr(getattr(webview, "FileDialog", None), "OPEN", None)
+    if kind is None:
+        kind = webview.OPEN_DIALOG
+    picked = window.create_file_dialog(
+        kind,
+        directory=str(start) if start else "",
+        file_types=("Excel Workbooks (*.xlsm;*.xlsx)",),
+    )
     if not picked:
         return None
     return Path(picked if isinstance(picked, str) else picked[0])
@@ -549,178 +543,6 @@ class Api(ActivityApi, ExportApi, MetricsApi, RemindersApi):
     def show_in_folder(self, file_id: Any = None) -> dict[str, Any]:
         return self._opened(self._need().pdf_path(_FileIn(file=file_id).file), self._show_file)
 
-    # -- reminders ---------------------------------------------------------------------------------
-    @staticmethod
-    def _reminders(ws: Workspace) -> dict[str, Any]:
-        return {"reminders": ws.reminders().model_dump(mode="json")}
-
-    @_api
-    def reminders(self) -> dict[str, Any]:
-        return self._reminders(self._need())
-
-    @_api
-    def save_person(self, person: Any = None, old_name: Any = "") -> dict[str, Any]:
-        data = _PersonIn(person=person, old_name=old_name)
-        ws = self._need()
-        ws.reminder_store.save_person(data.person, data.old_name)
-        return self._reminders(ws)
-
-    @_api
-    def remove_person(self, name: Any = None) -> dict[str, Any]:
-        data = _NameIn(name=name)
-        ws = self._need()
-        ws.reminder_store.remove_person(data.name)
-        return self._reminders(ws)
-
-    @_api
-    def set_ticks(self, ids: Any = None, on: Any = None) -> dict[str, Any]:
-        data = _TicksIn(ids=ids, on=on)
-        ws = self._need()
-        ws.set_ticks(data.ids, data.on)
-        return self._reminders(ws)
-
-    @_api
-    def set_reminder_settings(self, settings: Any = None) -> dict[str, Any]:
-        data = _SettingsIn(settings=settings)
-        ws = self._need()
-        ws.reminder_store.set_settings(data.settings)
-        return self._reminders(ws)
-
-    @_api
-    def reminder_message(self, name: Any = None, cc_manager: Any = None) -> dict[str, Any]:
-        data = _NameIn(name=name, cc_manager=cc_manager)
-        ready = make_message(self._need(), data.name, data.cc_manager)
-        return {"message": ready.message.model_dump(mode="json")}
-
-    # pywebview runs every call on its own thread, so Outlook never holds up the window
-    @_api
-    def open_reminder(self, name: Any = None, cc_manager: Any = None) -> dict[str, Any]:
-        """Show the finished message in Outlook. A person presses Send there; AP never does."""
-        data = _NameIn(name=name, cc_manager=cc_manager)
-        ws = self._need()
-        if ws.demo:
-            return error("demo", "The demo's people are made up, so AP does not open Outlook here.")
-        if not self._outlook_lock.acquire(blocking=False):  # a second click opens no second email
-            return error("outlook_busy", "AP is still busy with Outlook. Try again.")
-        tag = new_tag()
-        place = ws.cache / "attachments" / tag
-        try:
-            ready = make_message(ws, data.name, data.cc_manager)
-            message, person = ready.message, ready.person
-            if not message.row_ids:
-                return error("nothing_ticked", "No invoice is ticked.")
-            if person.problem:
-                return error("no_address", f"{person.person.name}: {person.problem}")
-            from ap import outlook
-
-            files = named_files(ws, ready, place)
-            opened = self._now()
-            outlook.open_message(message, files, tag)
-        finally:
-            ws.area.remove_tree(place)  # Outlook has its own copy by now
-            self._outlook_lock.release()
-        rows = [r for r in person.rows if r.id in message.row_ids]
-        warnings = list(message.warnings)
-        try:
-            ws.reminder_store.log_opened(
-                person.person.name, message.to, message.cc, [r.id for r in rows],
-                list(dict.fromkeys(r.invoice_id for r in rows)), opened,
-                subject=message.subject, entry_id=tag,
-            )  # fmt: skip
-        except APError as exc:
-            warnings.append(
-                f"The message is open, but AP will not notice when it is sent. {exc.message}"
-            )
-        return {"ok": True, "warnings": warnings, **self._reminders(ws)}
-
-    @_api
-    def check_sent(self, background: Any = False) -> dict[str, Any]:
-        """Look in Sent Items for the messages AP opened. ``background``: nobody asked, so a
-        closed or busy Outlook is not an error."""
-        quiet = _DemoIn(on=background).on
-        ws = self._need()
-        store = ws.reminder_store
-        waiting = [] if ws.demo else store.waiting()
-        answer: dict[str, Any] = {"found": 0, "probably": 0, "complete": True, "problems": []}
-        if waiting:
-            from ap import outlook
-
-            sender = store.load().settings.sender
-            if not self._outlook_lock.acquire(timeout=0 if quiet else 5):
-                if quiet:
-                    return {**answer, "complete": False, **self._reminders(ws)}
-                return error("outlook_busy", "AP is still busy with Outlook. Try again.")
-            try:
-                found = outlook.find_sent(
-                    {e.id: e.opened for e in waiting},
-                    mailboxes=[sender] if sender else [],
-                    hints={e.id: (e.to, e.subject) for e in waiting if not e.not_it},
-                )
-            except APError as exc:
-                if not quiet or exc.code not in ("outlook_closed", "outlook_busy"):
-                    raise
-                return {**answer, "complete": False, **self._reminders(ws)}
-            finally:
-                self._outlook_lock.release()
-            for tag, at in found.items():
-                if tag in found.by_address:
-                    store.log_probably(tag, at)
-                else:
-                    store.log_sent(tag, at)
-            answer = {
-                "found": len(found) - len(found.by_address),
-                "probably": len(found.by_address),
-                "complete": found.complete,
-                "problems": found.problems,
-            }
-        return {**answer, **self._reminders(ws)}
-
-    @_api
-    def mark_sent(
-        self, name: Any = None, sent: Any = True, copied: Any = False, cc_manager: Any = None
-    ) -> dict[str, Any]:
-        """``copied``: it was not opened by AP, but copied and pasted into an email by hand."""
-        data = _NameIn(name=name, sent=sent, copied=copied, cc_manager=cc_manager)
-        ws = self._need()
-        if data.sent and data.copied:
-            ready = make_message(ws, data.name, data.cc_manager)
-            rows = [r for r in ready.person.rows if r.id in ready.message.row_ids]
-            if not rows:
-                return error("nothing_ticked", "No invoice is ticked.")
-            ws.reminder_store.log_copied(ready.message, ready.person.person.name, rows)
-        else:
-            ws.reminder_store.mark_sent(data.name, data.sent)
-        return self._reminders(ws)
-
-    @_api
-    def import_reminders(self) -> dict[str, Any]:
-        """Bring in the directory and the history of the old reminder workbook, from a copy."""
-        ws = self._need()
-        if self._window is None:
-            return error("no_window", "There is no window to choose a file in.")
-        if not self._dialog.acquire(blocking=False):
-            return {"cancelled": True}  # the dialog is open already
-        try:
-            start = ws.folders.root
-            picked = self._pick_workbook(self._window, start if start.is_dir() else None)
-        finally:
-            self._dialog.release()
-        if picked is None:
-            return {"cancelled": True}
-        if picked.suffix.lower() not in (".xlsm", ".xlsx"):
-            return error("invalid_input", "Choose an Excel workbook (.xlsm or .xlsx).")
-        from ap.reminder_import import read_workbook
-
-        data, _ = read_steady(picked, "The reminder workbook", sleep=self._sleep)
-        copy = ws.cache / f"reminder workbook{picked.suffix.lower()}"
-        ws.area.write_bytes(copy, data)
-        try:
-            got = read_workbook(copy)
-        finally:
-            ws.area.remove_file(copy)
-        counts = ws.reminder_store.merge_import(got.people, got.sent, got.settings)
-        counts["warnings"] = [*got.warnings, *counts["warnings"]]
-        return {**counts, **self._reminders(ws)}
 
     # -- the demo ----------------------------------------------------------------------------------
     @_api

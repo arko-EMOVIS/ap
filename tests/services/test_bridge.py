@@ -28,6 +28,7 @@ PUBLIC = {
     "set_demo", "line_rules", "assign_line", "remove_line_rule",
     "reminders", "save_person", "remove_person",
     "set_ticks", "set_reminder_settings", "reminder_message", "open_reminder", "check_sent",
+    "open_reminders",
     "mark_sent", "import_reminders", "set_zoom", "activity", "undo_act",
 }  # fmt: skip
 
