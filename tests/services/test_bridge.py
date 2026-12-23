@@ -24,7 +24,8 @@ from .test_excel import ROWS, WEB, Book, Door
 PUBLIC = {
     "app_info", "window_action", "setup_status", "choose_folder", "snapshot", "refresh",
     "set_mark", "clear_mark", "go_to_cell", "open_tracker", "pdf", "open_file", "show_in_folder",
-    "export_excel", "open_export", "set_demo", "line_rules", "assign_line", "remove_line_rule",
+    "export_excel", "open_export", "show_export", "export_info", "choose_export_folder",
+    "set_demo", "line_rules", "assign_line", "remove_line_rule",
     "reminders", "save_person", "remove_person",
     "set_ticks", "set_reminder_settings", "reminder_message", "open_reminder", "check_sent",
     "mark_sent", "import_reminders", "set_zoom", "activity", "undo_act",
@@ -260,21 +261,62 @@ def test_open_tracker(make_api, root):
     assert opened == [root / "2026 Accounts Payable.xlsx"]
 
 
-def test_exports(make_api, root):
+def test_exporting_again_replaces_the_file(make_api, root):
     opened = []
     api = make_api(opened=opened)
     assert failed(api.export_excel("today", None)) == "no_data"
+    assert failed(api.open_export()) == "file_missing"
     refreshed(api)
-    one, two = api.export_excel("today", None), api.export_excel("today", [KEY])
-    assert one["name"] == "AP Today 2026-12-22 0930.xlsx" or one["name"].startswith("AP Today")
-    assert two["name"].endswith(" (2).xlsx")
     folder = root / "AP Matching Data" / "Exports"
-    assert {p.name for p in folder.iterdir()} == {one["name"], two["name"]}
-    assert Path(one["path"]).parent == folder
-    assert api.open_export(two["name"]) == {"ok": True} and opened == [folder / two["name"]]
-    for bad in ("../ap-marks.json", "AP ../../2026 Accounts Payable.xlsx", "AP x.exe", "CON", None):
-        assert failed(api.open_export(bad)) == "invalid_input"
-    assert failed(api.open_export("AP Today 2020-01-01 0000.xlsx")) == "file_missing"
+    info = api.export_info("today", None)
+    assert info["name"] == "Today.xlsx" and info["folder"] == str(folder) and not info["exists"]
+    assert info["count"] > 0 and info["noun"].startswith("change") and not info["problem"]
+    one, two = api.export_excel("today", None), api.export_excel("today", [KEY])
+    assert one["name"] == two["name"] == "Today.xlsx" and two["count"] == 1
+    assert [p.name for p in folder.iterdir()] == ["Today.xlsx"]
+    info = api.export_info("today", None)
+    assert info["exists"] and info["saved_at"] and not info["problem"]
+    assert api.open_export() == {"ok": True} and api.show_export() == {"ok": True}
+    assert opened == [folder / "Today.xlsx", ("folder", folder / "Today.xlsx")]
+    acts = api.activity()["acts"]
+    assert acts[0]["kind"] == "export" and acts[0]["undo"] is None
+    assert acts[0]["text"] == "Exported 1 change to Today.xlsx"
+    assert failed(api.export_excel("today", [])) == "nothing"
+
+
+def test_the_page_cannot_name_a_folder_of_its_own(make_api, root, tmp_path):
+    api = make_api()
+    refreshed(api)
+    other = tmp_path / "elsewhere"
+    other.mkdir()
+    for bad in (str(other), str(root), str(root / "SAP Exports"), "..", "/"):
+        assert failed(api.export_excel("today", None, "x", bad)) == "not_allowed", bad
+    assert list(other.iterdir()) == []
+
+
+def test_a_chosen_folder_is_remembered(make_api, root, tmp_path):
+    other = tmp_path / "elsewhere"
+    other.mkdir()
+    api = make_api(pick_folder=lambda w, s: other)
+    refreshed(api)
+    api._window = Window()
+    assert api.choose_export_folder(None) == {"folder": str(other)}
+    api.export_excel("today", None, "Mine", str(other))
+    assert (other / "Mine.xlsx").is_file()
+    again = make_api()
+    refreshed(again)
+    assert again.export_info("today", None)["folder"] == str(other)
+    assert again.export_excel("today", None, "Mine", str(other))["name"] == "Mine.xlsx"
+    shutil.rmtree(other)  # gone: back to the usual place, and saving there says so
+    assert again.export_info("today", None)["folder"].endswith("Exports")
+    assert failed(again.export_excel("today", None, "Mine", str(other))) == "no_folder"
+
+
+def test_the_sap_exports_folder_is_never_chosen(make_api, root):
+    api = make_api(pick_folder=lambda w, s: root / "SAP Exports")
+    refreshed(api)
+    api._window = Window()
+    assert failed(api.choose_export_folder(None)) == "not_allowed"
 
 
 def test_the_demo_never_touches_the_real_folder(make_api, home, tmp_path):
