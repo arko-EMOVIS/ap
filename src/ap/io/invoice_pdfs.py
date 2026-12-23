@@ -1,0 +1,127 @@
+"""The one place where AP changes something in the AP folders, and only when a person clicks:
+an invoice's PDF gets the SAP number they gave, and moves to its next folder (CLAUDE.md, rule 1).
+
+What it can do is kept small on purpose. A PDF may only get longer (its old bytes stay, in place),
+or get back to the length AP found it at. A move never lands on another file. Nothing is deleted.
+Only PDFs in the invoice folders of the four companies: never the tracker, the exports or AP's own
+data folder.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import os
+import secrets
+import sys
+import time
+from collections.abc import Callable
+from pathlib import Path
+
+from ap.errors import APError
+from ap.folders import Folders
+from ap.io.safe import is_inside, open_shared, retry_locked
+from ap.listing import STAGE_NAMES, VENDOR_FILES
+
+LONGEST = 259  # characters in a path that every Windows program can open
+
+
+def digest(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+class InvoicePdfs:
+    def __init__(self, folders: Folders, *, sleep: Callable[[float], None] = time.sleep) -> None:
+        self.folders = folders
+        self.sleep = sleep
+
+    def check(self, path: Path) -> Path:
+        """``path`` is a PDF in one of the invoice folders, and not by way of a link."""
+        path = Path(path)
+        if path.suffix.lower() == ".pdf" and ".." not in path.parts:
+            for ap in self.folders.companies().values():
+                if not is_inside(path, ap):
+                    continue
+                try:
+                    top = path.relative_to(ap).parts[0].lower()
+                except ValueError:
+                    continue
+                if any(name in top for name in (*STAGE_NAMES, VENDOR_FILES)):
+                    return path
+        raise APError("not_allowed", "That file is not a PDF in the invoice folders.")
+
+    def _same(self, path: Path, sha: str) -> None:
+        try:
+            with open_shared(path) as fh:
+                now = digest(fh.read())
+        except FileNotFoundError:
+            raise APError("changed", f"{path.name} is not where it was.") from None
+        if now != sha:
+            raise APError("changed", f"{path.name} changed in the meantime. Look again.")
+
+    def _replace(self, path: Path, sha: str, data: bytes) -> None:
+        temp = path.with_name(f"~{secrets.token_hex(6)}.tmp")  # OneDrive does not sync these
+        try:
+            with temp.open("xb") as fh:
+                fh.write(data)
+                fh.flush()
+                os.fsync(fh.fileno())
+
+            def swap() -> None:
+                self._same(path, sha)
+                os.replace(temp, path)
+
+            retry_locked(swap, _busy(path), sleep=self.sleep)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                temp.unlink()
+            raise
+
+    def add_to(self, path: Path, old: bytes, new: bytes) -> None:
+        """Make the PDF ``new``, which is ``old`` with something added at its end."""
+        self.check(path)
+        if len(new) <= len(old) or not new.startswith(old):
+            raise ValueError("only adding to the end of a PDF is allowed")
+        self._replace(path, digest(old), new)
+
+    def take_off(self, path: Path, sha: str, size: int, original: str) -> None:
+        """Cut what AP added off again. ``sha`` is the PDF with it; ``size`` and ``original`` are
+        what it was before."""
+        self.check(path)
+        with open_shared(path) as fh:
+            data = fh.read()
+        if digest(data) != sha or digest(data[:size]) != original:
+            raise APError("changed", f"{path.name} changed since. Its stamp stays.")
+        self._replace(path, sha, data[:size])
+
+    def move(self, source: Path, target: Path) -> None:
+        """Move the PDF under the same name. Never onto a file that is there."""
+        self.check(source)
+        self.check(target)
+        if source.name != target.name:
+            raise ValueError("a move keeps the name")
+        if len(str(target)) > LONGEST:
+            raise APError("too_long", f"The path is too long for Windows: {target.name}")
+        target.parent.mkdir(parents=True, exist_ok=True)
+
+        def go() -> None:
+            if os.path.lexists(target):
+                raise APError("taken", f"There is a file with this name already: {target.name}")
+            if sys.platform == "win32":
+                os.rename(source, target)  # refuses a taken name by itself
+            else:
+                os.link(source, target)  # so does this; a rename would not
+                os.unlink(source)
+
+        try:
+            retry_locked(go, _busy(source), sleep=self.sleep)
+        except FileExistsError:
+            raise APError(
+                "taken", f"There is a file with this name already: {target.name}"
+            ) from None
+        except FileNotFoundError:
+            raise APError("changed", f"{source.name} is not where it was.") from None
+
+
+def _busy(path: Path) -> str:
+    return f"{path.name} is open somewhere. Close it, then try again."

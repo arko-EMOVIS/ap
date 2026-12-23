@@ -80,7 +80,7 @@ select nothing. Never write a cell, never save, never change a filter; if a filt
 
 ## 5. Later, not now
 
-- PDF stamping and filing (the SAP number skill does it today).
+- PDF stamping and filing: approved, on hold (`docs/STATUS.md`). The SAP number skill does it until then.
 - Reminder emails: being designed now, for all pending invoices (`docs/STATUS.md`, 63).
 - A fill-in for Arko; several people at once.
 - Claude writing only the data file, and the workbook retiring.

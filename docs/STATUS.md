@@ -34,8 +34,12 @@ one build. Until then no long test rounds.
 - **Design questions** go to Arko in the chat, with one picture per option, named "Option 1A - …". No quiz page.
 - **Chosen by Arko on December 23, 2026:** `docs/REDESIGN.md`, with the contract for the build. A misplaced PDF is still moved
   by the person, not by AP (7B). The build is on the branch `claude/zen-meitner-b4a709`.
-- **Asked for, waits for Arko:** stamp SAP numbers on invoice PDFs and move them, as the `apply-sap-number` skill does. It
-  changes hard rules 1 and 4 in `CLAUDE.md`; Arko sees the wording first.
+- **SAP Numbers, on hold:** stamp SAP numbers on invoice PDFs and move them, as the `apply-sap-number` skill does. Arko approved
+  changing hard rules 1 and 4 for it on December 23, 2026, and then paused the build until the move of this repo to the
+  company's GitHub organization is settled. Written so far, and not used by the app yet: `src/ap/fillsign.py` (the stamp, with
+  tests) and `src/ap/io/invoice_pdfs.py` (adding to a PDF and moving it; **no tests yet**). Still to do: reading the pasted
+  lines, matching, folders, Undo, the screen, the demo, the Windows wheel of fontTools for the zip, and the independent
+  file-safety review.
 - **Export:** saves "Today.xlsx" and so on in the folder its window shows, and replaces its own earlier file. Claude's reading, not
   confirmed: a file AP did not make, or one whose values someone changed since, is never replaced; AP asks for another name.
 - **Metrics:** SAP does not say when a PO was made, so AP writes down each day what it sees (`ap-progress.json`): "PO Before the

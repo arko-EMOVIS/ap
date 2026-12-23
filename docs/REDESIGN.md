@@ -29,8 +29,8 @@ toggle, a tick or a chip is changed in place, never drawn again, or its animatio
 150% text; Export asks where, replaces a file instead of making "(1)" copies; the email text can be changed in Settings as in
 the macro workbook; Metrics shows who does not follow the purchasing process; folder names are Pending, Recorded and Paid.
 
-**Waits for Arko:** SAP Numbers (stamping and moving a PDF). It needs hard rules 1 and 4 in `CLAUDE.md` changed, and Arko
-sees that wording first. The screen is not in the menu until then.
+**On hold:** SAP Numbers (stamping and moving a PDF). Hard rules 1 and 4 in `CLAUDE.md` allow it now; what is built and what
+is left is in `docs/STATUS.md`. The screen is not in the menu until it is finished.
 
 ## Words
 
