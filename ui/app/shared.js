@@ -13,7 +13,7 @@
     });
     function one(s) {
       var i = S.inv[s.invoice_id], o = S.owing(s), left = o.reduce(function (a, p) { return a + p.to_post; }, 0);
-      return { id: s.invoice_id, title: i.vendor, text: s.period || i.number, amount: AP.money(s.total, s.currency), note: o.length ? AP.money(left, s.currency) + ' to post' : i.number };
+      return { id: s.invoice_id, title: i.vendor, text: s.period || i.number, amount: AP.money(s.total, s.currency), note: o.length ? AP.money(left, s.currency) + ' to post' : 'All in' };
     }
     var owing = all.filter(function (s) { return S.owing(s).length; });
     return [
@@ -64,8 +64,12 @@
   function sendRule(rule, text) {
     return AP.api.assign_line(rule).then(function (r) {
       if (AP.isError(r)) return r;
-      AP.say(text, 'Undo', function () { dropRule(r.rule); }); S.recheck();
-      return r;
+      S.recheck();
+      return S.readActs().then(function () {
+        var act = S.acts.filter(function (a) { return a.kind === 'line' && a.undo && !a.undone; })[0];
+        AP.say(text, 'Undo', function () { if (act) S.undo(act.id); else dropRule(r.rule); });
+        return r;
+      });
     });
   }
   function dropRule(rule, text) {
@@ -167,6 +171,12 @@
     }
     var p = s.shares.filter(function (x) { return x.key === b.dataset.shareCopy; })[0], m = mail(s, p);
     S4.copy.write(m.text, { html: m.html }).then(function () { AP.say('Table for ' + p.person + ' copied.'); });
+  });
+  AP.bar('shared', function () {
+    var owing = S.snap.shared.filter(function (s) { return S.owing(s).length; }), who = [];
+    owing.forEach(function (s) { who = who.concat(S.people(s)); });
+    var n = who.filter(function (x, k) { return who.indexOf(x) === k; }).length;
+    return { note: n ? AP.n(n, 'person', 'people') + (n === 1 ? ' still owes a GR on ' : ' still owe a GR on ') + AP.n(owing.length, 'invoice') : S.snap.shared.length ? 'Every GR is in' : '', actions: AP.exportButton };
   });
   AP.sharedView = { mail: mail, ids: function () { return find.value.trim() ? q.order.slice() : null; }, open: function (id) { AP.go('shared'); find.value = ''; q.render(); q.select(id); } };
   q = AP.queue({ list: 'shared-list', sections: sections, open: open, none: function () { return find.value ? AP.empty('search', 'Nothing Found', 'Try another word.') : AP.empty('people', 'Nothing Here', 'No shared invoices right now.'); } });

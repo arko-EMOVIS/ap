@@ -65,13 +65,14 @@
         <div class="s4-split am-split" id="today-split" data-resizable data-resize-key="ap-today">
           <section class="s4-split-pane am-list" aria-label="What to change">
             <div class="am-list-top" id="today-top"></div>
-            <ul class="s4-list am-queue" id="today-list" data-style="segmented" role="listbox" aria-label="Changes to make"></ul>
+            <div class="am-scroll"><ul class="s4-list am-queue" id="today-list" data-style="segmented" role="listbox" aria-label="Changes to make"></ul><div class="am-foot" id="today-foot"></div></div>
           </section>
           <section class="s4-split-pane am-detail" aria-label="The open change">
             <div class="am-duo"><div class="am-main" id="today-work"></div><aside class="am-side" id="today-side" aria-label="The invoice"></aside></div>
+            <div class="am-finished" id="today-finished" hidden></div>
           </section>
         </div>
-        <div class="am-finished" id="today-finished" hidden></div>
+        <div class="am-news-pop s4-glass" id="today-news" role="region" aria-label="Changed since yesterday" hidden></div>
       </section>
 
       <section class="s4-view am-fill" data-view="orders" data-title="Purchase Orders" hidden>
@@ -87,13 +88,13 @@
       <section class="s4-view am-fill" data-view="files" data-title="Files" hidden>
         <div class="s4-split am-split" id="files-split" data-resizable data-resize-key="ap-files">
           <section class="s4-split-pane am-list" aria-label="Files to fix">
-            <ul class="s4-list am-queue" id="files-list" data-style="segmented" role="listbox" aria-label="Files to fix"></ul>
+            <div class="am-scroll"><ul class="s4-list am-queue" id="files-list" data-style="segmented" role="listbox" aria-label="Files to fix"></ul><div class="am-foot" id="files-foot"></div></div>
           </section>
           <section class="s4-split-pane am-detail" aria-label="The open file">
             <div class="am-duo"><div class="am-main" id="files-work"></div><aside class="am-side" id="files-side" aria-label="The PDF"></aside></div>
+            <div class="am-finished" id="files-finished" hidden></div>
           </section>
         </div>
-        <div class="am-finished" id="files-finished" hidden></div>
       </section>
 
       <section class="s4-view am-fill" data-view="shared" data-title="Shared Invoices" hidden>

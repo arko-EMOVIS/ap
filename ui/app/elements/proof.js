@@ -1,11 +1,10 @@
-/* AP.proof: the pieces of evidence, drawn the same on every screen. The app's own signature pieces live here:
-     change what the tracker says now, and the new value
-     match  invoice, PO and GR side by side, and whether each pair agrees
-     fuel   a PO's money, used up from the left; what does not fit runs past its end
-     road   how far an invoice is, from PO to paid
-     twins  the tracker rows that look like one invoice, side by side
-     seam   two halves of one shape, what is and what should be, with an arrow on the seam
-   The joined two-tone shape means one thing: this value becomes that one. Only change and seam wear it. */
+/* AP.proof: the pieces of evidence, drawn the same on every screen:
+     becomes what a value is now, an arrow, and the new value to copy (a cell, a folder, a file's name)
+     match   invoice, PO and GR side by side, and whether each pair agrees
+     fuel    a PO's money: invoiced, waiting, left or not covered
+     order   one PO or PR explained in full
+     road    how far an invoice is, from PO to paid
+     twins   the tracker rows that look like one invoice, side by side */
 (function () {
   var AP = window.AP, h = AP.h, S = AP.store;
   var P = AP.proof = {};
@@ -13,19 +12,20 @@
   function sum(list, by) { return Math.round(list.reduce(function (a, x) { return a + x[by]; }, 0) * 100) / 100; }
   P.fact = function (label, value) { return value ? h`<div><dt>${label}</dt><dd>${value}</dd></div>` : ''; };
 
-  /* ---------- the change: what it says now, and the value to put there, ready to copy ---------- */
+  /* ---------- one value becomes another ---------- */
   function breaks(v) { return String(v).split('/').map(function (p, i) { return h`${i ? h`/<wbr>` : ''}${p}`; }); }
-  P.change = function (list, active) {
-    return h`<div class="am-changes">${list.map(function (c) {
-      return h`<div class="am-change" data-on="${c === active}" data-long="${(c.now || '').length + c.to.length > 24}" role="group" aria-label="${c.field}, from ${c.now || 'empty'} to ${c.to}"><span class="am-change-label">${c.field}</span>
-        <span class="am-change-now">${c.now ? breaks(c.now) : 'Empty'}</span><span class="am-change-arrow">${AP.icon('forward')}</span>
-        <button class="s4-copy am-change-new" type="button" data-copy-value="${c.to}"><span class="s4-copy-label s4-visually-hidden">New ${c.field}</span><span class="s4-copy-value">${breaks(c.to)}</span></button></div>`;
-    })}</div>`;
+  /* x: { label, was, will, paste, tip, line }. was and will may be h`...` with what differs marked. stack: under each other, for
+     a value as long as a file's name */
+  P.becomes = function (x, stack) {
+    return h`<div class="am-becomes" data-stack="${!!stack}"${x.line == null ? '' : h` data-line="${x.line}"`} role="group" aria-label="${x.label}">
+      <div class="am-was"><span>${x.label}</span><span>${x.was}</span></div>${AP.icon('forward')}
+      <button class="s4-copy" type="button" data-copy-value="${x.paste}"${x.tip ? h` data-tooltip="${x.tip}"` : ''}><span class="s4-copy-label s4-visually-hidden">New ${x.label}</span><span class="s4-copy-value">${x.will}</span></button></div>`;
   };
-
-  /* ---------- a name or a folder: what it is now over what it should be ---------- */
-  P.seam = function (a, was, b, will) {
-    return h`<dl class="am-seam"><div><dt>${a}</dt><dd>${was}</dd></div>${b ? h`<span class="am-seam-joint" aria-hidden="true">${AP.icon('chevron-down')}</span><div data-new><dt>${b}</dt><dd>${will}</dd></div>` : ''}</dl>`;
+  P.cell = function (c, i) { return (c.column || (c.field === 'GR' ? 'O' : 'N')) + i.row; };
+  P.changes = function (list, i) {
+    return h`<div class="am-changes" data-many="${list.length > 1}">${list.map(function (c, k) {
+      return P.becomes({ label: c.field + (list.length > 1 ? ', ' + P.cell(c, i) : ''), was: c.now ? breaks(c.now) : 'Empty', will: breaks(c.to), paste: c.to, line: k });
+    })}</div>`;
   };
 
   /* ---------- the same invoice twice: its rows side by side, and only what differs is marked ---------- */
@@ -54,14 +54,14 @@
         AP.say(r.error.message);
       });
     } else {
-      var key = b.dataset.notTwins, before = S.marks[key];
-      S.mark(key, 'wrong').then(function (ok) { if (ok) AP.say(key.split('|')[0] + ': not a duplicate', 'Undo', function () { S.unmark(key, before); }); });
+      var key = b.dataset.notTwins;
+      S.mark(key, 'wrong').then(function (act) { if (act) AP.say(key.split('|')[0] + ': not a duplicate', 'Undo', function () { S.undo(act); }); });
     }
   });
 
   /* ---------- three-way match ---------- */
   var LINK = { ok: 'tick', check: 'warning', wrong: 'error', open: 'minus' };
-  function link(state, word) { return h`<li class="am-match-link" data-state="${state}"><span class="am-dot">${AP.icon(LINK[state])}</span><span>${word}</span></li>`; }
+  function link(state, word) { return h`<li class="am-match-link" data-state="${state}"><span class="am-joint">${AP.icon(LINK[state])}</span><span>${word}</span></li>`; }
   function node(label, value, sub, off) { return h`<li class="am-match-node" data-off="${!!off}"><span>${label}</span><b>${value}</b><span>${sub}</span></li>`; }
   P.match = function (i, c, grToo) {
     var nos = c && c.field === 'PR/PO' ? c.po_numbers : c && c.po_numbers.length ? c.po_numbers : i.po_numbers;
@@ -84,7 +84,7 @@
     return h`<ol class="am-match" aria-label="Invoice, PO and GR">
       ${node('Invoice', AP.money(i.net, cur), i.number + (taxed ? ', before tax' : ''))}${link(a[0], a[1])}
       ${node(pr && !pos.length ? 'PR' : pos.length > 1 ? pos.length + ' POs, Left' : 'PO, Left', pos.length ? AP.money(sum(pos, 'left'), pos[0].currency) : pr ? AP.money(pr.value, pr.currency) : 'None', nos.join(', ') || 'Nobody has sent one', !pos.length && !pr)}${link(b[0], b[1])}
-      ${node(docs.length > 1 ? docs.length + ' GRs' : 'GR', docs.length ? AP.money(sum(docs, 'amount'), docs[0].currency) : 'None', docs.length ? docs[docs.length > 1 ? 0 : 0].posted_by : 'Nothing posted', !docs.length)}
+      ${node(docs.length > 1 ? docs.length + ' GRs' : 'GR', docs.length ? AP.money(sum(docs, 'amount'), docs[0].currency) : 'None', docs.length ? docs[0].posted_by : 'Nothing posted', !docs.length)}
     </ol>`;
   };
 
@@ -100,26 +100,37 @@
   };
 
   /* ---------- a purchase order's money ---------- */
-  P.fuel = function (p, mine) {
-    var wait = sum(p.queue, 'amount'), over = Math.max(0, Math.round((p.invoiced + wait - p.value) * 100) / 100), all = Math.max(p.value, p.invoiced + wait);
-    if (!(all > 0)) return '';
-    var m = function (n) { return AP.money(n, p.currency); }, pc = function (n) { return Math.max(0, n / all * 100).toFixed(2) + '%'; };
-    var parts = [['used', 'Invoiced', p.invoiced], ['wait', 'Waiting', wait], over ? ['over', 'Short', over] : ['left', 'Left', p.value - p.invoiced - wait]].filter(function (x) { return x[2] > 0.004; });
-    return h`<div class="am-fuel" role="img" aria-label="${parts.map(function (x) { return x[1] + ' ' + m(x[2]); }).join(', ')}">
-        <div class="am-fuel-bar"><i data-part="left" style="inline-size: ${pc(p.value)}"></i>
-          <div class="am-fuel-run">${p.invoiced > 0 ? h`<i data-part="used" style="inline-size: ${pc(p.invoiced)}"></i>` : ''}${p.queue.map(function (q) { return h`<i data-part="wait" data-mine="${q.invoice_id === mine}" style="inline-size: ${pc(q.amount)}"></i>`; })}</div>
-          ${over ? h`<i data-part="over" style="inline-size: ${pc(over)}"></i>` : ''}</div>
-        ${over ? h`<span class="am-fuel-end" style="inset-inline-start: ${pc(p.value)}">PO ends</span>` : ''}</div>
-      <ul class="am-legend">${parts.map(function (x) { return h`<li data-part="${x[0]}"><span>${x[1]}</span> <b>${m(x[2])}</b></li>`; })}</ul>`;
+  function parts(p) {
+    var wait = sum(p.queue, 'amount'), r = function (n) { return Math.round(n * 100) / 100; }, over = r(Math.max(0, p.invoiced + wait - p.value)), who = p.queue.length === 1 && S.inv[p.queue[0].invoice_id];
+    var name = who ? who.number : 'Waiting';
+    return [['used', 'Invoiced', p.invoiced], ['wait', name === 'Waiting' ? over ? 'Waiting, Covered' : name : name + (over ? ', Covered' : ', Waiting'), r(wait - over)], ['over', name === 'Waiting' ? 'Not Covered' : name + ', Not Covered', over], ['left', 'Left', r(p.value - p.invoiced - wait)]].filter(function (x) { return x[2] > 0.004; });
+  }
+  function strip(list) { return list.map(function (x) { return h`<i data-part="${x[0]}" style="flex-grow: ${x[2]}"></i>`; }); }
+  P.mini = function (p) { return h`<span class="am-mini" aria-hidden="true">${strip(parts(p))}</span>`; };
+  P.fuel = function (p) {
+    var list = parts(p); if (!list.length) return '';
+    return h`<div class="am-fuel" aria-hidden="true">${strip(list)}</div><ul class="am-legend">${list.map(function (x) { return h`<li data-part="${x[0]}"><span>${x[1]}</span> <b>${AP.money(x[2], p.currency)}</b></li>`; })}</ul>`;
   };
+  /* the same in full, with the words in it */
+  P.bar = function (p) {
+    var list = parts(p); if (!list.length) return '';
+    return h`<ul class="am-bar" aria-label="The PO’s money">${list.map(function (x) { return h`<li data-part="${x[0]}" style="flex-grow: ${x[2]}"><span>${x[1]}</span><b>${AP.money(x[2], p.currency)}</b></li>`; })}</ul>`;
+  };
+  /* what to do about it: [the headline, then a sentence or two] */
   P.headline = function (p) {
-    var gap = S.short(p);
-    if (gap) return [AP.money(gap, p.currency), p.left_after < 0 ? 'PO Short, Needs Another PO' : 'PO Short for the GRs Still to Post', 'error'];
-    if (p.lane === 'short') return [AP.money(p.left_after, p.currency), 'Left, Not Enough', 'error'];
-    return [AP.money(p.left_after, p.currency), p.queue.length ? 'Left After the Waiting Invoices' : 'Left', ''];
+    var gap = S.short(p), m = function (n) { return AP.money(n, p.currency); }, own = p.owner || 'the PO’s owner', add = 'Ask ' + own + ' for another PO, or to add ' + m(gap) + ' to this one.';
+    if (gap && p.left_after < 0) {
+      var no = p.queue.filter(function (x) { return !x.fits; }), last = p.queue[p.queue.length - 1], one = no.length === 1 && no[0] === last && S.inv[last.invoice_id];
+      return [(one ? 'Invoice ' + one.number + ' needs ' : 'The waiting invoices need ') + m(gap) + ' more than this PO has', add];
+    }
+    if (gap) return ['The GRs still to post need ' + m(gap) + ' more than this PO has', add];
+    if (p.lane === 'short') return ['Only ' + m(p.left_after) + ' is left, not enough for the next invoice', 'Ask ' + own + ' for another PO.'];
+    if (p.lane === 'closed_wbs') return ['This PO is on a closed project', ''];
+    if (!p.usable) return ['Waiting for approval in SAP', ''];
+    return [(Math.abs(p.left_after) < 0.005 ? 'Nothing' : m(p.left_after)) + ' is left' + (p.queue.length ? ' after the waiting ' + (p.queue.length > 1 ? 'invoices' : 'invoice') : ''), ''];
   };
-  /* the headline already says how much is short: keep only what the note adds ("On the way: …") */
-  function rest(note) { return note.replace(/^(\S+ short for the (invoices waiting on it|GRs still to post)|Needs another PO)\.?\s*/i, ''); }
+  /* the headline already says how much is short or left: keep only what the note adds ("On the way: …") */
+  function rest(note) { return note.replace(/^(\S+ short for the (invoices waiting on it|GRs still to post)|Needs another PO|Nothing is left after the waiting invoices)\.?\s*/i, ''); }
   function tone(p) { return p.usable && p.lane !== 'closed_wbs' ? '' : 'warning'; }
 
   /* the reference once, then what the GR is for. The label is "77120, waiting", or words alone ("Not used yet"): its number
@@ -151,7 +162,39 @@
     if (!p) return h`<section class="s4-pane" aria-label="PO ${no}"><h3 class="s4-pane-title">PO ${no}</h3><p class="am-muted">This number is not in the SAP exports.</p></section>`;
     return h`<section class="s4-pane" aria-label="PO ${no}">
       <div class="am-line"><div class="am-grow"><h3 class="s4-pane-title">${AP.link('order', no, 'PO ' + no)}</h3><p class="am-muted">${p.text}</p></div>${AP.status(p.status, tone(p))}</div>
-      ${P.fuel(p, invoiceId)}${P.grs(p.grs, invoiceId, mark, certain)}</section>`;
+      ${P.fuel(p)}<dl class="am-facts">${P.fact('PO Value', AP.money(p.value, p.currency))}${P.fact('Left After Waiting', p.queue.length ? AP.money(p.left_after, p.currency) : '')}${P.fact('Coding', p.coding)}</dl>${P.grs(p.grs, invoiceId, mark, certain)}</section>`;
+  };
+
+  /* everything on a PO in order: what SAP and the tracker have on it by date, then the invoices that wait, and what each leaves.
+     What an invoice left is only said when the recorded ones add up to what SAP has invoiced; else SAP's total is one line */
+  P.story = function (p) {
+    var m = function (n) { return AP.money(n, p.currency); }, doc = function (d) { return d.replace(/^\d{4}\//, ''); };
+    var known = S.snap.invoices.filter(function (i) { return (i.stage === 'to_pay' || i.stage === 'paid') && i.po_numbers.indexOf(p.number) >= 0; });
+    var other = Math.round((p.invoiced - sum(known, 'net')) * 100) / 100, exact = other > -0.005 && known.every(function (i) { return i.po_numbers.length === 1 && i.currency === p.currency; }), left = p.value;
+    function row(date, what, sub, no, amount, after, copy) {
+      return h`<tr><td>${AP.date(date)}</td><td>${what}${sub ? h`<small>${sub}</small>` : ''}</td><td${copy ? h` data-copy-value="${copy}"` : ''}>${no}</td><td class="s4-num" data-copy-value="${AP.plain(amount)}">${m(amount)}</td><td class="s4-num">${after == null ? '' : after < -0.004 ? h`<span class="am-short">${m(-after)} short</span>` : m(after)}</td></tr>`;
+    }
+    function take(n) { left = Math.round((left - n) * 100) / 100; return left; }
+    function gives(t) { return !t ? '' : t.indexOf(', ') > 0 ? 'for ' + t : t === 'Not known' ? 'not known for which invoice' : t.charAt(0).toLowerCase() + t.slice(1); }
+    var waits = p.queue.map(function (q) { var i = S.inv[q.invoice_id]; return { date: i && i.received, i: i, q: q }; });
+    var past = known.map(function (i) { return { date: i.date_recorded || i.received, i: i }; }).concat(p.grs.map(function (g) { return { date: g.date, g: g }; }))
+      .sort(function (a, b) { return String(a.date || '').localeCompare(String(b.date || '')); });
+    var rows = [row(null, 'The PO', '', p.number, p.value, p.value, p.number)];
+    if (exact && other > 0.004) rows.push(row(null, 'Other invoices in SAP', 'Not matched to a row of the tracker', '', other, take(other)));
+    /* the waiting ones stand among the GRs by date, unless one came in before the last recorded one: then what is left would be
+       counted in the wrong order, and they come last */
+    function day(x) { return x.date || ''; }
+    var latest = past.reduce(function (d, x) { return !x.g && day(x) > d ? day(x) : d; }, ''), inOrder = waits.every(function (x, k) { return x.date && day(x) >= latest && (!k || day(x) >= day(waits[k - 1])); });
+    if (exact && inOrder) { past = past.concat(waits).sort(function (a, b) { return day(a).localeCompare(day(b)); }); waits = []; }
+    function waiting(x) { return row(x.date, 'Invoice waiting', x.i ? 'GR ' + (x.i.gr || 'blank') : '', x.i ? AP.link('invoice', x.i.id, x.i.number) : x.q.invoice_id, x.q.amount, take(x.q.amount), x.i && x.i.number); }
+    past.forEach(function (x) {
+      if (x.q) rows.push(waiting(x));
+      else if (x.g) rows.push(row(x.date, x.g.amount < 0 ? 'GR reversed' : 'GR posted', [x.g.posted_by, gives(x.g.counts_label)].filter(Boolean).join(', '), doc(x.g.doc), x.g.amount, null, doc(x.g.doc)));
+      else rows.push(row(x.date, x.i.stage === 'paid' ? 'Invoice recorded and paid' : 'Invoice recorded', x.i.po_numbers.length > 1 ? 'On ' + x.i.po_numbers.length + ' POs, this is all of it' : '', AP.link('invoice', x.i.id, x.i.number), x.i.net, exact ? take(x.i.net) : null, x.i.number));
+    });
+    if (!exact) { rows.push(row(null, 'All invoices in SAP', 'This is what counts', '', p.invoiced, p.left)); }
+    if (waits.length) { left = p.left; waits.forEach(function (x) { rows.push(waiting(x)); }); }
+    return h`<div class="s4-table-wrap am-table am-story" data-layout="scroll"><table class="s4-table" data-copy-cells><thead><tr><th scope="col">Date</th><th scope="col">What</th><th scope="col">Number</th><th scope="col" class="s4-num">${p.currency === 'CAD' ? 'Before Tax' : 'Amount'}</th><th scope="col" class="s4-num">Left on the PO</th></tr></thead><tbody>${rows}</tbody></table></div>`;
   };
 
   /* the whole PO or PR: its page, and the pane beside the list */
@@ -159,40 +202,38 @@
     var p = S.po[no], pr = S.pr[no];
     if (pr) return P.request(pr);
     if (!p) return AP.empty('cart', 'Not in the SAP Exports', 'PO ' + no + ' was not in the newest files. Check the number in the tracker.');
-    var head = P.headline(p), left = p.left, lane = S.LANES.filter(function (l) { return l[0] === p.lane; })[0][1];
-    return h`<header class="am-head"><div class="am-grow"><h2 class="s4-headline-small">${p.vendor || 'No Vendor Yet'}</h2>
-        <p class="am-muted">${p.text}</p></div>${p.lane === 'ok' ? AP.status(p.status, tone(p)) : AP.status(p.usable ? lane : p.status, p.lane === 'short' ? 'error' : 'warning')}</header>
-      <section class="s4-pane" aria-label="How much is left">
-        <div class="am-hero" data-tone="${head[2]}"><b>${head[0]}</b><span>${head[1]}</span></div>
-        ${P.fuel(p)}${sentence(S.short(p) ? rest(p.note) : p.note)}
-        <div class="am-copies">${AP.copy('PO', p.number)}${AP.copy('Vendor ID', p.vendor_id)}${p.coding ? AP.copy('Coding', p.coding) : ''}</div>
-        <dl class="am-facts">${P.fact('PO Value', AP.money(p.value, p.currency))}${P.fact('Received', AP.money(p.received, p.currency))}${P.fact('Received, Not Invoiced', p.open_gr ? AP.money(p.open_gr, p.currency) : '')}${P.fact('Posts the GR', p.owner)}${P.fact('Company', p.company)}${P.fact('Delivery Date', AP.date(p.delivery_date))}</dl>
+    var say = P.headline(p), ask = p.lane === 'short' && p.owner;
+    return h`<header class="am-head"><div class="am-grow"><h2 class="s4-headline-small">${p.vendor || 'No Vendor Yet'}</h2><p class="am-muted">PO ${p.number}${p.text ? ', ' + p.text : ''}</p></div>${P.copyButton('Copy PO', p.number)}</header>
+      <section class="s4-pane am-act" aria-label="What to do">
+        <div class="am-line"><h3 class="s4-title-large am-grow">${say[0]}</h3>${AP.status(p.status, tone(p))}</div>${sentence(say[1])}${sentence(rest(p.note))}
+        <div class="am-stack"><p class="am-muted am-bar-of"><span>The PO, ${AP.money(p.value, p.currency)}</span><span>Received ${AP.money(p.received, p.currency)}${p.open_gr ? ', ' + AP.money(p.open_gr, p.currency) + ' not invoiced yet' : ''}</span></p>${P.bar(p)}</div>
+        ${ask ? h`<div class="s4-row"><button class="s4-button" type="button" data-ask="${p.owner}">${AP.icon('mail')}Remind ${p.owner}</button>${P.copyButton('Copy Request', 'PO ' + p.number + (p.text ? ' (' + p.text + ')' : '') + ': ' + say[0].charAt(0).toLowerCase() + say[0].slice(1) + '.' + (S.short(p) ? ' Please submit another PO, or add ' + AP.money(S.short(p), p.currency) + ' to this one.' : ' Please submit another PO.'))}</div>` : ''}
       </section>
-      <section class="s4-pane" aria-label="Invoices waiting on it"><h3 class="s4-pane-title">Invoices Waiting on It</h3>
-        ${p.queue.length ? h`<div class="s4-table-wrap am-table" data-layout="scroll"><table class="s4-table"><thead><tr><th scope="col">Invoice</th><th scope="col">Received</th><th scope="col">GR</th><th scope="col" class="s4-num">${p.currency === 'CAD' ? 'Before Tax' : 'Amount'}</th><th scope="col" class="s4-num">Then Left</th></tr></thead><tbody>
-          ${p.queue.map(function (q) {
-            var i = S.inv[q.invoice_id]; left = Math.round((left - q.amount) * 100) / 100;
-            return h`<tr><td>${i ? AP.link('invoice', i.id, i.number) : q.invoice_id}</td><td>${i ? AP.date(i.received) || 'No date' : ''}</td><td>${i ? i.gr : ''}</td><td class="s4-num">${AP.money(q.amount, p.currency)}</td><td class="s4-num">${left < 0 ? h`<span class="am-short">${AP.money(-left, p.currency)} short</span>` : AP.money(left, p.currency)}</td></tr>`;
-          })}</tbody></table></div>` : h`<p class="am-muted">No open invoice is waiting on this PO.</p>`}</section>
-      <section class="s4-pane" aria-label="GRs"><h3 class="s4-pane-title">Every GR on It</h3>${P.grs(p.grs)}</section>`;
+      <section class="s4-pane" aria-label="Everything on this PO"><h3 class="s4-pane-title">Everything on This PO</h3>${P.story(p)}</section>
+      <section class="s4-pane" aria-label="Details"><dl class="am-facts">${P.fact('Posts the GR', p.owner)}${P.fact('Company', p.company)}${P.fact('Vendor ID', p.vendor_id)}${P.fact('Coding', p.coding)}${P.fact('Delivery Date', AP.date(p.delivery_date))}</dl></section>`;
   };
+  P.copyButton = function (label, value) { return h`<button class="s4-button" data-variant="tonal" data-color="neutral" type="button" data-copy-text="${value}">${AP.icon('copy')}${label}</button>`; };
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-copy-text], [data-ask]'); if (!b) return;
+    if (b.dataset.copyText) S4.copy.write(b.dataset.copyText, {}).then(function () { AP.say(b.textContent.trim().replace(/^Copy /, '') + ' copied'); });
+    else { AP.go('reminders'); if (AP.remindersView.show) AP.remindersView.show(b.dataset.ask); }
+  });
   P.request = function (p) {
     var waits = p.invoice_ids.concat(p.suggested_for).map(function (id) { return S.inv[id]; }).filter(Boolean);
-    return h`<header class="am-head"><div class="am-grow"><h2 class="s4-headline-small">${p.vendor || 'No Vendor Yet'}</h2><p class="am-muted">${p.text}</p></div>${AP.status(p.to_convert ? 'Convert to a PO' : p.status, p.to_convert || !p.approved ? 'warning' : '')}</header>
+    return h`<header class="am-head"><div class="am-grow"><h2 class="s4-headline-small">${p.vendor || 'No Vendor Yet'}</h2><p class="am-muted">PR ${p.number}${p.text ? ', ' + p.text : ''}</p></div>${P.copyButton('Copy PR', p.number)}</header>
       <section class="s4-pane" aria-label="The PR">
-        <div class="am-hero"><b>${AP.money(p.value, p.currency)}</b><span>${p.approved ? 'Approved' : 'Waiting for Approval'}</span></div>
-        ${p.to_convert ? h`<p>This PR is approved, but nobody has made it a PO yet.</p>` : p.po ? h`<p>It became ${AP.link('order', p.po, 'PO ' + p.po)}.</p>` : ''}${sentence(p.note)}
-        <div class="am-copies">${AP.copy('PR', p.number)}</div>
-        <dl class="am-facts">${P.fact('Owner', p.owner)}${P.fact('Company', p.company)}${P.fact('Delivery Date', AP.date(p.delivery_date))}</dl></section>
+        <div class="am-line"><h3 class="s4-title-large am-grow">${p.to_convert ? 'This PR is approved, but nobody has made it a PO yet' : p.approved ? 'This PR is approved' : 'Waiting for approval in SAP'}</h3>${AP.status(p.to_convert ? 'Convert to a PO' : p.status, p.to_convert || !p.approved ? 'warning' : '')}</div>
+        ${p.to_convert ? '' : p.po ? h`<p>It became ${AP.link('order', p.po, 'PO ' + p.po)}.</p>` : ''}${sentence(p.note)}
+        <dl class="am-facts">${P.fact('Value', AP.money(p.value, p.currency))}${P.fact('Owner', p.owner)}${P.fact('Company', p.company)}${P.fact('Delivery Date', AP.date(p.delivery_date))}</dl></section>
       ${waits.length ? h`<section class="s4-pane" aria-label="Invoices for it"><h3 class="s4-pane-title">Invoices for It</h3><ul class="s4-list" data-style="segmented">${waits.map(function (i) {
         return h`<li><button class="s4-list-item" type="button" data-page-open="invoice" data-page-id="${i.id}"><span class="s4-list-content"><span class="s4-list-headline">${i.vendor}</span><span class="s4-list-supporting">${i.number}${p.suggested_for.indexOf(i.id) >= 0 ? ', a suggestion' : ''}</span></span><span class="s4-list-trailing"><span class="s4-list-amount">${S.amount(i)}</span></span></button></li>`;
       })}</ul></section>` : ''}`;
   };
 
   /* ---------- an invoice ---------- */
-  P.under = function (i, people) { /* people: who has a part of a shared invoice, when the tracker names others too */
+  P.under = function (i, people, here) { /* people: who has a part of a shared invoice, when the tracker names others too */
     var who = people || i.requestor.split(/\s*[,;]\s*/).filter(Boolean);
-    return h`Invoice ${AP.link('invoice', i.id, i.number)}, ${i.received ? 'received ' + AP.date(i.received) : i.invoice_date ? 'dated ' + AP.date(i.invoice_date) : 'no date'}, company ${i.company}${who.length > 2 ? h`, <span data-tooltip="${who.join(', ')}">${who.length} people</span>` : who.length ? ', ' + who.join(', ') : ''}`;
+    return h`Invoice ${here ? i.number : AP.link('invoice', i.id, i.number)}, ${S.amount(i)}, ${i.received ? 'received ' + AP.date(i.received) : i.invoice_date ? 'dated ' + AP.date(i.invoice_date) : 'no date'}, company ${i.company}${who.length > 2 ? h`, <span data-tooltip="${who.join(', ')}">${who.length} people</span>` : who.length ? ', ' + who.join(', ') : ''}`;
   };
   P.copies = function (i) {
     return h`<div class="am-copies">${AP.copy('Invoice Number', i.number)}${AP.copy('Amount', S.amount(i), AP.plain(i.amount))}${i.invoice_date ? AP.copy('Invoice Date', AP.date(i.invoice_date)) : ''}${i.vendor_id ? AP.copy('Vendor ID', i.vendor_id) : ''}</div>`;

@@ -1,42 +1,57 @@
 /* Today, Files, Purchase Orders and Shared Invoices. Orion's tokens only; prefix am-. */
-/* ---------- Today: how much is left ---------- */
-.am-tally { display: flex; align-items: baseline; gap: var(--s4-space-2); }
-.am-tally > b { font-size: var(--md-sys-typescale-display-small-size); line-height: var(--md-sys-typescale-display-small-line-height); font-weight: var(--md-sys-typescale-emphasized-display-small-weight); font-variant-numeric: tabular-nums; }
-.am-tally > span { color: var(--md-sys-color-on-surface-variant); }
-.am-list-top #today-news > .s4-button { margin-inline-start: calc(var(--s4-space-3) * -1); }
+/* ---------- what changed since yesterday: a small panel under the button in the bar ---------- */
+.am-news-pop { position: absolute; z-index: 5; inset-block-start: 0; inset-inline-end: 0; box-sizing: border-box; inline-size: min(100%, calc(var(--s4-space-16) * 7)); max-block-size: 60%; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding: var(--s4-space-3) var(--s4-space-5); border-radius: var(--md-sys-shape-corner-large-increased); }
+.am-news-pop[hidden] { display: none; }
+.s4-view[data-view="today"] { position: relative; }
 .am-news { list-style: none; margin: 0; padding: var(--s4-space-2) 0; display: flex; flex-direction: column; gap: var(--s4-space-2); font-size: var(--md-sys-typescale-body-medium-size); line-height: var(--md-sys-typescale-body-medium-line-height); --s4-icon-size: var(--s4-size-icon-small); }
 .am-news > li { display: flex; gap: var(--s4-space-2); align-items: flex-start; }
 .am-news .s4-icon { flex: none; color: var(--md-sys-color-on-surface-variant); }
 .am-finished { flex: 1 1 0; min-block-size: 0; overflow-y: auto; display: grid; align-content: start; padding-block-end: var(--s4-space-8); }
 .am-finish { display: flex; flex-direction: column; align-items: center; gap: var(--s4-space-4); inline-size: min(100%, calc(var(--s4-space-16) * 8)); text-align: center; }
-.am-finish .am-news, .am-onward { text-align: start; inline-size: 100%; }
+.am-onward { text-align: start; inline-size: 100%; }
 /* the end of a list: a plain page, from the top */
 .am-done { align-items: stretch; align-self: start; justify-self: start; inline-size: min(100%, calc(var(--s4-space-16) * 17)); gap: var(--s4-space-8); padding: var(--s4-space-6) var(--s4-space-1) 0; box-sizing: border-box; text-align: start; }
 .am-done > div > p { color: var(--md-sys-color-on-surface-variant); font-size: var(--md-sys-typescale-body-large-size); line-height: var(--md-sys-typescale-body-large-line-height); }
 .am-done > div > h2 { margin-block-end: var(--s4-space-1); }
 .am-onward { display: flex; flex-direction: column; gap: var(--s4-space-2); }
-.am-onward-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(calc(var(--s4-space-16) * 2.3), 1fr)); gap: var(--s4-space-1); }
-.am-onward .am-stage { border-radius: var(--md-sys-shape-corner-large); }
-.am-onward .am-stage > .s4-icon { position: absolute; inset-block-start: var(--s4-space-4); inset-inline-end: var(--s4-space-3); color: var(--md-sys-color-on-surface-variant); --s4-icon-size: var(--s4-size-icon-small); }
+.am-onward-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(calc(var(--s4-space-16) * 2.6), 1fr)); gap: var(--s4-space-2); }
+.am-go { display: grid; grid-template-columns: minmax(0, 1fr) auto; padding: var(--s4-space-3) var(--s4-space-4); border: 0; border-radius: var(--md-sys-shape-corner-large); background: var(--md-sys-color-surface-container-low); color: var(--md-sys-color-on-surface); font: inherit; text-align: start; cursor: pointer; --s4-icon-size: var(--s4-size-icon-small); transition: background-color var(--s4-motion-state); }
+.am-go:hover { background: var(--md-sys-color-surface-container-high); }
+.am-go:focus-visible { outline: var(--s4-focus-ring-width) solid var(--s4-focus-ring-color); outline-offset: var(--s4-focus-ring-offset); }
+.am-go > * { grid-column: 1; }
+.am-go > .s4-icon { grid-area: 1 / 2; align-self: center; color: var(--md-sys-color-on-surface-variant); }
+.am-go > b { font-size: var(--md-sys-typescale-title-large-size); line-height: var(--md-sys-typescale-title-large-line-height); font-weight: var(--md-sys-typescale-emphasized-title-large-weight); font-variant-numeric: tabular-nums; }
 .am-peek { align-self: start; justify-self: start; inline-size: min(100%, calc(var(--s4-space-16) * 10)); }
 .am-finish > .s4-progress { inline-size: 100%; }
 
-/* ==================== signature pieces ==================== */
-/* 1. the change: one shape in two tones. The value now is the quiet half, the value to put there the dark one, and the
-      arrow sits on the seam. Only the change being made is dark; the one after it waits in gray */
-.am-changes { display: flex; flex-direction: column; gap: var(--s4-space-1); }
-.am-change { display: grid; grid-template-columns: minmax(0, 2fr) auto minmax(0, 3fr); grid-template-rows: auto auto; background: var(--md-sys-color-surface-container-high); border-radius: var(--md-sys-shape-corner-large); font-variant-numeric: tabular-nums; }
-.am-change-label { grid-area: 1 / 1; align-self: end; padding: var(--s4-space-3) var(--s4-space-6) 0 var(--s4-space-4); color: var(--md-sys-color-on-surface-variant); font-size: var(--md-sys-typescale-label-medium-size); line-height: var(--md-sys-typescale-label-medium-line-height); }
-.am-change-now { grid-area: 2 / 1; align-self: start; min-inline-size: 0; padding: 0 var(--s4-space-6) var(--s4-space-3) var(--s4-space-4); font-size: var(--md-sys-typescale-title-medium-size); line-height: var(--md-sys-typescale-title-medium-line-height); overflow-wrap: break-word; }
-.am-change-arrow, .am-seam-joint { z-index: 1; display: grid; place-items: center; align-self: center; justify-self: center; inline-size: var(--s4-space-8); block-size: var(--s4-space-8); border-radius: var(--md-sys-shape-corner-full); background: var(--md-sys-color-surface-container-low); color: var(--md-sys-color-on-surface); --s4-icon-size: var(--s4-size-icon-small); }
-.am-change-arrow { grid-area: 1 / 2 / 3 / 3; margin-inline: calc(var(--s4-space-4) * -1); }
-.am-change-new { grid-area: 1 / 3 / 3 / 4; min-block-size: var(--s4-space-16); block-size: 100%; padding-inline-start: var(--s4-space-8); border-radius: var(--md-sys-shape-corner-large); background: var(--md-sys-color-surface-container-highest); }
-.am-change-new .s4-copy-value { font-size: var(--md-sys-typescale-title-large-size); line-height: var(--md-sys-typescale-title-large-line-height); font-weight: var(--md-sys-typescale-emphasized-title-large-weight); overflow-wrap: break-word; }
-.am-change[data-on="true"] > .am-change-new { background: var(--md-sys-color-inverse-surface); color: var(--md-sys-color-inverse-on-surface); }
-.am-change[data-on="true"] > .am-change-new :is(.s4-icon, .s4-copy-value) { color: inherit; }
-/* a PO number is never broken in two: where the card is narrow it is smaller instead */
-@container am-detail (width >= 480px) { .am-change[data-on="true"] .s4-copy-value { font-size: var(--md-sys-typescale-headline-medium-size); line-height: var(--md-sys-typescale-headline-medium-line-height); letter-spacing: var(--md-sys-typescale-headline-medium-tracking); font-weight: var(--md-sys-typescale-emphasized-headline-medium-weight); } }
-.am-change[data-long="true"] .s4-copy-value { font-size: var(--md-sys-typescale-title-large-size); line-height: var(--md-sys-typescale-title-large-line-height); letter-spacing: normal; }
+/* ==================== the evidence ==================== */
+/* 1. a value becomes another: its name and what it is now, an arrow, the new value to copy. One line, and quiet */
+.am-changes { display: flex; flex-direction: column; gap: var(--s4-space-3); }
+.am-becomes { display: grid; grid-template-columns: minmax(0, 2fr) auto minmax(0, 3fr); align-items: center; gap: var(--s4-space-1) var(--s4-space-4); font-variant-numeric: tabular-nums; }
+.am-was { display: flex; flex-direction: column; min-inline-size: 0; font-size: var(--md-sys-typescale-body-large-size); line-height: var(--md-sys-typescale-body-large-line-height); overflow-wrap: break-word; }
+.am-was > :first-child { color: var(--md-sys-color-on-surface-variant); font-size: var(--md-sys-typescale-body-medium-size); line-height: var(--md-sys-typescale-body-medium-line-height); }
+.am-becomes > .s4-copy { min-block-size: calc(var(--s4-space-16) - var(--s4-space-1)); }
+.am-becomes .s4-copy-value { grid-row: 1 / span 2; font-size: var(--md-sys-typescale-title-large-size); line-height: var(--md-sys-typescale-title-large-line-height); font-weight: var(--md-sys-typescale-emphasized-title-large-weight); overflow-wrap: break-word; }
+@container am-detail (width >= 960px) { .am-becomes:not([data-stack="true"]) .s4-copy-value { font-size: var(--md-sys-typescale-headline-small-size); line-height: var(--md-sys-typescale-headline-small-line-height); } }
+/* with two of them, the one Enter copies next has the strong arrow */
+.am-changes[data-many="true"] > .am-becomes:not([data-on="true"]) > .s4-icon { opacity: .3; }
+.am-changes[data-many="true"] > .am-becomes[data-on="true"] > .am-was > :first-child { color: inherit; font-weight: var(--md-sys-typescale-emphasized-body-medium-weight); }
+.am-becomes[data-stack="true"] { grid-template-columns: minmax(0, 1fr); }
+.am-becomes[data-stack="true"] > .s4-icon { rotate: 90deg; }
+.am-becomes[data-stack="true"] .s4-copy-value { font-size: var(--md-sys-typescale-title-medium-size); line-height: var(--md-sys-typescale-title-medium-line-height); }
+.am-becomes { --am-hit: var(--md-sys-color-error-container); --am-hit-ink: var(--md-sys-color-on-error-container); }
+.am-becomes > .s4-copy { --am-hit: var(--s4-color-success-container); --am-hit-ink: var(--s4-color-on-success-container); }
+.am-diff { padding-inline: var(--s4-space-hairline); border-radius: var(--md-sys-shape-corner-extra-small); background: var(--am-hit); color: var(--am-hit-ink); }
+.am-say { font-size: var(--md-sys-typescale-body-large-size); line-height: var(--md-sys-typescale-body-large-line-height); text-wrap: pretty; }
+/* the main act at the start, Wrong and Done always at the far end: nothing here appears, moves or wraps */
+.am-buttons { display: flex; align-items: center; gap: var(--s4-space-2); padding-block-start: var(--s4-space-1); }
+.am-buttons > .s4-button { flex: none; white-space: nowrap; }
+@container (width < 440px) { .am-buttons .s4-kbd { display: none; } }
+.am-told { min-block-size: var(--md-sys-typescale-body-medium-line-height); }
+.s4-expand-actions > [type="submit"] { background: var(--md-sys-color-surface-container-low); }
+/* the note: room for two lines, and one thin line around it */
+.am-wrong-field > textarea { min-block-size: calc(var(--md-sys-typescale-body-large-line-height) * 2 + var(--s4-space-6)); }
+.am-wrong-field { --s4-focus-ring-width: 1.5px; --s4-focus-ring-offset: 0px; --s4-focus-ring-color: var(--_quiet); }
 
 /* 2. three-way match: invoice, PO and GR, and a joint between each pair */
 .am-match { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, auto) minmax(var(--s4-space-16), 1fr) minmax(0, auto) minmax(var(--s4-space-16), 1fr) minmax(0, auto); gap: var(--s4-space-3); align-items: start; }
@@ -48,9 +63,14 @@
 .am-match-link[data-state="check"] { --am-tone: var(--s4-color-warning); --am-tint: var(--s4-color-warning-container); --am-ink: var(--s4-color-on-warning-container); }
 .am-match-link[data-state="wrong"] { --am-tone: var(--md-sys-color-error); --am-tint: var(--md-sys-color-error-container); --am-ink: var(--md-sys-color-on-error-container); }
 .am-match-link[data-state="open"] { --am-tone: var(--md-sys-color-outline-variant); --am-tint: var(--md-sys-color-surface-container-highest); --am-ink: var(--md-sys-color-on-surface-variant); }
-.am-dot { position: relative; display: grid; place-items: center; inline-size: 100%; --s4-icon-size: var(--s4-size-icon-small); }
-.am-dot::before { content: ''; position: absolute; inset-inline: 0; inset-block-start: calc(50% - var(--s4-space-1) / 4); block-size: calc(var(--s4-space-1) / 2); background: var(--am-tone); }
-.am-dot > .s4-icon { position: relative; box-sizing: content-box; padding: var(--s4-space-1); border-radius: var(--md-sys-shape-corner-full); background: var(--am-tint); color: var(--am-ink); }
+.am-joint { position: relative; display: grid; place-items: center; inline-size: 100%; --s4-icon-size: var(--s4-size-icon-small); }
+.am-joint::before { content: ''; position: absolute; inset-inline: 0; inset-block-start: calc(50% - var(--s4-space-1) / 4); block-size: calc(var(--s4-space-1) / 2); background: var(--am-tone); }
+.am-joint > .s4-icon { position: relative; box-sizing: content-box; padding: var(--s4-space-1); border-radius: var(--md-sys-shape-corner-full); background: var(--am-tint); color: var(--am-ink); }
+
+@container (width < 480px) {
+  .am-match { grid-template-columns: minmax(0, auto) minmax(var(--s4-space-6), 1fr) minmax(0, auto) minmax(var(--s4-space-6), 1fr) minmax(0, auto); gap: var(--s4-space-2); }
+  .am-match-link > span:last-child { display: none; }
+}
 
 .am-checks { inline-size: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: var(--md-sys-typescale-body-medium-size); line-height: var(--md-sys-typescale-body-medium-line-height); }
 .am-checks :is(th, td) { overflow-wrap: break-word; padding: var(--s4-space-1) var(--s4-space-3) var(--s4-space-1) 0; text-align: start; vertical-align: top; font-weight: inherit; }
@@ -63,30 +83,35 @@
 .am-printed { color: var(--md-sys-color-on-surface-variant); }
 .am-printed > q { color: var(--md-sys-color-on-surface); }
 
-/* 3. a PO's money, used up from the left; what does not fit runs past the end */
-.am-fuel { position: relative; }
-.am-fuel-bar { position: relative; block-size: var(--s4-space-6); }
-.am-fuel i { display: block; block-size: 100%; border-radius: var(--md-sys-shape-corner-small); }
-.am-fuel-bar > i[data-part="left"] { position: absolute; inset: 0 auto 0 0; background: var(--md-sys-color-surface-container-highest); }
-.am-fuel-run { position: absolute; inset: 0; display: flex; }
-.am-fuel-run > i { box-sizing: border-box; border-inline-end: calc(var(--s4-space-1) / 2) solid var(--md-sys-color-surface-container-low); }
-.am-fuel-run > i[data-part="used"] { background: var(--md-sys-color-outline); }
-.am-fuel-run > i[data-part="wait"] { background: color-mix(in srgb, var(--md-sys-color-primary) 45%, var(--md-sys-color-surface-container-low)); }
-.am-fuel-run > i[data-part="wait"][data-mine="true"] { background: var(--md-sys-color-primary); }
-.am-fuel-bar > i[data-part="over"] { position: absolute; inset: 0 0 0 auto; background: var(--md-sys-color-error); }
-.am-fuel-end { position: absolute; inset-block-start: 100%; translate: -100% 0; padding-inline-end: var(--s4-space-1); border-inline-end: calc(var(--s4-space-1) / 2) solid var(--md-sys-color-on-surface); font-size: var(--md-sys-typescale-label-small-size); line-height: var(--md-sys-typescale-label-small-line-height); color: var(--md-sys-color-on-surface-variant); white-space: nowrap; }
-.am-fuel:has(.am-fuel-end) { margin-block-end: var(--s4-space-4); }
+/* 3. a PO's money: invoiced, waiting, left; what does not fit is red */
+.am-mini, .am-fuel { display: flex; gap: calc(var(--s4-space-1) / 2); }
+.am-mini { flex: 1 0 100%; block-size: calc(var(--s4-space-1) * 1.5); margin-block-start: var(--s4-space-2); }
+.am-queue .s4-list-item:has(> .am-mini) { flex-wrap: wrap; row-gap: 0; }
+.am-fuel { block-size: var(--s4-space-3); }
+:is(.am-mini, .am-fuel) > i { flex: 1 1 0; min-inline-size: var(--s4-space-1); border-radius: var(--md-sys-shape-corner-full); background: var(--md-sys-color-outline); }
+:is(.am-mini, .am-fuel) > i[data-part="wait"] { background: var(--md-sys-color-inverse-surface); }
+:is(.am-mini, .am-fuel) > i[data-part="left"] { background: var(--s4-color-success); }
+:is(.am-mini, .am-fuel) > i[data-part="over"] { background: var(--md-sys-color-error); }
+.am-queue [aria-selected="true"] > .am-mini > i[data-part="wait"] { background: var(--md-sys-color-inverse-on-surface); }
 .am-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--s4-space-1) var(--s4-space-5); font-size: var(--md-sys-typescale-body-medium-size); font-variant-numeric: tabular-nums; }
 .am-legend > li { display: flex; align-items: center; gap: var(--s4-space-2); color: var(--md-sys-color-on-surface-variant); }
 .am-legend > li > b { color: var(--md-sys-color-on-surface); }
 .am-legend > li::before { content: ''; inline-size: var(--s4-space-2); block-size: var(--s4-space-2); border-radius: var(--md-sys-shape-corner-full); background: var(--md-sys-color-outline); }
-.am-legend > li[data-part="wait"]::before { background: var(--md-sys-color-primary); }
-.am-legend > li[data-part="left"]::before { background: var(--md-sys-color-surface-container-highest); }
+.am-legend > li[data-part="wait"]::before { background: var(--md-sys-color-inverse-surface); }
+.am-legend > li[data-part="left"]::before { background: var(--s4-color-success); }
 .am-legend > li[data-part="over"]::before { background: var(--md-sys-color-error); }
-
-/* 4. the shared invoice, split between people: solid is posted, pale is still to post */
-/* too many people for words: the pieces, and their names on hover and in the list */
-
+/* the same with its words in it. A small part is as wide as its words, so no amount is ever cut off */
+.am-bar { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: calc(var(--s4-space-1) / 2); }
+.am-bar > li { flex: 1 1 0; min-inline-size: max-content; box-sizing: border-box; display: flex; flex-direction: column; padding: var(--s4-space-2) var(--s4-space-3); border-radius: var(--md-sys-shape-corner-small); background: var(--md-sys-color-surface-container-highest); font-size: var(--md-sys-typescale-body-small-size); line-height: var(--md-sys-typescale-body-small-line-height); font-variant-numeric: tabular-nums; }
+.am-bar > li > b { font-size: var(--md-sys-typescale-title-medium-size); line-height: var(--md-sys-typescale-title-medium-line-height); font-weight: var(--md-sys-typescale-emphasized-title-medium-weight); }
+.am-bar > li[data-part="wait"] { background: var(--md-sys-color-inverse-surface); color: var(--md-sys-color-inverse-on-surface); }
+.am-bar > li[data-part="left"] { background: var(--s4-color-success-container); color: var(--s4-color-on-success-container); }
+.am-bar > li[data-part="over"] { background: var(--md-sys-color-error); color: var(--md-sys-color-on-error); }
+.am-bar-of { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--s4-space-4); padding-block-end: var(--s4-space-1); font-variant-numeric: tabular-nums; }
+.am-story .s4-num { white-space: nowrap; }
+.am-story tbody td { padding-block: var(--s4-space-2); }
+.am-story tbody tr + tr > td { border-block-start: 1px solid var(--md-sys-color-surface-container-high); }
+.am-story .am-short { font-weight: var(--md-sys-typescale-emphasized-body-medium-weight); }
 
 /* 5. how far an invoice is */
 .am-road { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--s4-space-1); font-size: var(--md-sys-typescale-label-medium-size); line-height: var(--md-sys-typescale-label-medium-line-height); color: var(--md-sys-color-on-surface-variant); }
@@ -94,19 +119,6 @@
 .am-road > [data-state="done"] > i { background: var(--md-sys-color-inverse-surface); }
 .am-road > [data-state="here"] > i { background: linear-gradient(to right, var(--md-sys-color-primary) 50%, var(--md-sys-color-surface-container-highest) 50%); }
 .am-road > [data-state="here"] { color: var(--md-sys-color-on-surface); font-weight: var(--md-sys-typescale-emphasized-label-medium-weight); }
-
-/* 6. the seam: a name or a folder as it is, over what it should be. What differs is marked in both */
-.am-seam { margin: 0; display: grid; grid-template-columns: minmax(0, 1fr); border-radius: var(--md-sys-shape-corner-large); background: var(--md-sys-color-surface-container-high); }
-.am-seam > div { padding: var(--s4-space-3) var(--s4-space-4); --am-hit: var(--md-sys-color-error-container); --am-hit-ink: var(--md-sys-color-on-error-container); }
-.am-seam > div:has(+ .am-seam-joint) { padding-block-end: var(--s4-space-5); }
-.am-seam > div[data-new] { padding-block-start: var(--s4-space-5); border-radius: var(--md-sys-shape-corner-large); background: var(--md-sys-color-inverse-surface); color: var(--md-sys-color-inverse-on-surface); --am-hit: var(--s4-color-success-container); --am-hit-ink: var(--s4-color-on-success-container); }
-.am-seam-joint { margin-block: calc(var(--s4-space-4) * -1); justify-self: start; margin-inline-start: var(--s4-space-4); }
-.am-seam dt { font-size: var(--md-sys-typescale-label-medium-size); line-height: var(--md-sys-typescale-label-medium-line-height); }
-.am-seam > div:not([data-new]) > dt { color: var(--md-sys-color-on-surface-variant); }
-.am-seam dd > span { display: block; }
-.am-seam dd > .am-seam-file { font-size: var(--md-sys-typescale-body-medium-size); line-height: var(--md-sys-typescale-body-medium-line-height); opacity: .8; }
-.am-seam dd { margin: 0; font-size: var(--md-sys-typescale-body-large-size); line-height: var(--md-sys-typescale-body-large-line-height); overflow-wrap: anywhere; }
-.am-diff { padding-inline: var(--s4-space-hairline); border-radius: var(--md-sys-shape-corner-extra-small); background: var(--am-hit); color: var(--am-hit-ink); font-weight: var(--md-sys-typescale-emphasized-body-large-weight); }
 
 /* 7. one invoice in the tracker twice: its rows as two quiet cards; only what differs is marked */
 .am-twins { display: grid; grid-template-columns: repeat(auto-fit, minmax(calc(var(--s4-space-16) * 3), 1fr)); gap: var(--s4-space-3); --am-hit: var(--s4-color-warning-container); --am-hit-ink: var(--s4-color-on-warning-container); }

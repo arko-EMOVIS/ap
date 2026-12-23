@@ -142,11 +142,9 @@ def test_what_was_marked_wrong_can_be_put_back(app, page):
     key = snapshot["changes"][0]["key"]
     before = set(app.api.snapshot()["snapshot"]["marks"])
     page.evaluate("k => AP.store.mark(k, 'wrong', 'not this one')", key)
-    page.locator("[data-expand=wrongs]").click()
-    row = page.locator("#wrongs li", has_text="not this one")
-    row.get_by_role("button", name="Put Back").click()
-    row.wait_for(state="detached")  # at once: it is saved after that, and then AP says so
-    page.get_by_text("Put back.").first.wait_for()
+    row = page.locator("#today-foot li", has_text="not this one")
+    row.get_by_role("button", name="Undo").click()
+    row.wait_for(state="detached", timeout=30_000)
     page.wait_for_function("!AP.store.refreshing", timeout=30_000)
     now = app.api.snapshot()["snapshot"]
     assert key not in now["marks"] and before <= set(now["marks"]) | {key}
@@ -173,20 +171,19 @@ def test_many_marked_wrong_leave_the_queue_its_room(app, page):
     snapshot = ready(app, page)
     for change in snapshot["changes"][:-1]:
         page.evaluate("k => AP.store.mark(k, 'wrong', '')", change["key"])
-    assert "Done" not in page.locator("#today-of").inner_text()  # a Wrong is no change made
-    page.locator("[data-expand=wrongs]").click()
     page.wait_for_timeout(600)
     size = page.evaluate("""() => ({ list: document.querySelector('#today-list').clientHeight,
         scrolled: document.querySelector('.s4-app-body').scrollTop })""")
-    assert size["list"] > 100 and size["scrolled"] == 0
-    buttons = page.locator("#wrongs [data-put-back]")
-    assert "GRON" not in page.locator("#wrongs").inner_text()
+    assert size["list"] > 50 and size["scrolled"] == 0
+    assert "done today" not in page.locator(".am-bar-note").inner_text()  # a Wrong is no change
+    buttons = page.locator("#today-foot [data-take-back]")
+    assert "GRON" not in page.locator("#today-foot").inner_text()
     left = buttons.count()
+    assert left >= 5
     buttons.nth(0).click()
-    page.wait_for_function("n => document.querySelectorAll('#wrongs [data-put-back]').length < n",
-                           arg=left)
-    assert not page.locator("#wrongs").evaluate("e => e.hidden")  # the list stays open
-    assert page.evaluate("document.activeElement.matches('[data-put-back]')")
+    page.wait_for_function(
+        "n => document.querySelectorAll('#today-foot [data-take-back]').length < n", arg=left)
+    page.wait_for_function("document.activeElement.matches('[data-take-back]')")
 
 
 def test_a_refused_folder_says_why(app, page):

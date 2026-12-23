@@ -9,11 +9,10 @@
     var twin = S.twins(at);
     var pend = S.pending().filter(function (c) { return c.invoice_id === at; }), share = S.snap.shared.filter(function (s) { return s.invoice_id === at; })[0], file = S.files().filter(function (f) { return f.invoice_id === at; });
     AP.draw(AP.$('invoice-work'), h`
-      <header class="am-head"><div class="am-grow"><h2 class="s4-headline-small">${i.vendor}</h2><p class="am-muted">${i.description || 'No description'}</p></div>${P.pdfButton(i.file_id)}</header>
+      <header class="am-head"><div class="am-grow"><h2 class="s4-headline-small">${i.vendor}</h2><p class="am-muted">${P.under(i, null, true)}${i.description ? ', ' + i.description : ''}</p></div>${P.pdfButton(i.file_id)}</header>
       <section class="s4-pane" aria-label="How far it is">
-        <div class="am-line"><div class="am-hero am-grow"><b>${S.amount(i)}</b><span>Invoice ${i.number}</span></div>${AP.status(S.STAGE[i.stage], i.stage === 'paid' ? 'success' : i.waiting_on === 'You' ? 'info' : '')}</div>
+        <div class="am-line"><p class="am-say am-grow">${i.next_step ? h`${i.next_step}${i.waiting_on && i.next_step.indexOf(i.waiting_on) < 0 ? '. Waiting on ' + (i.waiting_on === 'You' ? 'you' : i.waiting_on) : ''}${i.days != null ? ', ' + AP.n(i.days, 'day') + ' so far' : ''}.` : S.STAGE[i.stage] + '.'}</p>${AP.status(S.STAGE[i.stage], i.stage === 'paid' ? 'success' : i.waiting_on === 'You' ? 'info' : '')}</div>
         ${P.road(i)}
-        ${i.next_step ? h`<p class="am-next">${AP.icon('forward')}<span>${i.next_step}${i.waiting_on && i.next_step.indexOf(i.waiting_on) < 0 ? h`. Waiting on ${i.waiting_on === 'You' ? 'you' : i.waiting_on}` : ''}${i.days != null ? ', ' + AP.n(i.days, 'day') + ' so far' : ''}.</span></p>` : ''}
         ${i.flags.length ? h`<div class="s4-row">${i.flags.map(function (f) { return AP.status(f, 'warning'); })}</div>` : ''}
       </section>
       ${twin.map(function (d) { return P.twins(d, at); })}
@@ -27,6 +26,7 @@
       <section class="s4-pane" aria-label="In the tracker"><h3 class="s4-pane-title">In the Tracker</h3><dl class="am-facts">${P.fact('Row', String(i.row))}${P.fact('Company', i.company)}${P.fact('PR/PO', i.prpo)}${P.fact('GR', i.gr)}${P.fact('Requestor', i.requestor)}${P.fact('Before Tax', Math.abs(i.net - i.amount) > 0.005 ? AP.money(i.net, i.currency) : '')}${P.fact('Received', AP.date(i.received) || 'No date')}${P.fact('Recorded', AP.date(i.date_recorded))}${P.fact('Paid', AP.date(i.payment_date))}${P.fact('Paid By', i.paid_by)}</dl></section>`);
     side(P.copies(i), i.file_id);
   }
+  AP.bar('page:invoice', function () { return at && S.inv[at] ? { actions: h`<button class="s4-button" data-variant="tonal" data-color="neutral" type="button" data-to-row="${at}">Go to Cell</button>` } : {}; });
   page.addEventListener('s4-open', function (e) {
     if (e.target !== page) return; if (!e.detail.id || (S.snap && !S.inv[e.detail.id])) return e.preventDefault();
     at = e.detail.id; page.dataset.title = 'Invoice ' + at.split('|')[0]; draw(); AP.$('invoice-work').scrollTop = 0;
