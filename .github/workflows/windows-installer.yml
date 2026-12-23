@@ -53,6 +53,11 @@ jobs:
       - name: Ruff
         run: python -m ruff check .
 
+      - name: A screen of 1920 x 1080
+        continue-on-error: true
+        shell: powershell
+        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
+
       # The real window first and alone: it moves the mouse
       - name: The window on Windows
         env:

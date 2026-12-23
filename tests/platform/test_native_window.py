@@ -19,6 +19,8 @@ if not os.environ.get("CI"):
 
 from ctypes import wintypes  # noqa: E402
 
+from ap.app.window import MIN_SIZE  # noqa: E402
+
 user32 = ctypes.WinDLL("user32")
 user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
 WS_CAPTION, WS_THICKFRAME, WS_MAXIMIZEBOX = 0x00C00000, 0x00040000, 0x00010000
@@ -126,10 +128,10 @@ def hwnd(tmp_path_factory):
 
 
 def grip(hwnd):
-    """A point on the title bar with no control under it: just right of the name."""
+    """A point on the title bar with no control under it: between Undo and the search."""
     left, top, _right, _bottom = inner(hwnd)
     scale = user32.GetDpiForWindow(hwnd) / 96
-    return left + int(60 * scale), top + int(20 * scale)
+    return left + int(335 * scale), top + int(20 * scale)
 
 
 def test_it_is_an_ordinary_window_with_the_page_at_the_top(hwnd):
@@ -169,9 +171,15 @@ def test_windows_and_an_arrow_put_it_on_half_the_screen(hwnd):
     for key, flag in ((VK_LWIN, 0), (VK_LEFT, 0), (VK_LEFT, 2), (VK_LWIN, 2)):
         user32.keybd_event(key, 0, flag, 0)
         time.sleep(0.05)
-    left, top, right, _bottom = work_area()
-    half = (right - left) // 2
-    ok = wait_for(lambda: inner(hwnd)[:2] == (left, top)
-                  and abs(inner(hwnd)[2] - left - half) < 20)
+    left, top, right, bottom = work_area()
+    scale = user32.GetDpiForWindow(hwnd) / 96
+    width = max((right - left) // 2, int(MIN_SIZE[0] * scale))  # it never gets narrower than that
+
+    def there():
+        x, y, x2, y2 = inner(hwnd)
+        return (abs(x - left) < 10 and y == top and abs(x2 - x - width) < 24
+                and abs(y2 - bottom) < 24)
+
+    ok = wait_for(there)
     shot("3-half")
     assert ok, inner(hwnd)
