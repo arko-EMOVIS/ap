@@ -14,7 +14,6 @@ import base64
 import hashlib
 import logging
 import os
-import re
 import subprocess
 import sys
 import threading
@@ -26,7 +25,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, StrictBool, StringConstraints
 
-from ap import __version__, excel, export, folders
+from ap import __version__, excel, folders
 from ap.app import events
 from ap.app.bridge_activity import ActivityApi
 from ap.app.bridge_base import BRIDGE_MARK, _api, error  # noqa: F401 - BRIDGE_MARK: the tests
@@ -67,11 +66,6 @@ class _MarkIn(BaseModel):
 class _CellIn(BaseModel):
     invoice: Text
     column: Text
-
-
-class _ExportIn(BaseModel):
-    view: Literal["today", "orders", "files", "shared", "invoices", "metrics"]
-    ids: list[Text] | None = Field(default=None, max_length=20000)
 
 
 class _DemoIn(BaseModel):
@@ -554,32 +548,6 @@ class Api(ActivityApi, ExportApi, MetricsApi, RemindersApi):
     @_api
     def show_in_folder(self, file_id: Any = None) -> dict[str, Any]:
         return self._opened(self._need().pdf_path(_FileIn(file=file_id).file), self._show_file)
-
-    # -- Export to Excel ---------------------------------------------------------------------------
-    @_api
-    def export_excel(self, view: Any = None, ids: Any = None) -> dict[str, Any]:
-        data = _ExportIn(view=view, ids=ids)
-        ws = self._need()
-        snap = ws.snapshot()
-        if snap is None:
-            return error("no_data", "There is nothing to export yet. Refresh first.")
-        name, content = export.make_export(snap, data.view, data.ids, self._now())
-        try:
-            path = ws.area.write_new(ws.folders.data / "Exports" / name, content)
-        except OSError:
-            log.warning("the export could not be written", exc_info=True)
-            return error("export_failed", "The Excel file could not be saved. Try again.")
-        return {"name": path.name, "path": str(path)}
-
-    @_api
-    def open_export(self, name: Any = None) -> dict[str, Any]:
-        if not isinstance(name, str) or not re.fullmatch(r"AP [A-Za-z0-9 ()-]{1,100}\.xlsx", name):
-            return error("invalid_input", "AP does not know that file.")
-        folder = self._need().folders.data / "Exports"
-        path = folder / name
-        if not path.is_file() or not is_inside(path, folder):
-            return error("file_missing", "That Excel file is not in the Exports folder any more.")
-        return self._opened(path, self._open_file)
 
     # -- reminders ---------------------------------------------------------------------------------
     @staticmethod

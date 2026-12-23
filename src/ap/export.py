@@ -1,26 +1,39 @@
-"""Export to Excel: a new dated workbook in ``AP Matching Data/Exports`` for each view.
+"""Export to Excel: one workbook a view, saved in the folder the person chose.
 
 A clean table to share: black header, light striped rows, real numbers and dates, filters and a
 header that stays put. Text from the tracker, SAP or a PDF is always written as text: a vendor
 name that starts with "=" must never become a formula.
+
+It replaces only a file that AP made and nobody changed since: every export carries a mark and a
+digest of its cells.
 """
 
 from __future__ import annotations
 
+import contextlib
+import hashlib
 import io
+import os
 import re
-from collections.abc import Iterable
+import secrets
+import time
+import unicodedata
+import zipfile
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import date, datetime
+from pathlib import Path
 from typing import Any
 
-from openpyxl import Workbook
+from openpyxl import Workbook, load_workbook
 from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.table import Table, TableStyleInfo
 
 from ap.errors import APError
+from ap.folders import TRACKER, WORKBOOK
+from ap.io.safe import open_shared, retry_locked
 from ap.model import Snapshot
 
 FONT = "Aptos Narrow"
@@ -38,6 +51,15 @@ PLAIN_MONEY = "#,##0.00_);(#,##0.00)"
 RISKY = ("=", "+", "-", "@", "\t", "\r")
 MAX_TEXT = 32000
 WIDEST = 60
+AUTHOR = "AP"
+MARK = "AP export "  # in the workbook's keywords, followed by the digest of its cells
+LARGEST = 50_000_000  # no export is near it; a bigger file is not one of ours
+# what a person adds to a workbook that is not a cell's value
+ADDED = ("xl/comments", "xl/threadedComments", "xl/charts", "xl/media", "xl/pivot")
+LONGEST_NAME = 120
+LONGEST_PATH = 259  # what Excel on Windows opens
+ILLEGAL_NAME = re.compile(r'[<>:"/\\|?*]')
+RESERVED = re.compile(r"^(CON|PRN|AUX|NUL|COM[0-9¹²³]|LPT[0-9¹²³])$", re.I)
 
 STAGES = {
     "no_po": "No PO",
@@ -79,8 +101,17 @@ VIEW_NAMES = {
     "orders": "Purchase Orders",
     "files": "Files",
     "shared": "Shared Invoices",
-    "invoices": "Invoices",
+    "invoices": "Open Invoices",
     "metrics": "Metrics",
+}
+FILE_NAMES = {**VIEW_NAMES, "files": "Files to Fix"}
+NOUNS = {
+    "today": ("change", "changes"),
+    "orders": ("PO and PR", "POs and PRs"),
+    "files": ("file to fix", "files to fix"),
+    "shared": ("shared invoice", "shared invoices"),
+    "invoices": ("invoice", "invoices"),
+    "metrics": ("sheet", "sheets"),
 }
 
 
@@ -214,7 +245,7 @@ def _invoices(s: Snapshot, ids: list[str] | None) -> list[Sheet]:
         "Net of GST and QST,Requestor,Description,PR/PO,GR,Stage,Next Step,Waiting On,Days,"
         "Date Recorded,Payment Date,Paid By,Flags,Notes,File Name"
     )
-    return [Sheet("Invoices", heads.split(","), rows)]
+    return [Sheet("Open Invoices", heads.split(","), rows)]
 
 
 def _metrics(s: Snapshot, ids: list[str] | None) -> list[Sheet]:
@@ -298,8 +329,9 @@ def _width(characters: int) -> int:
     return round(characters * 1.2) + 2
 
 
-def build(sheets: list[Sheet]) -> bytes:
+def _workbook(sheets: list[Sheet], keywords: str) -> bytes:
     wb = Workbook()
+    wb.properties.creator, wb.properties.keywords = AUTHOR, keywords
     wb.remove(wb.active)
     for n, sheet in enumerate(sheets, start=1):
         ws = wb.create_sheet(sheet.title)
@@ -332,11 +364,147 @@ def build(sheets: list[Sheet]) -> bytes:
     return out.getvalue()
 
 
-def make_export(
-    snapshot: Snapshot, view: str, ids: Iterable[str] | None, now: datetime
-) -> tuple[str, bytes]:
-    """The file name to use and the workbook."""
+def build(sheets: list[Sheet]) -> bytes:
+    """The workbook, marked as AP's own."""
+    return _workbook(sheets, MARK + digest(_workbook(sheets, MARK)))
+
+
+@dataclass(frozen=True)
+class Export:
+    """What one view would put in its file."""
+
+    sheets: list[Sheet]
+    count: int
+    noun: str  # "changes", as it reads after the count
+
+
+def make_export(snapshot: Snapshot, view: str, ids: Iterable[str] | None) -> Export:
     if view not in VIEWS:
         raise APError("invalid_input", "AP cannot export that.")
     sheets = VIEWS[view](snapshot, None if ids is None else list(ids))
-    return f"AP {VIEW_NAMES[view]} {now:%Y-%m-%d %H%M}.xlsx", build(sheets)
+    if view == "orders":
+        count = sum(len(s.rows) for s in sheets)
+    elif view == "shared":
+        count = len({tuple(r[:2]) for r in sheets[0].rows})
+    elif view == "metrics":
+        count = len(sheets)
+    else:
+        count = len(sheets[0].rows)
+    return Export(sheets, count, NOUNS[view][count != 1])
+
+
+# -- the file --------------------------------------------------------------------------------------
+
+
+def _said(value: Any) -> str:
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return value.isoformat() if isinstance(value, datetime | date) else str(value)
+    return format(float(value), ".10g")  # Excel may write 5.0 back as 5
+
+
+def digest(data: bytes) -> str:
+    """A fingerprint of every sheet's values. Saving the file again in Excel with other widths or
+    filters keeps it; a typed, changed or removed value does not."""
+    found = hashlib.sha256()
+    book = load_workbook(io.BytesIO(data), read_only=True)
+    try:
+        for ws in book.worksheets:
+            found.update(repr(ws.title).encode())
+            for r, row in enumerate(ws.iter_rows(values_only=True), start=1):
+                for c, value in enumerate(row, start=1):
+                    if value is not None and value != "":
+                        found.update(repr((r, c, _said(value))).encode("utf-8", "surrogatepass"))
+    finally:
+        book.close()
+    return found.hexdigest()
+
+
+def clean_name(name: str) -> str:
+    """A file name Windows takes, ending in .xlsx."""
+    text = "".join(c for c in str(name) if unicodedata.category(c) not in ("Cc", "Cs", "Cf"))
+    text = ILLEGAL_NAME.sub("-", text).strip()
+    if text.lower().endswith(".xlsx"):
+        text = text[:-5]
+    text = text.lstrip(" .~$")[:LONGEST_NAME].rstrip(" .")
+    if not text.strip("- ."):
+        raise APError("invalid_name", "Give the file a name.")
+    if RESERVED.match(text.split(".")[0].rstrip()):
+        raise APError("invalid_name", f"Windows does not allow the name “{text}”. Choose another.")
+    return f"{text}.xlsx"
+
+
+def saved_before(path: Path) -> float | None:
+    """When AP saved the file that is there now; None: there is none. Raises when that file is
+    not one AP may replace."""
+    name = path.name
+    if TRACKER.match(name) or name.casefold() == WORKBOOK.casefold():
+        raise APError("not_allowed", f"AP never saves over “{name}”. Choose another name.")
+    if len(str(path)) > LONGEST_PATH:
+        raise APError("invalid_name", "The folder and name are too long together. Shorten one.")
+    try:
+        info = path.stat()
+        if not path.is_file():
+            raise APError("not_ours", f"A folder is named “{name}”. Choose another name.")
+        if info.st_size > LARGEST:
+            raise APError("not_ours", _not_ours(name))
+        with open_shared(path) as fh:
+            data = fh.read()
+    except FileNotFoundError:
+        return None
+    except PermissionError as exc:
+        raise APError("file_busy", _busy(name)) from exc
+    except OSError as exc:
+        raise APError(
+            "not_readable", f"AP cannot read “{name}”, so it will not replace it. Rename yours."
+        ) from exc
+    try:
+        book = load_workbook(io.BytesIO(data), read_only=True)
+        author, words = book.properties.creator, str(book.properties.keywords or "")
+        book.close()
+        if author != AUTHOR or not words.startswith(MARK):
+            raise APError("not_ours", _not_ours(name))
+        with zipfile.ZipFile(io.BytesIO(data)) as parts:
+            added = any(p.startswith(ADDED) for p in parts.namelist())
+        changed = added or words != MARK + digest(data)
+    except APError:
+        raise
+    except Exception as exc:  # anything that is not a workbook openpyxl reads
+        raise APError("not_ours", _not_ours(name)) from exc
+    if changed:
+        raise APError(
+            "changed",
+            f"“{name}” was changed after AP saved it. Choose another name to keep the changes.",
+        )
+    return info.st_mtime
+
+
+def _not_ours(name: str) -> str:
+    return f"“{name}” is already there and AP did not make it. Choose another name."
+
+
+def _busy(name: str) -> str:
+    return f"“{name}” is in use. Close it in Excel and try again."
+
+
+def save(path: Path, data: bytes, *, sleep: Callable[[float], None] = time.sleep) -> None:
+    """Put the workbook at ``path`` in one step: the old file or the new one, never half. What is
+    there is looked at again right before it is replaced."""
+    temp = path.with_name(f"~{os.getpid()}.{secrets.token_hex(4)}.tmp")
+
+    def swap() -> None:
+        saved_before(path)
+        os.replace(temp, path)
+
+    try:
+        with temp.open("xb") as fh:
+            fh.write(data)
+            fh.flush()
+            os.fsync(fh.fileno())
+        retry_locked(swap, _busy(path.name), sleep=sleep)
+    except OSError as exc:
+        raise APError(
+            "export_failed", "AP could not save there. Check the folder, or choose another."
+        ) from exc
+    finally:
+        with contextlib.suppress(OSError):
+            temp.unlink()
