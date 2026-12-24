@@ -66,13 +66,13 @@ one build. Until then no long test rounds.
 - **Built and joined, tried by nobody on Windows yet (December 23, 2026):** every screen, reviewed once, the review's faults fixed.
   Arko has the Windows zip. To try first: drag the title bar to the top, text size, Export while the file is open in Excel,
   several reminder emails at once in Outlook. The Windows tests passed the same day (dragging, maximizing, snapping, stamping
-  made-up PDFs, closing) and made AP-Beta.exe from `6a43a72`; merge when Arko's own try of it is good. The title bar code
+  made-up PDFs, closing) and made AP-Beta.exe from `6a43a72`, then again from `a872497`; merge when Arko's own try of it is good. The title bar code
   had its independent review the same day. Fixed: window buttons cut off with large text, the wrong start size on a scaled
   screen, AP staying open unseen after closing, no way to move or close a window whose page did not come up, and marks that
   waited for each other. Then, December 24: the top edge resizes the window (a Windows test drags it), a CC or contact box
   is kept when AP closes while it is typed in, and small layout fixes on every screen. Left as it is: no Snap menu over
   Maximize (Win+Z and Win+arrows work), and text a little soft on a second monitor with another scaling.
-- **Record in SAP: Arko said yes to starting (December 24, 2026).** First option pictures to choose from; nothing is built
+- **Record in SAP: Arko said yes to starting (December 24, 2026).** They have three option pictures (1A, 1B, 1C); nothing is built
   until they pick. Posting stays with the person (rule 4).
 - **Acting on an item, Claude's readings, not confirmed:** several possible POs for one cell are separate items, marked one by one; D marks
   every change on the invoice and W lets the person pick; when a refresh takes the open item away, keys and Done wait a moment;
