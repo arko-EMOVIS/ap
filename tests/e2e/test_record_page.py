@@ -107,6 +107,12 @@ def test_a_batch_from_recorded_to_the_tracker(app, record):
     page.locator("#sap-enter").click()
     page.locator("#record-date").wait_for()
     assert "5599" in page.locator(".am-rec-state").inner_text()
+    page.wait_for_function(  # the open invoice is in sight, above the Paste button
+        """() => { var a = document.querySelector('#record-list [aria-selected=true]')
+             .getBoundingClientRect(), b = document.querySelector('#record-list')
+             .closest('.am-scroll').getBoundingClientRect();
+             return a.top >= b.top - 1 && a.bottom <= b.bottom + 1; }"""
+    )
     assert "2 to enter in the tracker" in page.locator("#bar-note").inner_text()
     page.locator("#record-not").click()  # reversed in SAP: back to the start, and Undo
     page.locator(".s4-snackbar", has_text="Not recorded").wait_for()

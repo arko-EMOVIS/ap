@@ -189,6 +189,9 @@
   });
   side = P.side($('record-side'));
   q = AP.queue({ list: 'record-list', sections: sections, open: open, keys: { Enter: enter, r: done, s: skip, u: undo } });
+  /* the list came on screen, or got shorter for the Paste button: the open invoice stays in sight */
+  var tall = 0;
+  new ResizeObserver(function (all) { var now = all[0].contentRect.height, was = tall; tall = now; if (now && now < was || now && !was) AP.reveal(q.el()); }).observe($('record-list').closest('.am-scroll'));
   AP.on('data', render);
   document.addEventListener('s4-change', function (e) { if (e.detail && e.detail.view === 'record' && S.snap) render(); });
 })();
