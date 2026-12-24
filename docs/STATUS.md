@@ -87,6 +87,12 @@ one build. Until then no long test rounds.
   vendor, amount, date and PDF name, not by its place among repeats; a blank currency or unreadable amount gives no box; a stamp counts
   for the invoice the pasted line names, not the one that names the PDF; a PDF past Pending is warned about; *Not Recorded* also
   works after the stamp (the PDF keeps it). Not covered: a PDF still in Pending that already carries a SAP number is not noticed.
+- **To build, only when Arko says so** (notes from trying Record in SAP, December 24, 2026; more to come, then one new exe):
+  1. Record in SAP: no highlight on the next box to copy, "no need, just having the copy boxes there is enough" (too "hand holdy").
+     Claude's reading, not confirmed: the numbers, the lasting copied marks and Enter copying the next box go too; a box only flashes when copied.
+  2. SAP Numbers: the skill's list of vendor folder names goes in `ap-setup.json` in the data folder, never in git (Arko: "sure").
+  3. SAP Numbers: match 1280 payments that are 10% less than the invoice (withholding), always without a tick (Arko: "yes indeed").
+  Done already, not in an exe yet: the sort order above. Asked, no answer yet: the invoice date instead of "14 days" in each row.
 - **Acting on an item, Claude's readings, not confirmed:** several possible POs for one cell are separate items, marked one by one; D marks
   every change on the invoice and W lets the person pick; when a refresh takes the open item away, keys and Done wait a moment;
   a PO with more invoiced than received stays under Not Enough, but AP does not ask for another PO.
