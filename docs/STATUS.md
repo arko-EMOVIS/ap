@@ -92,6 +92,11 @@ one build. Until then no long test rounds.
      Claude's reading, not confirmed: the numbers, the lasting copied marks and Enter copying the next box go too; a box only flashes when copied.
   2. SAP Numbers: the skill's list of vendor folder names goes in `ap-setup.json` in the data folder, never in git (Arko: "sure").
   3. SAP Numbers: match 1280 payments that are 10% less than the invoice (withholding), always without a tick (Arko: "yes indeed").
+  4. Record in SAP, an invoice with a PO: a separate section with the GL and the WBS or cost center of each PO line, from the Purchase
+     Order list, for manual adjustments; a note when the tracker's differ (theirs did: AP showed what the tracker has typed).
+     Cost centers can start with a letter. Drafts sent, no answer yet; proposed: the tracker's GL and WBS boxes go for these invoices.
+  5. Record in SAP, CAD invoices of 1320: a GST and QST section, each with its GL and its amount to copy. The two GLs Arko gave go in
+     `ap-setup.json`, not in git. Proposed: only when the tracker has GST or QST.
   Done already, not in an exe yet: the sort order above. Asked, no answer yet: the invoice date instead of "14 days" in each row.
 - **Acting on an item, Claude's readings, not confirmed:** several possible POs for one cell are separate items, marked one by one; D marks
   every change on the invoice and W lets the person pick; when a refresh takes the open item away, keys and Done wait a moment;
