@@ -609,20 +609,23 @@ class Workspace:
         return ""
 
     # -- Record in SAP -------------------------------------------------------------------------
-    def set_recorded(self, invoice_id: str) -> Act:
-        """A person recorded the invoice in SAP. AP writes down that they said so, nothing else."""
+    def set_recorded(self, invoice_id: str, yes: bool = True) -> Act | None:
+        """A person recorded the invoice in SAP, or says it is not recorded after all. AP writes
+        down that they said so, nothing else. None: it did not count as recorded anyway."""
         invoice = self.invoice(invoice_id)
         if invoice.record is None:
             raise APError("not_ready", "The tracker no longer says Ready to Record for this one.")
+        if not invoice.number:  # nothing to know it by later
+            raise APError("no_number", "The tracker has no invoice number for it. Enter it first.")
         with self._recording:
             acts = self.activity.load()
-            have = recorded.waiting(acts, [invoice]).get(invoice_id)
-            for act in acts:
-                if have and act.id == have.act:
-                    return act  # a second click
-            return self.activity.add(
-                recorded.KIND, recorded.said(invoice), recorded.undo_of(invoice), must=True
-            )
+            have = recorded.waiting(acts, self.snapshot().invoices).get(invoice_id)
+            if yes and have:  # a second click
+                return next(act for act in acts if act.id == have.act)
+            if not yes and not have:
+                return None
+            what, undo = recorded.said(invoice, yes), recorded.undo_of(invoice, yes)
+            return self.activity.add(recorded.KIND, what, undo, must=True)
 
     # -- SAP numbers ---------------------------------------------------------------------------
     def _for_stamping(self) -> tuple[list[Invoice], Any]:

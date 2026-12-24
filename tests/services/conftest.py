@@ -158,9 +158,12 @@ def fake_engine(inp: EngineInput, progress) -> Review:
             "paid" if v["Payment Date"] else "to_pay" if v["Date Recorded"]
             else "ready" if v["GR"] == "Yes" else "waiting_gr"
         )  # fmt: skip
+        v["Invoice #"], v["File Name"] = v["Invoice #"] or "", v["File Name"] or ""
+        base = f"{v['Invoice #']}|{v['Vendor ID']}"
+        again = sum(i.id.split("|")[:2] == base.split("|") for i in invoices)
         invoices.append(
             Invoice(
-                id=f"{v['Invoice #']}|{v['Vendor ID']}", row=n, company=v["Company"][:4],
+                id=f"{base}|{again + 1}" if again else base, row=n, company=v["Company"][:4],
                 vendor_id=str(v["Vendor ID"]), vendor=v["Vendor Name"], number=str(v["Invoice #"]),
                 invoice_date=day["Invoice Date"], received=day["Date Received"],
                 currency=v["Currency"], amount=v["Amount"], net=v["Amount"],

@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from ap import fillsign
+from ap import fillsign, recorded
 from ap.activity import Activity
 from ap.errors import APError
 from ap.folders import Folders
@@ -177,7 +177,8 @@ class Stamper:
             "size": len(job.data),
             "before": digest(job.data),
             "after": digest(new),
-            "invoice": job.invoice_id,
+            "invoice": job.row.id if job.row else "",
+            "facts": recorded.facts(job.row) if job.row else None,
             "sap": next((n for n in job.numbers if n and not n.startswith("15")), ""),
         }
 

@@ -233,9 +233,11 @@ class Recording(M):
     the invoice's other fields do not have. All of it is the tracker's, nothing is worked out."""
 
     pos: list[str] = []  # the POs in the PR/PO cell
-    gl: list[str] = []
-    cost: list[str] = []  # WBS or cost center
+    gl: list[str] = []  # one that is N/A in a list is "", so the others keep their place
+    cost: list[str] = []  # WBS or cost center, the same way
     taxes: list[tuple[str, Money]] = []  # what the amount includes: ("GST", 200.00)
+    missing: list[str] = []  # "currency", "amount": blank or unreadable, so nothing to copy
+    filed: bool = False  # its PDF is past Pending already: somebody may have recorded it
 
 
 class Recorded(M):

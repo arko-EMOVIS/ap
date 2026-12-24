@@ -109,6 +109,105 @@ def test_a_stamp_that_was_not_finished_is_not_done(ws, root, monkeypatch):
     assert ws.snapshot().recorded == {}
 
 
+# -- whose it is, when the tracker changes afterwards --------------------------------------------
+def pair(root, *rows) -> None:
+    """Rows of the same invoice number and vendor, by (amount, invoice date, Date Recorded)."""
+    out = [list(r) for r in ROWS]
+    for n, (amount, day, done) in enumerate(rows):
+        r = list(ROWS[0])
+        r[10], r[7], r[5], r[12] = "Yes", amount, day, done
+        r[15] = HALDEN if amount == 1200 else f"Halden Fiber Inv. 77120 {amount}"
+        out[n : n + (n == 0)] = [r]
+    save_tracker(root / "2026 Accounts Payable.xlsx", out)
+
+
+FIRST, OTHER = (1200, d(12, 1), None), (2150, d(12, 1), None)
+
+
+def amounts(ws) -> list[float]:
+    snap = ws.snapshot()
+    return [i.amount for i in snap.invoices if i.id in snap.recorded]
+
+
+def test_it_stays_with_its_invoice_when_a_pair_is_sorted(ws, root):
+    pair(root, FIRST, OTHER)
+    ws.refresh_now()
+    ws.set_recorded(ONE)
+    assert amounts(ws) == [1200]
+    pair(root, OTHER, FIRST)
+    ws.refresh_now()
+    assert amounts(ws) == [1200]
+    assert ws.set_recorded(ONE).id  # the other one, which has the first id now
+    assert sorted(amounts(ws)) == [1200, 2150]
+
+
+def test_the_other_of_a_pair_does_not_take_over(ws, root):
+    pair(root, FIRST, OTHER)
+    ws.refresh_now()
+    ws.set_recorded(ONE)
+    pair(root, OTHER, (*FIRST[:2], d(12, 22)))  # the first has its date
+    ws.refresh_now()
+    assert ws.snapshot().recorded == {}
+
+
+@pytest.mark.parametrize("column, value", [(2, 900077), (7, 1210), (5, d(12, 3)), (4, "77120-A")])
+def test_a_correction_in_the_tracker_keeps_it(ws, root, column, value):
+    ws.set_recorded(ONE)
+    rows = [list(r) for r in ROWS]
+    rows[0][10], rows[0][column] = "Yes", value
+    save_tracker(root / "2026 Accounts Payable.xlsx", rows)
+    ws.refresh_now()
+    assert len(ws.snapshot().recorded) == 1
+
+
+def test_an_invoice_without_a_number_cannot_be_said_recorded(ws, root):
+    rows = [list(r) for r in ROWS]
+    rows[0][10], rows[0][4] = "Yes", None
+    save_tracker(root / "2026 Accounts Payable.xlsx", rows)
+    ws.refresh_now()
+    (blank,) = (i for i in ws.snapshot().invoices if i.record)
+    with pytest.raises(APError, match="no invoice number"):
+        ws.set_recorded(blank.id)
+
+
+def test_not_recorded_after_all_and_undo(ws):
+    assert ws.set_recorded(ONE, False) is None  # it was not
+    ws.set_recorded(ONE)
+    ws.stamp(HALDEN_LINE, [only(ws.stamp_look(HALDEN_LINE)).id])
+    act = ws.set_recorded(ONE, False)
+    assert act.text == "Not recorded in SAP: Halden Fiber 77120"
+    assert ws.snapshot().recorded == {}  # the old number does not count either
+    again = ws.set_recorded(ONE)
+    assert ws.snapshot().recorded[ONE].sap == ""
+    ws.activity.undo(again.id)
+    ws.activity.undo(act.id)
+    assert ws.snapshot().recorded[ONE].sap == "5599000412"
+
+
+def test_a_number_is_for_the_invoice_it_names_not_for_the_file_name(ws, root):
+    rows = [list(r) for r in ROWS]
+    copied = list(ROWS[0])
+    rows[0][10] = copied[10] = "Yes"
+    copied[4], copied[7] = 88999, 640  # its File Name was copied down from the row above
+    rows[0][15] = "Halden Fiber Inv. 77120 typed another way"
+    save_tracker(root / "2026 Accounts Payable.xlsx", [*rows, copied])
+    ws.refresh_now()
+    row = only(ws.stamp_look(HALDEN_LINE))
+    assert row.state == "check" and "another invoice: Halden Fiber 88999" in " ".join(row.why)
+    assert row.invoice_id == ONE
+    ws.stamp(HALDEN_LINE, [row.id])
+    assert list(ws.snapshot().recorded) == [ONE]
+
+
+def test_a_number_finds_its_invoice_without_the_file_name(ws, root):
+    rows = [list(r) for r in ROWS]
+    rows[0][10], rows[0][15] = "Yes", None
+    save_tracker(root / "2026 Accounts Payable.xlsx", rows)
+    ws.refresh_now()
+    ws.stamp(HALDEN_LINE, [only(ws.stamp_look(HALDEN_LINE)).id])
+    assert ws.snapshot().recorded[ONE].sap == "5599000412"
+
+
 def test_the_bridge_checks_the_invoice(tmp_path):
     api = Api(home=tmp_path, local=tmp_path / "l")
     for bad in (None, 5, "", "x" * 50_000):

@@ -59,7 +59,7 @@ def test_paste_stamp_move_and_undo(app, page, lines):
     new = Path(old.replace(PENDING, RECORDED))
     assert fillsign.look(new.read_bytes()).stamp.numbers == ("5599000000", "")
     assert not Path(old).exists() and Path(other).exists()
-    assert "in the tracker" in page.locator("#sap-result").inner_text()
+    page.locator("#sap-result", has_text="in the tracker").wait_for()  # after AP read again
     page.locator('#sap-rows tr[data-state="done"]').wait_for()
 
     page.wait_for_function("!AP.store.refreshing")

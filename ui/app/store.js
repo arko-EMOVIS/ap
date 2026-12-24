@@ -23,7 +23,8 @@
     /* the same for what was just recorded in SAP */
     Object.keys(S.rec).forEach(function (id) {
       var x = S.rec[id];
-      if (x.saved && Date.now() - x.saved > 10000) delete S.rec[id]; else if (!snap.recorded[id]) snap.recorded[id] = x.entry;
+      var known = x.entry.act && Object.keys(snap.recorded).some(function (k) { return snap.recorded[k].act === x.entry.act; });
+      if (known || x.saved && (x.saved < S.began || Date.now() - x.saved > 10000)) delete S.rec[id]; else if (!snap.recorded[id]) snap.recorded[id] = x.entry;
     });
     S.inv = index(snap.invoices, 'id'); S.po = index(snap.pos, 'number'); S.pr = index(snap.prs, 'number'); S.change = index(snap.changes, 'key');
     /* SAP writes vendor names in capitals; the tracker's spelling is the one people read */
@@ -110,6 +111,14 @@
       if (AP.isError(r)) { if (S.rec[id] === mine) { delete S.rec[id]; delete S.snap.recorded[id]; } AP.emit('data'); AP.say(r.error.message); return false; }
       mine.saved = Date.now(); entry.act = r.act;
       return r.act;
+    });
+  };
+  /* not recorded after all, also when a number is on its PDF */
+  S.notRecorded = function (id) {
+    delete S.rec[id];
+    return AP.api.set_recorded(id, false).then(function (r) {
+      if (AP.isError(r)) { AP.say(r.error.message); return ''; }
+      return S.reload().then(function () { return r.act; });
     });
   };
   /* what Python knows now, without reading the files again */

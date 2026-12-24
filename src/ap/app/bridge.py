@@ -66,8 +66,9 @@ class _MarkIn(BaseModel):
     status: Literal["done", "wrong", "emailed"]
 
 
-class _IdIn(BaseModel):
+class _RecordedIn(BaseModel):
     invoice: Text
+    yes: StrictBool = True
 
 
 class _CellIn(BaseModel):
@@ -511,9 +512,10 @@ class Api(ActivityApi, ExportApi, MetricsApi, RemindersApi, StampingApi):
         return {"cleared": True}
 
     @_api
-    def set_recorded(self, invoice_id: Any = None) -> dict[str, Any]:
-        data = _IdIn(invoice=invoice_id)
-        return {"act": self._need().set_recorded(data.invoice).id}
+    def set_recorded(self, invoice_id: Any = None, yes: Any = True) -> dict[str, Any]:
+        data = _RecordedIn(invoice=invoice_id, yes=yes)
+        act = self._need().set_recorded(data.invoice, data.yes)
+        return {"act": act.id if act else ""}
 
     # -- whose a line of a shared invoice is -------------------------------------------------------
     @_api

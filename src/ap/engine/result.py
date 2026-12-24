@@ -23,7 +23,7 @@ from ap.model import (
     ShareLine,
 )
 
-from .audit import KINDS, Audit, audit_pdfs
+from .audit import KINDS, Audit, Pdf, audit_pdfs
 from .candidates import _cancelled, replacements
 from .changes import Asked, ChangeMaker
 from .claims import LEANS, SUGGESTED
@@ -312,15 +312,17 @@ _NOTHING = {"", "N/A", "NA", "NO", "NONE", "-", "TBD"}
 
 
 def _several(v) -> list[str]:
-    """The values of a GL or WBS/Cost Center cell, written with slashes between them. One that
-    comes twice stays twice: the first GL goes with the first cost center, and so on."""
-    if cell_text(v).strip().upper() in _NOTHING:
-        return []
-    parts = (" ".join(p.split()) for p in re.split(r"[/,;\n]", cell_text(v)))
-    return [p for p in parts if p.upper() not in _NOTHING]
+    """The values of a GL or WBS/Cost Center cell, written with slashes between them. The first GL
+    goes with the first cost center, and so on: one that comes twice stays twice, and one that is
+    N/A stays as "". A comma only counts with a space after it: it can be inside a number."""
+    text = re.sub(r"(?<![^\s/,;])N/A(?![^\s/,;])", "NA", cell_text(v).strip(), flags=re.I)
+    parts = [" ".join(p.split()) for p in re.split(r"[/;\n]|,\s", text.strip("/;, \n"))]
+    parts = ["" if p.upper() in _NOTHING else p for p in parts]
+    return parts if any(parts) else []
 
 
-def _recording(r: dict) -> Recording | None:
+def _recording(r: dict, pdf: Pdf | None) -> Recording | None:
+    currency = cell_text(r.get("Currency")).strip()
     if r["_status"] != "Ready to Record" or not r["_ours"]:
         return None
     return Recording(
@@ -328,6 +330,8 @@ def _recording(r: dict) -> Recording | None:
         gl=_several(r.get("GL")),
         cost=_several(r.get("WBS/Cost Center")),
         taxes=[(t, money(r.get(t))) for t in ("Tax", "GST", "QST") if money(r.get(t))],
+        missing=["currency"] * (not currency) + ["amount"] * no_amount(r),
+        filed=pdf is not None and pdf.stage != "not_recorded",
     )
 
 
@@ -372,7 +376,7 @@ def _invoices(run: Run, asked: Asked) -> list[Invoice]:
                 number=cell_text(r.get("Invoice #")).strip(),
                 invoice_date=as_date(r.get("Invoice Date")),
                 received=as_date(r.get("Date Received")),
-                currency=(cell_text(r.get("Currency")) or "USD").upper(),
+                currency=(cell_text(r.get("Currency")).strip() or "USD").upper(),
                 amount=money(r.get("Amount")),
                 net=r["_net"],
                 requestor=cell_text(r.get("Requestor")).strip(),
@@ -394,7 +398,7 @@ def _invoices(run: Run, asked: Asked) -> list[Invoice]:
                 po_numbers=numbers,
                 shared=r["_row"] in shared,
                 doubt=run.ctx.doubt_on(r["_row"]),
-                record=_recording(r),
+                record=_recording(r, pdf),
             )
         )
     return out

@@ -165,6 +165,7 @@ class Job:
     stop: str = ""  # blocked, and why
     checks: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    row: Invoice | None = None  # the invoice a number is for: never only by the PDF's name
 
     @property
     def stamps(self) -> bool:
@@ -326,6 +327,7 @@ class Planner:
             job.stop = f"It is stamped with another SAP number already: {job.had[0]}."
             return None
         job.numbers = (line.number, *job.numbers[1:]) if job.numbers else (line.number, "")
+        self._credit(job, line)
         says = found.says
         if line.currency and job.currency and line.currency != job.currency.upper():
             job.checks.append(f"SAP has it in {line.currency}, the tracker in {job.currency}.")
@@ -353,6 +355,34 @@ class Planner:
             if line.amount is not None and abs(line.amount - says.amount) > 0.005:
                 job.checks.append(f"SAP has {line.amount:,.2f}, its name {says.amount:,.2f}.")
         return None
+
+    def _credit(self, job: Job, line: RecordedLine) -> None:
+        """Whose number this is: the tracker row with the pasted invoice number and vendor. The row
+        that names the PDF can be another one, when a File Name was copied down."""
+        own = next((r for r in self.invoices if r.id == job.invoice_id), None)
+        if own and alnum(own.number) != alnum(line.invoice):
+            job.checks.append(
+                f"The tracker has this PDF's name on another invoice: {own.vendor} {own.number}."
+            )
+            says = job.found.says
+            job.vendor, job.invoice, job.amount = says.vendor, says.number, says.amount
+            job.currency, job.invoice_id, own = "", "", None
+        rows = [
+            r for r in self.invoices
+            if alnum(r.number) == alnum(line.invoice) and same_vendor(r.vendor, line.vendor)
+        ]  # fmt: skip
+        for keep in (
+            lambda r: r.company == job.company,
+            lambda r: line.amount is None or abs(abs(r.amount) - abs(line.amount)) < 0.005,
+            lambda r: r is own,
+        ):
+            if len(rows) > 1:
+                rows = [r for r in rows if keep(r)] or rows
+        job.row = rows[0] if len(rows) == 1 else own if not rows else None
+        if job.row and job.row is not own:
+            row = job.row
+            job.vendor, job.invoice, job.amount = row.vendor, row.number, row.amount
+            job.currency, job.invoice_id = row.currency, row.id
 
     # -- payments: matched to the tracker's Payment Date, vendor and amount ----------------------
     def _payments(self, lines: list[PaidLine]) -> None:
@@ -454,6 +484,7 @@ class Planner:
                 job.currency, job.company, job.invoice_id = row.currency, row.company, row.id
             return
         job = self._job(own[0])
+        job.row = job.row or row
         job.given.append(line.number)
         if job.stop or line.number in job.numbers[1:]:
             return

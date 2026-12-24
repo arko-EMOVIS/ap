@@ -78,7 +78,7 @@ def test_a_batch_from_recorded_to_the_tracker(app, record):
         page.locator("#record-done").dblclick()  # a slip does not record the next one too
         page.locator(".s4-snackbar", has_text=i["number"]).wait_for()
         page.wait_for_function("!AP.store.saving")
-        page.wait_for_timeout(500)
+        page.wait_for_timeout(1000)  # nothing is taken from the next one in the first second
     waiting = app.api.snapshot()["snapshot"]["recorded"]
     assert set(waiting) == {i["id"] for i in batch}
     assert current(page) not in waiting  # the next one is open
@@ -108,6 +108,11 @@ def test_a_batch_from_recorded_to_the_tracker(app, record):
     page.locator("#record-date").wait_for()
     assert "5599" in page.locator(".am-rec-state").inner_text()
     assert "2 to enter in the tracker" in page.locator("#bar-note").inner_text()
+    page.locator("#record-not").click()  # reversed in SAP: back to the start, and Undo
+    page.locator(".s4-snackbar", has_text="Not recorded").wait_for()
+    page.wait_for_function("Object.keys(AP.store.snap.recorded).length === 1")
+    page.locator("#undo").click()
+    page.wait_for_function("Object.keys(AP.store.snap.recorded).length === 2")
     assert {r["sap"] for r in app.api.snapshot()["snapshot"]["recorded"].values()} == {
         "5599000000", "5599000001"}  # fmt: skip
 
@@ -135,3 +140,40 @@ def test_an_error_puts_it_back(app, record, monkeypatch):
     record.locator("#record-done").click()
     record.locator(".s4-snackbar", has_text="could not be saved").wait_for()
     assert record.evaluate("Object.keys(AP.store.snap.recorded).length") == 0
+
+
+def test_a_value_that_changed_is_to_copy_again(record):
+    choose(record, "CT-60411")
+    for n in range(5):
+        record.locator(BOXES).nth(n).click()
+    record.locator(f'{BOXES}[data-next][data-box="5"]').wait_for()
+    record.evaluate(
+        """() => { var i = AP.store.inv[document.querySelector('#record-list [aria-selected=true]')
+             .dataset.value]; i.amount = 1300.5; i.record.gl = ['625100', '625200'];
+             AP.emit('data'); }"""
+    )
+    record.locator("#record-work", has_text="1,300.50").wait_for()
+    copied = record.locator(f"{BOXES}[data-copied] .s4-copy-label").all_inner_texts()
+    assert copied == ["Company", "Invoice Date", "Invoice Number", "Currency"]
+
+
+def test_what_the_tracker_lacks_is_no_box(record):
+    choose(record, "FT-2208")
+    record.evaluate(
+        """() => { var i = AP.store.inv[document.querySelector('#record-list [aria-selected=true]')
+             .dataset.value]; i.record.missing = ['currency', 'amount']; i.record.filed = true;
+             i.record.gl = ['', '622700']; AP.emit('data'); }"""
+    )
+    record.locator(".am-rec-warn", has_text="no currency").wait_for()
+    labels = [b[0] for b in shown(record)]
+    assert "Currency" not in labels and "Amount" not in labels
+    assert labels[-3:] == ["Cost Center 1 of 2", "GL 2 of 2", "WBS 2 of 2"]
+    assert record.locator(".am-rec-warn", has_text="past Pending").count() == 1
+
+
+def test_a_slow_double_click_records_one(app, record):
+    record.locator("#record-done").click()
+    record.wait_for_timeout(600)
+    record.locator("#record-done").click()
+    record.wait_for_timeout(700)
+    assert len(app.api.snapshot()["snapshot"]["recorded"]) == 1

@@ -2,7 +2,7 @@
    order SAP asks. A person types them in SAP; AP only remembers what they said is recorded (src/ap/recorded.py). Then the
    SAP Numbers screen stamps the PDFs, and the date goes in the tracker by hand. */
 (function () {
-  var AP = window.AP, h = AP.h, S = AP.store, P = AP.proof, $ = AP.$, TWICE = 400;
+  var AP = window.AP, h = AP.h, S = AP.store, P = AP.proof, $ = AP.$, TWICE = 400, SLOW = 1000;   /* Windows lets a double-click be slow, and nobody records an invoice in a second */
   var q, side, copied = {}, last = null, told = '', settledAt = 0, leaving = false, undoNow = false, back = null, going = false, copyClick = 0;
   var WBS = /^\d{4}-\d{6}(-|$)/;
 
@@ -25,14 +25,15 @@
   /* [label, what is shown, what is copied], in the order of SAP's screens */
   function boxes(i) {
     var r = i.record, out = [['Company', i.company]], credit = i.amount < 0, gl = r.gl, cost = r.cost, k;
+    function lacks(what) { return r.missing.indexOf(what) >= 0; }
     function put(label, text, paste) { if (text) out.push([label, text, paste == null ? text : paste]); }
     function nth(what, n, of) { return of > 1 ? what + ' ' + (n + 1) + ' of ' + of : what; }
     function center(n) { var c = cost[n]; put(nth(WBS.test(c) ? 'WBS' : /^\d+$/.test(c) ? 'Cost Center' : 'Cost Center or WBS', n, cost.length), c); }
     put('Invoice Date', AP.date(i.invoice_date));
     put('Invoice Number', i.number);
-    put(credit ? 'Amount, Credit Memo' : 'Amount', AP.money(Math.abs(i.amount), i.currency).replace(/^[^\d]+/, ''), AP.plain(Math.abs(i.amount)));
-    put('Currency', i.currency);
-    put('Description', i.vendor + ' Inv. ' + i.number);
+    if (!lacks('amount')) put(credit ? 'Amount, Credit Memo' : 'Amount', AP.money(Math.abs(i.amount), i.currency).replace(/^[^\d]+/, ''), AP.plain(Math.abs(i.amount)));
+    if (!lacks('currency')) put('Currency', i.currency);
+    if (i.number) put('Description', i.vendor + ' Inv. ' + i.number);
     r.pos.forEach(function (p, n) { put(nth('PO', n, r.pos.length), p); });
     /* as many of both: they go together, line by line */
     if (gl.length === cost.length) for (k = 0; k < gl.length; k++) { put(nth('GL', k, gl.length), gl[k]); center(k); }
@@ -40,10 +41,12 @@
     return out;
   }
   function next(i, list) {
-    var c = copied[i.id] || { done: {}, at: -1 }, n, k;
-    for (n = 1; n <= list.length; n++) { k = (c.at + n) % list.length; if (!c.done[k]) return k; }
+    var c = copied[i.id] || { done: {}, at: '' }, at = list.map(tick).indexOf(c.at), n, k;
+    for (n = 1; n <= list.length; n++) { k = (at + n) % list.length; if (!c.done[tick(list[k])]) return k; }
     return -1;
   }
+  /* a box counts as copied only while it says the same: a value that changed in the tracker is to copy again */
+  function tick(b) { return b[0] + '\n' + b[1]; }
 
   /* what to look at before it is in SAP for good */
   function warnings(i) {
@@ -51,6 +54,10 @@
     if (change) out.push([change.sure ? 'Today says to change ' + change.field + ' to ' + change.to + ' first.' : 'Today has a suggestion for ' + change.field + ': ' + change.to + '.', i.id]);
     else if (i.stage !== 'ready') out.push(['SAP does not agree that it is ready' + (i.next_step ? ': ' + i.next_step : '') + '.']);
     if (S.twins(i.id).length) out.push(['It is in the tracker more than once. Is it recorded already?']);
+    if (r.filed) out.push(['Its PDF is past Pending already. Check in SAP that it is not recorded yet.']);
+    if (!i.number) out.push(['The tracker has no invoice number.']);
+    if (r.missing.indexOf('amount') >= 0) out.push(['The tracker has no amount that AP can read.']);
+    if (r.missing.indexOf('currency') >= 0) out.push(['The tracker has no currency for it.']);
     if (!r.pos.length && !r.gl.length) out.push(['The tracker has no GL for it.']);
     if (!r.pos.length && !r.cost.length) out.push(['The tracker has no cost center or WBS for it.']);
     if (!i.invoice_date) out.push(['The tracker has no invoice date.']);
@@ -72,7 +79,7 @@
         <div class="am-buttons"><button class="s4-button" type="button" id="record-paste">Paste the SAP Numbers</button><span class="am-grow"></span><button class="s4-button" data-variant="tonal" data-color="neutral" type="button" id="record-not">Not Recorded</button></div></section>` : ''}
       ${what === 'enter' ? h`<section class="s4-pane am-rec-state"><p class="am-say">SAP ${S.snap.recorded[id].sap} is on the PDF. Now enter the date in the tracker, and it leaves this list.</p>
         ${AP.copy('Date Recorded', recordedOn(i))}
-        <div class="am-buttons"><button class="s4-button" type="button" id="record-date">Copy and Go to Cell${AP.kbd('Enter')}</button></div></section>` : ''}
+        <div class="am-buttons"><button class="s4-button" type="button" id="record-date">Copy and Go to Cell${AP.kbd('Enter')}</button><span class="am-grow"></span><button class="s4-button" data-variant="tonal" data-color="neutral" type="button" id="record-not">Not Recorded</button></div></section>` : ''}
       <div class="am-rec-boxes" aria-label="What SAP asks for" role="group" data-quiet="${what !== 'ready'}">${list.map(function (b, n) {
         return h`<button class="s4-copy am-rec-box" type="button" data-box="${n}" data-copy-value="${b[2] == null ? b[1] : b[2]}"><span class="am-rec-n" aria-hidden="true">${n + 1}</span><span class="s4-copy-label">${b[0]}</span><span class="s4-copy-value">${b[1]}</span></button>`;
       })}</div>
@@ -84,16 +91,16 @@
   }
   /* which boxes were copied, and which one is next */
   function paint(i) {
-    var c = copied[i.id] || { done: {} }, on = state(i) === 'ready' ? next(i, boxes(i)) : -1;
+    var c = copied[i.id] || { done: {} }, list = boxes(i), on = state(i) === 'ready' ? next(i, list) : -1;
     $('record-work').querySelectorAll('[data-box]').forEach(function (b) {
-      var n = +b.dataset.box; b.toggleAttribute('data-copied', !!c.done[n]); b.toggleAttribute('data-next', n === on);
+      var n = +b.dataset.box; b.toggleAttribute('data-copied', !!(list[n] && c.done[tick(list[n])])); b.toggleAttribute('data-next', n === on);
     });
     $('record-told').textContent = told;
   }
   $('record-work').addEventListener('s4-copy', function (e) {
     var b = e.target.closest('[data-box]'), i = S.inv[q.current]; if (!b || !i || !e.detail.ok) return;
-    var c = copied[i.id] = copied[i.id] || { done: {}, at: -1 }, n = +b.dataset.box;
-    c.done[n] = true; c.at = n; paint(i);
+    var c = copied[i.id] = copied[i.id] || { done: {}, at: '' }, box = boxes(i)[+b.dataset.box]; if (!box) return;
+    c.done[c.at = tick(box)] = true; paint(i);
   });
 
   function enter() {
@@ -111,7 +118,7 @@
     var to = after(i.id); if (to) q.select(to, true); else { told = 'This is the last one.'; paint(i); }
   }
   function done() {
-    var i = S.inv[q.current]; if (!i || leaving || state(i) !== 'ready' || q.held() || Date.now() - settledAt < TWICE) return;
+    var i = S.inv[q.current]; if (!i || leaving || state(i) !== 'ready' || q.held() || Date.now() - settledAt < SLOW) return;
     var to = after(i.id), over;
     q.acted = true; leaving = true; settledAt = Date.now();
     S.queue(new Promise(function (r) { over = r; }));
@@ -145,6 +152,16 @@
     }).then(function () { going = false; }, function () { going = false; });
   }
 
+  /* what is on the PDF stays there: only what AP remembers is taken back, and Undo brings that back */
+  function notRecorded() {
+    var i = S.inv[q.current], r = i && S.snap.recorded[i.id]; if (!r || going) return;
+    if (!r.sap && r.act) return S.undo(r.act);
+    going = true;
+    S.notRecorded(i.id).then(function (act) {
+      going = false; if (act) AP.say('Not recorded: ' + i.vendor + ' ' + i.number, 'Undo', function () { S.undo(act); });
+    }, function () { going = false; });
+  }
+
   function render() {
     q.render();
     var none = !all().length, n = of('number').length, el = $('record-finished');
@@ -159,7 +176,7 @@
     else if (b.id === 'record-skip') skip();
     else if (b.id === 'record-date') { if (Date.now() - copyClick > TWICE) { copyClick = Date.now(); date(); } }
     else if (b.id === 'record-paste' || b.hasAttribute('data-record-paste')) AP.sapView.paste();
-    else if (b.id === 'record-not') { var r = S.snap.recorded[q.current]; if (r && r.act) S.undo(r.act); }
+    else if (b.id === 'record-not') notRecorded();
   });
   AP.recordView = {
     left: function () { return of('ready').length; },

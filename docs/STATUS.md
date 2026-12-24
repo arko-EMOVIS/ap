@@ -81,6 +81,10 @@ one build. Until then no long test rounds.
   Claude's readings, not confirmed: an invoice with a PO and a GL goes under With PO; as many GLs as cost centers go line by
   line (GL 1, its cost center, GL 2, ...); tax is said under the vendor's name and has no box; a credit memo's amount is copied without
   the minus; Date Recorded for the tracker is the day Recorded was pressed.
+  An independent review the same day found nine faults, all fixed with a test each: "Recorded" now knows the invoice by its number,
+  vendor, amount, date and PDF name, not by its place among repeats; a blank currency or unreadable amount gives no box; a stamp counts
+  for the invoice the pasted line names, not the one that names the PDF; a PDF past Pending is warned about; *Not Recorded* also
+  works after the stamp (the PDF keeps it). Not covered: a PDF still in Pending that already carries a SAP number is not noticed.
 - **Acting on an item, Claude's readings, not confirmed:** several possible POs for one cell are separate items, marked one by one; D marks
   every change on the invoice and W lets the person pick; when a refresh takes the open item away, keys and Done wait a moment;
   a PO with more invoiced than received stays under Not Enough, but AP does not ask for another PO.
