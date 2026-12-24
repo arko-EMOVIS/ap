@@ -1,5 +1,6 @@
 /* History and the Export window. Orion's tokens only; prefix am-. */
 .am-history { display: flex; flex-direction: column; gap: var(--s4-space-4); max-inline-size: calc(var(--s4-space-16) * 17); padding-block-end: var(--s4-space-8); }
+.am-history:has(> .s4-empty) { max-inline-size: none; }
 .am-history :is(h2, ul) { margin: 0; }
 .am-hist-day { padding: 0 var(--s4-space-3) var(--s4-space-2); font-size: var(--md-sys-typescale-title-small-size); line-height: var(--md-sys-typescale-title-small-line-height); font-weight: var(--md-sys-typescale-emphasized-label-large-weight); }
 .am-hist-list { padding: var(--s4-space-1) 0; list-style: none; border-radius: var(--md-sys-shape-corner-large); background: var(--md-sys-color-surface-container-low); }

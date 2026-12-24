@@ -1,6 +1,7 @@
 # Status
 
-Start here. Older history: `docs/archive/`.
+Start here. The documents of the first app and the agent before it were deleted on 24 December 2026
+(Arko's OK); git history has them, up to commit `6a43a72`.
 
 ## Now (December 23, 2026)
 
@@ -68,8 +69,11 @@ one build. Until then no long test rounds.
   made-up PDFs, closing) and made AP-Beta.exe from `6a43a72`; merge when Arko's own try of it is good. The title bar code
   had its independent review the same day. Fixed: window buttons cut off with large text, the wrong start size on a scaled
   screen, AP staying open unseen after closing, no way to move or close a window whose page did not come up, and marks that
-  waited for each other. Left as it is: the window cannot be resized from its top edge, no Snap menu over Maximize (Win+Z and
-  Win+arrows work), text a little soft on a second monitor with another scaling, and a CC or contact box saves when left.
+  waited for each other. Then, December 24: the top edge resizes the window (a Windows test drags it), a CC or contact box
+  is kept when AP closes while it is typed in, and small layout fixes on every screen. Left as it is: no Snap menu over
+  Maximize (Win+Z and Win+arrows work), and text a little soft on a second monitor with another scaling.
+- **Record in SAP: Arko said yes to starting (December 24, 2026).** First option pictures to choose from; nothing is built
+  until they pick. Posting stays with the person (rule 4).
 - **Acting on an item, Claude's readings, not confirmed:** several possible POs for one cell are separate items, marked one by one; D marks
   every change on the invoice and W lets the person pick; when a refresh takes the open item away, keys and Done wait a moment;
   a PO with more invoiced than received stays under Not Enough, but AP does not ask for another PO.
@@ -85,7 +89,7 @@ one build. Until then no long test rounds.
 
 ## Decisions
 
-Numbering carries on from the first app (1 to 55 are in `docs/archive/app_v1/STATUS_app_v1.md`; 55 is the pivot).
+Numbering carries on from the first app (1 to 55 were in the first app's status file, now only in git history; 55 is the pivot).
 
 56. **The helper app is approved to build** (Arko, December 22, 2026).
     - Today "looks good in terms of functionality". The mockup is not definitive: improve visuals and anything else.
@@ -120,8 +124,7 @@ Numbering carries on from the first app (1 to 55 are in `docs/archive/app_v1/STA
       invoice only.
     - Facts update on Refresh; a new suggestion waits for Claude's next run. This settles decision 57.
     - The updated `ap-matching` skill is installed before the app is used, so both follow the same rules.
-    - Real amounts in the older documents (`docs/archive/`): replace them later, not now. The past stays useful during the
-      transition.
+    - The older documents with real amounts are out of the repo (24 December 2026).
 
 60. **Who gets a GR that is not clearly for one invoice** (Arko, December 22, 2026; they left the first two to Claude).
     - The only invoice waiting on a PO, and a GR larger than it: a suggestion, not a sure Yes.

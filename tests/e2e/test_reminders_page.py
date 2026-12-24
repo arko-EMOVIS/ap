@@ -340,3 +340,19 @@ def test_the_reminders_own_settings(app, ready):
     settle(page)
     assert settings_of(app)["sender"] == "ap@example.com"
     assert settings_of(app)["pending_approval"] is True
+
+
+def test_an_address_is_kept_when_ap_closes_while_it_is_typed(app, ready):
+    page = ready
+    page.evaluate("AP.settings.show('reminders')")
+    copy = page.locator("#set-cc")
+    copy.fill("half typed")
+    page.evaluate("window.dispatchEvent(new Event('blur'))")
+    settle(page)
+    assert settings_of(app)["cc"] == ""  # not an address yet: not saved, and nothing in the way
+    copy.fill("boss@example.com")
+    page.evaluate("window.dispatchEvent(new Event('blur'))")
+    settle(page)
+    assert settings_of(app)["cc"] == "boss@example.com"
+    assert page.evaluate("document.activeElement.id") == "set-cc"
+    assert copy.input_value() == "boss@example.com"

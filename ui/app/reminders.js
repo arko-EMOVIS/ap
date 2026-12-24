@@ -657,7 +657,12 @@
   }
   var settingsBox = $('settings'), wait = 0, waiting = null;
   /* AP can be closed from the taskbar or with Alt+F4 before the pause after typing is over */
-  function now() { if (data) flush(); clearTimeout(wait); if (waiting) { var w = waiting; waiting = null; w(); } }
+  var quiet = false;
+  function now() {
+    var box = document.activeElement;
+    if (data && box && settingsBox.contains(box) && box.matches('[data-set], [data-contact-name], [data-contact-email]') && box.value !== box.defaultValue
+      && (!(box.type === 'email' || box.dataset.set === 'cc') || !box.value.trim() || address(box.value.trim(), box.dataset.set === 'cc'))) { quiet = true; box.dispatchEvent(new Event('change', { bubbles: true })); quiet = false; }
+    if (data) flush(); clearTimeout(wait); if (waiting) { var w = waiting; waiting = null; w(); } }
   window.addEventListener('blur', now);
   document.addEventListener('keydown', function (e) { if (e.key === 'Alt') now(); });
   settingsBox.addEventListener('focusin', function (e) { if (e.target.dataset.mail) lastBox = e.target; });
@@ -691,7 +696,8 @@
       change.contacts = Array.prototype.map.call($('am-remset').querySelectorAll('[data-contact]'), function (r) { return { name: r.querySelector('[data-contact-name]').value.trim(), email: r.querySelector('[data-contact-email]').value.trim() }; }).filter(function (p) { return p.name; });
       if (t.type === 'email' && !t.closest('[data-contact]').querySelector('[data-contact-name]').value.trim()) return;
     } else return;
-    setting(change).then(function (ok) { if (ok) AP.say('Saved'); });
+    var tell = !quiet;
+    setting(change).then(function (ok) { if (ok && tell) AP.say('Saved'); });
   });
   /* the day of the month: saved once the steppers rest, and only while the deadline is on */
   settingsBox.addEventListener('s4-change', function (e) {

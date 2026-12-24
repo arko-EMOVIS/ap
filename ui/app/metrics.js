@@ -55,7 +55,7 @@
   function fig(id, type, title, extra) { return h`<section class="s4-pane am-chart" aria-label="${title}"><figure class="s4-chart" id="${id}" data-chart data-type="${type}" ${extra || ''}><figcaption class="s4-chart-title">${title}</figcaption></figure></section>`; }
 
   function stat(label, value, meta, more) { return h`<div class="s4-stat"><span class="s4-stat-label">${label}</span><span class="s4-stat-value">${value}</span><span class="s4-stat-meta">${meta}</span>${more || ''}</div>`; }
-  function usual(label, t) { return t.of < FEW ? stat(label, '–', t.of ? 'Only ' + AP.n(t.of, 'invoice') : 'No invoices yet') : stat(label, t.days, 'Median of ' + AP.n(t.of, 'invoice')); }
+  function usual(label, t) { return t.of < FEW ? stat(label, '–', t.of ? 'Only ' + AP.n(t.of, 'invoice') : 'No invoices yet') : stat(label, t.days, 'Median of ' + t.of); }
   function numbers() {
     var m = M(), st = m.stages, open = 0, by = {}, first = P().everyone.po_first;
     var you = m.people.filter(function (p) { return p.name === 'You'; })[0], mine = you ? you.count : 0; /* as in Waiting On, the list and the export */

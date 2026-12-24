@@ -28,6 +28,8 @@ log = logging.getLogger(__name__)
 
 WM_NCCALCSIZE = 0x0083
 WM_NCDESTROY = 0x0082
+WM_NCLBUTTONDOWN = 0x00A1
+HTTOP = 12
 SM_CYSIZEFRAME = 33
 SM_CXPADDEDBORDER = 92
 SWP_FRAMECHANGED = 0x0020 | 0x0001 | 0x0002 | 0x0004 | 0x0010  # and no size, move, order, focus
@@ -129,6 +131,31 @@ def _on_window_thread(form: Any, work: Callable[[], None]) -> None:  # pragma: n
     from System import Action  # type: ignore[import-not-found]
 
     form.BeginInvoke(Action(work))
+
+
+def resize_from_top(window: Any) -> None:
+    """Windows makes the window taller or shorter while the mouse button is down. The page covers
+    the top edge, so Windows cannot see by itself that the mouse is on it."""
+    form = getattr(window, "native", None)
+    if form is None or sys.platform != "win32":
+        return
+
+    def hold() -> None:  # pragma: no cover - needs Windows
+        from ctypes import wintypes
+
+        user32 = ctypes.WinDLL("user32")
+        user32.GetAsyncKeyState.restype = ctypes.c_short
+        if user32.GetAsyncKeyState(1) >= 0:  # let go already: a click
+            return
+        user32.PostMessageW.argtypes = [
+            wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+        at = wintypes.POINT()
+        user32.GetCursorPos(ctypes.byref(at))
+        user32.ReleaseCapture()
+        where = (at.y & 0xFFFF) << 16 | (at.x & 0xFFFF)
+        user32.PostMessageW(form.Handle.ToInt64(), WM_NCLBUTTONDOWN, HTTOP, where)
+
+    _on_window_thread(form, hold)  # pragma: no cover - needs Windows
 
 
 def patch(

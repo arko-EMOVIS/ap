@@ -26,7 +26,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, Field, StrictBool, StringConstraints
 
 from ap import __version__, excel, folders
-from ap.app import events
+from ap.app import events, nativeframe
 from ap.app.bridge_activity import ActivityApi
 from ap.app.bridge_base import BRIDGE_MARK, Turns, _api, error  # noqa: F401 - BRIDGE_MARK: the tests
 from ap.app.bridge_export import ExportApi
@@ -46,7 +46,7 @@ Text = Annotated[str, StringConstraints(min_length=1, max_length=600)]
 
 
 class _WindowIn(BaseModel):
-    action: Literal["minimize", "maximize", "restore", "toggle", "close"]
+    action: Literal["minimize", "maximize", "restore", "toggle", "close", "resize"]
 
 
 class _MissedIn(BaseModel):
@@ -396,6 +396,9 @@ class Api(ActivityApi, ExportApi, MetricsApi, RemindersApi, StampingApi):
         elif act == "restore":
             win.restore()
             self._maximized = False
+        elif act == "resize":  # the person holds the window's top edge
+            if not self._maximized:
+                nativeframe.resize_from_top(win)
         else:
             self._close()
             win.destroy()

@@ -86,4 +86,4 @@ select nothing. Never write a cell, never save, never change a filter; if a filt
 - Claude writing only the data file, and the workbook retiring.
 
 The first app (its own database, email intake, SAP entry, payments, reminders, stamping) was removed on December 22,
-2026. Its last version is commit `aaba62b`; its documents are in `docs/archive/app_v1/`.
+2026. Its last version is commit `aaba62b`; its documents are in git history only.

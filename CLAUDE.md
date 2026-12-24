@@ -14,7 +14,6 @@ Read `docs/STATUS.md` before changing anything, and update it when a decision or
 - `docs/REMINDERS.md`: Reminders and line reassignment.
 - `src/ap/model.py`: the contract between the engine, the services and the page.
 - `docs/mockups/ap-helper/`: the mockup Arko approved (a starting point, not a spec).
-- `docs/archive/`: the first app and the agent before it. Reference only.
 - Related repos: `4RK0S4H4/Orion` (the design language; log problems there as `from-app` issues, never push).
 
 ## Hard rules

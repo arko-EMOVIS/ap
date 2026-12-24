@@ -10,6 +10,10 @@
 .am-dash-key { margin: 0; }
 :is(.am-dash, .am-page) .s4-stat-row { --s4-stat-min: 0px; }
 :is(.am-dash, .am-page) .s4-stat-value { white-space: nowrap; font-size: var(--md-sys-typescale-headline-medium-size); line-height: var(--md-sys-typescale-headline-medium-line-height); }
+@container am-metrics (width < 1150px) {   /* seven numbers side by side */
+  :is(.am-dash, .am-page) .s4-stat-value { font-size: var(--md-sys-typescale-title-large-size); line-height: var(--md-sys-typescale-title-large-line-height); }
+  :is(.am-dash, .am-page) .s4-stat-label { font-size: var(--md-sys-typescale-body-small-size); white-space: nowrap; letter-spacing: 0; }
+}
 #person-work .am-table :is(tbody td, tbody th) { padding-block: var(--s4-space-2); }
 
 /* bars lying down: a name, its bar, the number */

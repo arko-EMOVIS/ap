@@ -400,6 +400,18 @@ def test_the_window(make_api):
     assert window.did == ["minimize", "maximize", "restore", "restore", "destroy"]
 
 
+def test_the_top_edge_resizes_unless_it_is_maximized(make_api, monkeypatch):
+    held = []
+    monkeypatch.setattr("ap.app.nativeframe.resize_from_top", held.append)
+    api = make_api()
+    api._window = window = Window()
+    assert api.window_action("resize")["ok"]
+    assert held == [window]
+    api.window_action("maximize")
+    assert api.window_action("resize")["ok"]
+    assert held == [window]
+
+
 def test_app_info(make_api):
     info = make_api(frameless=False).app_info()
     assert set(info) == {

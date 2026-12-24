@@ -198,6 +198,25 @@ def test_dragging_moves_it_and_the_top_of_the_screen_maximizes_it(hwnd):
     assert wait_for(lambda: not user32.IsZoomed(hwnd))
 
 
+def test_the_top_edge_makes_it_taller(hwnd):
+    user32.MoveWindow(hwnd, 60, 200, 1120, 720, True)
+    time.sleep(1)
+    before = outer(hwnd)
+    x, _y = grip(hwnd)
+    top = inner(hwnd)[1] + 1
+    user32.SetCursorPos(x, top)
+    time.sleep(0.3)
+    user32.mouse_event(DOWN, 0, 0, 0, 0)
+    time.sleep(0.8)  # the page asks Python, Python asks Windows
+    for i in range(1, 21):
+        user32.SetCursorPos(x, top - 4 * i)
+        time.sleep(0.03)
+    user32.mouse_event(UP, 0, 0, 0, 0)
+    time.sleep(0.6)
+    after = outer(hwnd)
+    assert abs(after[1] - before[1] + 80) < 12 and after[3] == before[3], (before, after)
+
+
 def test_windows_and_an_arrow_put_it_on_half_the_screen(hwnd):
     user32.SetForegroundWindow(hwnd)
     for key, flag in ((VK_LWIN, 0), (VK_LEFT, 0), (VK_LEFT, 2), (VK_LWIN, 2)):

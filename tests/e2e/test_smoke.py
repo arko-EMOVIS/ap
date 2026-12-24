@@ -325,3 +325,17 @@ def test_the_window_buttons_stay_with_large_text(app, page, width):
     room = page.eval_on_selector_all(
         ".s4-titlebar-spacer", "els => els.map(e => e.getBoundingClientRect().width)")
     assert sum(room) >= 24
+
+
+def test_the_top_edge_asks_windows_to_resize(app, page):
+    ready(app, page)
+    box = page.locator("#edge").bounding_box()
+    assert box and 2 <= box["height"] <= 6 and box["y"] == 0
+    page.mouse.move(400, 1)
+    page.mouse.down()
+    page.mouse.up()
+    page.wait_for_timeout(200)
+    asked = [args for name, args in app.calls if name == "window_action"]
+    assert asked == [["resize"]]
+    page.evaluate("document.documentElement.setAttribute('data-window-state', 'maximized')")
+    assert not page.locator("#edge").is_visible()  # nothing above a maximized window

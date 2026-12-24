@@ -59,6 +59,11 @@
 /* settings */
 .am-settings { display: grid; grid-template-columns: calc(var(--s4-space-16) * 4) minmax(0, calc(var(--s4-space-16) * 13)); gap: var(--s4-space-6); align-items: start; padding-block-end: var(--s4-space-8); }
 .am-settings .am-line { flex-wrap: wrap; }
+.am-settings .am-line:has(> .s4-button-group) { align-items: center; }
+:is(input, textarea)::placeholder { text-overflow: ellipsis; }
+/* the window's top edge, to make it taller or shorter: Windows itself has the other three (nativeframe.py) */
+.am-edge { position: fixed; inset-block-start: 0; inset-inline: 0; block-size: var(--s4-space-1); z-index: 50; cursor: ns-resize; -webkit-app-region: no-drag; }
+:root[data-window-state] .am-edge, .am-edge[hidden] { display: none; }
 .am-settings .s4-pane { display: flex; flex-direction: column; gap: var(--s4-space-4); }
 .am-keys { margin: 0; display: grid; gap: var(--s4-space-2); }
 .am-keys > div { display: flex; justify-content: space-between; gap: var(--s4-space-4); }
@@ -102,10 +107,18 @@
 .am-foot [data-expand] { margin-block-start: var(--s4-space-2); }
 .am-past { cursor: default; }
 .am-past .s4-list-supporting { white-space: normal; overflow-wrap: break-word; }
-.am-quiet .s4-chip:not([aria-pressed="true"]) { background: none; color: var(--md-sys-color-on-surface-variant); }
 .am-queue { flex: 1 1 0; min-block-size: 0; overflow-y: auto; overscroll-behavior: contain; padding-block-end: var(--s4-space-4); scrollbar-width: thin; }
 .am-queue .s4-list-headline, .am-people .s4-list-headline { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .am-queue .s4-list-supporting { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* two lines, each sharing its own width: a long amount above never cuts the PO number under it */
+.am-queue .s4-list-item:has(> .s4-list-trailing) { display: flex; flex-wrap: wrap; align-content: center; align-items: center; column-gap: var(--s4-space-3); row-gap: 0; }
+.am-queue .s4-list-item > :is(.s4-list-content, .s4-list-trailing) { display: contents; }
+.am-queue .s4-list-content::after { content: ""; order: 1; flex: 0 0 100%; }
+.am-queue :is(.s4-list-headline, .s4-list-supporting) { flex: 1 1 0; min-inline-size: 0; }
+.am-queue .s4-list-item :is(.s4-list-supporting, .am-note) { order: 2; }
+.am-queue .s4-list-item > .am-mini { order: 3; }
+/* a file with no amount: its whole name */
+.am-queue .s4-list-item:has(.s4-list-amount:empty) .s4-list-headline { white-space: normal; overflow-wrap: anywhere; }
 .am-queue .s4-list-trailing, .am-people .s4-list-trailing { display: flex; flex-direction: column; align-items: flex-end; flex: 0 0 auto; }
 .am-note { font-size: var(--md-sys-typescale-body-small-size); line-height: var(--md-sys-typescale-body-small-line-height); color: var(--md-sys-color-on-surface-variant); font-variant-numeric: tabular-nums; }
 .am-note:empty { display: none; }

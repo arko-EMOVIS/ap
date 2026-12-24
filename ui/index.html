@@ -37,6 +37,7 @@
 </head>
 <body>
 <div class="s4-app" data-window data-phase="starting">
+  <div class="am-edge" id="edge" aria-hidden="true"></div>
   <header class="s4-titlebar">
     <div class="s4-menubar" aria-label="Application" data-menus="ap"></div>
     <button class="s4-icon-button" type="button" id="undo" aria-label="Undo" data-tooltip="Nothing to undo"><span class="s4-icon" data-icon="undo"></span></button>
@@ -98,7 +99,7 @@
       <section class="s4-view am-fill" data-view="orders" data-title="Purchase Orders" hidden>
         <div class="s4-split am-split" id="orders-split" data-resizable data-resize-key="ap-orders">
           <section class="s4-split-pane am-list" aria-label="Purchase orders">
-            <div class="am-list-top"><div class="s4-search" role="search"><span class="s4-icon" data-icon="search"></span><input class="s4-search-input" type="search" id="orders-find" placeholder="Find a PO, PR, Vendor or Person" aria-label="Find a PO, PR, vendor or person"></div></div>
+            <div class="am-list-top"><div class="s4-search" role="search"><span class="s4-icon" data-icon="search"></span><input class="s4-search-input" type="search" id="orders-find" placeholder="Find a PO, Vendor or Person" aria-label="Find a PO, PR, vendor or person"></div></div>
             <ul class="s4-list am-queue" id="orders-list" data-style="segmented" role="listbox" aria-label="Purchase orders"></ul>
           </section>
           <section class="s4-split-pane am-detail" aria-label="The open purchase order"><div class="am-main am-wide" id="orders-work"></div></section>
@@ -120,7 +121,7 @@
       <section class="s4-view am-fill" data-view="shared" data-title="Shared Invoices" hidden>
         <div class="s4-split am-split" id="shared-split" data-resizable data-resize-key="ap-shared">
           <section class="s4-split-pane am-list" aria-label="Shared invoices">
-            <div class="am-list-top"><div class="s4-search" role="search"><span class="s4-icon" data-icon="search"></span><input class="s4-search-input" type="search" id="shared-find" placeholder="Find a Vendor, Invoice or Person" aria-label="Find a vendor, invoice or person"></div></div>
+            <div class="am-list-top"><div class="s4-search" role="search"><span class="s4-icon" data-icon="search"></span><input class="s4-search-input" type="search" id="shared-find" placeholder="Find an Invoice or Person" aria-label="Find a vendor, invoice or person"></div></div>
             <ul class="s4-list am-queue" id="shared-list" data-style="segmented" role="listbox" aria-label="Shared invoices"></ul>
           </section>
           <section class="s4-split-pane am-detail" aria-label="The open invoice"><div class="am-main am-wide" id="shared-work"></div></section>
@@ -153,7 +154,7 @@
             <div class="am-main">
               <section class="s4-pane" aria-label="The lines from SAP">
                 <div class="am-line"><h2 class="s4-pane-title am-grow">Paste the Lines from SAP</h2><button class="s4-button" data-variant="text" data-color="neutral" data-size="xs" type="button" id="sap-clear" hidden>Clear</button></div>
-                <div class="s4-text-field am-sap-field"><textarea id="sap-lines" rows="6" spellcheck="false" autocomplete="off" aria-label="Lines from SAP" aria-describedby="sap-help"></textarea></div>
+                <div class="s4-text-field am-sap-field"><textarea id="sap-lines" rows="6" placeholder="Paste here with Ctrl V" spellcheck="false" autocomplete="off" aria-label="Lines from SAP" aria-describedby="sap-help"></textarea></div>
                 <p class="am-muted" id="sap-help">Invoice or payment numbers, any company. Copy the rows in SAP and paste them here.</p>
               </section>
               <div id="sap-result" role="status"></div>

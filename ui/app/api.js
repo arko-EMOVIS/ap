@@ -54,6 +54,7 @@
   document.addEventListener('s4-window', function (e) {
     AP.api.window_action(e.detail.action).then(function (r) { if (AP.isError(r)) AP.say(r.error.message); });
   });
+  document.addEventListener('pointerdown', function (e) { if (e.target.id === 'edge' && e.button === 0) { e.preventDefault(); AP.api.window_action('resize'); } });
   AP.on('window', function (s) {
     var root = document.documentElement, words = [s.fullscreen && 'fullscreen', s.maximized && 'maximized'].filter(Boolean);
     root.toggleAttribute('data-window-blurred', s.focused === false);

@@ -105,7 +105,7 @@
   });
   /* the buttons are there from the start; they go when Windows draws its own title bar, or when they could not work */
   AP.ready.then(function (b) {
-    if (b === 'none') { $('window-controls').hidden = true; return S.start(); }
-    return S.start().then(function () { $('window-controls').hidden = S.info.frameless === false; });
+    if (b === 'none') { $('window-controls').hidden = $('edge').hidden = true; return S.start(); }
+    return S.start().then(function () { $('window-controls').hidden = $('edge').hidden = S.info.frameless === false; });
   });
 })();

@@ -196,7 +196,7 @@
     var el = AP.$('today-top'), cos = items().map(function (x) { return x.inv.company; }).filter(function (c, k, a) { return a.indexOf(c) === k; }).sort();
     if (company && cos.indexOf(company) < 0) company = '';
     if (!el.firstChild) el.innerHTML = '<div id="today-twins"></div><div id="today-companies"></div>';
-    AP.draw(AP.$('today-companies'), cos.length > 1 && (items().length > 8 || company) ? h`<div class="s4-chip-set am-quiet" data-select="single" data-clearable aria-label="Company">${cos.map(function (c) { return h`<button class="s4-chip" data-type="filter" type="button" value="${c}" aria-pressed="${c === company}">${c}</button>`; })}</div>` : h``);
+    AP.draw(AP.$('today-companies'), cos.length > 1 && (items().length > 8 || company) ? h`<div class="s4-chip-set" data-select="single" data-clearable aria-label="Company">${cos.map(function (c) { return h`<button class="s4-chip" data-type="filter" type="button" value="${c}" aria-pressed="${c === company}">${c}</button>`; })}</div>` : h``);
   }
   document.addEventListener('s4-change', function (e) {
     var c = e.target.closest('#today-companies .s4-chip'); if (!c) return;

@@ -30,7 +30,7 @@
     AP.draw(el, h`<section class="s4-pane" aria-label="Appearance"><h2 class="s4-pane-title">Appearance</h2>
       ${choice('look-zoom', 'Text Size', 'Everything grows together. Ctrl and + or - does the same.', SIZES.map(function (z) { return [z, z + '%']; }), AP.look.zoom())}
       ${choice('look-contrast', 'Contrast', 'Darker small text and stronger edges.', [[0, 'Standard'], [0.5, 'Higher'], [1, 'Highest']], t.contrast || 0)}
-      ${choice('look-mode', 'Light or Dark', '', [['light', 'Light'], ['dark', 'Dark'], ['system', 'Same as Windows']], t.mode || 'system')}</section>`);
+      ${choice('look-mode', 'Light or Dark', 'Same as Windows follows your Windows setting.', [['light', 'Light'], ['dark', 'Dark'], ['system', 'Same as Windows']], t.mode || 'system')}</section>`);
   }
   root.addEventListener('click', function (e) {
     var b = e.target.closest('[id^="look-"] [value]'); if (!b) return;
