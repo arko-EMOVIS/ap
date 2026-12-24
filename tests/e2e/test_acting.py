@@ -129,14 +129,20 @@ def test_only_one_of_two_changes_is_wrong(today):
 def test_a_misplaced_pdf_is_only_shown_never_moved(today, home):
     page = today
     files = sorted(p.relative_to(home) for p in home.rglob("*.pdf"))
-    page.evaluate("""() => { window.shown = 0;
-        AP.api.show_in_folder = async () => { window.shown++; return {}; }; }""")
+    page.evaluate("""() => { window.shown = []; 
+        const add = (x) => async () => { shown.push(x); return {}; };
+        AP.api.show_in_folder = add('file'); AP.api.open_issue_folder = add('to'); }""")
     page.evaluate("AP.go('files')")
     assert page.locator("[data-view=files]").get_by_role("button", name="Move").count() == 0
     page.locator("#files-list [aria-selected=true]").focus()
     before, count = page.evaluate(MARKS), page.locator("#files-list [role=option]").count()
+    page.wait_for_timeout(600)  # keys rest for a moment after a screen opens
     page.keyboard.press("Enter")
-    page.keyboard.press("Enter")
+    page.wait_for_function("shown.join() === 'to,file'")  # the file's folder is in front
+    page.locator("#files-work [data-place=to]").click()
+    page.wait_for_function("shown.join() === 'to,file,to'")
+    assert page.locator("#files-work .s4-copy").count() == 0  # nothing to copy for a folder
+    page.locator("#files-list [aria-selected=true]").focus()
     page.wait_for_timeout(600)
     assert page.evaluate(MARKS) == before
     page.keyboard.press("d")
@@ -151,7 +157,7 @@ def test_a_misplaced_pdf_is_only_shown_never_moved(today, home):
 
 def test_remind_on_a_po_opens_that_person(app, page):
     ready(app, page)
-    page.keyboard.press("Control+5")
+    page.keyboard.press("Control+4")
     ask = page.locator("[data-ask]:visible").first
     name = ask.get_attribute("data-ask")
     ask.click()

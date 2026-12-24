@@ -3,7 +3,7 @@
 (function () {
   var AP = window.AP, S = AP.store;
   function ready() { return S.phase === 'ready'; }
-  AP.view = function () { var v = document.querySelector('.s4-nav-rail .s4-nav-item[aria-current]'); return v ? v.dataset.view : 'today'; };
+  AP.view = function () { var v = document.querySelector('.s4-nav-rail .s4-nav-item[aria-current]'); return !v ? 'today' : v.dataset.view === 'sap' ? AP.filing.now() : v.dataset.view; };
   function onToday() { return ready() && AP.view() === 'today' && AP.today.any() && !S4.pages.current(AP.app()); }
   function go(v) { return function () { AP.go(v); }; }
 
@@ -27,12 +27,12 @@
     { id: 'directory', label: 'People and Emails', group: 'Invoice', icon: 'people', keywords: 'directory email address manager', enabled: function () { return ready() && AP.remindersView.loaded(); }, run: function () { AP.remindersView.directory(); } },
     { id: 'go.today', label: 'Today', group: 'Go', icon: 'inbox', shortcut: 'mod+1', enabled: ready, run: go('today') },
     { id: 'go.reminders', label: 'Reminders', group: 'Go', icon: 'mail', shortcut: 'mod+2', enabled: ready, run: go('reminders') },
-    { id: 'go.files', label: 'Files', group: 'Go', icon: 'folder', shortcut: 'mod+3', enabled: ready, run: go('files') },
-    { id: 'go.shared', label: 'Shared Invoices', group: 'Go', icon: 'people', shortcut: 'mod+4', enabled: ready, run: go('shared') },
-    { id: 'go.orders', label: 'Purchase Orders', group: 'Go', icon: 'cart', shortcut: 'mod+5', enabled: ready, run: go('orders') },
-    { id: 'go.metrics', label: 'Metrics', group: 'Go', icon: 'chart', shortcut: 'mod+8', enabled: ready, run: go('metrics') },
-    { id: 'go.record', label: 'Record in SAP', group: 'Go', icon: 'checklist', shortcut: 'mod+6', keywords: 'ready to record miro fb60 enter copy gl cost center wbs', enabled: ready, run: go('record') },
-    { id: 'go.sap', label: 'Stamp and File', group: 'Go', icon: 'tag', shortcut: 'mod+7', keywords: 'sap numbers stamp 5500 1500 payment recorded file move pdf', enabled: ready, run: go('sap') },
+    { id: 'go.files', label: 'File Issues', group: 'Go', icon: 'folder', keywords: 'files misplaced missing rename pdf folder', enabled: ready, run: go('files') },
+    { id: 'go.shared', label: 'Shared Invoices', group: 'Go', icon: 'people', shortcut: 'mod+3', enabled: ready, run: go('shared') },
+    { id: 'go.orders', label: 'Purchase Orders', group: 'Go', icon: 'cart', shortcut: 'mod+4', enabled: ready, run: go('orders') },
+    { id: 'go.metrics', label: 'Metrics', group: 'Go', icon: 'chart', shortcut: 'mod+7', enabled: ready, run: go('metrics') },
+    { id: 'go.record', label: 'Record in SAP', group: 'Go', icon: 'checklist', shortcut: 'mod+5', keywords: 'ready to record miro fb60 enter copy gl cost center wbs', enabled: ready, run: go('record') },
+    { id: 'go.sap', label: 'Invoice Filing', group: 'Go', icon: 'tag', shortcut: 'mod+6', keywords: 'stamp file sap numbers stamp 5500 1500 payment recorded file move pdf', enabled: ready, run: go('sap') },
     { id: 'go.history', label: 'History', group: 'Go', icon: 'history', shortcut: 'mod+h', enabled: ready, run: go('history') },
     { id: 'settings', label: 'Settings', group: 'File', icon: 'settings', shortcut: 'mod+comma', enabled: ready, run: go('settings') },
     { id: 'keys', label: 'Keyboard Shortcuts', group: 'Help', icon: 'info', enabled: ready, run: function () { AP.settings.show('keys'); } },
@@ -41,14 +41,14 @@
   S4.commands.menu('ap', [
     { label: 'File', items: ['refresh', 'export', 'tracker', '-', 'folder', 'settings', '-', 'close'] },
     { label: 'Edit', items: ['undo', 'find'] },
-    { label: 'View', items: ['go.today', 'go.reminders', 'go.files', 'go.shared', 'go.orders', 'go.record', 'go.sap', 'go.metrics', 'go.history', '-', 'larger', 'smaller', 'normal', '-', 'dark'] },
+    { label: 'View', items: ['go.today', 'go.reminders', 'go.shared', 'go.orders', 'go.record', 'go.sap', 'go.files', 'go.metrics', 'go.history', '-', 'larger', 'smaller', 'normal', '-', 'dark'] },
     { label: 'Invoice', items: ['copy', 'reminders', 'directory'] },
     { label: 'Help', items: ['keys', 'about'] }
   ]);
   /* the screen or page in front changed: say again what can be done here (once it is really in front) */
   var soon = 0;
   function again() { clearTimeout(soon); soon = setTimeout(function () { S4.commands.refresh(); AP.emit('view', AP.view()); soon = setTimeout(S4.commands.refresh, 600); }, 60); }
-  document.addEventListener('s4-change', function (e) { if (e.detail && e.detail.view) again(); });
+  document.addEventListener('s4-change', function (e) { if (e.detail && (e.detail.view || e.target.id === 'sap-tabs')) again(); });
   document.addEventListener('s4-open', again, true);
   document.addEventListener('s4-close', again, true);
   window.addEventListener('hashchange', again); window.addEventListener('popstate', again);

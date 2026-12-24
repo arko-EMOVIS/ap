@@ -40,11 +40,11 @@
   }
   AP.api = {};
   ['app_info', 'page_missed', 'window_action', 'setup_status', 'choose_folder', 'snapshot', 'refresh', 'set_mark', 'clear_mark', 'go_to_cell',
-    'open_tracker', 'pdf', 'open_file', 'show_in_folder', 'export_excel', 'open_export', 'set_demo', 'line_rules', 'assign_line', 'remove_line_rule',
+    'open_tracker', 'pdf', 'open_file', 'show_in_folder', 'open_issue_folder', 'export_excel', 'open_export', 'set_demo', 'line_rules', 'assign_line', 'remove_line_rule',
     'reminders', 'save_person', 'remove_person', 'set_ticks', 'set_reminder_settings', 'reminder_message', 'open_reminder', 'check_sent',
     'mark_sent', 'import_reminders', 'set_zoom',
     /* history */ 'activity', 'undo_act', 'undo_batch', /* export */ 'export_info', 'choose_export_folder', 'show_export',
-    /* reminders */ 'open_reminders', /* Stamp and File */ 'stamp_look', 'stamp', /* Record in SAP */ 'set_recorded'].forEach(function (name) {
+    /* reminders */ 'open_reminders', /* Invoice Filing */ 'stamp_look', 'stamp', /* Record in SAP */ 'set_recorded'].forEach(function (name) {
     AP.api[name] = function () { return call(name, Array.prototype.slice.call(arguments)); };
   });
   AP.isError = function (r) { return !!(r && r.error); };

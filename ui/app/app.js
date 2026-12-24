@@ -81,9 +81,9 @@
   AP.on('data', function () {
     badge('today', AP.today.left(), 'to change');
     badge('orders', S.orders().filter(function (x) { return x.lane === 'short' || x.lane === 'convert' || x.lane === 'closed_wbs'; }).length, 'need you');
-    badge('files', AP.filesView.list().length, 'to fix');
     badge('record', AP.recordView.left(), 'to record');
-    badge('sap', AP.sapView.left(), 'to finish');
+    badge('sap', AP.sapView.left() + AP.filesView.list().length, 'to finish');
+    [['filing', AP.sapView.left()], ['files', AP.filesView.list().length]].forEach(function (x) { $('count-' + x[0]).textContent = x[1] || ''; });
     badge('shared', S.snap.shared.filter(function (s) { return S.owing(s).length; }).length, 'with a GR to post');
     status(); S4.commands.refresh(); AP.bar.draw();
   });

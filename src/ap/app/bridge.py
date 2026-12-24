@@ -61,6 +61,10 @@ class _FileIn(BaseModel):
     file: FileId
 
 
+class _KeyIn(BaseModel):
+    key: Text
+
+
 class _MarkIn(BaseModel):
     key: Text
     status: Literal["done", "wrong", "emailed"]
@@ -579,6 +583,10 @@ class Api(ActivityApi, ExportApi, MetricsApi, RemindersApi, StampingApi):
     def show_in_folder(self, file_id: Any = None) -> dict[str, Any]:
         return self._opened(self._need().pdf_path(_FileIn(file=file_id).file), self._show_file)
 
+    @_api
+    def open_issue_folder(self, key: Any = None) -> dict[str, Any]:
+        """The folder a misplaced or missing PDF belongs in."""
+        return self._opened(self._need().issue_folder(_KeyIn(key=key).key), self._open_file)
 
     # -- the demo ----------------------------------------------------------------------------------
     @_api

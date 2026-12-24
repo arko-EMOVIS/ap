@@ -35,7 +35,7 @@
     document.addEventListener('pointerdown', function () { if (heldTo === Infinity) heldTo = 0; }, true);
 
     q.visible = function () {
-      return !list.closest('.s4-view').hidden && !S4.pages.current(AP.app()) && !document.querySelector('dialog[open]') && AP.store.phase === 'ready';
+      return !list.closest('.s4-view').hidden && !list.closest('[role=tabpanel][hidden]') && !S4.pages.current(AP.app()) && !document.querySelector('dialog[open]') && AP.store.phase === 'ready';
     };
     q.render = function () {
       var secs = o.sections().filter(function (s) { return s.items.length; });

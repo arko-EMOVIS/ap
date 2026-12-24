@@ -1,4 +1,4 @@
-/* Stamp and File: one box for whatever SAP lists. Recorded invoices (5500 lines) get their number and move to Recorded.
+/* Invoice Filing: one box for whatever SAP lists. Recorded invoices (5500 lines) get their number and move to Recorded.
    For payments (1500 lines) the person picks the company and which invoices each one paid, and those move to their vendor's
    folder (src/ap/sap_numbers.py, src/ap/stamping.py). What AP is not sure about starts unselected.
    Under it: invoices without a number yet, and the dates to enter in the tracker, each with a way back. */
@@ -7,13 +7,13 @@
   var running = false, places = {}, picking = null, pickWhite = false, later = false, told = {};       /* places: where a person wants a new stamp, by the row's key */
 
   var T = { kind: 'recorded', box: $('sap-lines'), rows: $('sap-rows'), result: $('sap-result'), after: $('sap-after'), clear: $('sap-clear'),
-    plan: null, ticks: {}, current: '', file: '', turn: 0, timer: 0, looking: false, stale: false, ending: false, problem: '', failed: [], company: '', picks: {}, wide: [], seen: {} };
+    plan: null, ticks: {}, current: '', file: '', turn: 0, timer: 0, looking: false, stale: false, ending: false, problem: '', failed: [], company: '', picks: {}, wide: [], seen: {}, pays: false };
 
   /* recorded invoices come first when both are pasted: a payment files what is recorded */
   function pays(line) { return /^\s*15\d{8}\b/.test(line); }
   function kindOf(text) {
-    var all = text.split('\n').filter(function (l) { return /^\s*\d{10}\b/.test(l); });
-    return all.length && all.every(pays) ? 'paid' : 'recorded';
+    var all = text.split('\n').filter(function (l) { return /^\s*(\d{1,2}\/\d{1,2}\/\d{4}\s+)?\d{10}\b/.test(l); });     /* SAP can put a date first */
+    return all.some(pays) && (T.pays || all.every(pays)) ? 'paid' : 'recorded';
   }
 
   function can(r) { return r.state === 'ready' || r.state === 'check'; }
@@ -24,17 +24,15 @@
 
   /* ---------- payments ---------- */
   function rowsOf(p) { return p.choices.map(function (c) { return c.row && rowOf(c.row); }).filter(Boolean); }
-  function money(p) { return p.currency || (p.choices[0] || {}).currency || (T.company === '1320' ? 'CAD' : 'USD'); }
+  /* SAP does not always say it: then that of the selected invoices, or of all when they agree */
+  function money(p) {
+    function one(list) { return list.length && list.every(function (c) { return c.currency === list[0].currency; }) ? list[0].currency : ''; }
+    return p.currency || one(picked(p)) || one(p.choices) || (T.company === '1320' && !p.choices.length ? 'CAD' : 'USD');
+  }
   function picked(p) { return p.choices.filter(function (c) { return p.picked.indexOf(c.id) >= 0; }); }
   function cents(n) { return Math.round(n * 100); }
   function sum(p) { return picked(p).reduce(function (n, c) { return n + cents(c.amount); }, 0); }
 
-  /* AP's own answer with something to check first is offered, not selected */
-  function careful(p) {
-    var all = picked(p), sure = all.filter(function (c) { return !c.row || rowOf(c.row).state === 'done'; });
-    p.look = !p.touched && rowsOf(p).some(function (r) { return r.state === 'check'; });
-    if (p.look) { p.hint = p.picked; p.picked = sure.map(function (c) { return c.id; }); }
-  }
   /* what the button would do */
   function go() {
     if (!T.plan) return [];
@@ -51,19 +49,20 @@
     return AP.api.stamp_look(ask()).then(function (r) {
       if (mine !== T.turn) return;                       /* the lines changed meanwhile */
       T.looking = false;
-      if (T.ending && !AP.isError(r) && over(r)) { if (r.others) return payments(); empty(); render(); $('sap-main').scrollTop = 0; return; }
+      if (T.ending && !AP.isError(r) && over(r)) { if (r.others) return rest(); empty(); render(); $('sap-main').scrollTop = 0; return; }
       T.ending = false;
       if (AP.isError(r)) { T.problem = r.error.message; T.plan = null; }
       else {
-        T.plan = r; r.payments.forEach(careful);
+        T.plan = r;
         /* another spot makes another row: the selection stays with the PDF */
         r.rows.forEach(function (x) { if (x.key && open && open.key === x.key || open && open.invoice_id && open.invoice_id === x.invoice_id) T.current = x.id; });
       }
       render();
     });
   }
-  /* on to the payments that were pasted with recorded invoices */
-  function payments() { T.box.value = T.box.value.split('\n').filter(pays).join('\n'); T.failed = []; T.ending = false; T.plan = null; T.file = ''; return look(); }
+  /* both kinds were pasted: go to the payments or back. Only what is done leaves the box */
+  function turn(pay) { T.pays = pay; T.failed = []; T.ending = false; T.plan = null; T.file = ''; return look(); }
+  function rest() { var paid = T.kind === 'paid'; T.box.value = T.box.value.split('\n').filter(function (l) { return pays(l) !== paid; }).join('\n'); return turn(!paid); }
 
   /* ---------- drawing ---------- */
   function place(r) {
@@ -120,7 +119,7 @@
       ${list.length ? table(['tick', 'inv', 'day', 'amount', 'to'], h`<th><span class="s4-visually-hidden">Paid</span></th><th>Invoice</th><th>Date</th><th class="s4-num">Amount</th><th>Destination</th>`, list.map(function (c) { return choice(p, c); })) : ''}
       ${p.note && !p.picked.length ? h`<p class="am-muted">${p.note}</p>` : ''}
       ${p.problem ? '' : h`<div class="am-pay-foot">${p.picked.length && gap ? h`<p class="am-pay-total">Selected <b>${AP.money(sum(p) / 100, m)}</b> of ${AP.money(p.amount, m)}</p>` : ''}
-        ${offer ? h`<p class="am-muted">${all.filter(function (c) { return p.hint.indexOf(c.id) >= 0; }).map(function (c) { return c.number; }).join(', ')} ${p.look ? 'would match. Review before selecting.' : 'would match with 10% withheld.'}</p><button class="s4-button" data-variant="tonal" data-color="neutral" data-size="xs" type="button" data-hint>Select</button>` : ''}
+        ${offer ? h`<p class="am-muted">${all.filter(function (c) { return p.hint.indexOf(c.id) >= 0; }).map(function (c) { return c.number; }).join(', ')} ${p.note ? 'would match. Review before selecting.' : 'would match with 10% withheld.'}</p><button class="s4-button" data-variant="tonal" data-color="neutral" data-size="xs" type="button" data-hint>Select</button>` : ''}
         <span class="am-grow"></span>${list.length < all.length || !wide ? h`<button class="s4-button" data-variant="text" data-color="neutral" data-size="xs" type="button" data-more>More Invoices</button>` : ''}</div>`}
     </section>`;
   }
@@ -159,7 +158,7 @@
     var t = T, plan = t.plan, text = t.box.value.trim(), none = !plan || !plan.rows.length && !plan.unread.length && !plan.payments.length;
     AP.draw(t.result, t.failed.length ? h`<section class="s4-pane am-sap-result" aria-label="Not Completed"><h3 class="s4-pane-title">Not Completed</h3>${t.failed.map(function (x) { return h`<p class="am-sap-warn">${x}</p>`; })}</section>` : h``);
     var rest = plan ? h`${plan.unread.length ? h`<div class="am-sap-unread"><p class="am-sap-warn">AP could not read ${AP.n(plan.unread.length, 'line')}:</p>${plan.unread.map(function (x) { return h`<p class="am-muted">${x}</p>`; })}</div>` : ''}
-      ${plan.others && !none ? h`<div class="am-line"><p class="am-grow am-muted">${AP.n(plan.others, 'payment')} follow${plan.others === 1 ? 's' : ''} after these invoices.</p><button class="s4-button" data-variant="text" data-color="neutral" data-size="xs" type="button" data-other>Go to Payments</button></div>` : ''}` : '';
+      ${plan.others && !none ? h`<div class="am-line"><p class="am-grow am-muted">${t.kind === 'paid' ? AP.n(plan.others, 'recorded invoice') + ' also pasted.' : AP.n(plan.others, 'payment') + ' also pasted.'}</p><button class="s4-button" data-variant="text" data-color="neutral" data-size="xs" type="button" data-other>${t.kind === 'paid' ? 'Go to Invoices' : 'Go to Payments'}</button></div>` : ''}` : '';
     AP.draw(t.rows, t.problem ? AP.empty('warning', 'PDF Check Failed', t.problem, h`<button class="s4-button" data-variant="tonal" data-color="neutral" type="button" data-again>Try Again</button>`)
       : t.kind === 'paid' && text && !t.company ? h``
       : none ? (t.looking ? h`<p class="am-muted" role="status">Checking PDFs…</p>` : text ? AP.empty('search', 'No SAP Numbers Found', 'The pasted lines contain no SAP numbers.') : h``)
@@ -176,6 +175,7 @@
   function show() {
     var t = T, all = t.plan ? t.plan.rows : [], r = t.file ? null : rowOf(t.current) || all.filter(function (x) { return x.file_id; })[0], i = t.file && S.inv[t.file];
     t.current = r ? r.id : '';
+    $('sap-side').closest('.am-duo').toggleAttribute('data-bare', !r && !i);      /* no PDF to show yet */
     t.rows.querySelectorAll('tr[data-row]').forEach(function (tr) { tr.setAttribute('aria-selected', String(r ? tr.dataset.row === r.id : !!i && tr.dataset.choice === i.id)); });
     if (picking && (!r || picking.id !== r.id)) stopPicking();
     if (picking) return drawSpot(r);
@@ -220,7 +220,7 @@
       running = false; t.box.readOnly = false;
       if (AP.isError(r)) { AP.say(r.error.message); return look(); }
       t.failed = r.failed;
-      if (r.acts.length) AP.say(words(r.rows.length, r.moved, true), 'Undo', function () { if (r.batch) S.undoBatch(r.batch); else S.undo(r.acts[0]); });
+      if (r.acts.length) AP.say(words(r.rows.length, true), 'Undo', function () { if (r.batch) S.undoBatch(r.batch); else S.undo(r.acts[0]); });
       S.readActs();
       t.ending = !r.failed.length;
       return S.reload().then(look);        /* they wait for the tracker now */
@@ -230,8 +230,8 @@
   function over(plan) {
     return !plan.unread.length && plan.rows.length && plan.rows.every(function (x) { return x.state === 'done'; }) && plan.payments.every(function (p) { return p.picked.length; });
   }
-  function words(n, moved, past) { return (moved ? (past ? 'Stamped and filed ' : 'Stamp and File ') : past ? 'Stamped ' : 'Stamp ') + AP.n(n, 'PDF'); }
-  function empty() { clearTimeout(T.timer); T.turn += 1; T.box.value = ''; T.plan = null; T.looking = T.ending = false; T.problem = T.file = T.company = ''; T.failed = []; T.picks = {}; T.wide = []; T.seen = {}; T.kind = 'recorded'; T.clear.hidden = $('sap-company-row').hidden = true;
+  function words(n, past) { return past ? 'Filed ' + AP.n(n, 'invoice') : 'File ' + AP.n(n, 'Invoice'); }
+  function empty() { clearTimeout(T.timer); T.turn += 1; T.box.value = ''; T.plan = null; T.looking = T.ending = false; T.problem = T.file = T.company = ''; T.failed = []; T.picks = {}; T.wide = []; T.seen = {}; T.kind = 'recorded'; T.pays = false; T.clear.hidden = $('sap-company-row').hidden = true;
     $('sap-company').querySelectorAll('button').forEach(function (b) { b.setAttribute('aria-pressed', 'false'); }); }
 
   /* ---------- what the person does ---------- */
@@ -255,7 +255,7 @@
     var b = e.target.closest('button'), p = payOf(e.target);
     if (b && b.dataset.spot) return pick(b.dataset.spot);
     if (b && b.hasAttribute('data-again')) return void look();
-    if (b && b.hasAttribute('data-other')) return void payments();
+    if (b && b.hasAttribute('data-other')) return void turn(T.kind !== 'paid');
     if (b && b.hasAttribute('data-hint')) return setPicks(p, p.hint);
     if (b && b.hasAttribute('data-more')) {          /* this vendor's first, then every vendor's */
       var hidden = b.closest('[data-pay]').querySelectorAll('[data-choice]').length < p.choices.length; T.seen[p.number].all = true;
@@ -309,8 +309,8 @@
   AP.on('view', function (v) { if (v === 'sap' && T.stale && !running && !picking) look(); });
   AP.on('undone', function (act) { if (act.kind === 'stamp') T.failed = []; });
   AP.bar('sap', function () {
-    var all = go(), n = all.length, move = all.some(function (r) { return r.moves; }), out = T.kind === 'paid' && T.plan ? T.plan.payments.filter(function (p) { return !p.picked.length || p.state !== 'withheld' && sum(p) !== cents(p.amount); }).length : 0, company = T.kind === 'paid' && T.box.value.trim() && !T.company;
-    return { note: running ? 'Stamping' : T.looking ? 'Checking PDFs' : company ? 'Select a company' : out ? AP.n(out, 'payment', 'payments') + ' to review' : '',
-      actions: h`<button class="s4-button" type="button" id="sap-run" ${n && !running && !T.looking ? '' : 'disabled'}>${AP.icon('check')}${n ? words(n, move) : 'Stamp and File'}${AP.kbd('Ctrl Enter')}</button>` };
+    var all = go(), n = all.length, out = T.kind === 'paid' && T.plan ? T.plan.payments.filter(function (p) { return !p.picked.length || p.state !== 'withheld' && sum(p) !== cents(p.amount); }).length : 0, company = T.kind === 'paid' && T.box.value.trim() && !T.company;
+    return { note: running ? 'Filing' : T.looking ? 'Checking PDFs' : company ? 'Select a company' : out ? AP.n(out, 'payment', 'payments') + ' to review' : '',
+      actions: h`<button class="s4-button" type="button" id="sap-run" ${n && !running && !T.looking ? '' : 'disabled'}>${AP.icon('check')}${n ? words(n) : 'File Invoices'}${AP.kbd('Ctrl Enter')}</button>` };
   });
 })();

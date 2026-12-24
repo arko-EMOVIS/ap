@@ -1,4 +1,5 @@
-/* Stamp and File */
+/* Invoice Filing */
+.am-tabs { flex: none; margin-block-end: var(--s4-space-3); }
 #sap-main > div:empty { display: none; }
 .am-sap-company { gap: var(--s4-space-4); margin-block-start: var(--s4-space-3); }
 .am-sap-company > p { margin: 0; font-weight: var(--md-sys-typescale-emphasized-body-large-weight); }
@@ -33,6 +34,9 @@
 .am-sap-unread, .am-sap-result { display: grid; gap: var(--s4-space-1); }
 .am-sap-rows { transition: opacity var(--s4-motion-state); }
 .am-sap-rows[data-busy] { opacity: 0.6; }
+.am-sap .am-duo[data-bare] { display: block; }
+.am-sap .am-duo[data-bare] > .am-side { display: none; }
+.am-sap .am-duo[data-bare] > .am-main { max-inline-size: calc(var(--s4-space-16) * 13); }
 .am-sap .am-line { align-items: center; }
 .am-sap-spot { margin-block-start: var(--s4-space-1); }
 .am-sap-place { align-items: center; }

@@ -93,7 +93,7 @@ def waiting(acts: Iterable[Act], invoices: Iterable[Invoice]) -> dict[str, Recor
                 typed.setdefault(whose, Recorded(at=act.at, act=act.id))
         elif act.kind == "stamp":
             for f in act.undo.get("files", ()):
-                if isinstance(f, dict) and f.get("sap"):
+                if isinstance(f, dict) and f.get("sap") and not f.get("paid") and not f.get("open"):
                     whose = _whose(f.get("facts"), f.get("invoice"), invoices)
                     if whose not in over:
                         one = Recorded(at=act.at, act=act.id, sap=f["sap"], stamp=act.id)
@@ -115,7 +115,7 @@ def paid(acts: Iterable[Act], invoices: Iterable[Invoice]) -> dict[str, Paid]:
         if act.kind != "stamp" or act.undone is not None or not act.undo:
             continue
         for f in act.undo.get("files", ()):
-            if isinstance(f, dict) and f.get("paid") and f.get("day"):
+            if isinstance(f, dict) and f.get("paid") and f.get("day") and not f.get("open"):
                 whose = _whose(f.get("facts"), f.get("invoice"), invoices)
                 if whose:
                     out.setdefault(whose, Paid(at=act.at, act=act.id, sap=f["paid"], day=f["day"]))

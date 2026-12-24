@@ -1,6 +1,6 @@
 /* Record in SAP: the invoices the tracker calls Ready to Record, with a box to copy for every field SAP asks for, in the
    order SAP asks. A person types them in SAP; AP only remembers what they said is recorded (src/ap/recorded.py). Finish Up
-   goes on to Stamp and File with what was recorded. */
+   goes on to Invoice Filing with what was recorded. */
 (function () {
   var AP = window.AP, h = AP.h, S = AP.store, P = AP.proof, $ = AP.$, TWICE = 400, SLOW = 1000;   /* Windows lets a double-click be slow, and nobody records an invoice in a second */
   var q, side, last = null, told = '', settledAt = 0, leaving = false, undoNow = false, back = null, going = false, copyClick = 0;
@@ -111,7 +111,7 @@
     AP.draw(el, h`<header class="am-head"><div class="am-grow"><h2 class="s4-headline-small">${i.vendor}</h2><p class="am-muted">${under(i)}</p></div>${P.pdfButton(i.file_id)}</header>
       ${what === 'ready' ? warnings(i).map(function (w) { return h`<div class="am-rec-warn">${AP.icon('warning')}<p class="am-grow">${w[0]}</p>${w[1] ? h`<button class="s4-button" data-variant="text" data-color="neutral" data-size="xs" type="button" data-to-today="${w[1]}">Show</button>` : ''}</div>`; }) : ''}
       ${what === 'number' ? h`<section class="s4-pane am-rec-state"><p class="am-say">Recorded ${recordedOn(i)}. Paste its SAP line to stamp and file the PDF.</p>
-        <div class="am-buttons"><button class="s4-button" type="button" id="record-paste">Stamp and File</button></div></section>` : ''}
+        <div class="am-buttons"><button class="s4-button" type="button" id="record-paste">File Invoices</button></div></section>` : ''}
       ${what === 'enter' ? h`<section class="s4-pane am-rec-state"><p class="am-say">SAP ${S.snap.recorded[id].sap} is on the PDF. Enter the date in the tracker to complete it.</p>
         ${AP.copy('Date Recorded', recordedOn(i))}
         <div class="am-buttons"><button class="s4-button" type="button" id="record-date">Copy and Go to Cell${AP.kbd('Enter')}</button></div></section>` : ''}
@@ -182,7 +182,7 @@
     var none = !all().length, n = of('number').length, m = of('enter').length, el = $('record-finished');
     $('record-split').toggleAttribute('data-alone', none); $('record-work').closest('.am-duo').hidden = none; el.hidden = !none;
     if (none) AP.draw(el, h`<div class="am-finish am-done"><div><h2 class="s4-display-small">Nothing to Record</h2><p>Invoices marked Ready to Record in the tracker appear here.</p></div></div>`);
-    AP.draw($('record-end'), n + m ? h`<button class="s4-button" data-variant="tonal" data-color="neutral" type="button" data-finish>${AP.icon('tag')}${n ? 'Stamp and File' : 'Update Tracker'} (${n || m})</button>` : h``);
+    AP.draw($('record-end'), n + m ? h`<button class="s4-button" data-variant="tonal" data-color="neutral" type="button" data-finish>${AP.icon('tag')}${n ? 'File Invoices' : 'Update Tracker'} (${n || m})</button>` : h``);
     AP.draw($('record-sort'), h`${AP.icon('sort')}${$('record-orders').querySelector('[data-order="' + by + '"]').textContent}`);
     AP.bar.draw();
   }

@@ -86,12 +86,20 @@
   /* links between things: the page opens over the screen you are on, and Back returns to it */
   AP.link = function (page, id, text) { return h`<button class="am-link" type="button" data-page-open="${page}" data-page-id="${id}">${text}</button>`; };
   AP.open = function (page, id, from) { return S4.pages.open(AP.app(), page, { id: id, from: from }); };
-  AP.go = function (view) { S4.app.go(AP.app(), view); };
+  AP.go = function (view) {
+    if (view === 'files' || view === 'sap') { AP.filing.tab(view); view = 'sap'; }
+    S4.app.go(AP.app(), view);
+  };
+  /* Invoice Filing is one screen with two tabs; to the rest of the app they are 'sap' and 'files' */
+  AP.filing = {
+    now: function () { return AP.$('tab-files').getAttribute('aria-selected') === 'true' ? 'files' : 'sap'; },
+    tab: function (view) { if (AP.filing.now() !== view) AP.$('tab-' + view).click(); }
+  };
   AP.empty = function (icon, title, text, action) {
     return h`<div class="s4-empty"><span class="s4-empty-icon">${AP.icon(icon)}</span><h2 class="s4-empty-title">${title}</h2><p class="s4-empty-text">${text}</p>${action || ''}</div>`;
   };
   /* what a screen says beside its title, and its own buttons at the end of that line. Drawn while the screen is in front.
-     AP.bar('files', function () { return { note: '4 PDFs to fix', actions: h`…` }; }); call AP.bar.draw() when it changed */
+     AP.bar('files', function () { return { note: '4 file issues', actions: h`…` }; }); call AP.bar.draw() when it changed */
   var bars = {};
   AP.bar = function (view, fn) { bars[view] = fn; AP.bar.draw(); };
   AP.bar.draw = function () {

@@ -23,7 +23,7 @@
 .am-rem-scroll { flex: 1 1 0; min-block-size: 0; overflow: auto; padding-block-end: var(--s4-space-6); scroll-padding-block: var(--s4-space-4); }
 .am-rem-scroll[hidden] { display: none; }
 .am-per { background: var(--md-sys-color-surface-container-low); border-radius: var(--md-sys-shape-corner-large); margin-block-end: var(--s4-space-2); }
-.am-per-top { display: grid; grid-template-columns: auto minmax(calc(var(--s4-space-16) * 2), 1.1fr) minmax(0, 1.6fr) var(--s4-space-16) minmax(0, 1.4fr) minmax(calc(var(--s4-space-16) * 3.1), 1.2fr) var(--s4-space-16) auto; align-items: center; gap: var(--s4-space-3); min-block-size: var(--s4-space-12); padding: var(--s4-space-1) var(--s4-space-4); border-radius: inherit; cursor: pointer; font-size: var(--md-sys-typescale-body-medium-size); font-variant-numeric: tabular-nums; transition: background-color var(--s4-motion-state); }
+.am-per-top { display: grid; grid-template-columns: auto minmax(calc(var(--s4-space-16) * 2), 1.1fr) minmax(0, 1.6fr) calc(var(--s4-space-16) * 1.7) minmax(0, 1.4fr) minmax(calc(var(--s4-space-16) * 3.1), 1.2fr) var(--s4-space-16) auto; align-items: center; gap: var(--s4-space-3); min-block-size: var(--s4-space-12); padding: var(--s4-space-1) var(--s4-space-4); border-radius: inherit; cursor: pointer; font-size: var(--md-sys-typescale-body-medium-size); font-variant-numeric: tabular-nums; transition: background-color var(--s4-motion-state); }
 .am-per-top:hover { background: var(--md-sys-color-surface-container); }
 .am-per-top > .s4-checkbox { min-block-size: 0; }
 .am-per-icon { display: flex; justify-content: center; inline-size: var(--s4-space-8); color: var(--md-sys-color-on-surface-variant); --s4-icon-size: var(--s4-size-icon-small); }
@@ -122,3 +122,5 @@
    (hidden labels, checkboxes) stays inside it as well */
 html, body { block-size: 100%; overflow: hidden; }
 .s4-app[data-window] { position: relative; overflow: clip; }
+
+#rem-behind > .am-rem-behind + .am-rem-behind { margin-block-start: var(--s4-space-2); }

@@ -160,8 +160,8 @@
   /* what one press did, while more than one of it still stands */
   S.batchOf = function (a) { var b = a && a.batch ? S.acts.filter(function (x) { return x.batch === a.batch && x.undo && !x.undone; }) : []; return b.length > 1 ? b : []; };
   S.saysAll = function (acts) {
-    var v = acts.map(function (a) { return a.text.indexOf('Stamped and filed') === 0 ? 'Stamped and filed' : a.text.split(' ')[0]; });
-    return (v.every(function (x) { return x === v[0]; }) ? v[0] : 'Stamped') + ' ' + acts.length + ' PDFs';
+    var v = acts.map(function (a) { return a.text.indexOf('Stamped and filed') === 0 ? 'Filed' : a.text.split(' ')[0]; });
+    return (v.every(function (x) { return x === v[0]; }) ? v[0] : 'Filed') + ' ' + acts.length + ' invoices';
   };
   S.lastAct = function () { return S.acts.filter(function (a) { return a.undo && !a.undone; })[0] || null; };
   /* what is being saved now, so Undo never takes back the one before it */

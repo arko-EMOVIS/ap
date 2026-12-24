@@ -76,7 +76,7 @@ def test_export_to_excel_writes_the_rows_on_screen(app, page):
     have = {
         "today": ("Today", snapshot["changes"]),
         "orders": ("Purchase Orders", snapshot["pos"]),
-        "files": ("Files to Fix", snapshot["files"]),
+        "files": ("File Issues", snapshot["files"]),
         "shared": ("Shared Invoices", snapshot["shared"]),
         "metrics": ("Metrics", snapshot["metrics"]["people"]),
         "invoices": ("Open Invoices", snapshot["invoices"]),
@@ -201,6 +201,10 @@ def test_ctrl_f_reaches_the_search_from_any_screen(app, page):
     page.keyboard.press("Control+f")
     page.wait_for_timeout(700)
     assert page.evaluate("document.activeElement.id") == "search-box"
+    page.keyboard.type("halden")
+    page.keyboard.press("Escape")
+    assert page.locator("#search-box").input_value() == ""
+    assert page.locator("#search-results").is_hidden()
 
 
 def test_undo_brings_the_focus_back_too(app, page):

@@ -48,7 +48,7 @@
   document.addEventListener('click', function (e) {
     var b = e.target.closest('[data-to-row], [data-not-twins]'); if (!b) return;
     if (b.dataset.toRow) {
-      AP.api.go_to_cell(b.dataset.toRow, 'PR/PO').then(function (r) {
+      AP.api.go_to_cell(b.dataset.toRow, b.dataset.toField || 'PR/PO').then(function (r) {
         if (!AP.isError(r)) return AP.say(r.hidden ? r.message || 'A filter hides that row in Excel.' : 'Excel is at ' + r.cell + '.');
         if (r.error.code === 'tracker_not_open') return AP.say('The tracker is not open.', 'Open Tracker', AP.openTracker);
         AP.say(r.error.message);
@@ -129,9 +129,11 @@
     return list.filter(function (x) { return x[2] > 0.004; });
   }
   function strip(list) { return list.map(function (x) { return h`<i data-part="${x[0]}" style="flex-grow: ${x[2]}"></i>`; }); }
-  P.mini = function (p) { return h`<span class="am-mini" aria-hidden="true">${strip(parts(p))}</span>`; };
+  /* one part has nothing beside it to compare, so there is no bar */
+  function tells(list) { return list.length > 1 || !!list.length && list[0][0] === 'over'; }
+  P.mini = function (p) { var list = parts(p); return tells(list) ? h`<span class="am-mini" aria-hidden="true">${strip(list)}</span>` : ''; };
   P.fuel = function (p) {
-    var list = parts(p); if (!list.length) return '';
+    var list = parts(p); if (!tells(list)) return '';
     return h`<div class="am-fuel" aria-hidden="true">${strip(list)}</div><ul class="am-legend">${list.map(function (x) { return h`<li data-part="${x[0]}"><span>${x[1]}</span> <b>${AP.money(x[2], p.currency)}</b></li>`; })}</ul>`;
   };
   /* the same in full, with the words in it */
@@ -189,7 +191,7 @@
     if (!p) return h`<section class="s4-pane" aria-label="PO ${no}"><h3 class="s4-pane-title">PO ${no}</h3><p class="am-muted">This number is not in the SAP exports.</p></section>`;
     return h`<section class="s4-pane" aria-label="PO ${no}">
       <div class="am-line"><div class="am-grow"><h3 class="s4-pane-title">${AP.link('order', no, 'PO ' + no)}</h3><p class="am-muted">${p.text}</p></div>${AP.status(p.status, tone(p))}</div>
-      ${P.fuel(p)}<dl class="am-facts">${P.fact('PO Value', AP.money(p.value, p.currency))}${P.fact('Left After Waiting', p.queue.length && !books(p).odd ? AP.money(p.left_after, p.currency) : '')}${P.fact('Coding', p.coding)}</dl>${P.grs(p.grs, invoiceId, mark, certain)}</section>`;
+      ${P.fuel(p)}<dl class="am-facts">${P.fact('PO Value', AP.money(p.value, p.currency))}${P.fact('Left After Waiting', p.queue.length && !books(p).odd ? AP.money(p.left_after, p.currency) : '')}${P.fact('Coding', p.coding)}${P.fact('GR', p.grs.length ? '' : 'None')}</dl>${p.grs.length ? P.grs(p.grs, invoiceId, mark, certain) : ''}</section>`;
   };
 
   /* everything on a PO in order: what SAP and the tracker have on it by date, then the invoices that wait, and what each leaves.
@@ -287,7 +289,7 @@
   /* ---------- an invoice ---------- */
   P.under = function (i, people, here) { /* people: who has a part of a shared invoice, when the tracker names others too */
     var who = people || i.requestor.split(/\s*[,;]\s*/).filter(Boolean);
-    return h`Invoice ${here ? i.number : AP.link('invoice', i.id, i.number)}, ${S.amount(i)}, ${i.received ? 'received ' + AP.date(i.received) : i.invoice_date ? 'dated ' + AP.date(i.invoice_date) : 'no date'}, company ${i.company}${who.length > 2 ? h`, <span data-tooltip="${who.join(', ')}">${who.length} people</span>` : who.length ? ', ' + who.join(', ') : ''}`;
+    return h`${here ? '' : h`Invoice ${AP.link('invoice', i.id, i.number)}, `}${S.amount(i)}, ${i.received ? 'received ' + AP.date(i.received) : i.invoice_date ? 'dated ' + AP.date(i.invoice_date) : 'no date'}, company ${i.company}${who.length > 2 ? h`, <span data-tooltip="${who.join(', ')}">${who.length} people</span>` : who.length ? ', ' + who.join(', ') : ''}`;
   };
   P.copies = function (i) {
     return h`<div class="am-copies">${AP.copy('Invoice Number', i.number)}${AP.copy('Amount', S.amount(i), AP.plain(i.amount))}${i.invoice_date ? AP.copy('Invoice Date', AP.date(i.invoice_date)) : ''}${i.vendor_id ? AP.copy('Vendor ID', i.vendor_id) : ''}</div>`;
@@ -305,7 +307,7 @@
       if (!fileId) AP.draw(none, AP.empty('document', 'PDF Not Found', missing || 'The PDF is not in the invoice folders.'));
       clearTimeout(timer); timer = setTimeout(load, 120);      /* holding Down through the list loads only where you stop */
     }
-    /* the viewer, once the column is on screen: Stamp and File lets a person choose the stamp's spot on it */
+    /* the viewer, once the column is on screen: Invoice Filing lets a person choose the stamp's spot on it */
     draw.viewer = function () { clearTimeout(timer); if (!box.getClientRects().length) return null; return view = view || AP.viewer.mount(box); };
     return draw;
   };

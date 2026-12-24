@@ -1,4 +1,4 @@
-"""Stamp and File, as a person uses it: paste, look, stamp and move, and take it back."""
+"""Invoice Filing, as a person uses it: paste, look, stamp and move, and take it back."""
 
 from __future__ import annotations
 
@@ -52,10 +52,10 @@ def test_paste_stamp_move_and_undo(app, page, lines):
     page.locator("#sap-side .am-viewer-pages canvas").first.wait_for()
     page.locator("#sap-rows tbody .s4-checkbox").nth(1).click()
     button = page.locator("#sap-run")
-    assert "Stamp and File 1 PDF" in button.inner_text()
+    assert "File 1 Invoice" in button.inner_text()
 
     button.dblclick()
-    page.locator(".s4-snackbar", has_text="Stamped and filed 1 PDF").wait_for()
+    page.locator(".s4-snackbar", has_text="Filed 1 invoice").wait_for()
     new = Path(old.replace(PENDING, RECORDED))
     assert fillsign.look(new.read_bytes()).stamp.numbers == ("5599000000", "")
     assert not Path(old).exists() and Path(other).exists()
@@ -116,7 +116,7 @@ def test_a_person_picks_the_spot_and_the_color(app, page, lines, turn):
     page.locator("#sap-rows input:checked").wait_for(state="attached")
     page.locator("#sap-side", has_text="Move Stamp").wait_for()
     page.locator("#sap-run").click()
-    page.locator(".s4-snackbar", has_text="Stamped and filed 1 PDF").wait_for()
+    page.locator(".s4-snackbar", has_text="Filed 1 invoice").wait_for()
     new = Path(path.replace(PENDING, RECORDED))
     assert new.read_bytes()[: len(data)] == data and b"1 1 1 rg" in new.read_bytes()
     with pymupdf.open(new) as doc:
@@ -223,12 +223,12 @@ def test_payments_pick_tick_stamp_and_put_one_back(app, page):
     gull.locator(".s4-status", has_text="$815.50 Short").wait_for()
     quiet(page)
     page.locator("#bar-note", has_text="1 payment to review").wait_for()
-    assert "Stamp and File 4 PDFs" in page.locator("#sap-run").inner_text()
+    assert "File 4 Invoices" in page.locator("#sap-run").inner_text()
     gull.locator("tr", has_text="GB-702").locator(".s4-checkbox").click()
     gull.locator(".s4-status", has_text="Matched").wait_for()
     quiet(page)
     page.locator("#sap-run").click()
-    page.locator(".s4-snackbar", has_text="Stamped and filed 5 PDFs").wait_for()
+    page.locator(".s4-snackbar", has_text="Filed 5 invoices").wait_for()
     page.wait_for_function("document.querySelector('#sap-lines').value === ''")
     page.locator("#sap-after [data-enter]").nth(4).wait_for()
     assert folder(app, "GB-703").parent.parent.parent.name == "Gull Bay Cleaning"
@@ -276,11 +276,16 @@ def test_invoices_and_payments_in_one_paste(app, page, lines):
     """The recorded invoices are filed first, then the payments that came with them are shown."""
     (one, _, _), _ = lines
     put(page, paid(1, 1980, "Gull Bay Cleaning") + "\n" + one)
-    page.locator("#sap-rows", has_text="1 payment follows").wait_for()
+    page.locator("#sap-rows", has_text="1 payment also pasted").wait_for()
     assert page.locator("#sap-company-row").is_hidden()
+    page.get_by_role("button", name="Go to Payments").click()
+    page.locator("#sap-company-row").wait_for()
+    page.locator('#sap-company [value="1391"]').click()
+    page.get_by_role("button", name="Go to Invoices").click()
+    page.locator("#sap-rows", has_text="1 payment also pasted").wait_for()
     assert page.locator("#sap-rows input:checked").count() == 1
     page.keyboard.press("Control+Enter")
-    page.locator(".s4-snackbar", has_text="Stamped and filed 1 PDF").wait_for()
+    page.locator(".s4-snackbar", has_text="Filed 1 invoice").wait_for()
     page.locator("#sap-company-row").wait_for()
     assert page.locator("#sap-lines").input_value().startswith("1599000001")
     page.locator('#sap-company [value="1391"]').click()

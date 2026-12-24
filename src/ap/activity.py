@@ -84,11 +84,15 @@ class Activity:
     def amend(self, act: Act, text: str, undo: dict[str, Any] | None) -> Act:
         """Say something else about what was just written down: not all of it worked."""
         new = act.model_copy(update={"text": " ".join(text.split())[:TEXT_MAX], "undo": undo})
-
-        with self._saving:
-            self._amended[act.id] = new
-            self._save([new if a.id == act.id else a for a in self._unsaved])
+        self.amend_all([new])
         return new
+
+    def amend_all(self, acts: list[Act]) -> None:
+        """Several at once, each as it is now."""
+        new = {a.id: a for a in acts}
+        with self._saving:
+            self._amended |= new
+            self._save([new.get(a.id, a) for a in self._unsaved])
 
     def _merge_conflicts(self, raw: dict[str, Any]) -> bool:
         """Bring in what OneDrive's conflict copies have: every act, and what was undone."""

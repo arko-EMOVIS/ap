@@ -1,4 +1,4 @@
-"""The Stamp and File screen. One part of ``Api`` (``bridge.py``)."""
+"""The Invoice Filing screen. One part of ``Api`` (``bridge.py``)."""
 
 from __future__ import annotations
 

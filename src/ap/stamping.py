@@ -23,7 +23,7 @@ from ap.folders import Folders
 from ap.io.invoice_pdfs import InvoicePdfs, digest
 from ap.io.safe import open_shared
 from ap.model import Act, Invoice, PayChoice, PayRow, Setup, Stamping, StampRow
-from ap.sap_numbers import RECORDED, Job, Payment, Plan, Planner
+from ap.sap_numbers import Job, Payment, Plan, Planner, doubts_in
 
 log = logging.getLogger(__name__)
 
@@ -75,12 +75,19 @@ class Stamper:
         planner = Planner(self.folders, invoices, setup, sleep=self.sleep)
         if ask.company:
             plan = planner.pay(ask.text, ask.company, ask.picks, ask.wide)
-        else:
-            plan = planner.plan(ask.text)
+            self._try_all(plan, ask)
+            if doubts := doubts_in(plan):
+                plan = planner.pay(ask.text, ask.company, ask.picks, ask.wide, doubts)
+                self._try_all(plan, ask)
+            return plan
+        plan = planner.plan(ask.text)
+        self._try_all(plan, ask)
+        return plan
+
+    def _try_all(self, plan: Plan, ask: Ask) -> None:
         for job in plan.jobs:
             if job.stamps and job.found and not job.stop:
                 self._try(job, ask.places.get(job.key))
-        return plan
 
     def _try(self, job: Job, place: fillsign.Place | None) -> None:
         """Whether its stamp can be made, said before they press. A new one needs a spot: the
@@ -120,7 +127,7 @@ class Stamper:
                     day=r.invoice_date,
                     amount=r.amount,
                     currency=r.currency,
-                    recorded=bool(r.date_recorded) or x.stage(r.id) == RECORDED,
+                    recorded=r.id in x.recorded,
                     taken=x.taken.get(r.id, "") if x.taken.get(r.id) != x.line.number else "",
                     row=x.jobs[r.id].id if r.id in x.jobs else "",
                 )
@@ -199,6 +206,7 @@ class Stamper:
                 log.warning("a PDF was not stamped", exc_info=True)
                 why = exc.message if isinstance(exc, APError) else "it could not be saved."
                 saved = undo["files"][0]
+                saved.pop("open", None)
                 if self._untouched(saved, bool(on)):
                     self.activity.amend(act, f"Not done: {text}", None)
                 else:
@@ -211,7 +219,40 @@ class Stamper:
             kept.append(act)
             if job.target:
                 moved[job.found.path] = job.target / job.found.path.name
+        for act in kept:
+            act.undo["files"][0].pop("open", None)
+        self.activity.amend_all(kept)
         return Done(kept, [j.id for j in done], failed, moved)
+
+    def settle(self, acts: Iterable[Act]) -> bool:
+        """AP was closed or stopped while it filed: say what became of each PDF it had written
+        down. True when something was settled."""
+        waits = [a for a in acts if a.kind == "stamp" and a.undone is None and _open(a)]
+        if not waits or not self._one.acquire(blocking=False):  # it is filing right now
+            return False
+        out: list[Act] = []
+        try:
+            for act in waits:
+                f = {k: v for k, v in act.undo["files"][0].items() if k != "open"}
+                try:
+                    old, new = self._place(f["from"]), self._place(f["to"])
+                    at_old, at_new = _digest_of(old), _digest_of(new)
+                except (APError, OSError):
+                    continue  # it cannot be read now: the next time
+                text, undo = act.text, {**act.undo, "files": [f]}
+                if at_new == f["after"]:
+                    pass
+                elif at_old == f["after"] != f["before"]:
+                    f |= {"sap": "", "paid": ""}
+                    text = f"Not finished: {text}"
+                else:
+                    text, undo = f"Not done: {text}", None
+                out.append(act.model_copy(update={"text": text, "undo": undo}))
+            if out:
+                self.activity.amend_all(out)
+        finally:
+            self._one.release()
+        return bool(out)
 
     def _one_pdf(self, job: Job, new: bytes, on: list[Job]) -> None:
         path = job.found.path
@@ -251,9 +292,11 @@ class Stamper:
             "after": digest(new),
             "invoice": job.row.id if job.row else "",
             "facts": recorded.facts(job.row) if job.row else None,
-            "sap": next((n for n in job.numbers if n and not n.startswith("15")), ""),
+            # only a number that is new on it: a payment does not record the invoice
+            "sap": "" if job.numbers[:1] == job.had[:1] else "".join(job.numbers[:1]),
             "paid": job.payment.number if job.payment else "",
             "day": job.payment.day.isoformat() if job.payment else "",
+            "open": True,  # until the PDF is done
         }
 
     # -- taking it back ----------------------------------------------------------------------------
@@ -311,10 +354,15 @@ def _digest_of(path: Path) -> str | None:
         raise APError("file_busy", f"{path.name} is open somewhere. Close it first.") from exc
 
 
+def _open(act: Act) -> bool:
+    files = (act.undo or {}).get("files") or ()
+    return len(files) == 1 and isinstance(files[0], dict) and bool(files[0].get("open"))
+
+
 def _said(job: Job) -> str:
-    """ "Stamped and filed Harbor Telecom HT-90150, SAP 5599000412" """
+    """ "Filed Harbor Telecom HT-90150, SAP 5599000412" """
     both = job.stamps and job.target
-    verb = "Stamped and filed" if both else "Stamped" if job.stamps else "Moved"
+    verb = "Filed" if both else "Stamped" if job.stamps else "Moved"
     return f"{verb} {job.vendor} {job.invoice}, SAP {', '.join(job.given)}"
 
 

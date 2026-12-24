@@ -356,3 +356,21 @@ def test_an_address_is_kept_when_ap_closes_while_it_is_typed(app, ready):
     assert settings_of(app)["cc"] == "boss@example.com"
     assert page.evaluate("document.activeElement.id") == "set-cc"
     assert copy.input_value() == "boss@example.com"
+
+
+def test_people_and_emails_opens_alone_from_anywhere(ready):
+    """Opened over another page, two screens once stood on top of each other."""
+    page = ready
+    seen = """() => [...document.querySelectorAll('.s4-subpage, .s4-view')]
+        .filter(e => e.offsetParent).map(e => e.dataset.page || e.dataset.view).join()"""
+    page.wait_for_function("AP.remindersView.loaded()")
+    page.evaluate("AP.go('today')")
+    page.wait_for_function(f"({seen})() === 'today'")
+    page.evaluate("AP.open('invoice', AP.store.snap.invoices[0].id)")
+    page.locator("#invoice-work h2").wait_for()
+    page.wait_for_timeout(600)
+    page.evaluate("AP.remindersView.directory()")
+    page.locator("#dir-find").wait_for()
+    page.wait_for_function(f"({seen})() === 'directory'")
+    page.evaluate("AP.go('metrics')")
+    page.wait_for_function(f"({seen})() === 'metrics'")

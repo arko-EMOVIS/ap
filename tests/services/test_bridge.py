@@ -15,9 +15,20 @@ import ap
 from ap.app import bridge
 from ap.app.bridge import Api
 from ap.app.bridge_base import BRIDGE_MARK, Turns, at_work
-from ap.model import Snapshot
+from ap.model import FileIssue, Snapshot
 
-from .conftest import HEADERS, KEY, NOW, TODAY, fake_engine, save_exports, save_tracker, tree
+from .conftest import (
+    AWAITING,
+    HEADERS,
+    KEY,
+    NOW,
+    TODAY,
+    VENDOR_FILES,
+    fake_engine,
+    save_exports,
+    save_tracker,
+    tree,
+)
 from .conftest import ROWS as WORLD
 from .test_excel import ROWS, WEB, Book, Door
 
@@ -25,6 +36,7 @@ PUBLIC = {
     "page_missed",
     "app_info", "window_action", "setup_status", "choose_folder", "snapshot", "refresh",
     "set_mark", "clear_mark", "go_to_cell", "open_tracker", "pdf", "open_file", "show_in_folder",
+    "open_issue_folder",
     "export_excel", "open_export", "show_export", "export_info", "choose_export_folder",
     "set_demo", "line_rules", "assign_line", "remove_line_rule",
     "reminders", "save_person", "remove_person",
@@ -236,6 +248,7 @@ def test_pdfs(make_api, root):
     assert opened[0] == opened[1][1] and opened[0].name == got["name"]
     assert failed(api.pdf(str(root / "2026 Accounts Payable.xlsx"))) == "invalid_input"
     assert failed(api.open_file("p123")) == "not_found"
+    assert failed(api.open_issue_folder("nothing")) == "not_found"
 
     def broken(path):
         raise OSError("no app")
@@ -486,3 +499,29 @@ def test_closing_knows_what_python_is_doing(tmp_path):
     api._current = lambda: seen.append(at_work())
     api.setup_status()
     assert seen and seen[0] == {"setup_status"} and not at_work()
+
+
+def test_the_folder_a_pdf_belongs_in_is_opened(make_api, root, tmp_path):
+    """Pending or Recorded, or the vendor's own folder in Paid. Never one outside the AP folders."""
+    opened = []
+    api = make_api(opened=opened)
+    invoice = refreshed(api)["invoices"][0]
+    ws = api._need()
+    paid = root / VENDOR_FILES
+    own = paid / invoice["vendor"]
+
+    def issue(folder):
+        one = FileIssue(key="FILE|1", invoice_id=invoice["id"], kind="move", severity="low",
+                        title="Wrong Folder", found="", correct="", what_to_do="",
+                        correct_folder=str(folder) if folder else "")  # fmt: skip
+        ws._snapshot = ws._snapshot.model_copy(update={"files": [one]})
+        return api.open_issue_folder("FILE|1")
+
+    before = tree(root.parent.parent)
+    assert issue(root / AWAITING) == {"ok": True} == issue(paid)
+    assert opened == [root / AWAITING, paid]
+    for bad in ("", tmp_path, root / "Not There", "1391, Awaiting Payment"):
+        assert failed(issue(bad)) == "not_found"
+    assert tree(root.parent.parent) == before
+    own.mkdir()
+    assert issue(paid) == {"ok": True} and opened[2:] == [own]

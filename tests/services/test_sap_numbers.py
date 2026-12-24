@@ -1,4 +1,4 @@
-"""Stamp and File: reading the pasted lines, choosing the PDFs, stamping, moving and undoing."""
+"""Invoice Filing: reading the pasted lines, choosing the PDFs, stamping, moving and undoing."""
 
 from __future__ import annotations
 
@@ -101,6 +101,12 @@ def ready(place, make_ws):
     return make
 
 
+def chosen(ws, text, company="1391"):
+    """The payment after a person agreed to what AP only offers."""
+    first = pay(ws, text, company).payments[0]
+    return pay(ws, text, company, picks={first.number: first.picked or first.hint})
+
+
 def only(plan):
     assert len(plan.rows) == 1, plan
     return plan.rows[0]
@@ -164,7 +170,7 @@ def test_recorded_goes_to_recorded_and_undo_brings_it_back(place, ready, root):
     assert done.ids == [row.id] and not done.failed
     assert not old.exists() and new.read_bytes()[: len(was)] == was
     assert numbers(new) == ("5599000412", "")
-    assert done.acts[0].text == "Stamped and filed Halden Fiber 77120, SAP 5599000412"
+    assert done.acts[0].text == "Filed Halden Fiber 77120, SAP 5599000412"
     assert ws.pdf(ws.invoice("77120|900001").file_id)[1] == new.read_bytes()
 
     ws.activity.undo(done.acts[0].id)
@@ -210,14 +216,14 @@ def test_a_payment_fills_the_blank_line(place, ready, root):
     pdf = root / AWAITING / f"{HALDEN}.pdf"
     (root / NOT_RECORDED / pdf.name).unlink()
     invoice_pdf(pdf, "77120", stamp=("5599000412", ""))
-    row = only(pay(ready(), HALDEN_PAID))
+    row = only(chosen(ready(), HALDEN_PAID))
     assert row.state == "ready" and row.lines == ["SAP 5599000412", "SAP 1599000077"]
     invoice_pdf(pdf, "77120", stamp=("5599000412", "", ""))
-    row = only(pay(ready(), HALDEN_PAID))
+    row = only(chosen(ready(), HALDEN_PAID))
     assert row.state == "check" and row.goes == "1391 Recorded" and not row.moves
     assert any("partly paid" in w for w in row.why)
     invoice_pdf(pdf, "77120")  # in Recorded without its own number
-    row = only(pay(ready(), HALDEN_PAID))
+    row = only(chosen(ready(), HALDEN_PAID))
     assert row.state == "blocked" and "no SAP invoice number" in row.why[0]
 
 
@@ -373,7 +379,7 @@ def test_a_payment_is_for_that_vendor_company_and_currency(place, ready, root):
     orla(root, ("RENT-12-2026", 2500, None, "Orla Rent", OURS, "USD"), pdfs=())
     other = place["tech"] / NOT_RECORDED / "Orla Rent Inv. RENT-12-2026 12-1-2026 $1,000.00.pdf"
     invoice_pdf(other, "December 2026")
-    row = only(pay(ready(), paid_line(77, "2,500.00", "Orla Rent")))
+    row = only(chosen(ready(), paid_line(77, "2,500.00", "Orla Rent")))
     assert row.state == "blocked" and "1279" in row.why[0]
 
 
@@ -433,13 +439,13 @@ def test_vendor_folders_are_guessed_only_with_a_tick(place, ready, root):
     record(ready())
     folder = root / VENDOR_FILES / "Halden Fiber"
     folder = folder.rename(folder.with_name("Halden Fiber Networks"))
-    row = only(pay(ready(), HALDEN_PAID))
+    row = only(chosen(ready(), HALDEN_PAID))
     assert row.state == "check" and "matched by name" in row.why[0]
     (folder.with_name("Halden")).mkdir()
-    assert "2 folders" in only(pay(ready(), HALDEN_PAID)).why[0]
+    assert "2 folders" in only(chosen(ready(), HALDEN_PAID)).why[0]
     for old in (folder, folder.with_name("Halden")):
         old.rename(old.with_name(old.name.replace("Halden", "Zzz")))
-    assert "no folder" in only(pay(ready(), HALDEN_PAID)).why[0]
+    assert "no folder" in only(chosen(ready(), HALDEN_PAID)).why[0]
 
 
 @pytest.mark.parametrize(
@@ -485,7 +491,7 @@ def test_a_failed_move_takes_the_stamp_off_again(place, ready, root, monkeypatch
     acts = {a.text: a for a in ws.activity.load()}
     assert set(acts) == {
         "Stamped Orchard Staffing OS-9, SAP 5599000413",
-        "Not done: Stamped and filed Halden Fiber 77120, SAP 5599000412",
+        "Not done: Filed Halden Fiber 77120, SAP 5599000412",
     }
     assert [a.undo is None for a in acts.values() if a.text.startswith("Not")] == [True]
     monkeypatch.undo()
@@ -890,3 +896,91 @@ def test_a_slower_older_look_does_not_replace_the_newer(place, ready, monkeypatc
     monkeypatch.setattr(stamping.Stamper, "_jobs", slow)
     look(ws, HALDEN_LINE)
     assert ws.pdf(newer[0].file_id)
+
+
+# -- what the review of the payments found ------------------------------------------------------
+def test_an_invoice_ap_cannot_stamp_is_offered_not_selected(place, ready, root):
+    """One of the two PDFs is missing: nothing is filed until a person agrees."""
+    freight = (None, "Orla Freight", OURS, "USD")
+    orla(root, ("A-1", 500, *freight), ("A-2", 700, *freight), pdfs=("A-1",))
+    plan = pay(ready(), paid_line(77, "1,200.00"))
+    (one,) = plan.payments
+    assert one.picked == [] and plan.rows == [] and one.note
+    assert sorted(i.split("|")[0] for i in one.hint) == ["A-1", "A-2"]
+
+
+def test_what_ap_only_offers_is_free_for_another_payment(place, ready, root):
+    freight = (None, "Orla Freight", OURS, "USD")
+    orla(root, ("A-1", 500, *freight), ("A-2", 700, *freight), pdfs=("A-1",))
+    plan = pay(ready(), f"{paid_line(77, '1,200.00')}\n{paid_line(78, '1,200.00')}")
+    assert not any(c.taken for p in plan.payments for c in p.choices)
+
+
+def test_a_pdf_in_recorded_counts_as_recorded(place, ready, root):
+    """The tracker does not have the date yet, but the PDF is in Recorded with its number."""
+    orla(root, ("A-1", 899, None, "Orla Freight", OURS, "USD"))
+    plan = pay(ready(), paid_line(77, "899.00"))
+    assert [c.recorded for c in plan.payments[0].choices] == [True]
+
+
+def test_a_date_in_front_of_a_payment_line_is_no_reason_to_lose_it(place, ready, root):
+    line = "12/18/2026\t" + HALDEN_PAID
+    plan = pay(ready(), line)
+    assert len(plan.payments) + len(plan.unread) == 1  # read, or said
+
+
+def test_many_invoices_with_two_answers_are_never_matched(place, ready, root):
+    freight = (None, "Orla Freight", OURS, "USD")
+    orla(root, *[(f"M-{n}", 100, *freight) for n in range(14)])
+    (one,) = pay(ready(), paid_line(77, "300.00")).payments
+    assert one.picked == [] and one.state != "match"
+
+
+def test_a_stop_while_filing_is_settled_at_the_next_look(place, ready, root, monkeypatch):
+    """AP was closed after it wrote down what it was about to do: the PDF was not touched."""
+    ws = ready()
+    ask = Ask(HALDEN_LINE)
+    row = only(ws.stamp_look(ask))
+    before = tree(root.parent.parent)
+
+    class Closed(BaseException):
+        pass
+
+    def stop(*a):
+        raise Closed
+
+    monkeypatch.setattr(type(ws.stamper.pdfs), "add_to", stop)
+    with pytest.raises(Closed):
+        ws.stamp(ask, [row.id])
+    monkeypatch.undo()
+    for module in ("ap.sap_numbers", "ap.io.invoice_pdfs"):
+        monkeypatch.setattr(f"{module}.LONGEST", 1000)
+    again = ready()
+    assert again.snapshot().recorded == {}
+    (act,) = [a for a in again.activity.load() if a.kind == "stamp"]
+    assert act.text.startswith("Not done: ") and act.undo is None
+    after = tree(root.parent.parent)
+    assert {k for k in before if before[k] != after.get(k) and k.endswith(".pdf")} == set()
+    assert only(look(again, HALDEN_LINE)).state == "ready"
+
+
+def test_a_payment_stamped_in_acrobat_is_still_to_enter(place, ready, root):
+    """The number was on the PDF already: AP only moves it, and the tracker still needs the date."""
+    pdf = root / AWAITING / f"{HALDEN}.pdf"
+    (root / NOT_RECORDED / pdf.name).unlink()
+    invoice_pdf(pdf, "77120", "$1,200.00", stamp=("5599000412", "1599000077"))
+    ws = ready()
+    plan = chosen(ws, HALDEN_PAID)
+    done = ws.stamp(Ask(HALDEN_PAID, company="1391",
+                        picks={p.number: p.picked for p in plan.payments}),
+                    [r.id for r in plan.rows])  # fmt: skip
+    assert len(done.acts) == 1 and "77120|900001" in ws.snapshot().paid
+
+
+def test_the_recorded_stamp_and_the_payment_stamp_are_two_acts(place, ready, root):
+    ws = ready()
+    first = ws.stamp(Ask(HALDEN_LINE), [only(look(ws, HALDEN_LINE)).id]).acts[0].id
+    do_pay(ws, HALDEN_PAID)
+    snap = ws.snapshot()
+    (key,) = snap.paid
+    assert snap.recorded[key].stamp == first != snap.paid[key].act

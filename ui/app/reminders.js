@@ -67,13 +67,16 @@
     var theirs = names && [].concat.apply([], names.map(function (n) { return (person(n) || { rows: [] }).rows.map(function (r) { return r.invoice_id; }); }));
     return data.to_update.filter(function (id) { return open.indexOf(id) >= 0 && S.inv[id] && (!theirs || theirs.indexOf(id) >= 0); });
   }
+  /* what is true of everyone is said once, above the list */
+  function everyone(test) { return data.people.length > 1 && data.people.every(test); }
+  function unaddressed(p) { return !!p.problem && /address/i.test(p.problem) && !p.person.email; }
   /* the small notes on a closed row: [icon, words, tone] */
   function notes(p) {
     var n = p.person.name, out = [], again = already(p), held = !on(p.rows).length && p.rows.filter(function (r) { return r.held && r.warning; })[0];
     if (failed.some(function (f) { return f.name === n; })) out.push(['warning', 'Not opened', 'warning']);
-    if (p.problem) out.push(['warning', /address/i.test(p.problem) && !p.person.email ? 'No email address' : p.problem.replace(/\.$/, ''), 'warning']);
+    if (p.problem && !everyone(unaddressed)) out.push(['warning', unaddressed(p) ? 'No email address' : p.problem.replace(/\.$/, ''), 'warning']);
     if (again) out.push(['history', again, 'warning']);
-    if (behind([n]).length) out.push(['refresh', 'Update the tracker first', 'info']);
+    if (behind([n]).length && !everyone(function (x) { return behind([x.person.name]).length > 0; })) out.push(['refresh', 'Update the tracker first', 'info']);
     if (held) out.push(['info', held.warning, '']);
     return out;
   }
@@ -133,7 +136,7 @@
     return h`<div class="am-per-head"><dl class="am-rem-to"><div><dt>To</dt><dd>${d.email || 'No address yet'} ${fix(p, 'email', d.email ? 'Change' : 'Add Email')}</dd></div>${s.cc ? h`<div><dt>CC</dt><dd>${s.cc}</dd></div>` : ''}${s.sender ? h`<div><dt>From</dt><dd>${s.sender}</dd></div>` : ''}</dl>
         ${manager(p) ? h`<span class="am-per-cc"><label class="s4-switch"><input type="checkbox" role="switch" data-k="c:${n}" data-cc="${n}"><span class="s4-switch-track"><span class="s4-switch-handle"></span></span><span>CC Manager, ${manager(p)}</span></label>${fix(p, 'manager', 'Change')}</span>` : fix(p, 'manager', 'Add Manager')}</div>
       ${edit && edit.name === n ? form(p, edit.what) : ''}
-      ${p.problem ? warn(p.problem + ' This is required to open the message.') : ''}
+      ${p.problem && !unaddressed(p) ? warn(p.problem + ' This is required to open the message.') : ''}
       ${bad ? warn('Not opened: ' + bad.message) : ''}${(t.warnings || []).map(warn)}
       ${t.copied ? h`<p class="am-muted" role="status">Copied. Paste it into a new message and send it there.</p>` : ''}
       ${invoiceTable(p.rows, true, 'Invoices of ' + n)}
@@ -172,7 +175,7 @@
       var days = Math.max.apply(null, (mine.length ? mine : p.rows).map(function (r) { return r.days || 0; }).concat(0));
       half(top.querySelector('[data-all]'), shownRows(p));
       c.dataset.off = String(!mine.length);
-      text(part('count'), mine.length + ' of ' + p.rows.length); text(part('owes'), owes(mine)); text(part('total'), total(mine));
+      text(part('count'), mine.length + ' of ' + p.rows.length + ' selected'); text(part('owes'), owes(mine)); text(part('total'), total(mine));
       text(part('days'), days ? AP.n(days, 'day') : ''); part('days').dataset.late = days > 30;
       AP.draw(part('notes'), h`${notes(p).map(function (x) { return h`<span class="am-note-pill" data-tone="${x[2]}">${AP.icon(x[0])}<span class="am-cut">${x[1]}</span></span>`; })}`);
     }
@@ -263,9 +266,9 @@
     bar(); AP.emit('reminders');
   }
   function drawBehind() {
-    var ids = behind(), n = ids.length;
-    $('rem-behind').hidden = !n;
-    AP.draw($('rem-behind'), n ? h`<div class="am-rem-behind">${AP.icon('refresh')}<span class="am-grow">SAP is ahead of the tracker for ${AP.n(n, 'invoice')}. Update the tracker first.</span><button class="s4-button" data-size="xs" data-variant="text" data-color="neutral" type="button" id="rem-behind-open">Show in Today</button></div>` : h``);
+    var ids = behind(), n = ids.length, blank = everyone(unaddressed);
+    $('rem-behind').hidden = !n && !blank;
+    AP.draw($('rem-behind'), h`${blank ? h`<div class="am-rem-behind" data-tone="warning">${AP.icon('warning')}<span class="am-grow">No email addresses have been added. They are required to open the emails.</span><button class="s4-button" data-size="xs" data-variant="text" data-color="neutral" type="button" id="rem-blank-open">Add Email Addresses</button></div>` : ''}${n ? h`<div class="am-rem-behind">${AP.icon('refresh')}<span class="am-grow">SAP is ahead of the tracker for ${AP.n(n, 'invoice')}. Update the tracker first.</span><button class="s4-button" data-size="xs" data-variant="text" data-color="neutral" type="button" id="rem-behind-open">Show in Today</button></div>` : ''}`);
   }
   function drawResult() {
     var el = $('rem-result'); el.hidden = !failed.length;
@@ -450,7 +453,7 @@
     if (b.dataset.fix) openForm(b.dataset.name, b.dataset.fix);
     else if ('formClose' in b.dataset) closeForm();
     else if (b.id === 'rem-text') AP.settings.show('email');
-    else if (b.id === 'rem-people-page') { AP.go('reminders'); AP.open('directory'); }
+    else if (b.id === 'rem-people-page' || b.id === 'rem-blank-open') { AP.open('directory'); }
     else if (b.id === 'rem-open-all') { var names = ticked().filter(sendable).map(function (p) { return p.person.name; }); start(names, b, function () { openAll(names); }); }
     else if (b.dataset.one) start([b.dataset.one], b, function () { openOne(b.dataset.one); });
     else if (b.id === 'rem-behind-open') AP.today.open(behind()[0]);
@@ -718,7 +721,7 @@
       AP.go('reminders'); find.value = ''; render(); toggle(name, true);
       var c = cardOf(name); if (c) { c.scrollIntoView({ block: 'nearest' }); c.querySelector('[data-toggle]').focus({ preventScroll: true }); }
     },
-    directory: function () { AP.go('reminders'); AP.open('directory'); }
+    directory: function () { AP.open('directory'); }
   };
   AP.on('data', function () { if (data) render(); load(); });
 })();

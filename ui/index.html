@@ -62,11 +62,10 @@
     <div class="s4-nav-rail-items">
       <a class="s4-nav-item" href="#today" data-view="today" aria-current="page"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="inbox"></span></span><span class="s4-nav-label">Today</span><span class="am-count" id="count-today"></span></a>
       <a class="s4-nav-item" href="#reminders" data-view="reminders"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="mail"></span></span><span class="s4-nav-label">Reminders</span><span class="am-count" id="count-reminders"></span></a>
-      <a class="s4-nav-item" href="#files" data-view="files"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="folder"></span></span><span class="s4-nav-label">Files</span><span class="am-count" id="count-files"></span></a>
       <a class="s4-nav-item" href="#shared" data-view="shared"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="people"></span></span><span class="s4-nav-label">Shared Invoices</span><span class="am-count" id="count-shared"></span></a>
       <a class="s4-nav-item" href="#orders" data-view="orders"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="cart"></span></span><span class="s4-nav-label">Purchase Orders</span><span class="am-count" id="count-orders"></span></a>
       <a class="s4-nav-item" href="#record" data-view="record"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="checklist"></span></span><span class="s4-nav-label">Record in SAP</span><span class="am-count" id="count-record"></span></a>
-      <a class="s4-nav-item" href="#sap" data-view="sap"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="tag"></span></span><span class="s4-nav-label">Stamp and File</span><span class="am-count" id="count-sap"></span></a>
+      <a class="s4-nav-item" href="#sap" data-view="sap"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="tag"></span></span><span class="s4-nav-label">Invoice Filing</span><span class="am-count" id="count-sap"></span></a>
       <a class="s4-nav-item" href="#metrics" data-view="metrics"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="chart"></span></span><span class="s4-nav-label">Metrics</span></a>
     </div>
     <div class="s4-nav-rail-footer">
@@ -105,18 +104,6 @@
             <ul class="s4-list am-queue" id="orders-list" data-style="segmented" role="listbox" aria-label="Purchase orders"></ul>
           </section>
           <section class="s4-split-pane am-detail" aria-label="The open purchase order"><div class="am-main am-wide" id="orders-work"></div></section>
-        </div>
-      </section>
-
-      <section class="s4-view am-fill" data-view="files" data-title="Files" hidden>
-        <div class="s4-split am-split" id="files-split" data-resizable data-resize-key="ap-files">
-          <section class="s4-split-pane am-list" aria-label="Files to fix">
-            <div class="am-scroll"><ul class="s4-list am-queue" id="files-list" data-style="segmented" role="listbox" aria-label="Files to fix"></ul><div class="am-foot" id="files-foot"></div></div>
-          </section>
-          <section class="s4-split-pane am-detail" aria-label="The open file">
-            <div class="am-duo"><div class="am-main" id="files-work"></div><aside class="am-side" id="files-side" aria-label="The PDF"></aside></div>
-            <div class="am-finished" id="files-finished" hidden></div>
-          </section>
         </div>
       </section>
 
@@ -174,7 +161,12 @@
         </div>
       </section>
 
-      <section class="s4-view am-fill" data-view="sap" data-title="Stamp and File" hidden>
+      <section class="s4-view am-fill" data-view="sap" data-title="Invoice Filing" hidden>
+        <div class="s4-tabs am-tabs" data-variant="secondary" role="tablist" aria-label="Invoice Filing" id="sap-tabs">
+          <button class="s4-tab" type="button" role="tab" id="tab-sap" aria-controls="panel-sap" aria-selected="true">Invoices<span class="am-count" id="count-filing"></span></button>
+          <button class="s4-tab" type="button" role="tab" id="tab-files" aria-controls="panel-files" aria-selected="false">File Issues<span class="am-count" id="count-files"></span></button>
+        </div>
+        <div class="s4-tab-panel am-fill" role="tabpanel" id="panel-sap" aria-labelledby="tab-sap">
         <div class="am-detail am-sap">
           <div class="am-duo">
             <div class="am-main" id="sap-main">
@@ -190,6 +182,18 @@
             </div>
             <aside class="am-side" id="sap-side" aria-label="The PDF with its stamp"></aside>
           </div>
+        </div>
+        </div>
+        <div class="s4-tab-panel am-fill" role="tabpanel" id="panel-files" aria-labelledby="tab-files" hidden>
+        <div class="s4-split am-split" id="files-split" data-resizable data-resize-key="ap-files">
+          <section class="s4-split-pane am-list" aria-label="File issues">
+            <div class="am-scroll"><ul class="s4-list am-queue" id="files-list" data-style="segmented" role="listbox" aria-label="File issues"></ul><div class="am-foot" id="files-foot"></div></div>
+          </section>
+          <section class="s4-split-pane am-detail" aria-label="The open file">
+            <div class="am-duo"><div class="am-main" id="files-work"></div><aside class="am-side" id="files-side" aria-label="The PDF"></aside></div>
+            <div class="am-finished" id="files-finished" hidden></div>
+          </section>
+        </div>
         </div>
       </section>
 

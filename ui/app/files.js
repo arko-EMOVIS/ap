@@ -1,5 +1,5 @@
 /* Files: PDFs that are missing, misnamed or in the wrong folder. AP never moves or renames a file: it shows where it is and
-   where it belongs, copies the right folder or name, and shows the file in its folder. */
+   where it belongs, opens both folders, and copies a name that has to change. */
 (function () {
   var AP = window.AP, h = AP.h, S = AP.store, P = AP.proof, WRONG = 'files-wrong', TWICE = 400, q, side, foot, last = null, told = '', copyClick = 0, settledAt = 0, leaving = false, undoNow = false, wanted = '', wantedAt = 0, back = null;
   var KIND = [['move', 'Move'], ['rename', 'Rename'], ['missing', 'Not Found'], ['other', 'Review']];
@@ -22,43 +22,57 @@
   }
   function say(f, i) {
     var at = place(f.found).folder, to = place(f.correct).folder, is = /: the tracker says (.+)\.$/.exec(f.what_to_do);
+    if (f.kind === 'missing') return 'Save the PDF in this folder under this name. If it was filed under another company, check Company in the tracker.';
     if (f.kind !== 'move' || !i) return words(f.what_to_do);
     if (at.slice(0, 4) !== to.slice(0, 4)) return 'The tracker has this invoice under company ' + i.company + '. If the PDF is in the right place, change Company in the tracker' + (/^\d{4}/.test(at) ? ' to ' + at.slice(0, 4) : '') + ' instead.';
     return is ? 'The tracker says ' + is[1] + ', so the PDF belongs in ' + to + '.' : words(f.what_to_do);
   }
+  /* a folder as a thing to open. way: 'file' selects the PDF in its folder, 'to' opens the folder it belongs in, '' has nothing to open */
+  function folder(label, name, way) {
+    var body = h`${AP.icon('folder')}<span><span>${label}</span><b>${name}</b></span>`;
+    return way ? h`<button class="am-place" type="button" data-place="${way}" data-tooltip="Open Folder">${body}</button>` : h`<div class="am-place">${body}</div>`;
+  }
+  /* two copies: the one found, then the one to keep. A PDF without a row has only the folder it is in */
   function lines(f) {
-    var a = place(f.found), b = place(f.correct), out = [];
-    var name = f.correct_name || (f.kind === 'missing' ? b.name : '');
-    if (f.kind === 'missing') return h`<div class="am-copies am-long">${f.correct_folder ? AP.copy('Folder', b.folder, f.correct_folder, f.correct_folder) : ''}${name ? AP.copy('File Name', name) : ''}</div>`;
-    if (f.correct_folder) out.push(P.becomes({ label: 'Folder', was: a.folder, will: b.folder, paste: f.correct_folder, tip: f.correct_folder }));
-    if (name) { var d = AP.diff(a.name || '', name); out.push(P.becomes({ label: 'File Name', was: AP.marked(d[0]), will: AP.marked(d[1]), paste: name }, true)); }
-    return out.length ? h`<div class="am-changes">${out}</div>` : '';
+    var a = place(f.found), b = place(f.correct), twin = f.title === 'Two Copies', here = f.file_id ? 'file' : '', there = f.correct_folder ? 'to' : '';
+    var name = f.correct_name || (f.kind === 'missing' ? b.name : ''), named = '';
+    var from = twin ? f.found.split('\n').map(words).join(', ') : a.folder, both = f.kind === 'move' || twin;
+    if (name && f.kind === 'missing') named = h`<div class="am-copies am-long">${AP.copy('File Name', name)}</div>`;
+    else if (name) { var d = AP.diff(a.name || '', name); named = h`<div class="am-changes">${P.becomes({ label: 'File Name', was: AP.marked(d[0]), will: AP.marked(d[1]), paste: name }, true)}</div>`; }
+    else if (a.name && f.file_id && f.invoice_id) named = h`<p class="am-place-file">${AP.icon('document')}<span>${a.name}</span></p>`;
+    return h`${both ? h`<div class="am-places">${folder(twin ? 'Extra Copy' : 'Current Folder', from, here)}${AP.icon('forward')}${folder(twin ? 'Copy to Keep' : 'Correct Folder', b.folder, there)}</div>`
+      : f.kind === 'missing' && f.correct_folder ? h`<div class="am-places">${folder('Expected Folder', b.folder, there)}</div>`
+      : f.kind === 'other' && f.file_id ? h`<div class="am-places">${folder('Current Folder', a.folder, here)}</div>` : ''}${named}`;
   }
-  /* the one act: what the person needs in Explorer, and the file itself selected there */
+  /* the one act: [its words, what is copied, the folders it opens]. The last one opened is in front */
   function main(f) {
-    var value = f.kind === 'move' ? f.correct_folder : f.correct_name || f.correct_folder;
-    return value && f.file_id ? ['Copy and Show in Folder', value] : value ? ['Copy ' + (value === f.correct_name ? 'Name' : 'Folder'), value] : f.file_id ? ['Show in Folder', ''] : null;
+    var name = f.correct_name || '';
+    if (f.kind === 'move' && f.file_id && f.correct_folder) return ['Open Both Folders', '', ['to', 'file']];
+    if (f.kind === 'missing') return f.correct_folder ? ['Open Folder', '', ['to']] : null;
+    if (f.kind === 'rename' && name && f.file_id) return ['Copy Name and Show File', name, ['file']];
+    return f.file_id ? ['Show File', '', ['file']] : null;
   }
+  /* the tracker may be what is wrong: its cell for this issue */
+  function cell(f, i) { return !i ? '' : f.title === 'Wrong Company Folder' ? 'Company' : f.title === 'No File Name in the Tracker' ? 'File Name' : ''; }
   function open(key) {
     var f = key && get(key), el = AP.$('files-work'); if (!f) { last = null; AP.draw(el, h``); return; }
-    var i = S.inv[f.invoice_id], act = main(f), at = place(f.found);
+    var i = S.inv[f.invoice_id], act = main(f), to = cell(f, i);
     if (last !== key) told = '';
     AP.drawWithNote(el, h`
       <header class="am-head"><div class="am-grow"><h2 class="s4-headline-small">${i ? i.vendor : 'Not in the Tracker'}</h2><p class="am-muted">${i ? P.under(i) : named(f)}</p></div>${P.pdfButton(f.file_id)}</header>
       <section class="s4-pane am-act" aria-label="What is wrong">
-        <div class="am-line"><p class="am-say am-grow">${say(f, i)}</p>${f.late ? AP.status('Not Resolved', 'warning') : f.severity === 'high' ? AP.status('High Priority', 'error') : ''}</div>
+        <div class="am-line"><p class="am-say am-grow">${say(f, i)}${to && act ? h` <button class="am-link" type="button" data-to-row="${i.id}" data-to-field="${to}">Show in Tracker</button>` : ''}</p>${f.late ? AP.status('Not Resolved', 'warning') : f.severity === 'high' ? AP.status('High Priority', 'error') : ''}</div>
         ${lines(f)}
-        <div class="am-buttons">${act ? h`<button class="s4-button" type="button" id="files-copy">${act[0]}${AP.kbd('Enter')}</button>` : ''}<span class="am-grow"></span>
+        <div class="am-buttons">${act ? h`<button class="s4-button" type="button" id="files-copy">${act[0]}${AP.kbd('Enter')}</button>` : ''}${to && !act ? h`<button class="s4-button" type="button" data-to-row="${i.id}" data-to-field="${to}">Show in Tracker</button>` : ''}<span class="am-grow"></span>
           <button class="s4-button" data-variant="tonal" data-color="neutral" type="button" id="files-bad">Wrong${AP.kbd('W')}</button><button class="s4-button" data-variant="tonal" data-color="neutral" type="button" id="files-done">${AP.icon('check')}Done${AP.kbd('D')}</button></div>
         <p class="am-muted am-told" id="files-told" role="status"></p>
         ${AP.wrongNote(WRONG, f.key, 'AP will not list it again.')}
-      </section>
-      ${f.kind === 'move' || f.kind === 'other' ? h`<section class="s4-pane" aria-label="The file"><h3 class="s4-pane-title">File</h3><dl class="am-facts am-found">${P.fact('Name', at.name)}${P.fact('Folder', f.kind === 'other' ? at.folder : '')}</dl></section>` : ''}`, WRONG);
-    paint(f);
+      </section>`, WRONG);
+    paint();
     if (last !== key) { el.scrollTop = 0; el.closest('.am-detail').scrollTop = 0; } last = key;
     side(h``, f.file_id, '', '');
   }
-  function paint(f) { AP.$('files-told').textContent = told || (f.kind === 'move' ? 'Move the file manually.' : f.kind === 'rename' ? 'Rename the file manually.' : f.kind === 'missing' ? 'Once it is saved there, it shows here after a refresh.' : ''); }
+  function paint() { AP.$('files-told').textContent = told; }
   function settle(status, note) {
     var f = get(q.current); if (!f || leaving || q.held() || Date.now() - settledAt < TWICE) return;
     var i = S.inv[f.invoice_id];
@@ -79,15 +93,21 @@
   function undo() { if (leaving) undoNow = true; else if (back) back(); else S.undo(); }
   AP.on('view', function () { back = null; });
   AP.on('undone', function (act) { back = null; if (act.undo && act.undo.do === 'mark' && !AP.foot.busy) want(act.undo.key); });
-  function copy() {
-    var f = get(q.current), act = f && main(f); if (!act) return;
-    function tell(text) { if (q.current === f.key) { told = text; paint(f); } }
-    (act[1] ? AP.toClipboard(act[1]) : Promise.resolve(true)).then(function (ok) {
+  function show(f, ways) {
+    return ways.reduce(function (before, way) {
+      return before.then(function (r) { return AP.isError(r) ? r : way === 'to' ? AP.api.open_issue_folder(f.key) : AP.api.show_in_folder(f.file_id); });
+    }, Promise.resolve({}));
+  }
+  function act(ways, value) {
+    var f = get(q.current); if (!f) return;
+    function tell(text) { if (q.current === f.key) { told = text; paint(); } }
+    tell('');
+    (value ? AP.toClipboard(value) : Promise.resolve(true)).then(function (ok) {
       if (!ok) return tell('Not copied. Try again.');
-      if (!f.file_id) return tell('Copied.');
-      return AP.api.show_in_folder(f.file_id).then(function (r) { tell((act[1] ? 'Copied. ' : '') + (AP.isError(r) ? r.error.message : 'The file is selected in its folder.')); });
+      return show(f, ways).then(function (r) { if (AP.isError(r)) tell(r.error.message); else if (value) tell('File name copied.'); });
     });
   }
+  function start() { var f = get(q.current), m = f && main(f); if (m) act(m[2], m[1]); }
   function render() {
     q.render();
     var none = !list().length, el = AP.$('files-finished'), past = foot();
@@ -98,15 +118,16 @@
   }
   document.addEventListener('click', function (e) {
     var b = e.target.closest('button'); if (!b) return;
-    if (b.id === 'files-copy') { copyClick = Date.now(); copy(); }
+    if (b.id === 'files-copy') { copyClick = Date.now(); start(); }
+    else if (b.dataset.place) act([b.dataset.place]);
     else if (b.id === 'files-done') { if (Date.now() - copyClick > TWICE) settle('done'); }
     else if (b.id === 'files-bad') AP.askWrong(WRONG);
   });
   document.addEventListener('submit', function (e) { var f = e.target.closest('#' + WRONG + ' form'); if (f) { e.preventDefault(); settle('wrong', AP.draft.take(f.dataset.wrong)); } });
   AP.filesView = { list: list };
-  AP.bar('files', function () { var n = list().length, done = S.doneToday(['FILE']); return { note: n ? AP.n(n, 'PDF') + ' to fix' + (done ? ', ' + done + ' done today' : '') : '', actions: AP.exportButton }; });
+  AP.bar('files', function () { var n = list().length, done = S.doneToday(['FILE']); return { note: n ? AP.n(n, 'issue') + (done ? ', ' + done + ' done today' : '') : '', actions: AP.exportButton }; });
   side = P.side(AP.$('files-side')); foot = AP.foot(AP.$('files-foot'), ['FILE']);
-  q = AP.queue({ list: 'files-list', sections: sections, open: open, keys: { Enter: copy, d: function () { settle('done'); }, w: function () { if (get(q.current)) AP.askWrong(WRONG); }, u: undo } });
+  q = AP.queue({ list: 'files-list', sections: sections, open: open, keys: { Enter: start, d: function () { settle('done'); }, w: function () { if (get(q.current)) AP.askWrong(WRONG); }, u: undo } });
   AP.on('data', render);
-  document.addEventListener('s4-change', function (e) { if (e.detail && e.detail.view === 'files' && S.snap) render(); });
+  AP.on('view', function (v) { if (v === 'files' && S.snap) render(); });
 })();

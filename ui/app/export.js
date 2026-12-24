@@ -2,7 +2,7 @@
    (src/ap/app/bridge_export.py); this only shows it. */
 (function () {
   var AP = window.AP, h = AP.h, S = AP.store, $ = AP.$, box = $('export');
-  var LABEL = { today: 'Today', orders: 'Purchase Orders', files: 'Files to Fix', shared: 'Shared Invoices', metrics: 'Metrics', invoices: 'All Open Invoices' };
+  var LABEL = { today: 'Today', orders: 'Purchase Orders', files: 'File Issues', shared: 'Shared Invoices', metrics: 'Metrics', invoices: 'All Open Invoices' };
   var IDS = { today: 'today', orders: 'ordersView', shared: 'sharedView' };
   var at = null;                    /* the open window: { what, ids, folder, usual, asked, saving } */
   var wait = 0;

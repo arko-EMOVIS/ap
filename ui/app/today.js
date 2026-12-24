@@ -212,7 +212,7 @@
       ['twins', S.twins().length, 'Duplicate', 'Duplicates', 'To check in SAP'],
       ['orders', S.snap.pos.filter(function (p) { return p.lane === 'short' && P.asks(p); }).length, 'PO Short', 'POs Short', 'Need another PO'],
       ['shared', Object.keys(ask).length, 'Outstanding GR', 'Outstanding GRs', 'On shared invoices'],
-      ['files', AP.filesView.list().length, 'File to Fix', 'Files to Fix', 'Name or folder'],
+      ['files', AP.filesView.list().length, 'File Issue', 'File Issues', 'Name or folder'],
       ['ready', S.snap.invoices.filter(function (i) { return i.stage === 'ready'; }).length, 'Invoice Ready', 'Invoices Ready', 'To record in SAP']
     ].filter(function (x) { return x[1]; });
   }

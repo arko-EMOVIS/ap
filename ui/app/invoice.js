@@ -11,16 +11,19 @@
     if (!i.next_step) return S.STAGE[stage] + '.';
     return i.next_step + (i.waiting_on && i.waiting_on !== 'You' && i.next_step.indexOf(i.waiting_on) < 0 ? '. Waiting on ' + i.waiting_on : '') + (i.days != null ? '. Open for ' + AP.n(i.days, 'day') : '') + '.';
   }
+  /* the status already says these */
+  function flags(i, stage) { var said = { no_po: 'No PO', waiting_gr: 'No GR', ready: 'Ready to Record' }[stage]; return i.flags.filter(function (f) { return f !== said; }); }
+  function findings(i, stage) { return i.findings.filter(function (f) { return stage !== 'waiting_gr' || !/^PO \d+ has no GR yet\.$/.test(f); }); }
   function draw() {
     var i = at && S.inv[at]; if (!i) return;
-    var twin = S.twins(at), stage = S.stage(i);
+    var twin = S.twins(at), stage = S.stage(i), marks = flags(i, stage), found = findings(i, stage);
     var pend = S.pending().filter(function (c) { return c.invoice_id === at; }), share = S.snap.shared.filter(function (s) { return s.invoice_id === at; })[0], file = S.files().filter(function (f) { return f.invoice_id === at; });
     AP.draw(AP.$('invoice-work'), h`
       <header class="am-head"><div class="am-grow"><h2 class="s4-headline-small">${i.vendor}</h2><p class="am-muted">${P.under(i, null, true)}${i.description ? ', ' + i.description : ''}</p></div>${P.pdfButton(i.file_id)}</header>
       <section class="s4-pane" aria-label="Status">
         <div class="am-line"><p class="am-say am-grow">${next(i, stage)}</p>${AP.status(S.STAGE[stage], stage === 'paid' ? 'success' : stage === i.stage && i.waiting_on === 'You' ? 'info' : '')}</div>
         ${P.road(Object.assign({}, i, { stage: stage }))}
-        ${i.flags.length ? h`<div class="s4-row">${i.flags.map(function (f) { return AP.status(f, 'warning'); })}</div>` : ''}
+        ${marks.length ? h`<div class="s4-row">${marks.map(function (f) { return AP.status(f, 'warning'); })}</div>` : ''}
       </section>
       ${P.did(at)}
       ${twin.map(function (d) { return P.twins(d, at); })}
@@ -29,7 +32,7 @@
         ${share && S.owing(share).length ? h`<li><button class="s4-list-item" type="button" data-to-shared="${i.id}">${AP.icon('people')}<span class="s4-list-content"><span class="s4-list-headline">${AP.n(S.owing(share).length, 'Person', 'People')} Still to Post a GR</span><span class="s4-list-supporting">Shared by ${share.shares.length}</span></span>${AP.icon('chevron-right')}</button></li>` : ''}
         ${file.map(function (f) { return h`<li><button class="s4-list-item" type="button" data-go="files">${AP.icon('folder')}<span class="s4-list-content"><span class="s4-list-headline">${f.title}</span><span class="s4-list-supporting">${f.what_to_do}</span></span>${AP.icon('chevron-right')}</button></li>`; })}</ul></section>` : ''}
       ${i.stage !== 'paid' && i.prpo !== 'N/A' ? h`<section class="s4-pane" aria-label="Match"><h3 class="s4-pane-title">Invoice, PO and GR</h3>${P.match(i, null)}</section>` : ''}
-      ${i.findings.length || i.notes ? h`<section class="s4-pane" aria-label="Notes"><h3 class="s4-pane-title">Notes</h3>${i.notes ? h`<p>${i.notes}</p>` : ''}${i.findings.map(function (f) { return h`<p>${f}</p>`; })}</section>` : ''}
+      ${found.length || i.notes ? h`<section class="s4-pane" aria-label="Notes"><h3 class="s4-pane-title">Notes</h3>${i.notes ? h`<p>${i.notes}</p>` : ''}${found.map(function (f) { return h`<p>${f}</p>`; })}</section>` : ''}
       ${i.po_numbers.map(function (n) { return P.po(n, i.id); })}
       <section class="s4-pane" aria-label="In the tracker"><h3 class="s4-pane-title">In the Tracker</h3><dl class="am-facts">${P.fact('Row', String(i.row))}${P.fact('Company', i.company)}${P.fact('PR/PO', i.prpo)}${P.fact('GR', i.gr)}${P.fact('Requestor', i.requestor)}${P.fact('Before Tax', Math.abs(i.net - i.amount) > 0.005 ? AP.money(i.net, i.currency) : '')}${P.fact('Received', AP.date(i.received) || 'No date')}${P.fact('Recorded', AP.date(i.date_recorded))}${P.fact('Paid', AP.date(i.payment_date))}${P.fact('Paid By', i.paid_by)}</dl></section>`);
     side(P.copies(i), i.file_id);

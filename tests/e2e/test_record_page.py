@@ -140,7 +140,7 @@ def test_a_batch_from_recorded_to_the_tracker(app, record):
     page.wait_for_function("id => AP.store.snap.recorded[id]", arg=batch[1]["id"])
 
     finish = page.locator("[data-finish]")
-    assert "Stamp and File (2)" in finish.inner_text()
+    assert "File Invoices (2)" in finish.inner_text()
     finish.click()
     page.wait_for_function("document.activeElement.id === 'sap-lines'")
     assert page.locator("[data-waits]").count() == 2  # what was recorded, before the paste

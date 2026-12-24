@@ -87,14 +87,19 @@ one build. Until then no long test rounds.
   vendor, amount, date and PDF name, not by its place among repeats; a blank currency or unreadable amount gives no box; a stamp counts
   for the invoice the pasted line names, not the one that names the PDF; a PDF past Pending is warned about; *Not Recorded* also
   works after the stamp (the PDF keeps it). Not covered: a PDF still in Pending that already carries a SAP number is not noticed.
-- **Payments, one workflow, professional names (December 24, 2026), built; Arko is choosing the final names:**
-  1. Stamp and File (was SAP Numbers) has one box. Pasted 5500 lines are recorded invoices, 1500 lines are payments; when both are
+- **Payments, one workflow, professional names (December 24, 2026), built; names chosen by Arko: Invoice Filing, with File Issues as a tab in it; the button is "File 3 Invoices":**
+  1. Invoice Filing (was SAP Numbers) has one box. Pasted 5500 lines are recorded invoices, 1500 lines are payments; when both are
      pasted the invoices come first. For payments the person picks the company and ticks the invoices each payment covers. AP selects
      only what matches to the cent in one way; the person's own selection is stamped as it is, with "Short" or "Over" beside it.
   2. Recorded or paid in the app: the invoice stays listed under Update Tracker until the tracker has the date.
-  3. Every action can be taken back from its own row (Record in SAP, Stamp and File, the invoice's page, History), in any order.
+  3. Every action can be taken back from its own row (Record in SAP, Invoice Filing, the invoice's page, History), whatever came after it. A PDF's own stamps come off newest first: the payment, then the SAP number.
   4. Record in SAP: an invoice with a PO shows the PO's coding from SAP, never the tracker's; the list has an order menu.
   5. No casual wording in the app ("please don't literally take my words"), and requests are fitted into what is there.
+  6. Interface review (Arko: a copy box for a folder "makes zero sense", the app "needs a serious UI review"): every element must have a use for
+     the person looking at it. File Issues opens folders instead of copying them; a fact is said once on a screen (no GR, no email
+     address, update the tracker first); a PO bar is drawn only when it has parts to compare.
+  7. The independent review of payments found nine faults, no lost PDF among them; all are fixed with tests. A suggestion that AP cannot file, or
+     that is not the only answer, is offered and never selected.
   Claude's readings, not confirmed: a payment lists invoices whose tracker payment date is empty or within 7 days; Date Recorded is the
   day Mark as Recorded was pressed; a similar vendor name with the exact amount is selected; 10% withheld is offered, not selected.
 - **Arko's notes from trying Record in SAP and SAP Numbers, built (December 24, 2026):**
@@ -151,7 +156,7 @@ Numbering carries on from the first app (1 to 55 were in the first app's status 
     - No spreadsheet look: a "tracker row" strip on Today was rejected ("pretty ugly"). The change is a two-tone bar,
       old value on light, new value on dark (version C): "That's the type of design I like. Creative, nice!"
     - Liked: the invoice, PO and GR match line, the PO bar, the PDF beside the proof.
-    - The joined two-tone shape is only for one value becoming another (the change card, from/to on Files). Used as
+    - The joined two-tone shape is only for one value becoming another (the change card, a file's name in File Issues). Used as
       decoration on Nothing to Change it "just looks weird", "went too far": that screen is plain.
     - Any new visual piece is shown to Arko before it is settled.
 

@@ -102,11 +102,11 @@ VIEW_NAMES = {
     "invoices": "Open Invoices",
     "metrics": "Metrics",
 }
-FILE_NAMES = {**VIEW_NAMES, "files": "Files to Fix"}
+FILE_NAMES = {**VIEW_NAMES, "files": "File Issues"}
 NOUNS = {
     "today": ("change", "changes"),
     "orders": ("PO and PR", "POs and PRs"),
-    "files": ("file to fix", "files to fix"),
+    "files": ("file issue", "file issues"),
     "shared": ("shared invoice", "shared invoices"),
     "invoices": ("invoice", "invoices"),
     "metrics": ("sheet", "sheets"),

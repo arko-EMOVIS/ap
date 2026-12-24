@@ -60,12 +60,12 @@
   box.addEventListener('keydown', function (e) {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (panel.hidden) draw(); else aim(at + (e.key === 'ArrowDown' ? 1 : -1)); }
     else if (e.key === 'Enter') { e.preventDefault(); if (!panel.hidden) run(at); }
-    else if (e.key === 'Escape') { e.preventDefault(); if (box.value && !panel.hidden) open(false); else { box.value = ''; box.blur(); } }
+    else if (e.key === 'Escape') { e.preventDefault(); box.blur(); }
   });
   panel.addEventListener('mousedown', function (e) { e.preventDefault(); });      /* the cursor stays in the field */
   panel.addEventListener('click', function (e) { var b = e.target.closest('[data-hit]'); if (b) run(+b.dataset.hit); });
   document.addEventListener('mousedown', function (e) { if (!panel.hidden && !e.target.closest('#search, #search-results')) open(false); });
-  box.addEventListener('blur', function () { open(false); });
+  box.addEventListener('blur', function () { open(false); if (document.hasFocus()) box.value = ''; });      /* kept while the person looks at another window */
   AP.on('data', function () { if (!panel.hidden) draw(); });
 
   AP.search = {

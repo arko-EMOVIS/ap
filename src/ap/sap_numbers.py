@@ -48,6 +48,7 @@ LEGAL = re.compile(
 PENDING, RECORDED, PAID = "pending", "recorded", "paid"
 DAYS = 7  # the tracker's Payment Date and SAP's can be this far apart
 MOST = 12  # invoices of which AP tries every sum
+SUMS = 20_000  # sums AP keeps while it counts the ways among more
 WITHHELD = {"1280": 0.10}  # some vendors there are paid this much less than their invoice
 SHORT_MONTHS = ("1280",)  # files under "2026\12", the others under "2026\12 2026"
 
@@ -215,7 +216,8 @@ class Payment:
     picked: list[Invoice] = field(default_factory=list)
     taken: dict[str, str] = field(default_factory=dict)  # by invoice id, the payment that has it
     jobs: dict[str, Job] = field(default_factory=dict)  # by invoice id, for the ticked ones
-    hint: list[Invoice] = field(default_factory=list)  # fits with tax withheld
+    hint: list[Invoice] = field(default_factory=list)  # offered, not ticked
+    recorded: set[str] = field(default_factory=set)  # ids, by the tracker or by the PDF
     touched: bool = False  # the person chose
     note: str = ""
     problem: str = ""
@@ -250,6 +252,25 @@ class Payment:
             return "The selected invoices are in two currencies."
         paid = f"the payment is {self.line.amount:,.2f}"
         return f"The selected invoices total {self.total:,.2f}, {paid}."
+
+
+@dataclass(frozen=True)
+class Doubt:
+    why: str
+    done: frozenset[str]  # ids of the invoices that are stamped with it already
+
+
+def doubts_in(plan: Plan) -> dict[str, Doubt]:
+    """By payment number: AP's own suggestions with an invoice that cannot be done, or that a
+    person should look at first."""
+    out = {}
+    for one in plan.payments:
+        jobs = [one.jobs[r.id] for r in one.picked if r.id in one.jobs]
+        why = [j.stop or j.checks[0] for j in jobs if j.stop or j.state == "check"]
+        if why and not one.touched:
+            done = frozenset(r.id for r in one.picked if one.jobs[r.id].state == "done")
+            out[one.line.number] = Doubt(why[0], done)
+    return out
 
 
 @dataclass
@@ -359,7 +380,7 @@ class Planner:
         job.box = seen.stamp.box
         if found.stage == PAID:
             job.goes = f"{found.company} Paid"
-            job.notes.append("Stamped and filed already.")
+            job.notes.append("Filed already.")
             return job
         if seen.problem:
             job.stop = seen.problem
@@ -476,11 +497,17 @@ class Planner:
         company: str,
         picks: dict[str, list[str]] | None = None,
         wide: Iterable[str] = (),
+        doubts: dict[str, Doubt] | None = None,
     ) -> Plan:
         """The payments of one company. ``picks``: by payment number, the invoices the person
         ticked; one they did not touch gets AP's suggestion. ``wide``: payments that list the open
-        invoices of every vendor."""
+        invoices of every vendor. ``doubts``: payments whose suggestion has something to look at
+        first, from ``doubts_in`` of the plan before: it is offered, not ticked."""
         self._check()
+        for job in self.order:
+            if job.found:
+                self.jobs.pop(job.found.path, None)
+        self.order = []
         lines, unread = read_lines(text)
         lines = list(dict.fromkeys(lines))
         paid = [x for x in lines if isinstance(x, PaidLine)]
@@ -508,6 +535,15 @@ class Planner:
             taken.update({r.id: number for r in one.picked})
         self._suggest([one for one in live if not one.touched], taken)
         for one in live:
+            doubt = (doubts or {}).get(one.line.number)
+            if doubt and not one.touched and one.picked:
+                one.hint, one.note = one.picked, doubt.why
+                one.picked = [r for r in one.picked if r.id in doubt.done]
+                for row in one.hint:  # what is only offered is free for another payment
+                    if row.id not in doubt.done:
+                        taken.pop(row.id, None)
+        for one in live:
+            one.recorded = {r.id for r in one.rows if self._is_recorded(r)}
             one.taken = {r.id: taken[r.id] for r in one.rows if r.id in taken}
             for row in one.picked:
                 job = self._pay(one.line, row)
@@ -561,6 +597,22 @@ class Planner:
             self._filed_at[row.id] = path and Found(path, row.company, PAID, named(path.name))
         return self._filed_at[row.id]
 
+    def _is_recorded(self, row: Invoice) -> bool:
+        """The tracker can be behind: its PDF in Recorded, or its SAP number on it, says so too."""
+        found, _ = self._pdf_of(row)
+        in_recorded = found is not None and found.stage == RECORDED
+        return bool(row.date_recorded or in_recorded or "".join(self._stamp_of(row)[:1]))
+
+    def _one_pdf_each(self, way: list[Invoice]) -> bool:
+        """Two tracker rows of one PDF are one invoice, so they never add up."""
+        paths = [found.path for r in way if (found := self._pdf_of(r)[0])]
+        return len(paths) == len(set(paths))
+
+    def _ways(self, one: Payment, taken: dict[str, str]) -> list[list[Invoice]]:
+        rows = [r for r in one.rows if r.id not in taken and self._alike(one, r)]
+        known = {r.id for r in rows if self._is_recorded(r)}
+        return [w for w in fits(one.rest, rows, one.line.day, known) if self._one_pdf_each(w)]
+
     def _paid(self, row: Invoice, number: str = "") -> bool:
         """Paid by another payment than ``number``: every line of its stamp is filled."""
         had = self._stamp_of(row)
@@ -593,14 +645,7 @@ class Planner:
         what could go two ways goes neither."""
         left = [one for one in payments if one.rest]
         while left:
-            ways = {
-                id(one): fits(
-                    one.rest,
-                    [r for r in one.rows if r.id not in taken and self._alike(one, r)],
-                    one.line.day,
-                )
-                for one in left
-            }
+            ways = {id(one): self._ways(one, taken) for one in left}
             sure = []
             for one in left:
                 mine = ways[id(one)]
@@ -618,9 +663,11 @@ class Planner:
                         else "More than one combination matches this amount. "
                         "Select the correct invoices."
                     )
+                    alone = {w[0].id: w for w in mine if len(w) == 1}
+                    one.hint = next(iter(alone.values())) if len(alone) == 1 and not rivals else []
             for one in sure:
                 one.picked += ways[id(one)][0]
-                one.note = ""
+                one.note, one.hint = "", []
                 taken.update({r.id: one.line.number for r in one.picked})
             if not sure:
                 break
@@ -630,6 +677,7 @@ class Planner:
                 continue
             rows = [r for r in one.rows if r.id not in taken and self._alike(one, r)]
             less = [way for way in _groups(rows, one.line.day) if withheld(way, one.line.amount)]
+            less = [way for way in less if self._one_pdf_each(way)]
             if len(less) == 1:
                 one.hint = less[0]
 
@@ -658,9 +706,11 @@ class Planner:
         job.vendor, job.invoice, job.amount = row.vendor, row.number, row.amount
         job.currency, job.invoice_id = row.currency, row.id
         job.given.append(line.number)
-        if job.stop or line.number in job.numbers[1:]:
+        if job.stop:
             return job
         job.payment = line
+        if line.number in job.numbers[1:]:  # put on in Acrobat: it still has to move
+            return job
         says = job.found.says
         if says and says.amount is not None and abs(abs(row.amount) - says.amount) > 0.005:
             job.checks.append(f"The tracker has {row.amount:,.2f}, its name {says.amount:,.2f}.")
@@ -807,7 +857,9 @@ def _sums(rows: list[Invoice], amount: int) -> list[list[Invoice]]:
     """Every set of these invoices that comes to the amount."""
     if len(rows) > MOST:  # among so many, some set would fit by accident
         some = [[r] for r in rows] + [rows]
-        return [way for way in some if sum(_c(r.amount) for r in way) == amount]
+        some = [way for way in some if sum(_c(r.amount) for r in way) == amount]
+        # the same one twice: it is not the only way
+        return [*some, some[0]] if len(some) == 1 and _more_ways(rows, amount) else some
     cents, out = [_c(r.amount) for r in rows], []
     for mask in range(1, 1 << len(rows)):
         if sum(c for n, c in enumerate(cents) if mask >> n & 1) == amount:
@@ -815,13 +867,32 @@ def _sums(rows: list[Invoice], amount: int) -> list[list[Invoice]]:
     return out
 
 
-def fits(amount: int, rows: list[Invoice], day: date) -> list[list[Invoice]]:
+def _more_ways(rows: list[Invoice], amount: int) -> bool:
+    """More than one set comes to the amount, or there are too many sums to be sure."""
+    cents = [_c(r.amount) for r in rows if _c(r.amount)]
+    low, high = sum(c for c in cents if c < 0), sum(c for c in cents if c > 0)
+    ways = {0: 1}  # by sum, how many sets give it: 1, or 2 for more
+    for c in cents:
+        low, high = low - min(c, 0), high - max(c, 0)
+        new = dict(ways)
+        for total, n in ways.items():
+            new[total + c] = min(2, new.get(total + c, 0) + n)
+        ways = {t: n for t, n in new.items() if low <= amount - t <= high}
+        if len(ways) > SUMS:
+            return True
+    return ways.get(amount, 0) > 1
+
+
+def fits(
+    amount: int, rows: list[Invoice], day: date, recorded: Iterable[str] = ()
+) -> list[list[Invoice]]:
     """The sets of invoices a payment of ``amount`` cents can have paid, from the surest kind there
     is: those with its date in the tracker, then the recorded ones, then any. One set: that is it.
-    """
+    ``recorded``: ids of those the tracker does not have as recorded yet."""
+    recorded = set(recorded)
     kinds = [
         [r for r in rows if r.payment_date == day],
-        [r for r in rows if r.date_recorded or r.payment_date],
+        [r for r in rows if r.date_recorded or r.payment_date or r.id in recorded],
         rows,
     ]
     dated = kinds[0]

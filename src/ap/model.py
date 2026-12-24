@@ -704,7 +704,7 @@ class StampRow(M):
 
 
 class Stamping(M):
-    """What the Stamp and File screen shows for the pasted lines."""
+    """What the Invoice Filing screen shows for the pasted lines."""
 
     rows: list[StampRow]
     unread: list[str] = []

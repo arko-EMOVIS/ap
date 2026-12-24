@@ -129,7 +129,7 @@
 .am-none { padding-block: var(--s4-space-8); }
 .am-detail { container: am-detail / inline-size; overflow-y: auto; overscroll-behavior: contain; }
 .am-main { display: flex; flex-direction: column; gap: var(--s4-space-3); min-inline-size: 0; padding-block-end: var(--s4-space-6); }
-.am-wide { max-inline-size: calc(var(--s4-space-16) * 17); }
+.am-wide { max-inline-size: calc(var(--s4-space-16) * 20); }
 .am-side { display: flex; flex-direction: column; gap: var(--s4-space-3); min-inline-size: 0; }
 .am-side-top:empty { display: none; }
 .am-side-pdf { display: none; }

@@ -266,6 +266,8 @@ class Workspace:
         if snap is None:
             return None
         marks, acts = self.current_marks(), self.activity.load()
+        if self.stamper.settle(acts):
+            acts = self.activity.load()
         notes = [*self.marks.warnings, *self.lines.warnings, *self.history.warnings,
                  *self.progress.warnings, *self.activity.warnings]
         warnings = list(dict.fromkeys([*notes, *snap.run.warnings]))
@@ -636,6 +638,25 @@ class Workspace:
                 return None
             what, undo = recorded.said(invoice, yes), recorded.undo_of(invoice, yes)
             return self.activity.add(recorded.KIND, what, undo, must=True)
+
+    def issue_folder(self, key: str) -> Path:
+        """The folder a misplaced or missing PDF belongs in, to show it. AP never moves the PDF."""
+        with self._lock:
+            snap = self._snapshot
+        issue = next((f for f in (snap.files if snap else ()) if f.key == key), None)
+        if issue is None:
+            raise APError("not_found", "AP does not know that file. Refresh, then try again.")
+        path = Path(issue.correct_folder)
+        if not (issue.correct_folder and path.is_dir() and self.folders.owns(path)):
+            raise APError("not_found", "The folder was not found. Is OneDrive running?")
+        if listing.VENDOR_FILES in path.name.lower():  # the vendor's own folder, when it is sure
+            inv = next((i for i in snap.invoices if i.id == issue.invoice_id), None)
+            if inv is not None:
+                known = claude_run.load_setup(self.folders, self.sleep)[0].vendor_folders
+                own = path / known.get(inv.company, {}).get(inv.vendor, inv.vendor)
+                if own.parent == path and own.is_dir():
+                    return own
+        return path
 
     # -- Stamp and Move ------------------------------------------------------------------------
     def _for_stamping(self) -> tuple[list[Invoice], Any]:

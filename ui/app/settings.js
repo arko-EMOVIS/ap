@@ -55,7 +55,7 @@
       ${(s.problems || []).map(function (p) { return h`<p class="am-warn">${AP.icon('warning')}<span>${p}</span></p>`; })}
       <div class="s4-row"><button class="s4-button" data-variant="tonal" data-color="neutral" type="button" data-choose>Choose Folder</button></div></section>`);
   }
-  var KEYS = [['Next or Previous Item', ['↑', '↓']], ['Copy and Go to Cell', ['Enter']], ['Done', ['D']], ['Wrong', ['W']], ['Undo', ['Ctrl', 'Z']], ['Search', ['Ctrl', 'F']], ['All Commands', ['Ctrl', 'K']], ['Export to Excel', ['Ctrl', 'E']], ['Go to Screen', ['Ctrl', '1 to 8']], ['Text Size', ['Ctrl', '+ or -']], ['Refresh', ['F5']], ['Back', ['Alt', '←']]];
+  var KEYS = [['Next or Previous Item', ['↑', '↓']], ['Copy and Go to Cell', ['Enter']], ['Done', ['D']], ['Wrong', ['W']], ['Undo', ['Ctrl', 'Z']], ['Search', ['Ctrl', 'F']], ['All Commands', ['Ctrl', 'K']], ['Export to Excel', ['Ctrl', 'E']], ['Go to Screen', ['Ctrl', '1 to 7']], ['Text Size', ['Ctrl', '+ or -']], ['Refresh', ['F5']], ['Back', ['Alt', '←']]];
   function keys(el) {
     AP.draw(el, h`<section class="s4-pane" aria-label="Keyboard Shortcuts"><h2 class="s4-pane-title">Keyboard Shortcuts</h2><dl class="am-keys">${KEYS.map(function (k) { return h`<div><dt>${k[0]}</dt><dd>${k[1].map(function (x) { return h`<kbd class="s4-kbd">${x}</kbd>`; })}</dd></div>`; })}</dl></section>`);
   }
