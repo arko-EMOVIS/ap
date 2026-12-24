@@ -113,12 +113,12 @@ def test_only_one_of_two_changes_is_wrong(today):
         AP.store.pending().filter(c => c.sure).forEach(c => (by[c.invoice_id] ||= []).push(c));
         return Object.keys(by).find(k => by[k].length === 2); }""")
     row(page, value).click()
-    page.keyboard.press("w")
+    page.keyboard.press("x")
     note = page.locator("#today-wrong")
     note.locator("textarea").fill("the PO is right")
     assert note.locator("textarea").bounding_box()["height"] >= 40
     note.locator("[data-wrong-parts] button", has_text="PR/PO").click()  # leaves the GR alone
-    note.get_by_role("button", name="Mark Wrong").click()
+    note.get_by_role("button", name="Dismiss").click()
     page.locator("#today-foot li", has_text="the PO is right").wait_for()
     marks = page.evaluate(
         "v => AP.store.snap.changes.filter(c => c.invoice_id === v).map(c => "

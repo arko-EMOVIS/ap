@@ -75,7 +75,7 @@ LANES = {
     "closed_wbs": "Closed Project",
     "ok": "OK",
 }
-MARKS = {"done": "Done", "wrong": "Wrong", "emailed": "Emailed"}
+MARKS = {"done": "Done", "wrong": "Dismissed", "emailed": "Emailed"}
 KINDS = {"move": "Move", "missing": "Missing", "rename": "Rename", "other": "Other"}
 
 

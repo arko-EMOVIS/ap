@@ -43,7 +43,9 @@ PUBLIC = {
     "set_ticks", "set_reminder_settings", "reminder_message", "open_reminder", "check_sent",
     "open_reminders",
     "mark_sent", "import_reminders", "set_zoom", "activity", "undo_act",
-    "stamp_look", "stamp", "set_recorded", "undo_batch",
+    "stamp_look", "stamp", 
+    "stamp_pdfs", "stamp_folders", "assign_reminder",
+    "set_recorded", "undo_batch",
 }  # fmt: skip
 
 

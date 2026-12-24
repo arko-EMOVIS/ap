@@ -247,9 +247,10 @@ class TaxPart(M):
 
 
 class Recording(M):
-    """What a person types in SAP for an invoice the tracker says is Ready to Record: the parts
-    the invoice's other fields do not have. All of it is the tracker's, but for ``coding``."""
+    """What a person types in SAP for an invoice that is not recorded yet: the parts the
+    invoice's other fields do not have. All of it is the tracker's, but for ``coding``."""
 
+    ready: bool = True  # the tracker says Ready to Record; any other one a person can add
     pos: list[str] = []  # the POs in the PR/PO cell
     gl: list[str] = []  # one that is N/A in a list is "", so the others keep their place
     cost: list[str] = []  # WBS or cost center, the same way
@@ -310,7 +311,7 @@ class Invoice(M):
     po_numbers: list[str] = []
     shared: bool = False
     doubt: str = ""  # why AP cannot tell how much of its GR is posted already
-    record: Recording | None = None  # only while the tracker says Ready to Record
+    record: Recording | None = None  # until the tracker says it is recorded
 
 
 class Duplicate(M):
@@ -360,6 +361,7 @@ class ReminderRow(M):
     warning: str = ""  # why to leave it out: "The GR is in SAP. Update the tracker first."
     update: bool = False  # Today has a sure change to make in the tracker first
     file_id: str = ""  # empty: no PDF found
+    assigned: bool = False  # a person chose who is asked
     held: bool = False  # the rules start it unticked; ticking a person or everyone leaves it
 
 
@@ -466,7 +468,9 @@ class LineRule(M):
 
 
 # -- what was done in AP ----------------------------------------------------------------------
-ActKind = Literal["done", "wrong", "mark", "reminder", "line", "export", "stamp", "recorded"]
+ActKind = Literal[
+    "done", "wrong", "mark", "reminder", "line", "assign", "export", "stamp", "recorded"
+]  # fmt: skip
 
 
 class Act(M):
@@ -701,6 +705,17 @@ class StampRow(M):
     placed: bool = False  # they did
     white: bool = False
     size: tuple[float, float] | None = None  # of the stamp, in points
+    line: str = ""  # what another PDF can be selected for
+    company: str = ""  # where its PDF is
+    vendor_key: str = ""  # it goes to a vendor's folder: what another one can be selected for
+
+
+class PdfChoice(M):
+    """A PDF in Pending or Recorded, to select one by hand."""
+
+    id: str
+    name: str
+    folder: str
 
 
 class Stamping(M):

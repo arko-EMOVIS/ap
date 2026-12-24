@@ -88,7 +88,7 @@ class Typed:
     carried: bool = False  # an Emailed that the daily run copied from an earlier workbook
 
 
-SAID = {"done": "Done", "wrong": "Wrong", "emailed": "Emailed"}
+SAID = {"done": "Done", "wrong": "Dismissed", "emailed": "Emailed"}
 
 
 def item_name(key: str, *marks: Mark) -> str:

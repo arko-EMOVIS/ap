@@ -113,7 +113,7 @@ def test_ids_choose_and_order(snap):
     ws = opened(made(snap, "invoices", ["1|1", "77120|1", "gone|1"])).active
     assert [ws.cell(r, 5).value for r in (2, 3)] == ["1", "77120"]
     ws = opened(made(snap, "today", [KEY])).active
-    assert ws.max_row == 2 and [c.value for c in ws[2]][-2:] == ["Wrong", "=1+1"]
+    assert ws.max_row == 2 and [c.value for c in ws[2]][-2:] == ["Dismissed", "=1+1"]
     ws = opened(made(snap, "today", [])).active
     assert ws.max_row == 1 and ws.tables  # nothing on the list: an empty table
 

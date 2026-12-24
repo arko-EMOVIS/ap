@@ -25,6 +25,7 @@ PAID = re.compile(
     re.I,
 )
 AMOUNT = re.compile(r"(?:\t\s*|\s{2,})-?\$?\s*([\d,]+\.\d{2})-?(?:\s+([A-Z]{3}))?\s*$")
+NUMBER = re.compile(r"^(?:\d{1,2}/\d{1,2}/\d{4}\s+)?(55\d{8})\b")
 HEADER = re.compile(
     r"document|doc\.?\s*no|docno|type|date|text|amount|reference|vendor|supplier|assignment", re.I
 )
@@ -33,11 +34,12 @@ HEADER = re.compile(
 @dataclass(frozen=True)
 class RecordedLine:
     number: str
-    day: date
+    day: date | None
     vendor: str
     invoice: str
     amount: float | None = None
     currency: str = ""
+    raw: str = ""  # only its SAP number could be read: a person says which PDF it is for
 
 
 @dataclass(frozen=True)
@@ -79,6 +81,12 @@ def read_line(line: str) -> RecordedLine | PaidLine | None:
     if when is None:
         return None
     return RecordedLine(m[1], when, m[6].strip(), m[7].strip(), amount, currency)
+
+
+def number_only(line: str) -> RecordedLine | None:
+    """A line with a SAP invoice number, whatever else it says."""
+    m = NUMBER.match(line.strip())
+    return RecordedLine(m[1], None, "", "", raw=line.strip()) if m else None
 
 
 def read_lines(text: str) -> tuple[list[RecordedLine | PaidLine], list[str]]:

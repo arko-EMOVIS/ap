@@ -27,6 +27,7 @@ class _PlaceIn(BaseModel):
 
 
 Number = Annotated[str, StringConstraints(pattern=r"^\d{10}$")]
+FolderName = Annotated[str, StringConstraints(min_length=1, max_length=255)]
 InvoiceId = Annotated[str, StringConstraints(min_length=1, max_length=600)]
 
 
@@ -37,15 +38,20 @@ class _LookIn(BaseModel):
     picks: dict[Number, Annotated[list[InvoiceId], Field(max_length=400)]] = Field(
         default={}, max_length=400
     )
-    wide: list[Number] = Field(default=[], max_length=400)
+    pdfs: dict[InvoiceId, RowId] = Field(default={}, max_length=400)
+    into: dict[RowId, FolderName] = Field(default={}, max_length=400)
 
     def ask(self) -> Ask:
         places = {k: Place(p.x, p.y, p.white) for k, p in self.places.items()}
-        return Ask(self.lines, places, self.company, dict(self.picks), tuple(self.wide))
+        return Ask(self.lines, places, self.company, dict(self.picks), self.pdfs, self.into)
 
 
 class _StampIn(_LookIn):
     rows: list[RowId] = Field(min_length=1, max_length=400)
+
+
+class _CompanyIn(BaseModel):
+    company: Annotated[str, StringConstraints(pattern=r"^\d{4}$")]
 
 
 class StampingApi:
@@ -56,9 +62,21 @@ class StampingApi:
     def stamp_look(self, ask: Any = None) -> dict[str, Any]:
         """What AP would do with the pasted SAP lines. Changes nothing. ``places``: the spots a
         person chose for new stamps, by the row's ``key``. With a ``company`` the lines are its
-        payments, and ``picks`` says which invoices the person ticked for each."""
+        payments, and ``picks`` says which invoices the person ticked for each. ``pdfs`` and
+        ``into``: the PDFs and vendor folders they selected themselves."""
         data = _LookIn.model_validate(ask)
         return self._need().stamp_look(data.ask()).model_dump(mode="json")
+
+    @_api
+    def stamp_pdfs(self) -> dict[str, Any]:
+        """The PDFs in Pending and Recorded, to select one by hand."""
+        return {"pdfs": [p.model_dump(mode="json") for p in self._need().stamp_pdfs()]}
+
+    @_api
+    def stamp_folders(self, company: Any = None) -> dict[str, Any]:
+        """The names of the vendor folders in a company's Paid folder."""
+        data = _CompanyIn(company=company)
+        return {"folders": self._need().stamp_folders(data.company)}
 
     @_api
     def stamp(self, ask: Any = None) -> dict[str, Any]:

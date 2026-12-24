@@ -64,7 +64,7 @@
         <div class="am-line"><p class="am-say am-grow">${why(x)}</p><span class="am-tags">${c.late ? AP.status('Tracker Not Updated', 'warning') : c.sure ? '' : AP.status('Suggestion, ' + c.confidence, 'info')}${low ? AP.status('PO Running Low', 'warning') : ''}</span></div>
         ${P.changes(x.changes, i)}
         <div class="am-buttons"><button class="s4-button" type="button" id="today-copy"><span>Copy and Go to ${P.cell(c, i)}</span>${AP.kbd('Enter')}</button><span class="am-grow"></span>
-          <button class="s4-button" data-variant="tonal" data-color="neutral" type="button" id="today-bad">Wrong${AP.kbd('W')}</button><button class="s4-button" data-variant="tonal" data-color="neutral" type="button" id="today-done">${AP.icon('check')}Done${AP.kbd('D')}</button></div>
+          <button class="s4-button" data-variant="tonal" data-color="neutral" type="button" id="today-bad">Dismiss${AP.kbd('X')}</button><button class="s4-button" data-variant="tonal" data-color="neutral" type="button" id="today-done">${AP.icon('check')}Done${AP.kbd('D')}</button></div>
         <p class="am-muted am-told" id="today-told" role="status"></p>
         ${AP.wrongNote(WRONG, c.key, 'Claude reads this before its next run and will not suggest it again.', both && x.changes.map(function (y) { return [y.key, y.field + ' ' + y.to]; }))}
       </section>
@@ -126,7 +126,7 @@
       leaving = false; q.acted = true; q.mine = list.length === x.changes.length ? q.current : null;         /* a refresh in between may have drawn the list */
       var saved = list.map(function (c) { return S.mark(c.key, status, note); });
       /* Undo is offered at once and waits for the marks: saving can take a while on a slow folder */
-      AP.say((status === 'done' ? 'Done: ' : 'Marked wrong: ') + name, 'Undo', back = function () {
+      AP.say((status === 'done' ? 'Done: ' : 'Dismissed: ') + name, 'Undo', back = function () {
         back = null;
         Promise.all(saved).then(function (acts) {
           acts.filter(function (a) { return typeof a === 'string'; }).forEach(function (a) { S.undo(a); });
@@ -170,7 +170,7 @@
     var f = e.target.closest('#' + WRONG + ' form'); if (!f) return;
     e.preventDefault();
     var set = f.querySelector('[data-wrong-parts]'), some = set && Array.prototype.map.call(set.querySelectorAll('[aria-pressed="true"]'), function (b) { return b.value; });
-    if (some && !some.length) return AP.say('Choose what is wrong first.');
+    if (some && !some.length) return AP.say('Select what to dismiss first.');
     settle('wrong', AP.draft.take(f.dataset.wrong), some);
   });
 
@@ -242,7 +242,7 @@
 
   side = P.side(AP.$('today-side')); foot = AP.foot(AP.$('today-foot'), ['PR/PO', 'GR', 'DUP', 'GRREQ']);
   q = AP.queue({ above: function () { var b = AP.$('today-twins-open'); if (b) b.click(); }, list: 'today-list', sections: sections, open: open, keys: {
-    Enter: copy, d: function () { settle('done'); }, w: function () { if (item()) AP.askWrong(WRONG); }, u: undo
+    Enter: copy, d: function () { settle('done'); }, x: function () { if (item()) AP.askWrong(WRONG); }, w: function () { if (item()) AP.askWrong(WRONG); }, u: undo
   } });
   AP.on('data', render);
 })();

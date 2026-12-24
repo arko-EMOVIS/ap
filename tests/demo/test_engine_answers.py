@@ -66,10 +66,14 @@ def test_shared_invoices(review):
 
 
 def test_what_is_typed_in_sap_comes_from_the_tracker(review):
-    ready = {i.number: i for i in review.invoices if i.record}
+    ready = {i.number: i for i in review.invoices if i.record and i.record.ready}
     assert all(i.record is None for i in review.invoices if i.stage in ("to_pay", "paid", "na"))
     trip, french = ready["CT-60411"], ready["FT-2208"]
+    # one that is not ready has it too, for when a person records it anyway
+    waits = [i for i in review.invoices if i.stage == "waiting_gr"]
+    assert waits and all(i.record and not i.record.ready for i in waits)
     assert trip.record.model_dump() == {
+        "ready": True,
         "pos": [], "gl": ["625100"], "cost": ["13910100"], "taxes": [],
         "missing": [], "filed": False,
         "tax_parts": [], "coding": [], "unlisted": [],

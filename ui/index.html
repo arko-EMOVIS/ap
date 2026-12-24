@@ -110,7 +110,8 @@
       <section class="s4-view am-fill" data-view="record" data-title="Record in SAP" hidden>
         <div class="s4-split am-split" id="record-split" data-resizable data-resize-key="ap-record">
           <section class="s4-split-pane am-list" aria-label="Invoices to record">
-            <div class="am-list-top am-rec-top"><button class="s4-button" data-variant="text" data-color="neutral" data-size="xs" type="button" id="record-sort" data-menu="record-orders"></button></div>
+            <div class="am-list-top am-rec-top"><button class="s4-button" data-variant="text" data-color="neutral" data-size="xs" type="button" id="record-sort" data-menu="record-orders"></button><button class="s4-button" data-variant="text" data-color="neutral" data-size="xs" type="button" id="record-add">Add Invoice</button></div>
+            <div data-slot="record"></div>
             <div class="am-scroll"><ul class="s4-list am-queue" id="record-list" data-style="segmented" role="listbox" aria-label="Invoices to record"></ul></div>
             <div id="record-end"></div>
           </section>
@@ -249,6 +250,7 @@
 <script src="app/elements/viewer.js"></script>
 <script src="app/elements/queue.js"></script>
 <script src="app/elements/proof.js"></script>
+<script src="app/elements/picker.js"></script>
 <script src="app/today.js"></script>
 <script src="app/orders.js"></script>
 <script src="app/files.js"></script>

@@ -333,9 +333,8 @@ def test_the_person_decides(place, ready, root):
     two = f"{line}\n{paid_line(78, '500.00')}"
     plan = pay(ws, two, picks={"1599000077": [one], "1599000078": [one]})
     assert got(plan) == [["A-1"], []]
-    # one of another company is never taken
-    plan = pay(ws, line, picks={"1599000077": ["OS-9|900002"]})
-    assert got(plan) == [[]]
+    # one that is not in the tracker is never taken
+    assert got(pay(ws, line, picks={"1599000077": ["OS-9|999999"]})) == [[]]
 
 
 def test_a_payment_that_is_stamped_is_not_offered_again(place, ready, root):
@@ -349,17 +348,80 @@ def test_a_payment_that_is_stamped_is_not_offered_again(place, ready, root):
     assert got(plan) == [["DEC"]] and [c.number for c in plan.payments[0].choices] == ["DEC"]
 
 
-def test_every_vendor_is_listed_only_when_asked(place, ready, root):
-    orla(root, ("A-1", 899, None, "Orla Freight", OURS, "USD"))
-    ws, line = ready(), paid_line(77, "899.00", "Another Name Entirely")
+def test_any_invoice_can_be_selected_for_a_payment(place, ready, root):
+    """AP suggests this vendor's open invoices; the person can still select another one, and AP says
+    what is unusual about it."""
+    orla(root, ("A-1", 899, None, "Orla Freight", OURS, "USD"),
+         ("A-2", 899, 2, "Orla Freight", OURS, "CAD"))  # fmt: skip
+    ws, line = ready(), paid_line(77, "899.00", "Another Name Entirely", money=" USD")
     assert pay(ws, line).payments[0].choices == []
-    plan = pay(ws, line, wide=("1599000077",))
-    assert {"A-1", "77120"} <= {c.number for c in plan.payments[0].choices} and got(plan) == [[]]
     row = only(pay(ws, line, picks={"1599000077": ["A-1|900050"]}))
-    assert row.state == "ready"
+    assert row.state == "ready" and row.goes == "1391 Paid\\Orla Freight\\2026\\12 2026"
+    row = only(pay(ws, line, picks={"1599000077": ["A-2|900050"]}))
+    assert row.state == "check" and "paid on 12/2/2026" in row.why[0] and "CAD" in row.why[1]
+    row = only(pay(ws, line, "1279", picks={"1599000077": ["A-1|900050"]}))
+    assert row.state == "check" and "in 1391, the payment in 1279" in row.why[0]
+    assert row.goes.startswith("1391 Paid")
+    ask = Ask(line, company="1279", picks={"1599000077": ["A-1|900050"]})
+    assert len(ws.stamp(ask, [row.id]).acts) == 1
 
 
+def pdf_id(ws, start):
+    return next(p.id for p in ws.stamp_pdfs() if p.name.startswith(start))
 
+
+def test_a_pdf_can_be_selected_when_none_or_several_fit(place, ready, root):
+    ws = ready()
+    line = "5599000412\tRE\t12/01/2026\tHalden Fiber Inv. 7712O\t1,200.00-"  # a typing mistake
+    row = only(look(ws, line))
+    assert (row.state, row.line, row.file_id) == ("blocked", "5599000412", "")
+    ask = Ask(line, pdfs={row.line: pdf_id(ws, "Halden Fiber")})
+    row = only(ws.stamp_look(ask))
+    assert row.state == "check" and row.why[0] == "SAP says invoice 7712O."
+    assert (row.vendor, row.invoice) == ("Halden Fiber", "77120")
+    done = ws.stamp(ask, [row.id])
+    assert numbers(root / AWAITING / f"{HALDEN}.pdf")[0] == "5599000412"
+    assert next(iter(ws.snapshot().recorded.values())).sap == "5599000412"
+    ws.activity.undo(done.acts[0].id)
+    assert (root / NOT_RECORDED / f"{HALDEN}.pdf").is_file()
+    # two with one number: the person says which
+    invoice_pdf(place["tech"] / NOT_RECORDED / f"{HALDEN}.pdf", "77120")
+    row = only(look(ws, HALDEN_LINE))
+    assert row.state == "blocked" and "2 PDFs" in row.why[0]
+    both = [p.id for p in ws.stamp_pdfs() if p.name == HALDEN]
+    folders = {only(ws.stamp_look(Ask(HALDEN_LINE, pdfs={row.line: x}))).company for x in both}
+    assert folders == {"1391", "1279"}
+    gone = only(ws.stamp_look(Ask(HALDEN_LINE, pdfs={row.line: "a" * 24})))
+    assert gone.state == "blocked" and "no longer" in gone.why[0]
+
+
+def test_a_line_with_only_its_number_can_still_be_used(place, ready):
+    ws, line = ready(), "5599000412 something SAP wrote another way"
+    plan = look(ws, f"{line}\nnothing here 12")
+    assert plan.unread == ["nothing here 12"]
+    assert only(plan).state == "blocked" and "Select the PDF" in only(plan).why[0]
+    row = only(ws.stamp_look(Ask(line, pdfs={"5599000412": pdf_id(ws, "Halden Fiber")})))
+    assert row.state == "ready" and row.lines[0] == "SAP 5599000412" and row.invoice_id
+
+
+def test_one_pdf_never_gets_two_numbers(place, ready):
+    ws, other = ready(), "5599000413 another line"
+    text = f"{HALDEN_LINE}\n{other}"
+    rows = ws.stamp_look(Ask(text, pdfs={"5599000413": pdf_id(ws, "Halden Fiber")})).rows
+    assert [r.state for r in rows] == ["ready", "blocked"] and "already used" in rows[1].why[0]
+
+
+def test_a_payments_pdf_can_be_selected(place, ready, root):
+    """The tracker's invoice has no PDF by its number: it was saved under another name."""
+    orla(root, ("A-1", 899, None, "Orla Freight", OURS, "USD"), pdfs=())
+    invoice_pdf(root / AWAITING / "scan 0412.pdf", "A-1", stamp=("5599000900", ""))
+    ws, line = ready(), paid_line(77, "899.00")
+    picks = {"1599000077": ["A-1|900050"]}
+    row = only(pay(ws, line, picks=picks))
+    assert (row.state, row.line) == ("blocked", "1599000077|A-1|900050")
+    row = only(pay(ws, line, picks=picks, pdfs={row.line: pdf_id(ws, "scan")}))
+    assert row.state == "check" and row.goes == "1391 Paid\\Orla Freight\\2026\\12 2026"
+    assert any("month is from the tracker" in w for w in row.why)
 
 
 def test_a_payment_is_for_that_vendor_company_and_currency(place, ready, root):
@@ -397,7 +459,8 @@ def test_a_paid_stamp_is_never_added_to(place, ready, root):
     pdf = next((root / AWAITING).glob("Orla*A-1*"))
     invoice_pdf(pdf, "A-1", stamp=("5599000900", "1599000001"))
     plan = pay(ready(), paid_line(77, "899.00"), picks={"1599000077": ["A-1|900050"]})
-    assert plan.rows == [] and got(plan) == [[]] and plan.payments[0].choices == []
+    assert only(plan).state == "blocked" and "1599000001" in only(plan).why[0]
+    assert pay(ready(), paid_line(77, "899.00")).payments[0].choices == []
 
 
 @pytest.mark.parametrize(
@@ -445,7 +508,18 @@ def test_vendor_folders_are_guessed_only_with_a_tick(place, ready, root):
     assert "2 folders" in only(chosen(ready(), HALDEN_PAID)).why[0]
     for old in (folder, folder.with_name("Halden")):
         old.rename(old.with_name(old.name.replace("Halden", "Zzz")))
-    assert "no folder" in only(chosen(ready(), HALDEN_PAID)).why[0]
+    row = only(chosen(ready(), HALDEN_PAID))
+    assert "no folder" in row.why[0] and row.vendor_key
+    # the person selects it; one that is not there is refused, and so is a way out of the folder
+    ws = ready()
+    first = chosen(ws, HALDEN_PAID).payments[0]
+    picks = {first.number: first.picked}
+    assert "Zzz" in ws.stamp_folders("1391")
+    row = only(pay(ws, HALDEN_PAID, picks=picks, into={row.vendor_key: "Zzz"}))
+    assert row.state == "ready" and row.goes.startswith("1391 Paid\\Zzz\\2026")
+    for bad in ("..", "Zzz\\..", "Nobody"):
+        row = only(pay(ws, HALDEN_PAID, picks=picks, into={row.vendor_key: bad}))
+        assert row.state == "blocked" and "no longer" in row.why[0]
 
 
 @pytest.mark.parametrize(
@@ -680,7 +754,10 @@ def test_the_bridge_checks_what_the_page_sends(tmp_path):
     api = Api(home=tmp_path, local=tmp_path / "l")
     for args in ((None,), (5,), ("x" * 50_000,)):
         assert api.stamp_look({"lines": args[0]})["error"]["code"] == "invalid_input"
-    for more in ({"company": "../x"}, {"picks": {"x": []}}, {"wide": ["1"]}, {"picks": 5}):
+    for more in (
+        {"company": "../x"}, {"picks": {"x": []}}, {"pdfs": {"1": "../x"}}, {"into": {"1": "x"}},
+        {"picks": 5},
+    ):  # fmt: skip
         assert api.stamp_look({"lines": "x", **more})["error"]["code"] == "invalid_input"
     assert api.stamp_look(None)["error"]["code"] == "invalid_input"
     for rows in (None, [], ["../x"], ["a" * 24] * 500):
@@ -984,3 +1061,55 @@ def test_the_recorded_stamp_and_the_payment_stamp_are_two_acts(place, ready, roo
     snap = ws.snapshot()
     (key,) = snap.paid
     assert snap.recorded[key].stamp == first != snap.paid[key].act
+
+
+def test_a_file_name_copied_down_is_said_also_when_the_pdf_is_selected(place, ready, root):
+    """The PDF is the right one, the tracker row that names it is not: its number is no credit to
+    that other invoice."""
+    rows = [list(r) for r in ROWS]
+    other = list(rows[0])
+    other[4], other[7], rows[0][15] = 77121, 555, ""
+    save_tracker(root / "2026 Accounts Payable.xlsx", [*rows, other])
+    ws = ready()
+    ask = Ask(HALDEN_LINE, pdfs={"5599000412": pdf_id(ws, "Halden Fiber")})
+    row = only(ws.stamp_look(ask))
+    assert row.state == "check" and "on another invoice" in " ".join(row.why)
+    ws.stamp(ask, [row.id])
+    assert [k.split("|")[0] for k in ws.snapshot().recorded] == ["77120"]
+
+
+def test_a_selected_pdf_is_still_known_after_it_is_filed(place, ready, root):
+    ws, line = ready(), "5599000412 other text"
+    ask = Ask(line, pdfs={"5599000412": pdf_id(ws, "Halden Fiber")})
+    done = ws.stamp(ask, [only(ws.stamp_look(ask)).id])
+    assert only(ws.stamp_look(ask)).state == "done"
+    # one SAP number is one invoice: not on a second PDF as well
+    invoice_pdf(root / NOT_RECORDED / "Halden Fiber Inv. 9 12-1-2026 $5.00.pdf", "9")
+    second = Ask(line, pdfs={"5599000412": pdf_id(ws, "Halden Fiber Inv. 9 ")})
+    row = only(ws.stamp_look(second))
+    assert row.state == "blocked" and "already on Halden Fiber Inv. 77120" in row.why[0]
+    ws.activity.undo(done.acts[0].id)
+    assert only(ws.stamp_look(second)).state != "blocked"
+
+
+def test_a_payments_selected_pdf_after_it_is_filed_and_another_vendors(place, ready, root):
+    orla(root, ("A-1", 899, None, "Orla Freight", OURS, "USD"))
+    ws, line = ready(), paid_line(77, "899.00")
+    key = "1599000077|A-1|900050"
+    ask = Ask(line, company="1391", picks={"1599000077": ["A-1|900050"]},
+              pdfs={key: pdf_id(ws, "Orla Freight Inv. A-1")})  # fmt: skip
+    ws.stamp(ask, [only(ws.stamp_look(ask)).id])
+    assert only(ws.stamp_look(ask)).state == "done"
+
+
+def test_a_payments_pdf_of_another_vendor_is_said(place, ready, root):
+    orla(root, ("RENT-1", 899, None, "Orla Freight", OURS, "USD"), pdfs=())
+    name = "Zed Realty Inv. RENT-1 12-1-2026 $899.00.pdf"
+    invoice_pdf(root / AWAITING / name, "RENT-1", stamp=("5599000900", ""))
+    (root / VENDOR_FILES / "Zed Realty").mkdir(parents=True)
+    ws = ready()
+    ask = Ask(paid_line(77, "899.00"), company="1391", picks={"1599000077": ["RENT-1|900050"]},
+              pdfs={"1599000077|RENT-1|900050": pdf_id(ws, "Zed")})  # fmt: skip
+    row = only(ws.stamp_look(ask))
+    assert "The tracker says Orla Freight." in row.why, row
+    assert row.state == "check"

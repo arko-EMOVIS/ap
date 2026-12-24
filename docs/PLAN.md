@@ -46,7 +46,7 @@ no spaces, commas as slashes. Field is `PR/PO`, `GR`, `FILE`, `GRREQ` or
 Today, Reminders, Shared Invoices, Purchase Orders, Record in SAP, Invoice Filing (with the File Issues tab), Metrics; History and Settings at the bottom.
 
 1. **Today.** A list, the open change and its PDF. Old value, arrow, new value; *Copy and Go to Cell* never marks anything,
-   Done and Wrong stand far from it. Below: what SAP shows, and the PO. *Done Today* at the foot, with Undo. One that did
+   Done and Dismiss stand far from it. Below: what SAP shows, and the PO. *Done Today* at the foot, with Undo. One that did
    not reach the tracker comes back under *Not in the Tracker Yet*. The same invoice twice is warned about at the top.
 2. **Reminders.** `docs/REMINDERS.md`.
 3. **File Issues** (a tab in Invoice Filing). PDFs in the wrong folder, missing, misnamed or unexplained. A wrong folder shows
@@ -59,9 +59,10 @@ Today, Reminders, Shared Invoices, Purchase Orders, Record in SAP, Invoice Filin
    box to copy for each field, in SAP's order; then GST and QST with their GLs (CAD invoices of 1320), and what the PO has in SAP
    as GL and WBS or cost center, for a manual adjustment. The person types it in SAP and says *Recorded*; the invoice then
    needs its SAP number, then its date in the tracker, and leaves when the tracker has that date. What Today still wants
-   changed, a double entry or a missing GL is said before the boxes.
+   changed, a double entry or a missing GL is said before the boxes. *Add Invoice* takes any open invoice, ready or not.
 7. **Invoice Filing.** One box for recorded invoices (5500) and payments (1500; the person picks the company and the invoices each one paid). Paste the lines from SAP; AP stamps the ticked PDFs and moves them to their next folder. The person can pick
-   the stamp's spot on page 1, and make it white; when AP finds no clear space it says so and asks for a spot.
+   the stamp's spot on page 1, and make it white; when AP finds no clear space it says so and asks for a spot. An
+   invoice, PDF or vendor folder AP did not suggest can be selected by hand.
 8. **Metrics.** One screen of charts: who follows the purchasing process, then the invoices and the vendors. A name opens
    that person's page. A number about a person counts only
    what is known.

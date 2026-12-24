@@ -341,7 +341,7 @@ def _recording(
     r: dict, pdf: Pdf | None, pos: dict[str, dict] | None = None, tax_gl: dict | None = None
 ) -> Recording | None:
     currency = cell_text(r.get("Currency")).strip()
-    if r["_status"] != "Ready to Record" or not r["_ours"]:
+    if r["_status"] not in ("Pending", "Ready to Record") or not r["_ours"]:
         return None
     pos, tax_gl = pos or {}, tax_gl or {}
     numbers = unique(r["_cell"].pos)
@@ -350,6 +350,7 @@ def _recording(
     unlisted = [n for n in numbers if n not in pos]
     taxed = str(r.get("_cc")) == "1320" and currency.upper() == "CAD"
     return Recording(
+        ready=r["_status"] == "Ready to Record",
         pos=numbers,
         gl=gl,
         cost=cost,

@@ -31,4 +31,6 @@
 }
 /* long coding never pushes the buttons out of sight */
 .am-rec-end { position: sticky; inset-block-end: calc(-1 * var(--s4-space-6)); margin-block-end: calc(-1 * var(--s4-space-6)); z-index: 1; padding-block: var(--s4-space-2) var(--s4-space-4); background: var(--am-page); }
-.am-rec-top { padding-block-end: var(--s4-space-1); align-items: start; }
+.am-rec-top { flex-flow: row wrap; justify-content: space-between; padding-block-end: var(--s4-space-1); }
+.am-rec-credit { display: flex; align-items: start; gap: var(--s4-space-3); padding: var(--s4-space-3) var(--s4-space-4); border-radius: var(--md-sys-shape-corner-large); background: var(--s4-color-warning-container); color: var(--s4-color-on-warning-container); }
+.am-rec-credit p { margin: 0; }

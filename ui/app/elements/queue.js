@@ -127,7 +127,7 @@
     function buttons() { return Array.prototype.filter.call(el.querySelectorAll('[data-take-back]'), function (b) { return b.getClientRects().length; }); }
     function one(r) {
       var k = r.keys[0], p = k.split('|'), i = S.inv[p[0] + '|' + p[1]], m = S.marks[k], wrong = m.status === 'wrong', at = +m.at.slice(0, 4) > 2000 ? AP.when(r.today ? m.at : AP.local(m.at).slice(0, 10), S.today) : 'Before AP';
-      return h`<li><div class="s4-list-item am-past"><span class="s4-list-content"><span class="s4-list-headline">${i ? i.vendor : p[0]}</span><span class="s4-list-supporting">${[wrong ? 'Marked wrong' : '', i ? i.number : '', r.keys.map(told).filter(Boolean).join(', '), at].filter(Boolean).join(', ')}</span>${m.note ? h`<q class="s4-list-supporting">${m.note}</q>` : ''}</span><button class="s4-button" data-size="xs" data-variant="text" data-color="neutral" type="button" data-take-back="${rows.push(r) - 1}" aria-label="Undo ${i ? i.vendor + ' ' + i.number : p[0]}">Undo</button></div></li>`;
+      return h`<li><div class="s4-list-item am-past"><span class="s4-list-content"><span class="s4-list-headline">${i ? i.vendor : p[0]}</span><span class="s4-list-supporting">${[wrong ? 'Dismissed' : '', i ? i.number : '', r.keys.map(told).filter(Boolean).join(', '), at].filter(Boolean).join(', ')}</span>${m.note ? h`<q class="s4-list-supporting">${m.note}</q>` : ''}</span><button class="s4-button" data-size="xs" data-variant="text" data-color="neutral" type="button" data-take-back="${rows.push(r) - 1}" aria-label="Undo ${i ? i.vendor + ' ' + i.number : p[0]}">Undo</button></div></li>`;
     }
     el.addEventListener('click', function (e) { var b = e.target.closest('[data-take-back]'); if (b) takeBack(rows[+b.dataset.takeBack].keys); });
     return function () {
@@ -141,8 +141,8 @@
       var had = buttons().indexOf(document.activeElement), a = list.filter(function (r) { return r.today; }), b = list.filter(function (r) { return !r.today; });
       rows = [];
       var drew = AP.draw(now, a.length ? h`<ul class="s4-list" data-style="segmented" aria-label="Done today"><li class="s4-list-subheader">Completed Today <span class="am-sub">${a.length}</span></li>${a.map(one)}</ul>` : h``);
-      before.hidden = !b.length; before.firstChild.textContent = b.length + ' Previously Marked Wrong';
-      drew = AP.draw(body, b.length ? h`<ul class="s4-list" data-style="segmented" aria-label="Marked wrong before">${b.map(one)}</ul>` : h``) || drew;
+      before.hidden = !b.length; before.firstChild.textContent = b.length + ' Previously Dismissed';
+      drew = AP.draw(body, b.length ? h`<ul class="s4-list" data-style="segmented" aria-label="Dismissed before">${b.map(one)}</ul>` : h``) || drew;
       /* on to the next one, so several can go back in a row */
       if (drew && had >= 0) { var left = buttons(), to = left[Math.min(had, left.length - 1)]; if (to) to.focus({ preventScroll: true }); }
       return list.length;
@@ -155,9 +155,9 @@
   /* parts: what can be wrong by itself, when it is more than one thing: [[value, label], …] */
   AP.wrongNote = function (id, key, label, parts) {
     return h`<div class="s4-expand" id="${id}" data-variant="inset" hidden><form class="s4-expand-body" data-wrong="${key}">
-      ${parts ? h`<div class="s4-chip-set" data-select="multi" data-wrong-parts aria-label="What is wrong">${parts.map(function (p) { return h`<button class="s4-chip" data-type="filter" type="button" value="${p[0]}" aria-pressed="true">${p[1]}</button>`; })}</div>` : ''}<div class="s4-text-field am-wrong-field"><textarea id="${id}-note" rows="2"></textarea><label for="${id}-note">Reason (Optional)</label></div>
+      ${parts ? h`<div class="s4-chip-set" data-select="multi" data-wrong-parts aria-label="What to dismiss">${parts.map(function (p) { return h`<button class="s4-chip" data-type="filter" type="button" value="${p[0]}" aria-pressed="true">${p[1]}</button>`; })}</div>` : ''}<div class="s4-text-field am-wrong-field"><textarea id="${id}-note" rows="2"></textarea><label for="${id}-note">Reason (Optional)</label></div>
       <p class="am-muted">${label}</p>
-      <div class="s4-expand-actions"><button class="s4-button" data-variant="text" data-color="neutral" type="button" data-expand-close="cancel">Cancel</button><button class="s4-button" data-variant="tonal" data-color="neutral" type="submit">Mark Wrong</button></div></form></div>`;
+      <div class="s4-expand-actions"><button class="s4-button" data-variant="text" data-color="neutral" type="button" data-expand-close="cancel">Cancel</button><button class="s4-button" data-variant="tonal" data-color="neutral" type="submit">Dismiss</button></div></form></div>`;
   };
   AP.askWrong = function (id) { S4.expand.open(id); setTimeout(function () { var t = AP.$(id + '-note'); if (!t) return; t.dispatchEvent(new Event('input', { bubbles: true })); t.focus({ preventScroll: true }); AP.reveal(t.closest('form')); }, 60); };
   /* draw a pane that holds a note: an open note stays open, with its words and its cursor, when the pane is drawn again */

@@ -9,7 +9,7 @@
   };
   S.OPEN = ['no_po', 'approval', 'waiting_gr', 'ready', 'to_pay'];
   /* where it is now, also when the tracker does not have its date yet */
-  S.stage = function (i) { return S.snap.paid[i.id] ? 'paid' : S.snap.recorded[i.id] && i.stage === 'ready' ? 'to_pay' : i.stage; };
+  S.stage = function (i) { return S.snap.paid[i.id] ? 'paid' : S.snap.recorded[i.id] && i.record ? 'to_pay' : i.stage; };
   S.STAGE = { no_po: 'No PO', approval: 'In Approval', waiting_gr: 'Waiting for GR', ready: 'Ready to Record', to_pay: 'To Be Paid', paid: 'Paid', na: 'Not Tracked' };
 
   function index(list, by) { var o = {}; list.forEach(function (x) { o[x[by]] = x; }); return o; }
@@ -143,7 +143,7 @@
       return seen[k] = true;
     });
   };
-  S.BACK = { done: 'Reopen', wrong: 'Reopen', recorded: 'Mark as Not Recorded', stamp: 'Remove Stamp' };
+  S.BACK = { done: 'Reopen', wrong: 'Reopen', recorded: 'Mark as Not Recorded', stamp: 'Remove Stamp', assign: 'Unassign' };
   S.takeBack = function (a) {
     var id = a.undo && a.undo.key, r = a.kind === 'recorded' && S.snap.recorded[id];
     if (!r || !r.sap) return S.undo(a.id);
@@ -176,7 +176,7 @@
      Python at once, so closing AP loses none */
   var page = String(Date.now()) + Math.random(), turn = 0;
   S.queue = queue;
-  ['set_mark', 'clear_mark', 'assign_line', 'remove_line_rule', 'export_excel', 'open_reminders', 'set_recorded'].forEach(function (m) {
+  ['set_mark', 'clear_mark', 'assign_line', 'remove_line_rule', 'export_excel', 'open_reminders', 'set_recorded', 'assign_reminder'].forEach(function (m) {
     var call = AP.api[m];
     AP.api[m] = function () {
       var a = Array.prototype.slice.call(arguments);

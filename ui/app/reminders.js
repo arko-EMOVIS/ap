@@ -108,12 +108,13 @@
     return h`${list.map(warn)}${r.notes ? h`<p class="am-muted">${r.notes}</p>` : ''}`;
   }
   function invoiceRow(r, box) {
+    var who = r.assigned ? h`<p class="am-muted">Assigned by you. <button class="am-link" type="button" data-unassign="${r.id}">Unassign</button></p>` : !box ? h`<button class="s4-button am-rem-assign" data-variant="tonal" data-color="neutral" data-size="xs" type="button" data-assign="${r.id}">Assign Person</button>` : '';
     var i = invoice(r), text = what(r);
     return h`<tr class="am-rem-row" data-row="${r.id}"><td>${box ? tickbox(r, i.vendor + ', invoice ' + i.number + (r.id === r.invoice_id ? '' : ', ' + text)) : ''}</td>
       <td><span class="am-cut">${i.vendor}</span>${text ? h`<small class="am-cut">${text}</small>` : ''}</td>
       <td><button class="am-link" type="button" data-k="i:${r.id}" data-page-open="invoice" data-page-id="${r.invoice_id}">${i.number}</button></td>
       <td>${NEEDS[r.missing] || r.missing}</td><td>${pos(r)}</td><td class="s4-num">${AP.money(r.amount, r.currency)}</td><td class="s4-num">${age(r.days)}</td>
-      <td class="am-rem-note">${said(r)}</td></tr>${partLines(r)}`;
+      <td class="am-rem-note">${said(r)}${who}</td></tr>${partLines(r)}${box ? '' : h`<tr class="am-slot"><td colspan="8"><div data-slot="${'assign ' + r.id}"></div></td></tr>`}`;
   }
   function invoiceTable(list, box, label) {
     return h`<div class="s4-table-wrap" data-layout="scroll"><table class="s4-table am-rem-table" aria-label="${label}"><colgroup><col data-c="tick"><col data-c="vendor"><col data-c="number"><col data-c="needs"><col data-c="po"><col data-c="amount"><col data-c="days"><col></colgroup>
@@ -194,7 +195,9 @@
   }
   function drawBody(c) {
     var key = c.dataset.name, p = person(key);
-    keeping(c.lastChild, p ? bodyHtml(p) : h`<p class="am-muted">These invoices are not in any reminder.</p>${invoiceTable(data.check, false, 'Invoices to review')}`);
+    if (!p) AP.picker.keep();
+    keeping(c.lastChild, p ? bodyHtml(p) : h`${invoiceTable(data.check, false, 'Invoices to review')}`);
+    if (!p) AP.picker.put(people);
   }
   /* only what changed is drawn again, so the scroll position, the focus and a half-written address stay */
   function drawList() {
@@ -311,6 +314,27 @@
   var BOXES = '[data-tick], [data-all]';
   function visibleBoxes(which) { return Array.prototype.filter.call(people.querySelectorAll(which), function (x) { return x.getClientRects().length; }); }
   $('rem-all').addEventListener('click', function () { all([].concat.apply([], data.people.map(shownRows))); counts(); });
+  /* an invoice with nobody, or several people, to ask: a person says who */
+  function assign(id) {
+    AP.picker.open(people, { key: 'assign ' + id, label: 'Find a person',
+      from: function () {
+        var seen = {}; data.directory.concat(data.people.map(function (p) { return p.person; })).forEach(function (p) { if (p.name) seen[p.name] = seen[p.name] || p; });
+        S.snap.invoices.forEach(function (i) { var n = i.requestor; if (n && n.length > 3 && !/[,;\/&+]| and /i.test(n) && !seen[n]) seen[n] = { name: n }; });
+        return Object.keys(seen).sort().map(function (n) { return { id: n, title: n, text: seen[n].email || '' }; });
+      },
+      pick: function (name) { give(id, name); } });
+  }
+  function give(id, name) {
+    AP.api.assign_reminder(id, name).then(function (r) {
+      if (AP.isError(r)) return AP.say(r.error.message);
+      data = r.reminders; if (name) opened[name] = true; render();
+      if (r.act) AP.say(name ? 'Assigned to ' + name : 'Unassigned', 'Undo', function () { S.undo(r.act); });
+    });
+  }
+  people.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-assign], [data-unassign]'); if (!b) return;
+    if (b.dataset.assign) assign(b.dataset.assign); else give(b.dataset.unassign, '');
+  });
   people.addEventListener('mousedown', function (e) { if (e.shiftKey && e.target.closest('.s4-checkbox')) e.preventDefault(); });
   people.addEventListener('click', function (e) {
     var b = e.target;

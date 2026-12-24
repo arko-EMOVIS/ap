@@ -117,7 +117,8 @@ def test_a_batch_from_recorded_to_the_tracker(app, record):
     paths = app.api._need()._paths
     batch = [
         i for i in snap["invoices"]
-        if i["record"] and i["amount"] > 0 and i["file_name"] in paths.get(i["file_id"], "")
+        if i["record"] and i["record"]["ready"] and i["amount"] > 0
+        and i["file_name"] in paths.get(i["file_id"], "")
     ][:2]  # fmt: skip
     for i in batch:
         choose(page, i["number"])
@@ -150,7 +151,7 @@ def test_a_batch_from_recorded_to_the_tracker(app, record):
         what = f"{i['vendor']} Inv. {i['number']}"
         lines.append(f"559900{n:04}\tRE\t{m}/{d}/{y}\t{what}\t{i['amount']:,.2f}-")
     page.locator("#sap-lines").fill("\n".join(lines))
-    page.locator("#sap-rows tbody tr").nth(1).wait_for()
+    page.locator("#sap-rows tbody tr:not(.am-slot)").nth(1).wait_for()
     page.wait_for_function("!document.querySelector('#sap-rows [data-busy]')")
     assert page.locator("[data-waits]").count() == 0
     page.locator("#sap-run").click()
@@ -287,7 +288,8 @@ def test_a_slow_double_click_records_one(app, record):
 def test_the_order_is_company_po_vendor_date_number(record):
     seen = record.evaluate(
         """() => {
-          var all = AP.store.snap.invoices.filter(i => i.record), one = all.filter(
+          var all = AP.store.snap.invoices.filter(i => i.record && i.record.ready),
+              one = all.filter(
             i => i.company === '1391' && i.record.pos.length);
           [['beta', '2026-12-02', 'A-10'], ['Beta', '2026-12-02', 'A-9'],
            ['Beta', '2026-12-01', 'Z-1'], ['Alpha', '2026-12-09', '5'], ['Alpha', null, '1']]
@@ -305,3 +307,38 @@ def test_the_order_is_company_po_vendor_date_number(record):
     assert seen["1391 With PO"] == ["5", "1", "Z-1", "A-9", "A-10"]
     groups = list(seen)
     assert groups == sorted(groups)  # "1391 With PO" before "1391 Without PO"
+
+
+def test_an_invoice_that_is_not_ready_can_be_recorded(app, record):
+    waits = record.evaluate(
+        "AP.store.snap.invoices.find(i => i.record && !i.record.ready && i.amount > 0).number"
+    )
+    options = record.locator("#record-list [role=option]")
+    before = options.count()
+    record.locator("#record-add").click()
+    record.locator("#picker-find").fill(waits)
+    record.keyboard.press("Enter")
+    record.locator("#record-work h2 + p", has_text=waits).wait_for()
+    expect(options).to_have_count(before + 1)
+    note = "does not have this invoice as Ready to Record"
+    record.locator("#record-work .am-rec-warn", has_text=note).wait_for()
+    record.locator("#record-drop").click()
+    expect(options).to_have_count(before)
+
+    # and from the invoice itself
+    record.evaluate("n => AP.open('invoice', AP.store.snap.invoices.find(i => i.number === n).id)",
+                    waits)  # fmt: skip
+    record.get_by_role("button", name="Record in SAP", exact=True).last.click()
+    record.locator("#record-work h2 + p", has_text=waits).wait_for()
+    record.locator("#record-done").click()
+    record.wait_for_function("Object.keys(AP.store.snap.recorded).length === 1")
+
+
+def test_a_credit_memo_is_unmistakable(app, record):
+    record.evaluate(
+        "AP.recordView.add(AP.store.snap.invoices.find(i => i.record && i.amount < 0).id)"
+    )
+    record.locator("#record-work", has_text="Record as a Credit Memo").wait_for()
+    (amount,) = (v for k, v in shown(record) if k == "Amount, Credit Memo")
+    assert "-" not in amount and "(" not in amount
+    assert "Credit Memo" in record.locator("#record-list [aria-selected=true]").inner_text()

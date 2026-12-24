@@ -100,8 +100,25 @@ one build. Until then no long test rounds.
      address, update the tracker first); a PO bar is drawn only when it has parts to compare.
   7. The independent review of payments found nine faults, no lost PDF among them; all are fixed with tests. A suggestion that AP cannot file, or
      that is not the only answer, is offered and never selected.
-  Claude's readings, not confirmed: a payment lists invoices whose tracker payment date is empty or within 7 days; Date Recorded is the
-  day Mark as Recorded was pressed; a similar vendor name with the exact amount is selected; 10% withheld is offered, not selected.
+  Confirmed by Arko (December 24, 2026): Date Recorded is the day Mark as Recorded was pressed; red in Metrics is over 30 days or
+  under 50%; an invoice SAP is ahead of the tracker on starts unselected in Reminders. Reversed payments will not be pasted, so
+  the sign of a payment is ignored.
+  Claude's readings, not confirmed: a payment lists invoices whose tracker payment date is empty or within 7 days; a similar vendor name with the exact amount is selected; 10% withheld is offered, not selected.
+- **AP suggests, the person can always select something else (Arko, December 24, 2026), a principle for the whole app:** "we need to be
+  able to handle exceptions and allow some level of letting the user select stuff that doesn't fit the exact criteria. Like more
+  suggestions picked by default but still able to select other items." One picker (`ui/app/elements/picker.js`) for all of it:
+  1. Invoice Filing: any tracker invoice for a payment (*Find Invoice*), any PDF in Pending or Recorded for a number AP cannot place
+     (*Select PDF*, *Change PDF*), any existing vendor folder (*Select Folder*). A line with only a SAP number is accepted. What does not fit is
+     said beside it. Hard stops stay: another number already on the PDF, one PDF for two numbers, a file of that name in the folder.
+  2. Record in SAP: *Add Invoice* (also *Record in SAP* on an invoice's page) for any open invoice, with a warning when the tracker does not have it
+     as Ready to Record. An added one stays until AP closes; one marked as recorded stays like any other.
+  3. Reminders: *Assign Person* on what Needs Review; kept in `ap-reminders.json` (`assigned`), with *Unassign* there and in History.
+  4. A credit memo in Record in SAP says "Record as a Credit Memo"; its amount is copied without the minus sign.
+  5. "Wrong" is **Dismiss** in the app ("gentler word"), key X (W still works). The stored mark and the workbook of the skill still say Wrong.
+  An independent review (December 24, 2026) found six faults, no lost PDF among them; all fixed with tests: a selected PDF whose name the tracker has
+  on another invoice is said; a selected PDF is still known after it is filed, and its number goes on no second PDF; an invoice moved to another
+  payment stays there; assigning a person never overrides a warning that comes later, and Undo leaves the ticks as they were.
+  Claude's reading, not confirmed: the description copied for a credit memo is still "Vendor Inv. Number".
 - **Arko's notes from trying Record in SAP and SAP Numbers, built (December 24, 2026):**
   1. Record in SAP has plain copy boxes: "no need, just having the copy boxes there is enough". Claude's reading, not confirmed: the
      numbers, the lasting copied marks and Enter copying the next box went too; a box only flashes when copied.

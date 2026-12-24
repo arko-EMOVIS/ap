@@ -64,7 +64,7 @@
         <div class="am-line"><p class="am-say am-grow">${say(f, i)}${to && act ? h` <button class="am-link" type="button" data-to-row="${i.id}" data-to-field="${to}">Show in Tracker</button>` : ''}</p>${f.late ? AP.status('Not Resolved', 'warning') : f.severity === 'high' ? AP.status('High Priority', 'error') : ''}</div>
         ${lines(f)}
         <div class="am-buttons">${act ? h`<button class="s4-button" type="button" id="files-copy">${act[0]}${AP.kbd('Enter')}</button>` : ''}${to && !act ? h`<button class="s4-button" type="button" data-to-row="${i.id}" data-to-field="${to}">Show in Tracker</button>` : ''}<span class="am-grow"></span>
-          <button class="s4-button" data-variant="tonal" data-color="neutral" type="button" id="files-bad">Wrong${AP.kbd('W')}</button><button class="s4-button" data-variant="tonal" data-color="neutral" type="button" id="files-done">${AP.icon('check')}Done${AP.kbd('D')}</button></div>
+          <button class="s4-button" data-variant="tonal" data-color="neutral" type="button" id="files-bad">Dismiss${AP.kbd('X')}</button><button class="s4-button" data-variant="tonal" data-color="neutral" type="button" id="files-done">${AP.icon('check')}Done${AP.kbd('D')}</button></div>
         <p class="am-muted am-told" id="files-told" role="status"></p>
         ${AP.wrongNote(WRONG, f.key, 'AP will not list it again.')}
       </section>`, WRONG);
@@ -81,7 +81,7 @@
     q.leave(function () {
       leaving = false; q.acted = true;
       var saved = S.mark(f.key, status, note);
-      AP.say((status === 'done' ? 'Done: ' : 'Marked wrong: ') + (i ? i.vendor + ' ' + i.number : named(f)), 'Undo', back = function () {
+      AP.say((status === 'done' ? 'Done: ' : 'Dismissed: ') + (i ? i.vendor + ' ' + i.number : named(f)), 'Undo', back = function () {
         back = null;
         saved.then(function (act) { if (typeof act === 'string') S.undo(act); });
       });
@@ -127,7 +127,7 @@
   AP.filesView = { list: list };
   AP.bar('files', function () { var n = list().length, done = S.doneToday(['FILE']); return { note: n ? AP.n(n, 'issue') + (done ? ', ' + done + ' done today' : '') : '', actions: AP.exportButton }; });
   side = P.side(AP.$('files-side')); foot = AP.foot(AP.$('files-foot'), ['FILE']);
-  q = AP.queue({ list: 'files-list', sections: sections, open: open, keys: { Enter: start, d: function () { settle('done'); }, w: function () { if (get(q.current)) AP.askWrong(WRONG); }, u: undo } });
+  q = AP.queue({ list: 'files-list', sections: sections, open: open, keys: { Enter: start, d: function () { settle('done'); }, x: function () { if (get(q.current)) AP.askWrong(WRONG); }, w: function () { if (get(q.current)) AP.askWrong(WRONG); }, u: undo } });
   AP.on('data', render);
   AP.on('view', function (v) { if (v === 'files' && S.snap) render(); });
 })();

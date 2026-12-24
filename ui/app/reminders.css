@@ -124,3 +124,4 @@ html, body { block-size: 100%; overflow: hidden; }
 .s4-app[data-window] { position: relative; overflow: clip; }
 
 #rem-behind > .am-rem-behind + .am-rem-behind { margin-block-start: var(--s4-space-2); }
+.am-rem-assign { margin-block-start: var(--s4-space-1); }

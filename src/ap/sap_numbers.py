@@ -31,7 +31,7 @@ from ap.io.invoice_pdfs import LONGEST, digest
 from ap.io.safe import read_steady
 from ap.listing import STAGE_NAMES, VENDOR_FILES, _walk, alnum, find_paid_pdf
 from ap.model import Invoice, Setup
-from ap.sap_lines import PaidLine, RecordedLine, read_lines
+from ap.sap_lines import PaidLine, RecordedLine, number_only, read_lines
 
 HOUSE = re.compile(
     r"^(?P<vendor>.+?)\s+Inv(?:\.|oice)?(?:\s+no\.)?\s+(?P<number>.+)\s+"
@@ -147,6 +147,11 @@ class Found:
     stage: str  # PENDING or RECORDED
     says: Named | None
 
+    @property
+    def id(self) -> str:
+        """What a person selects it by."""
+        return digest(str(self.path).encode("utf-8", "surrogatepass"))[:24]
+
 
 @dataclass
 class Job:
@@ -174,6 +179,8 @@ class Job:
     placeable: bool = False  # only its spot can be in the way
     row: Invoice | None = None  # the invoice a number is for: never only by the PDF's name
     payment: PaidLine | None = None  # what is stamped now
+    line: str = ""  # what a person selects another PDF for
+    to_vendor: bool = False  # it goes to a vendor's folder, which a person can select
 
     @property
     def stamps(self) -> bool:
@@ -289,7 +296,15 @@ class Planner:
         setup: Setup,
         *,
         sleep: Callable[[float], None],
+        chosen: dict[str, str] | None = None,
+        into: dict[str, str] | None = None,
+        used: dict[str, dict[str, Path]] | None = None,
     ) -> None:
+        """``chosen``: by ``Job.line``, the PDF a person selected (``Found.id``). ``into``: by
+        ``Job.key``, the name of the vendor folder they selected. ``used``: by number, where the
+        PDFs are now that AP put it on, by the id each was selected with."""
+        self.used = used or {}
+        self.chosen, self.into = chosen or {}, into or {}
         self.folders = folders
         self.invoices = list(invoices)
         self.setup = setup
@@ -325,7 +340,9 @@ class Planner:
         """The lines of recorded invoices, any company."""
         self._check()
         lines, unread = read_lines(text)
-        lines = list(dict.fromkeys(lines))  # the same line twice is one line
+        numbered = [x for line in unread if (x := number_only(line))]
+        unread = [line for line in unread if number_only(line) is None]
+        lines = list(dict.fromkeys(lines + numbered))  # the same line twice is one line
         recorded = [x for x in lines if isinstance(x, RecordedLine)]
         for line in recorded:
             self._recorded(line, recorded)
@@ -342,7 +359,7 @@ class Planner:
 
     def _blocked(self, line: RecordedLine | PaidLine, why: str) -> Job:
         job = Job(line.vendor, getattr(line, "invoice", ""), line.amount, given=[line.number])
-        job.stop = why
+        job.stop, job.line = why, line.number
         self.order.append(job)
         return job
 
@@ -390,6 +407,29 @@ class Planner:
             job.checks.append(f"Page 1 has another number like SAP's: {', '.join(seen.others)}.")
         return job
 
+    def _selected(self, number: str, key: str) -> Found | None:
+        """The PDF a person selected, also where AP has filed it since."""
+        want = self.chosen[key]
+        if found := next((f for f in self.files if f.id == want), None):
+            return found
+        path = self.used.get(number, {}).get(want)
+        if path is None or not path.is_file():
+            return None
+        if found := next((f for f in self.files if f.path == path), None):
+            return found
+        company = next((c for c, ap in self.companies.items() if path.is_relative_to(ap)), "")
+        return Found(path, company, PAID, named(path.name)) if company else None
+
+    def _elsewhere(self, number: str, found: Found) -> str:
+        """The name of another PDF that has this number from AP; one number is one invoice."""
+        for path in self.used.get(number, {}).values():
+            if path == found.path or not path.is_file():
+                continue
+            other = Found(path, "", PAID, named(path.name))
+            if number in self._job(other, use=False).had:
+                return path.stem
+        return ""
+
     def _row_of(self, found: Found) -> Invoice | None:
         """The tracker row that names this PDF, when there is exactly one."""
         want = alnum(found.path.stem)
@@ -398,19 +438,34 @@ class Planner:
         return rows[0] if len(rows) == 1 else None
 
     def _recorded(self, line: RecordedLine, all_lines: list[RecordedLine]) -> None:
-        same = [x for x in all_lines if alnum(x.invoice) == alnum(line.invoice)]
+        same = [
+            x for x in all_lines
+            if not line.raw and not x.raw and alnum(x.invoice) == alnum(line.invoice)
+        ]  # fmt: skip
         if any(x.number != line.number and same_vendor(x.vendor, line.vendor) for x in same):
             self._blocked(line, "This invoice is in the lines twice, with two SAP numbers.")
             return None
         if any(x.number == line.number and x != line for x in all_lines):
             self._blocked(line, "This SAP number is in the lines for two invoices.")
             return None
-        fits = [f for f in self.files if f.says and alnum(f.says.number) == alnum(line.invoice)]
+        by_hand = line.number in self.chosen
+        if by_hand:
+            one = self._selected(line.number, line.number)
+            fits = [one] if one else []
+        else:
+            want = alnum(line.invoice)
+            fits = [f for f in self.files if want and f.says and alnum(f.says.number) == want]
         if len(fits) > 1:  # house numbers such as RENT-12-2026 are used by several vendors
             for like in (equal_vendor, same_vendor):
                 if some := [f for f in fits if like(f.says.vendor, line.vendor)]:
                     fits = some
                     break
+        if not fits and by_hand:
+            self._blocked(line, "The selected PDF is no longer in Pending or Recorded.")
+            return None
+        if not fits and line.raw:
+            self._blocked(line, "The invoice number could not be read. Select the PDF.")
+            return None
         if not fits:
             for row in self.invoices:  # filed already, when the same lines are pasted again
                 if alnum(row.number) == alnum(line.invoice) and same_vendor(
@@ -425,19 +480,32 @@ class Planner:
             self._blocked(line, f"{len(fits)} PDFs have this invoice number: {where}.")
             return None
         found = fits[0]
+        if (had := self.jobs.get(found.path)) and had.given and line.number not in had.given:
+            self._blocked(line, f"Its PDF is already used for SAP {had.given[0]}.")
+            return None
         job = self._job(found)
+        job.line = line.number
         job.given.insert(0, line.number)
         if job.stop:
             return None
         if job.had[:1] and job.had[0] not in ("", line.number):
             job.stop = f"It is stamped with another SAP number already: {job.had[0]}."
             return None
+        if by_hand and (other := self._elsewhere(line.number, found)):
+            job.stop = f"This SAP number is already on {other}. Remove that stamp first."
+            return None
         job.numbers = (line.number, *job.numbers[1:]) if job.numbers else (line.number, "")
-        self._credit(job, line)
+        if line.raw:  # there is nothing else to compare
+            job.row = next((r for r in self.invoices if r.id == job.invoice_id), None)
+            return None
+        self._credit(job, line, by_hand)
         says = found.says
+        if by_hand and (says is None or alnum(says.number) != alnum(line.invoice)):
+            job.checks.append(f"SAP says invoice {line.invoice}.")
         if line.currency and job.currency and line.currency != job.currency.upper():
             job.checks.append(f"SAP has it in {line.currency}, the tracker in {job.currency}.")
-        if not same_vendor(says.vendor, line.vendor) and alnum(line.vendor) not in alnum(job.text):
+        ours = says.vendor if says else job.vendor
+        if not same_vendor(ours, line.vendor) and alnum(line.vendor) not in alnum(job.text):
             job.checks.append(f"SAP says {line.vendor}.")
         rows = [
             r for r in self.invoices
@@ -449,28 +517,32 @@ class Planner:
                 f"The tracker has this number in {' and '.join(others)}, the PDF is in "
                 f"{found.company}."
             )
-        if says.day != line.day:
+        if says and says.day != line.day:
             job.checks.append(f"SAP has the invoice date {_us(line.day)}, the PDF {_us(says.day)}.")
         if not job.text.strip():
             job.notes.append("A scan, so AP could not look for the number on it.")
         elif not on_the_pdf(line.invoice, job.text):
             job.checks.append("AP did not find the invoice number on the PDF.")
-        if says.amount is not None:
+        if says and says.amount is not None:
             if job.text.strip() and not amount_on(says.amount, job.text):
                 job.notes.append("The amount in its name is not on the PDF.")
             if line.amount is not None and abs(line.amount - says.amount) > 0.005:
                 job.checks.append(f"SAP has {line.amount:,.2f}, its name {says.amount:,.2f}.")
         return None
 
-    def _credit(self, job: Job, line: RecordedLine) -> None:
+    def _credit(self, job: Job, line: RecordedLine, by_hand: bool = False) -> None:
         """Whose number this is: the tracker row with the pasted invoice number and vendor. The row
         that names the PDF can be another one, when a File Name was copied down."""
         own = next((r for r in self.invoices if r.id == job.invoice_id), None)
+        says = job.found.says
+        odd = says is None or alnum(says.number) != alnum(line.invoice)
+        if by_hand and own and odd:  # it is this PDF's invoice, whatever SAP's text says
+            job.row = own
+            return
         if own and alnum(own.number) != alnum(line.invoice):
             job.checks.append(
                 f"The tracker has this PDF's name on another invoice: {own.vendor} {own.number}."
             )
-            says = job.found.says
             job.vendor, job.invoice, job.amount = says.vendor, says.number, says.amount
             job.currency, job.invoice_id, own = "", "", None
         rows = [
@@ -496,13 +568,12 @@ class Planner:
         text: str,
         company: str,
         picks: dict[str, list[str]] | None = None,
-        wide: Iterable[str] = (),
         doubts: dict[str, Doubt] | None = None,
     ) -> Plan:
         """The payments of one company. ``picks``: by payment number, the invoices the person
-        ticked; one they did not touch gets AP's suggestion. ``wide``: payments that list the open
-        invoices of every vendor. ``doubts``: payments whose suggestion has something to look at
-        first, from ``doubts_in`` of the plan before: it is offered, not ticked."""
+        ticked, any in the tracker; one they did not touch gets AP's suggestion. ``doubts``:
+        payments whose suggestion has something to look at first, from ``doubts_in`` of the plan
+        before: it is offered, not ticked."""
         self._check()
         for job in self.order:
             if job.found:
@@ -511,14 +582,14 @@ class Planner:
         lines, unread = read_lines(text)
         lines = list(dict.fromkeys(lines))
         paid = [x for x in lines if isinstance(x, PaidLine)]
-        picks, wide = picks or {}, set(wide)
+        picks = picks or {}
         out = [Payment(line) for line in paid]
         for one in out:
             if sum(x.number == one.line.number for x in paid) > 1:
                 one.problem = "This payment number is in the lines twice."
         live = [one for one in out if not one.problem]
         for one in live:
-            one.rows = self._open(one.line, company, one.line.number in wide)
+            one.rows = self._open(one.line, company)
         taken: dict[str, str] = {}
         for one in live:  # what the person ticked comes first, and an invoice is paid once
             number = one.line.number
@@ -526,7 +597,7 @@ class Planner:
                 one.touched = True
                 ids = {r.id for r in one.rows}
                 extra = [r for r in self.invoices if r.id in set(picks[number]) - ids]
-                one.rows += [r for r in extra if r.company == company and not self._paid(r)]
+                one.rows += extra
                 one.picked = [r for r in one.rows if r.id in picks[number] and r.id not in taken]
             else:  # stamped with this payment already
                 one.picked = [
@@ -548,6 +619,8 @@ class Planner:
             for row in one.picked:
                 job = self._pay(one.line, row)
                 one.jobs[row.id] = job
+                if not job.stop and job.state != "done":
+                    job.checks += self._unusual(one.line, row, company)
                 if one.state in ("off", "mixed") and not job.stop:
                     job.checks.append(one.says)
         self._finish_all()
@@ -618,7 +691,19 @@ class Planner:
         had = self._stamp_of(row)
         return bool(had[1:]) and "" not in had[1:] and number not in had
 
-    def _open(self, line: PaidLine, company: str, wide: bool) -> list[Invoice]:
+    @staticmethod
+    def _unusual(line: PaidLine, row: Invoice, company: str) -> list[str]:
+        """Why AP would not have suggested an invoice that a person selected."""
+        out = []
+        if row.company != company:
+            out.append(f"This invoice is in {row.company}, the payment in {company}.")
+        if row.payment_date and abs((row.payment_date - line.day).days) > DAYS:
+            out.append(f"The tracker has it paid on {_us(row.payment_date)}.")
+        if line.currency and row.currency and line.currency != row.currency.upper():
+            out.append(f"SAP has the payment in {line.currency}, the tracker in {row.currency}.")
+        return out
+
+    def _open(self, line: PaidLine, company: str) -> list[Invoice]:
         """What this payment can have paid: this vendor's invoices that are not paid yet, or for
         which the tracker has that date already."""
 
@@ -629,16 +714,13 @@ class Planner:
                 return False
             if line.currency and r.currency and line.currency != r.currency.upper():
                 return False
-            return wide or same_vendor(r.vendor, line.vendor)
+            return same_vendor(r.vendor, line.vendor)
 
         rows = [r for r in self.invoices if may(r) and not self._paid(r, line.number)]
         return sorted(
             rows,
-            key=lambda r: (
-                not same_vendor(r.vendor, line.vendor), r.vendor.casefold(),
-                r.invoice_date or date.max, r.number,
-            ),
-        )  # fmt: skip
+            key=lambda r: (r.vendor.casefold(), r.invoice_date or date.max, r.number),
+        )
 
     def _suggest(self, payments: list[Payment], taken: dict[str, str]) -> None:
         """Tick what surely fits. What one payment takes can leave a clear answer for the next;
@@ -688,7 +770,12 @@ class Planner:
         return (equal_vendor if very else same_vendor)(row.vendor, one.line.vendor)
 
     def _pay(self, line: PaidLine, row: Invoice) -> Job:
-        found, why = self._pdf_of(row)
+        pick = f"{line.number}|{row.id}"
+        if by_hand := pick in self.chosen:
+            found = self._selected(line.number, pick)
+            why = "" if found else "The selected PDF is no longer in Pending or Recorded."
+        else:
+            found, why = self._pdf_of(row)
         if found is None and not why:
             filed = self._filed(line.number, row)
             if isinstance(filed, Job):
@@ -701,8 +788,9 @@ class Planner:
             job = self._blocked(line, why)
             job.vendor, job.invoice, job.amount = row.vendor, row.number, row.amount
             job.currency, job.company, job.invoice_id = row.currency, row.company, row.id
+            job.line = pick
             return job
-        job.row = row
+        job.row, job.line = row, pick
         job.vendor, job.invoice, job.amount = row.vendor, row.number, row.amount
         job.currency, job.invoice_id = row.currency, row.id
         job.given.append(line.number)
@@ -712,6 +800,14 @@ class Planner:
         if line.number in job.numbers[1:]:  # put on in Acrobat: it still has to move
             return job
         says = job.found.says
+        if by_hand and (says is None or alnum(says.number) != alnum(row.number)):
+            job.checks.append(f"The tracker says invoice {row.number}.")
+        if by_hand and says and not same_vendor(says.vendor, row.vendor):
+            job.checks.append(f"The tracker says {row.vendor}.")
+        if by_hand and job.found.company != row.company:
+            job.checks.append(
+                f"The tracker has it in {row.company}, its PDF is in {job.found.company}."
+            )
         if says and says.amount is not None and abs(abs(row.amount) - says.amount) > 0.005:
             job.checks.append(f"The tracker has {row.amount:,.2f}, its name {says.amount:,.2f}.")
         paid = [n for n in job.numbers[1:] if n]
@@ -781,6 +877,12 @@ class Planner:
         elif len(str(job.target / found.path.name)) > LONGEST:
             job.stop = "The path would be too long for Windows. Move it manually."
 
+    def vendor_folders(self, company: str) -> list[str]:
+        """The names to select one from."""
+        ap = self.companies.get(company)
+        tops = [d for d in _list(ap) if VENDOR_FILES in d.name.lower()] if ap else []
+        return [d.name for d in _list(tops[0])] if len(tops) == 1 else []
+
     def _recorded_folder(self, company: str) -> Path | None:
         fits = [d for d in _list(self.companies[company]) if STAGE_NAMES[1] in d.name.lower()]
         return fits[0] if len(fits) == 1 else None
@@ -788,19 +890,27 @@ class Planner:
     def _to_vendor(self, job: Job) -> None:
         company, says = job.found.company, job.found.says
         tops = [d for d in _list(self.companies[company]) if VENDOR_FILES in d.name.lower()]
-        if says is None or len(tops) != 1:
-            job.stop = (
-                f"The Paid folder of {company} was not found."
-                if says
-                else "Its name has no invoice date, so AP cannot tell its month."
-            )
+        if len(tops) != 1:
+            job.stop = f"The Paid folder of {company} was not found."
             return
+        if says is None and job.row and job.row.invoice_date:
+            says = Named(job.vendor, job.invoice, job.row.invoice_date, None)
+            job.checks.append("Its name has no invoice date, so the month is from the tracker.")
+        if says is None:
+            job.stop = "Its name has no invoice date, so AP cannot tell its month."
+            return
+        job.to_vendor = True
         vendors = _list(tops[0])
         known = self.setup.vendor_folders.get(company, {})
         want = {says.vendor.casefold(), known.get(says.vendor, says.vendor).casefold()}
         own = [v for v in vendors if v.name.casefold() in want]
         if known.get(says.vendor):
             own = [v for v in own if v.name.casefold() == known[says.vendor].casefold()]
+        if (picked := self.into.get(job.key)) is not None:
+            own = [v for v in vendors if v.name == picked]
+            if not own:
+                job.stop = f"The folder “{picked}” is no longer in {company} Paid."
+                return
         if not own:
             near = [v for v in vendors if same_vendor(v.name, says.vendor)]
             close = difflib.get_close_matches(says.vendor, [v.name for v in vendors], 3, 0.6)
@@ -809,7 +919,7 @@ class Planner:
                 job.stop = (
                     f"{len(near)} folders in {company} Paid could be this vendor’s."
                     if near
-                    else f"{company} Paid has no folder for {says.vendor}. Create it first."
+                    else f"{company} Paid has no folder for {says.vendor}."
                 )
                 return
             own = near

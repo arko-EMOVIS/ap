@@ -17,7 +17,7 @@ email of every ticked person; "Open Only This One" opens one. Ticking never re-s
      invoice is only AP's guess takes nothing off. One as big as the invoice: no GR is needed, so the row starts unticked.
 - **Who:** the Requestor. On a shared invoice each person who still has a GR to post, with their part. No requestor,
   several requestors, a credit memo, or a waiting invoice whose cells ask for nothing (a GR of Partial): `check`, never in
-  an email. No pending invoice is ever left out silently. These go to `check` too:
+  an email unless a person assigns it to somebody (*Assign Person*). No pending invoice is ever left out silently. These go to `check` too:
   - the later rows of an invoice that is in the tracker twice, until its warning is dismissed;
   - what a shared invoice has beyond its parts (an account without a PO, a part marked Wrong), with the amount;
   - a shared invoice whose people all posted while the tracker still waits.

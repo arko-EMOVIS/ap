@@ -73,11 +73,11 @@ def _whose(saved: Any, key: Any, invoices: list[Invoice]) -> str:
 
 
 def waiting(acts: Iterable[Act], invoices: Iterable[Invoice]) -> dict[str, Recorded]:
-    """By invoice id, for what the tracker still calls Ready to Record, and for what AP stamped and
+    """By invoice id, for what the tracker does not call recorded yet, and for what AP stamped and
     the tracker has no Date Recorded for. ``invoices`` is the whole tracker, ``acts`` is newest
     first. The newest act wins, and a stamp adds its SAP number."""
     invoices = list(invoices)
-    ready = {i.id for i in invoices if i.record is not None}
+    ready = {i.id for i in invoices if i.record is not None}  # open: ready to record or not
     dateless = {i.id for i in invoices if i.date_recorded is None}
     typed: dict[str, Recorded] = {}
     stamped: dict[str, Recorded] = {}

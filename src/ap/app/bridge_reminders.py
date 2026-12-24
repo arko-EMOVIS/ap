@@ -49,6 +49,11 @@ class _TicksIn(BaseModel):
     on: StrictBool
 
 
+class _AssignIn(BaseModel):
+    id: Text
+    name: Annotated[str, StringConstraints(max_length=600)] = ""
+
+
 class _SettingsIn(BaseModel):
     settings: dict[str, Any]
 
@@ -98,6 +103,14 @@ class RemindersApi:
         ws = self._need()
         ws.set_ticks(data.ids, data.on)
         return self._reminders(ws)
+
+    @_api
+    def assign_reminder(self, id: Any = None, name: Any = "") -> dict[str, Any]:
+        """Whom to ask about one invoice; an empty name goes back to the tracker's requestor."""
+        data = _AssignIn(id=id, name=name)
+        ws = self._need()
+        act = ws.assign_reminder(data.id, data.name)
+        return {**self._reminders(ws), "act": act.id if act else ""}
 
     @_api
     def set_reminder_settings(self, settings: Any = None) -> dict[str, Any]:

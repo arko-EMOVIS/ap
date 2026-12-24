@@ -46,7 +46,7 @@ def test_paste_stamp_move_and_undo(app, page, lines):
     (one, first, old), (two, _, other) = lines
     page.locator("#sap-lines").wait_for(state="attached")
     paste(page, f"{one}\n{two}\nwhat is this")
-    assert page.locator("#sap-rows tbody tr").count() == 2
+    assert page.locator("#sap-rows tbody tr:not(.am-slot)").count() == 2
     assert page.locator("#sap-rows input:checked").count() == 2
     assert "what is this" in page.locator("#sap-rows").inner_text()
     page.locator("#sap-side .am-viewer-pages canvas").first.wait_for()
@@ -267,9 +267,14 @@ def test_an_invoice_is_paid_by_one_payment(app, page):
     quiet(page)
     assert pays.locator("input:checked").count() == 0  # two fit: AP does not guess
     pays.nth(0).locator("tr", has_text="GB-701").locator(".s4-checkbox").click()
-    pays.nth(1).locator("tr", has_text="GB-701").get_by_text("Paid by 1599000001").wait_for()
+    pays.nth(1).locator("tr", has_text="GB-701").get_by_text("Selected for 1599000001").wait_for()
     quiet(page)
-    assert pays.nth(1).locator("tr", has_text="GB-701").locator("input").count() == 0
+    # it was the other payment after all: selecting it there moves it
+    pays.nth(1).locator("tr", has_text="GB-701").locator(".s4-checkbox").click()
+    pays.nth(0).locator("tr", has_text="GB-701").get_by_text("Selected for 1599000002").wait_for()
+    quiet(page)
+    assert pays.nth(0).locator("tr", has_text="GB-701").locator("input:checked").count() == 0
+    assert pays.nth(1).locator("tr", has_text="GB-701").locator("input:checked").count() == 1
 
 
 def test_invoices_and_payments_in_one_paste(app, page, lines):
@@ -292,11 +297,45 @@ def test_invoices_and_payments_in_one_paste(app, page, lines):
     page.locator(".am-pay .s4-status", has_text="Matched").wait_for()
 
 
-def test_more_invoices_lists_every_vendor(app, page):
+def test_any_invoice_can_be_found_for_a_payment(app, page):
+    """The vendor SAP names has nothing open: the person finds the invoice."""
     ready(app, page)
     page.wait_for_function("!AP.store.refreshing", timeout=30_000)
-    put(page, paid(1, 12.34, "Another Name Entirely"))
+    put(page, paid(1, 640, "Another Name Entirely"))
     page.locator('#sap-company [value="1391"]').click()
     page.locator(".am-pay", has_text="No open invoices for this vendor").wait_for()
-    page.get_by_role("button", name="More Invoices").click()
-    page.locator(".am-pay tr", has_text="GB-701").wait_for()
+    page.get_by_role("button", name="Find Invoice").click()
+    first = page.locator("#picker-list [data-pick]").first
+    first.wait_for()
+    assert "$640.00" in first.inner_text()  # the same amount comes first
+    page.locator("#picker-find").fill("gb-701")
+    page.keyboard.press("Enter")
+    row = page.locator(".am-pay tr", has_text="GB-701")
+    row.locator("input:checked").wait_for(state="attached")
+    quiet(page)
+    assert "Gull Bay Cleaning" in row.inner_text()  # another vendor than the payment's is said
+    page.locator(".am-pay .s4-status", has_text="Matched").wait_for()
+    assert page.locator("#picker-find").count() == 0
+
+
+def test_a_pdf_is_selected_for_a_number_ap_cannot_place(app, page, lines):
+    (_, first, _), _ = lines
+    paste(page, "5599000009")
+    assert page.locator("#sap-rows input:checked").count() == 0
+    page.get_by_role("button", name="Select PDF").click()
+    find = page.locator("#picker-find")
+    page.locator("#picker-list [data-pick]").first.wait_for()
+    find.fill("nothing has this name")
+    page.locator("#picker-list", has_text="No results.").wait_for()
+    find.press("Escape")
+    assert find.count() == 0
+    page.get_by_role("button", name="Select PDF").click()
+    page.locator("#picker-list [data-pick]").first.wait_for()
+    find.fill(first["number"])
+    page.locator("#picker-list [data-pick]").first.click()
+    quiet(page)
+    row = page.locator("#sap-rows tbody tr", has_text=first["number"]).first
+    row.locator("input:checked").wait_for(state="attached")
+    page.get_by_role("button", name="Change PDF").wait_for()
+    page.locator("#sap-run").click()
+    page.locator(".s4-snackbar", has_text="Filed 1 invoice").wait_for()

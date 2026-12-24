@@ -37,15 +37,15 @@
       <section class="s4-pane" aria-label="In the tracker"><h3 class="s4-pane-title">In the Tracker</h3><dl class="am-facts">${P.fact('Row', String(i.row))}${P.fact('Company', i.company)}${P.fact('PR/PO', i.prpo)}${P.fact('GR', i.gr)}${P.fact('Requestor', i.requestor)}${P.fact('Before Tax', Math.abs(i.net - i.amount) > 0.005 ? AP.money(i.net, i.currency) : '')}${P.fact('Received', AP.date(i.received) || 'No date')}${P.fact('Recorded', AP.date(i.date_recorded))}${P.fact('Paid', AP.date(i.payment_date))}${P.fact('Paid By', i.paid_by)}</dl></section>`);
     side(P.copies(i), i.file_id);
   }
-  AP.bar('page:invoice', function () { return at && S.inv[at] ? { actions: h`<button class="s4-button" data-variant="tonal" data-color="neutral" type="button" data-to-row="${at}">Go to Cell</button>` } : {}; });
+  AP.bar('page:invoice', function () { return at && S.inv[at] ? { actions: h`${S.inv[at].record && !S.snap.recorded[at] ? h`<button class="s4-button" data-variant="text" data-color="neutral" type="button" data-to-record="${at}">Record in SAP</button>` : ''}<button class="s4-button" data-variant="tonal" data-color="neutral" type="button" data-to-row="${at}">Go to Cell</button>` } : {}; });
   page.addEventListener('s4-open', function (e) {
     if (e.target !== page) return; if (!e.detail.id || (S.snap && !S.inv[e.detail.id])) return e.preventDefault();
     at = e.detail.id; page.dataset.title = 'Invoice ' + at.split('|')[0]; draw(); AP.$('invoice-work').scrollTop = 0;
   });
   AP.on('data', draw); AP.on('acts', draw);
   document.addEventListener('click', function (e) {
-    var b = e.target.closest('[data-to-today], [data-to-shared], [data-go]'); if (!b) return;
-    if (b.dataset.toToday) AP.today.open(b.dataset.toToday); else if (b.dataset.toShared) AP.sharedView.open(b.dataset.toShared); else AP.go(b.dataset.go);
+    var b = e.target.closest('[data-to-today], [data-to-shared], [data-to-record], [data-go]'); if (!b) return;
+    if (b.dataset.toRecord) AP.recordView.add(b.dataset.toRecord); else if (b.dataset.toToday) AP.today.open(b.dataset.toToday); else if (b.dataset.toShared) AP.sharedView.open(b.dataset.toShared); else AP.go(b.dataset.go);
   });
 
   /* ---------- a PDF by itself ---------- */

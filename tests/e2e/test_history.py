@@ -31,7 +31,7 @@ def test_history_lists_filters_and_undoes(app, page):
     page.get_by_role("button", name="Changes", exact=True).click()
     expect(rows).to_have_count(2)
     expect(page.locator("#bar-note")).to_have_text("2 of 3 actions")
-    page.locator("#history-find").fill("marked wrong")
+    page.locator("#history-find").fill("dismissed")
     expect(rows).to_have_count(1)
     page.locator("#history-find").fill("nothing at all")
     page.get_by_role("button", name="Clear Filters").click()
@@ -48,7 +48,7 @@ def test_history_lists_filters_and_undoes(app, page):
     expect(done).to_have_attribute("data-same", "yes")  # the row changed, it was not drawn again
     assert keys[0] not in ws.current_marks()
 
-    rows.filter(has_text="Marked wrong").locator(".am-hist-time").click()
+    rows.filter(has_text="Dismissed").locator(".am-hist-time").click()
     expect(page.locator('.s4-subpage[data-page="invoice"]')).to_be_visible()
 
 

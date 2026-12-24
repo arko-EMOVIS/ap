@@ -3,10 +3,10 @@
    goes on to Invoice Filing with what was recorded. */
 (function () {
   var AP = window.AP, h = AP.h, S = AP.store, P = AP.proof, $ = AP.$, TWICE = 400, SLOW = 1000;   /* Windows lets a double-click be slow, and nobody records an invoice in a second */
-  var q, side, last = null, told = '', settledAt = 0, leaving = false, undoNow = false, back = null, going = false, copyClick = 0;
+  var q, side, last = null, added = {}, told = '', settledAt = 0, leaving = false, undoNow = false, back = null, going = false, copyClick = 0;
 
   function state(i) { var r = S.snap.recorded[i.id]; return !r ? 'ready' : r.sap ? 'enter' : 'number'; }
-  function all() { return S.snap.invoices.filter(function (i) { return i.record; }); }
+  function all() { return S.snap.invoices.filter(function (i) { return i.record && (i.record.ready || added[i.id] || S.snap.recorded[i.id]); }); }      /* added: not ready, but a person records it anyway */
   /* Arko's order: company, vendor, invoice date, invoice number (9 before 10); one with no date comes last of its vendor */
   var words = new Intl.Collator('en', { numeric: true, sensitivity: 'base' }).compare;
   function order(a, b) {
@@ -25,7 +25,7 @@
 
   function sections() {
     /* the vendor, the number and the amount are what Arko looks for */
-    function one(i) { return { id: i.id, title: i.vendor, text: h`<span class="am-rec-no">${i.number || 'No number'}</span>`, amount: S.amount(i), note: i.invoice_date ? AP.date(i.invoice_date) : '' }; }
+    function one(i) { return { id: i.id, title: i.vendor, text: h`<span class="am-rec-no">${i.number || 'No number'}</span>`, amount: S.amount(i), note: i.amount < 0 ? 'Credit Memo' : i.invoice_date ? AP.date(i.invoice_date) : '' }; }
     function sap(i) { var x = one(i); x.note = 'SAP ' + S.snap.recorded[i.id].sap; return x; }
     var out = [], ready = of('ready'), codes = ready.map(function (i) { return i.company; }).filter(function (c, n, a) { return a.indexOf(c) === n; }).sort();
     if (!groups) out.push({ title: 'To Record', items: ready.map(one) });
@@ -60,8 +60,9 @@
   /* what to look at before it is in SAP for good */
   function warnings(i) {
     var out = [], change = S.pending().filter(function (c) { return c.invoice_id === i.id; })[0], r = i.record;
+    if (!r.ready) out.push(['The tracker does not have this invoice as Ready to Record' + (i.next_step ? ': ' + i.next_step : '') + '.', '', added[i.id]]);
     if (change) out.push([change.sure ? 'Today says to change ' + change.field + ' to ' + change.to + ' first.' : 'Today has a suggestion for ' + change.field + ': ' + change.to + '.', i.id]);
-    else if (i.stage !== 'ready') out.push(['SAP does not show this invoice as ready' + (i.next_step ? ': ' + i.next_step : '') + '.']);
+    else if (r.ready && i.stage !== 'ready') out.push(['SAP does not show this invoice as ready' + (i.next_step ? ': ' + i.next_step : '') + '.']);
     if (S.twins(i.id).length) out.push(['This invoice is in the tracker more than once. Check whether it is already recorded.']);
     if (r.filed) out.push(['The PDF is no longer in Pending. Confirm in SAP that the invoice is not already recorded.']);
     if (!r.pos.length && !i.vendor_id) out.push(['The tracker has no vendor ID for it.']);
@@ -109,7 +110,8 @@
     var what = state(i);
     if (last !== id) told = '';
     AP.draw(el, h`<header class="am-head"><div class="am-grow"><h2 class="s4-headline-small">${i.vendor}</h2><p class="am-muted">${under(i)}</p></div>${P.pdfButton(i.file_id)}</header>
-      ${what === 'ready' ? warnings(i).map(function (w) { return h`<div class="am-rec-warn">${AP.icon('warning')}<p class="am-grow">${w[0]}</p>${w[1] ? h`<button class="s4-button" data-variant="text" data-color="neutral" data-size="xs" type="button" data-to-today="${w[1]}">Show</button>` : ''}</div>`; }) : ''}
+      ${what === 'ready' && i.amount < 0 ? h`<div class="am-rec-credit">${AP.icon('info')}<div><b>Record as a Credit Memo</b><p>Not as an invoice. The amount is copied without the minus sign.</p></div></div>` : ''}
+      ${what === 'ready' ? warnings(i).map(function (w) { return h`<div class="am-rec-warn">${AP.icon('warning')}<p class="am-grow">${w[0]}</p>${w[1] ? h`<button class="s4-button" data-variant="text" data-color="neutral" data-size="xs" type="button" data-to-today="${w[1]}">Show</button>` : w[2] ? h`<button class="s4-button" data-variant="text" data-color="neutral" data-size="xs" type="button" id="record-drop">Remove</button>` : ''}</div>`; }) : ''}
       ${what === 'number' ? h`<section class="s4-pane am-rec-state"><p class="am-say">Recorded ${recordedOn(i)}. Paste its SAP line to stamp and file the PDF.</p>
         <div class="am-buttons"><button class="s4-button" type="button" id="record-paste">File Invoices</button></div></section>` : ''}
       ${what === 'enter' ? h`<section class="s4-pane am-rec-state"><p class="am-say">SAP ${S.snap.recorded[id].sap} is on the PDF. Enter the date in the tracker to complete it.</p>
@@ -159,6 +161,14 @@
     setTimeout(function wait(n) { if (S.inv[id] && S.inv[id].record && state(S.inv[id]) === 'ready') off(); else if ((n || 0) < 20) setTimeout(wait, 100, (n || 0) + 1); }, 0);
   });
 
+  /* any invoice that is not recorded yet, whatever its status */
+  function find() {
+    AP.picker.open($('record-split'), { key: 'record', label: 'Find an invoice',
+      from: function () { return AP.invoiceChoices(S.snap.invoices.filter(function (i) { return i.record && !i.record.ready && !added[i.id] && !S.snap.recorded[i.id]; }), function () { return 0; }); },
+      pick: add });
+  }
+  function add(id) { var i = S.inv[id]; if (!i || !i.record) return; if (!i.record.ready && !S.snap.recorded[id]) added[id] = true; AP.go('record'); q.current = id; render(); q.select(id, true); }
+
   function date() {
     var i = S.inv[q.current]; if (!i || going) return; going = true;
     function tell(t) { if (q.current === i.id) { told = t; paint(); } }
@@ -182,6 +192,7 @@
     var none = !all().length, n = of('number').length, m = of('enter').length, el = $('record-finished');
     $('record-split').toggleAttribute('data-alone', none); $('record-work').closest('.am-duo').hidden = none; el.hidden = !none;
     if (none) AP.draw(el, h`<div class="am-finish am-done"><div><h2 class="s4-display-small">Nothing to Record</h2><p>Invoices marked Ready to Record in the tracker appear here.</p></div></div>`);
+    AP.picker.put($('record-split'));
     AP.draw($('record-end'), n + m ? h`<button class="s4-button" data-variant="tonal" data-color="neutral" type="button" data-finish>${AP.icon('tag')}${n ? 'File Invoices' : 'Update Tracker'} (${n || m})</button>` : h``);
     AP.draw($('record-sort'), h`${AP.icon('sort')}${$('record-orders').querySelector('[data-order="' + by + '"]').textContent}`);
     AP.bar.draw();
@@ -189,6 +200,8 @@
   document.addEventListener('click', function (e) {
     var b = e.target.closest('button'); if (!b) return;
     if (b.id === 'record-done') done();
+    else if (b.id === 'record-add') find();
+    else if (b.id === 'record-drop') { var gone = q.current, to = after(gone); delete added[gone]; if (to) q.select(to, true); render(); }
     else if (b.id === 'record-skip') skip();
     else if (b.id === 'record-date') { if (Date.now() - copyClick > TWICE) { copyClick = Date.now(); date(); } }
     else if (b.id === 'record-paste' || b.hasAttribute('data-finish')) AP.sapView.finish();
@@ -202,7 +215,7 @@
     var item = e.target.closest('[data-groups]'); if (!item) return;
     setTimeout(function () { groups = item.getAttribute('aria-checked') === 'true'; render(); AP.reveal(q.el()); }, 0);
   });
-  AP.recordView = { order: order, left: function () { return of('ready').length; } };
+  AP.recordView = { add: add, order: order, left: function () { return of('ready').length; } };
   AP.bar('record', function () {
     var a = of('ready').length, b = of('number').length, c = of('enter').length;
     return { note: [a ? a + ' to record' : '', b ? b + ' awaiting SAP number' : '', c ? c + ' to update in the tracker' : ''].filter(Boolean).join(', ') };

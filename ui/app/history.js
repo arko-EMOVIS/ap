@@ -2,8 +2,8 @@
 (function () {
   var AP = window.AP, h = AP.h, S = AP.store, $ = AP.$, root = $('history');
   var KINDS = [['all', 'All'], ['changes', 'Changes'], ['reminder', 'Reminders'], ['line', 'Reassignments'], ['stamp', 'SAP'], ['export', 'Exports']];
-  var GROUP = { done: 'changes', wrong: 'changes', mark: 'changes', recorded: 'stamp' };
-  var ICON = { done: 'check', wrong: 'close', mark: 'check', reminder: 'mail', line: 'edit', stamp: 'tag', recorded: 'checklist', export: 'export' };
+  var GROUP = { done: 'changes', wrong: 'changes', mark: 'changes', recorded: 'stamp', assign: 'line' };
+  var ICON = { done: 'check', wrong: 'close', mark: 'check', reminder: 'mail', line: 'edit', assign: 'people', stamp: 'tag', recorded: 'checklist', export: 'export' };
   var PAGE = 200, shown = PAGE, kind = 'all', find = '';
 
   function day(a) { return AP.local(a.at).slice(0, 10); }

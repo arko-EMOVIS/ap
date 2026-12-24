@@ -104,7 +104,7 @@
   AP.bar = function (view, fn) { bars[view] = fn; AP.bar.draw(); };
   AP.bar.draw = function () {
     if (!AP.view || !AP.store.snap) return;
-    var sub = S4.pages.current(AP.app()), fn = sub ? bars['page:' + (sub.page || sub)] : bars[AP.view()], b = (fn && fn()) || {};
+    var sub = S4.pages.current(AP.app()), fn = sub ? bars['page:' + sub.name] : bars[AP.view()], b = (fn && fn()) || {};
     AP.draw(AP.$('bar-note'), h`${b.note || ''}`); AP.draw(AP.$('bar-actions'), h`${b.actions || ''}`);
   };
   AP.openTracker = function () { return AP.api.open_tracker().then(function (r) { if (AP.isError(r)) AP.say(r.error.message); }); };

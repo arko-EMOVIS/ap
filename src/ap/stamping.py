@@ -22,8 +22,8 @@ from ap.errors import APError
 from ap.folders import Folders
 from ap.io.invoice_pdfs import InvoicePdfs, digest
 from ap.io.safe import open_shared
-from ap.model import Act, Invoice, PayChoice, PayRow, Setup, Stamping, StampRow
-from ap.sap_numbers import Job, Payment, Plan, Planner, doubts_in
+from ap.model import Act, Invoice, PayChoice, PayRow, PdfChoice, Setup, Stamping, StampRow
+from ap.sap_numbers import Found, Job, Payment, Plan, Planner, doubts_in
 
 log = logging.getLogger(__name__)
 
@@ -41,7 +41,8 @@ class Ask:
     places: Places = field(default_factory=dict)
     company: str = ""  # of payments; empty: these are recorded invoices
     picks: dict[str, list[str]] = field(default_factory=dict)  # by payment, the ticked invoices
-    wide: tuple[str, ...] = ()  # payments that list every vendor's open invoices
+    pdfs: dict[str, str] = field(default_factory=dict)  # by StampRow.line, the PDF they selected
+    into: dict[str, str] = field(default_factory=dict)  # by StampRow.vendor_key, the folder
 
 
 @dataclass
@@ -72,17 +73,41 @@ class Stamper:
         self._one = threading.Lock()
 
     def _jobs(self, ask: Ask, invoices: Iterable[Invoice], setup: Setup) -> Plan:
-        planner = Planner(self.folders, invoices, setup, sleep=self.sleep)
+        planner = Planner(
+            self.folders, invoices, setup, sleep=self.sleep, chosen=ask.pdfs, into=ask.into,
+            used=self._used(),
+        )
         if ask.company:
-            plan = planner.pay(ask.text, ask.company, ask.picks, ask.wide)
+            plan = planner.pay(ask.text, ask.company, ask.picks)
             self._try_all(plan, ask)
             if doubts := doubts_in(plan):
-                plan = planner.pay(ask.text, ask.company, ask.picks, ask.wide, doubts)
+                plan = planner.pay(ask.text, ask.company, ask.picks, doubts)
                 self._try_all(plan, ask)
             return plan
         plan = planner.plan(ask.text)
         self._try_all(plan, ask)
         return plan
+
+    def _used(self) -> dict[str, dict[str, Path]]:
+        """By number: where each PDF is now that AP put it on, by the ids it had on the way."""
+        out: dict[str, dict[str, Path]] = {}
+        went: dict[Path, tuple[set[str], set[str]]] = {}  # where it is: its ids, its numbers
+        for act in sorted(self.activity.load(), key=lambda a: a.at):
+            if act.kind != "stamp" or act.undone is not None or not act.undo:
+                continue
+            for f in act.undo.get("files", ()):
+                try:
+                    old, new = self._place(f["from"]), self._place(f["to"])
+                except (APError, KeyError, TypeError):
+                    continue
+                ids, numbers = went.pop(old, (set(), set()))
+                ids |= {Found(p, "", "", None).id for p in (old, new)}
+                numbers |= {n for n in (f.get("sap"), f.get("paid")) if n}
+                went[new] = ids, numbers
+        for path, (ids, numbers) in went.items():
+            for n in numbers:
+                out.setdefault(n, {}).update(dict.fromkeys(ids, path))
+        return out
 
     def _try_all(self, plan: Plan, ask: Ask) -> None:
         for job in plan.jobs:
@@ -141,6 +166,18 @@ class Stamper:
             note=x.note,
             problem=x.problem,
         )
+
+    # -- what a person can select instead ------------------------------------------------------
+    def pdf_names(self, invoices: Iterable[Invoice], setup: Setup) -> list[PdfChoice]:
+        """Every PDF in Pending and Recorded."""
+        files = Planner(self.folders, invoices, setup, sleep=self.sleep).files
+        return [
+            PdfChoice(id=f.id, name=f.path.stem, folder=f"{f.company} {f.stage.title()}")
+            for f in sorted(files, key=lambda f: f.path.name.casefold())
+        ]
+
+    def vendor_folders(self, company: str, setup: Setup) -> list[str]:
+        return Planner(self.folders, [], setup, sleep=self.sleep).vendor_folders(company)
 
     # -- showing the PDF with its stamp --------------------------------------------------------
     def shown(self, file_id: str) -> tuple[Path, bytes] | None:
@@ -388,4 +425,7 @@ def _row(job: Job) -> StampRow:
         placed=job.place is not None,
         white=job.place is not None and job.place.white,
         size=fillsign.size_of(job.numbers) if can_place else None,
+        line=job.line if job.state != "done" else "",
+        company=job.found.company if job.found else job.company,
+        vendor_key=job.key if job.to_vendor and job.state != "done" else "",
     )

@@ -38,6 +38,7 @@ from ap.model import (
     Invoice,
     LineRule,
     Mark,
+    PdfChoice,
     ReminderList,
     Review,
     RunInfo,
@@ -46,7 +47,7 @@ from ap.model import (
 )
 from ap.po_months import by_month
 from ap.progress import Progress, posted_days
-from ap.reminders import ReminderStore, build_list, starts_unticked
+from ap.reminders import ReminderStore, build_list, name_key, said_now, starts_unticked
 from ap.stamping import PREFIX, Ask, Done, Stamper
 
 log = logging.getLogger(__name__)
@@ -115,7 +116,7 @@ def _without(state: dict[str, Any], keys: set[str]) -> dict[str, Any]:
 
 _SAID = {
     "done": ("done", "Marked done"),
-    "wrong": ("wrong", "Marked wrong"),
+    "wrong": ("wrong", "Dismissed"),
     "emailed": ("mark", "Marked emailed"),
 }
 
@@ -161,6 +162,9 @@ class Workspace:
         self.stamper = Stamper(self.folders, self.activity, cache / "stamps", sleep=sleep)
         self.activity.undoers.update(stamp=self._undo_stamps)
         # the history itself says what was recorded: marking the act undone is all of it
+        self.activity.undoers["assign"] = lambda saved: self.reminder_store.assign(
+            str(saved["key"]), str(saved["name"]), str(saved["says"])
+        )
         self.activity.undoers[recorded.KIND] = lambda saved: None
         self.reminder_store = ReminderStore(self.area, self.folders.data, backups, now=now)
         self.copies = sources.Copies(self.area, cache, sleep)
@@ -626,7 +630,7 @@ class Workspace:
         down that they said so, nothing else. None: it did not count as recorded anyway."""
         invoice = self.invoice(invoice_id)
         if invoice.record is None:
-            raise APError("not_ready", "The tracker no longer says Ready to Record for this one.")
+            raise APError("not_ready", "The tracker has this invoice as recorded already.")
         if not invoice.number:  # nothing to know it by later
             raise APError("no_number", "The tracker has no invoice number for it. Enter it first.")
         with self._recording:
@@ -669,6 +673,12 @@ class Workspace:
     def stamp_look(self, ask: Ask) -> Stamping:
         return self.stamper.look(ask, *self._for_stamping())
 
+    def stamp_pdfs(self) -> list[PdfChoice]:
+        return self.stamper.pdf_names(*self._for_stamping())
+
+    def stamp_folders(self, company: str) -> list[str]:
+        return self.stamper.vendor_folders(company, self._for_stamping()[1])
+
     def stamp(self, ask: Ask, ids: list[str]) -> Done:
         done = self.stamper.run(ask, ids, *self._for_stamping())
         self._follow(done.moved)
@@ -709,6 +719,24 @@ class Workspace:
         snap = self.snapshot()
         done = [i.id for i in snap.invoices if i.stage in ("to_pay", "paid")] if snap else []
         self.reminder_store.set_ticks(ids, on, done, starts_unticked(snap), self._billed())
+
+    def assign_reminder(self, row_id: str, name: str) -> Act | None:
+        """A person says who is asked about an invoice; no name: the tracker's requestor again."""
+        now = self.reminders()
+        rows = [*now.check, *(r for p in now.people for r in p.rows)]
+        row = next((r for r in rows if r.id == row_id), None)
+        if row is None:
+            raise APError("not_found", "This invoice is no longer in Reminders.")
+        says = said_now(self.snapshot()).get(row_id, "") if name else ""
+        before, said = self.reminder_store.assign(row_id, name, says)
+        if name_key(before) == name_key(name):
+            return None
+        inv = self.invoice(row.invoice_id)
+        text = f"Assigned {inv.vendor} {inv.number} to {name}" if name else (
+            f"Removed the assignment of {inv.vendor} {inv.number}"
+        )  # fmt: skip
+        undo = {"do": "assign", "key": row_id, "name": before, "says": said}
+        return self.activity.add("assign", text, undo)
 
     # -- files -----------------------------------------------------------------------------------
     def invoice_and_twins(self, invoice_id: str) -> tuple[Invoice, list[Invoice]]:

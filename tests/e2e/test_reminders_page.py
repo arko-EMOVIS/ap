@@ -374,3 +374,24 @@ def test_people_and_emails_opens_alone_from_anywhere(ready):
     page.wait_for_function(f"({seen})() === 'directory'")
     page.evaluate("AP.go('metrics')")
     page.wait_for_function(f"({seen})() === 'metrics'")
+
+
+def test_a_person_is_chosen_for_what_needs_review(app, ready):
+    page = ready
+    page.locator('.am-per[data-name=" check"] .am-per-name').click()
+    button = page.locator("[data-assign]").first
+    row = button.get_attribute("data-assign")
+    button.click()
+    page.locator("#picker-find").fill("marcus")
+    page.keyboard.press("Enter")
+    page.locator(".s4-snackbar", has_text="Assigned to Marcus Hale").wait_for()
+    mine = card(page, "Marcus Hale").locator(f'[data-unassign="{row}"]')
+    mine.wait_for()
+    (marcus,) = (p for p in people(app) if p["person"]["name"] == "Marcus Hale")
+    assert [r["on"] for r in marcus["rows"] if r["id"] == row] == [True]
+    mine.click()
+    page.locator(f'[data-assign="{row}"]').wait_for()
+
+    # and from History, whatever came after it
+    page.evaluate("AP.go('history')")
+    page.locator("[data-undo]").first.wait_for()

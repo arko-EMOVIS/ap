@@ -29,6 +29,7 @@ from ap.reminders import (
     Sent,
     build_list,
     missing_for,
+    said_now,
     starts_unticked,
 )
 
@@ -302,8 +303,8 @@ def test_a_part_nobody_is_asked_for_is_said():
     (row,) = got.check
     assert row.amount == 40 and "$40.00" in row.warning and row.id != ROW
     s.marks[SHARE + "DATA"] = Mark(status="wrong", at=NOW)  # and gone after the refresh
-    assert "A part was marked Wrong." in listed(s).check[0].warning
-    s.shared = []  # every part was marked Wrong
+    assert "A part was dismissed." in listed(s).check[0].warning
+    s.shared = []  # every part was dismissed
     got = listed(s)
     assert got.people == [] and [r.amount for r in got.check] == [100]
     more = listed(shared(share("Priya Nair", "WEB", 60), net=50, amount=50)).check[0]
@@ -345,7 +346,7 @@ def test_a_gr_request_marked_wrong_starts_unticked():
     s = shared(share("Priya Nair", "WEB", 5))
     s.marks[SHARE + "WEB"] = Mark(status="wrong", at=NOW)
     row = listed(s).people[0].rows[0]
-    assert not row.on and "Wrong" in row.warning
+    assert not row.on and "dismissed" in row.warning
 
 
 # -- what Today knows ----------------------------------------------------------------------------
@@ -737,7 +738,7 @@ def test_what_was_said_about_another_amount_does_not_count(amount, moved, counts
     for status in ("done", "wrong"):
         s.marks = {part.key: Mark(status=status, at=NOW, amount=amount)}
         (p,) = listed(s).people
-        assert p.rows[0].on is not counts and ("You marked" in p.rows[0].warning) is counts
+        assert p.rows[0].on is not counts and ("You " in p.rows[0].warning) is counts
 
 
 def test_a_part_on_a_pr_waits_for_approval():
@@ -818,3 +819,48 @@ def test_the_email_text_is_saved_and_checked(store):
         with pytest.raises(APError):
             store.set_settings(bad)
     assert store.load().settings.greeting == kept.greeting
+
+
+def test_a_person_can_be_chosen_for_any_invoice(make_ws):
+    """What has no one person to ask is not a dead end, and it can be taken back."""
+    ws = make_ws()
+    ws.refresh_now()
+    row = ws.reminders().people[0].rows[0]
+    act = ws.assign_reminder(row.id, "Marcus Hale")
+    assert act.text == "Assigned Halden Fiber 77120 to Marcus Hale"
+    (person,) = ws.reminders().people
+    assert person.person.name == "Marcus Hale" and person.rows[0].assigned and person.rows[0].on
+    assert ws.assign_reminder(row.id, "marcus  hale") is None  # the same person
+    ws.activity.undo(act.id)
+    (person,) = ws.reminders().people
+    assert person.person.name == "Priya Nair" and not person.rows[0].assigned
+    ws.assign_reminder(row.id, "Marcus Hale")
+    ws.assign_reminder(row.id, "")
+    assert ws.reminders().people[0].person.name == "Priya Nair"
+    with pytest.raises(APError, match="no longer in Reminders"):
+        ws.assign_reminder("gone|1", "Marcus Hale")
+
+
+@pytest.mark.parametrize(
+    "why", [{"requestor": ""}, {"requestor": "Ann Lee / Bo Ray"}, {"gr": "Partial"}, {"amount": -5}]
+)
+def test_what_needs_review_can_be_assigned(why):
+    s = snap(inv(**why))
+    assert not listed(s).people and listed(s).check[0].id == ROW
+    given = {"assigned": {ROW: "Marcus Hale"}, "agreed": said_now(s)}
+    got = listed(s, **given)
+    assert not got.check and got.people[0].rows[0].on
+    assert not listed(s, **given, ticks={ROW: False}).people[0].rows[0].on
+    given["agreed"] = {ROW: "GR|what it said before"}  # a new warning since: it waits for a tick
+    if "gr" in why:
+        assert not listed(s, **given).people[0].rows[0].on
+
+
+def test_assigning_leaves_the_tick_as_it_was(make_ws):
+    ws = make_ws()
+    ws.refresh_now()
+    row = ws.reminders().people[0].rows[0]
+    ws.set_ticks([row.id], False)
+    act = ws.assign_reminder(row.id, "Marcus Hale")
+    ws.activity.undo(act.id)
+    assert not ws.reminders().people[0].rows[0].on

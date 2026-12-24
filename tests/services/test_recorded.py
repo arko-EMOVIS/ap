@@ -88,7 +88,7 @@ def test_it_leaves_once_the_tracker_has_the_date(ws, root):
     tracker(root, recorded=d(12, 21))
     ws.refresh_now()
     assert ws.snapshot().recorded == {}
-    with pytest.raises(APError, match="no longer says Ready"):
+    with pytest.raises(APError, match="recorded already"):
         ws.set_recorded(ONE)
 
 
