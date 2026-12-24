@@ -99,7 +99,9 @@ one build. Until then no long test rounds.
   5. Record in SAP, CAD invoices of 1320: a GST and QST section, each with its GL and its amount to copy. The two GLs Arko gave go in
      `ap-setup.json`, not in git. Only when the tracker has GST or QST, with or
      without a PO (Arko: yes).
-  Done already, not in an exe yet: the sort order above. Asked, no answer yet: the invoice date instead of "14 days" in each row.
+  6. Record in SAP, the list: vendor name, invoice number and amount matter most to Arko; the days go, the invoice date is "ok".
+     Claude's reading: vendor and amount on the first line; the invoice number on the second, as easy to read, with the date small beside it.
+  Done already, not in an exe yet: the sort order above.
 - **Acting on an item, Claude's readings, not confirmed:** several possible POs for one cell are separate items, marked one by one; D marks
   every change on the invoice and W lets the person pick; when a refresh takes the open item away, keys and Done wait a moment;
   a PO with more invoiced than received stays under Not Enough, but AP does not ask for another PO.
