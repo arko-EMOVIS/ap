@@ -1,4 +1,4 @@
-"""SAP Numbers, as a person uses it: paste, look, stamp and move, and take it back."""
+"""Stamp and File, as a person uses it: paste, look, stamp and move, and take it back."""
 
 from __future__ import annotations
 
@@ -52,14 +52,14 @@ def test_paste_stamp_move_and_undo(app, page, lines):
     page.locator("#sap-side .am-viewer-pages canvas").first.wait_for()
     page.locator("#sap-rows tbody .s4-checkbox").nth(1).click()
     button = page.locator("#sap-run")
-    assert "Stamp and Move 1 PDF" in button.inner_text()
+    assert "Stamp and File 1 PDF" in button.inner_text()
 
     button.dblclick()
-    page.locator(".s4-snackbar", has_text="Stamped and moved 1 PDF").wait_for()
+    page.locator(".s4-snackbar", has_text="Stamped and filed 1 PDF").wait_for()
     new = Path(old.replace(PENDING, RECORDED))
     assert fillsign.look(new.read_bytes()).stamp.numbers == ("5599000000", "")
     assert not Path(old).exists() and Path(other).exists()
-    page.locator("#sap-result", has_text="in the tracker").wait_for()  # after AP read again
+    page.locator("[data-enter]").wait_for()  # its date is for the tracker now
     page.locator('#sap-rows tr[data-state="done"]').wait_for()
 
     page.wait_for_function("!AP.store.refreshing")
@@ -114,9 +114,9 @@ def test_a_person_picks_the_spot_and_the_color(app, page, lines, turn):
     assert (box["width"] > box["height"]) == (turn == 90)
     page.mouse.click(box["x"] + box["width"] * 0.7, box["y"] + box["height"] * 0.3)
     page.locator("#sap-rows input:checked").wait_for(state="attached")
-    page.locator("#sap-side", has_text="Pick Another Spot").wait_for()
+    page.locator("#sap-side", has_text="Move Stamp").wait_for()
     page.locator("#sap-run").click()
-    page.locator(".s4-snackbar", has_text="Stamped and moved 1 PDF").wait_for()
+    page.locator(".s4-snackbar", has_text="Stamped and filed 1 PDF").wait_for()
     new = Path(path.replace(PENDING, RECORDED))
     assert new.read_bytes()[: len(data)] == data and b"1 1 1 rg" in new.read_bytes()
     with pymupdf.open(new) as doc:
@@ -173,3 +173,125 @@ def test_the_window_can_change_size_while_picking(page, lines):
     assert ghost.count() == 1
     page.keyboard.press("Enter")
     page.locator("#sap-auto").wait_for()
+
+
+def put(page, text):
+    page.evaluate("AP.go('sap')")
+    page.locator("#sap-lines").fill(text)
+
+
+def quiet(page):
+    page.wait_for_function(
+        "!document.querySelector('[data-busy]') && !AP.store.refreshing && !AP.store.saving"
+    )
+
+
+def paid(n, amount, vendor):
+    from datetime import date
+
+    d = date.today()
+    return f"159900{n:04}\t{d.month}/{d.day}/{d.year}\t{amount:,.2f}-\tPayment to {vendor}"
+
+
+def folder(app, number):
+    """The folder an invoice's PDF is in now."""
+    snap = app.api.snapshot()["snapshot"]
+    i = next(i for i in snap["invoices"] if i["number"] == number)
+    return app.api._need().pdf_path(i["file_id"])  # the page can show it wherever it is now
+
+
+def test_payments_pick_tick_stamp_and_put_one_back(app, page):
+    ready(app, page)
+    page.wait_for_function("!AP.store.refreshing", timeout=30_000)
+    text = [paid(1, 1980, "Gull Bay Cleaning"), paid(2, 6489.48, "Saffron Catering")]
+    snap = app.api.snapshot()["snapshot"]
+    osprey = next(i for i in snap["invoices"] if i["stage"] == "to_pay" and i["company"] == "1391"
+                  and i["vendor"] == "Osprey Insurance")  # fmt: skip
+    text[1] = paid(2, osprey["amount"], osprey["vendor"])
+    put(page, "\n".join(text))
+    page.locator("#sap-company-row").wait_for()
+    assert page.locator("#sap-run").is_disabled()
+    page.locator('#sap-company [value="1391"]').click()
+    pays = page.locator(".am-pay")
+    pays.nth(1).wait_for()
+    quiet(page)
+    gull, other = pays.nth(0), pays.nth(1)
+    assert gull.locator("input:checked").count() == 4  # three invoices less the credit memo
+    assert other.locator("input:checked").count() == 1
+
+    gull.locator("tr", has_text="GB-702").locator(".s4-checkbox").click()
+    gull.locator(".s4-status", has_text="$815.50 Short").wait_for()
+    quiet(page)
+    page.locator("#bar-note", has_text="1 payment to review").wait_for()
+    assert "Stamp and File 4 PDFs" in page.locator("#sap-run").inner_text()
+    gull.locator("tr", has_text="GB-702").locator(".s4-checkbox").click()
+    gull.locator(".s4-status", has_text="Matched").wait_for()
+    quiet(page)
+    page.locator("#sap-run").click()
+    page.locator(".s4-snackbar", has_text="Stamped and filed 5 PDFs").wait_for()
+    page.wait_for_function("document.querySelector('#sap-lines').value === ''")
+    page.locator("#sap-after [data-enter]").nth(4).wait_for()
+    assert folder(app, "GB-703").parent.parent.parent.name == "Gull Bay Cleaning"
+    assert fillsign.look(folder(app, "GB-703").read_bytes()).stamp.numbers[1] == "1599000001"
+
+    page.evaluate("AP.open('invoice', AP.store.snap.invoices.find(i => i.number === 'GB-703').id)")
+    page.locator("#invoice-work", has_text="Paid. Enter the Payment Date").wait_for()
+    page.locator("#invoice-side .am-viewer-pages canvas").first.wait_for()
+    page.evaluate("AP.go('sap')")
+
+    # one of them was not paid after all: it goes back by itself, however many came after it
+    quiet(page)
+    page.locator("#sap-after [data-enter]", has_text="GB-703").get_by_role(
+        "button", name="Remove Stamp").click()  # fmt: skip
+    page.wait_for_function("document.querySelectorAll('#sap-after [data-enter]').length === 4")
+    quiet(page)
+    assert folder(app, "GB-703").parent.name == RECORDED
+    assert folder(app, "GB-701").parent.name != RECORDED
+
+    # and the rest of that press together, from History
+    page.evaluate("AP.go('history')")
+    page.locator("[data-undo-batch]", has_text="Undo All 4").click()
+    page.locator(".s4-snackbar", has_text="Undone").wait_for()
+    quiet(page)
+    assert folder(app, "GB-701").parent.name == RECORDED
+    page.locator(".am-hist-group", has_text="Undone").first.wait_for()
+
+
+def test_an_invoice_is_paid_by_one_payment(app, page):
+    ready(app, page)
+    page.wait_for_function("!AP.store.refreshing", timeout=30_000)
+    put(page, paid(1, 640, "Gull Bay Cleaning") + "\n" + paid(2, 640, "Gull Bay Cleaning"))
+    page.locator('#sap-company [value="1391"]').click()
+    pays = page.locator(".am-pay")
+    pays.nth(1).wait_for()
+    quiet(page)
+    assert pays.locator("input:checked").count() == 0  # two fit: AP does not guess
+    pays.nth(0).locator("tr", has_text="GB-701").locator(".s4-checkbox").click()
+    pays.nth(1).locator("tr", has_text="GB-701").get_by_text("Paid by 1599000001").wait_for()
+    quiet(page)
+    assert pays.nth(1).locator("tr", has_text="GB-701").locator("input").count() == 0
+
+
+def test_invoices_and_payments_in_one_paste(app, page, lines):
+    """The recorded invoices are filed first, then the payments that came with them are shown."""
+    (one, _, _), _ = lines
+    put(page, paid(1, 1980, "Gull Bay Cleaning") + "\n" + one)
+    page.locator("#sap-rows", has_text="1 payment follows").wait_for()
+    assert page.locator("#sap-company-row").is_hidden()
+    assert page.locator("#sap-rows input:checked").count() == 1
+    page.keyboard.press("Control+Enter")
+    page.locator(".s4-snackbar", has_text="Stamped and filed 1 PDF").wait_for()
+    page.locator("#sap-company-row").wait_for()
+    assert page.locator("#sap-lines").input_value().startswith("1599000001")
+    page.locator('#sap-company [value="1391"]').click()
+    page.locator(".am-pay .s4-status", has_text="Matched").wait_for()
+
+
+def test_more_invoices_lists_every_vendor(app, page):
+    ready(app, page)
+    page.wait_for_function("!AP.store.refreshing", timeout=30_000)
+    put(page, paid(1, 12.34, "Another Name Entirely"))
+    page.locator('#sap-company [value="1391"]').click()
+    page.locator(".am-pay", has_text="No open invoices for this vendor").wait_for()
+    page.get_by_role("button", name="More Invoices").click()
+    page.locator(".am-pay tr", has_text="GB-701").wait_for()

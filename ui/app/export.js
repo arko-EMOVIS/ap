@@ -19,7 +19,7 @@
         <div class="s4-text-field"><input id="export-name" type="text" autocomplete="off" spellcheck="false"><label for="export-name">File Name</label></div>
         <div class="am-export-where"><div class="am-grow"><p class="am-muted">Folder</p><p class="am-path" id="export-folder"></p></div>
           <button class="s4-button" data-variant="tonal" data-color="neutral" type="button" id="export-change">Change</button></div>
-        <button class="s4-button am-export-usual" data-variant="text" data-size="xs" type="button" id="export-usual" hidden>Use the Usual Folder</button>
+        <button class="s4-button am-export-usual" data-variant="text" data-size="xs" type="button" id="export-usual" hidden>Use Default Folder</button>
         <div class="am-export-state" role="status"><p id="export-state"></p><button class="s4-button" data-variant="text" data-size="xs" type="button" id="export-show" hidden>Show in Folder</button></div>
       </div>
       <div class="s4-dialog-actions"><button class="s4-button" data-variant="tonal" data-color="neutral" type="button" data-close="cancel">Cancel</button><button class="s4-button" type="button" id="export-go"><span class="s4-icon" data-icon="export"></span>Export</button></div>`);
@@ -45,7 +45,7 @@
       $('export-usual').hidden = r.folder === r.default_folder;
       $('export-show').hidden = !r.last || !!r.problem;
       var none = !r.count;
-      state(r.problem || (none ? 'There is nothing to export there.' : r.exists ? 'Replaces the one from ' + AP.when(r.saved_at, S.today) + '.' : ''), !!r.problem);
+      state(r.problem || (none ? 'There is nothing to export.' : r.exists ? 'Replaces the one from ' + AP.when(r.saved_at, S.today) + '.' : ''), !!r.problem);
       ready(!r.problem && !none);
     });
   }

@@ -1,8 +1,9 @@
-"""SAP Numbers: reading the pasted lines, choosing the PDFs, stamping, moving and undoing."""
+"""Stamp and File: reading the pasted lines, choosing the PDFs, stamping, moving and undoing."""
 
 from __future__ import annotations
 
 import shutil
+from datetime import date
 from pathlib import Path
 
 import pymupdf
@@ -13,7 +14,8 @@ from ap.app.bridge import Api
 from ap.errors import APError
 from ap.io.invoice_pdfs import InvoicePdfs, digest
 from ap.sap_lines import PaidLine, RecordedLine, read_lines
-from ap.sap_numbers import amount_on, on_the_pdf
+from ap.sap_numbers import amount_on, fits, on_the_pdf, withheld
+from ap.stamping import Ask
 
 from .conftest import (
     AWAITING,
@@ -45,6 +47,24 @@ def invoice_pdf(path: Path, *words: str, stamp=()) -> bytes:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(data)
     return data
+
+
+def look(ws, text, places=None):
+    return ws.stamp_look(Ask(text, places or {}))
+
+
+def stamp(ws, text, ids, places=None):
+    return ws.stamp(Ask(text, places or {}), ids)
+
+
+def pay(ws, text, company="1391", **chosen):
+    return ws.stamp_look(Ask(text, company=company, **chosen))
+
+
+def do_pay(ws, text, company="1391", **chosen):
+    """Stamp all that AP would without asking."""
+    ask = Ask(text, company=company, **chosen)
+    return ws.stamp(ask, [r.id for r in ws.stamp_look(ask).rows if r.state == "ready"])
 
 
 def numbers(path: Path) -> tuple[str, ...]:
@@ -124,81 +144,92 @@ def test_what_is_printed_on_the_pdf():
 # -- what goes where ------------------------------------------------------------------------------
 
 
+def record(ws):
+    return stamp(ws, HALDEN_LINE, [only(look(ws, HALDEN_LINE)).id])
+
+
 def test_recorded_goes_to_recorded_and_undo_brings_it_back(place, ready, root):
     ws = ready()
     old = root / NOT_RECORDED / f"{HALDEN}.pdf"
     new = root / AWAITING / f"{HALDEN}.pdf"
     was, before = old.read_bytes(), tree(root.parent.parent)
-    row = only(ws.stamp_look(HALDEN_LINE))
+    row = only(look(ws, HALDEN_LINE))
     assert (row.state, row.goes, row.moves) == ("ready", "1391 Recorded", True)
     assert row.lines == ["SAP 5599000412", "SAP "] and row.why == []
     name, shown = ws.pdf(row.file_id)
     assert name == old.name and fillsign.look(shown).stamp.numbers == ("5599000412", "")
     assert tree(root.parent.parent) == before  # looking changes nothing
 
-    done = ws.stamp(HALDEN_LINE, [row.id])
+    done = stamp(ws, HALDEN_LINE, [row.id])
     assert done.ids == [row.id] and not done.failed
     assert not old.exists() and new.read_bytes()[: len(was)] == was
     assert numbers(new) == ("5599000412", "")
-    assert done.act.text == "Stamped and moved Halden Fiber 77120, SAP 5599000412"
+    assert done.acts[0].text == "Stamped and filed Halden Fiber 77120, SAP 5599000412"
     assert ws.pdf(ws.invoice("77120|900001").file_id)[1] == new.read_bytes()
 
-    ws.activity.undo(done.act.id)
+    ws.activity.undo(done.acts[0].id)
     assert old.read_bytes() == was and not new.exists()
     assert ws.pdf(ws.invoice("77120|900001").file_id)[1] == was
 
 
 def test_recorded_and_paid_goes_to_the_vendors_month(place, ready, root):
-    paid_tracker(root)
-    ws = ready()
-    row = only(ws.stamp_look(f"{HALDEN_LINE}\n{HALDEN_PAID}"))
+    ws = ready()  # the tracker has no Payment Date yet
+    record(ws)
+    plan = pay(ws, HALDEN_PAID)
+    [one], row = plan.payments, only(plan)
+    assert (one.state, one.picked, one.touched) == ("match", ["77120|900001"], False)
+    assert (one.choices[0].row, one.choices[0].recorded) == (row.id, True)
     assert row.state == "ready" and row.goes == "1391 Paid\\Halden Fiber\\2026\\12 2026"
-    assert row.given == ["5599000412", "1599000077"] and "month folder" in row.why[0]
-    done = ws.stamp(f"{HALDEN_LINE}\n{HALDEN_PAID}", [row.id])
+    assert row.given == ["1599000077"] and "month folder" in row.why[0]
+    done = do_pay(ws, HALDEN_PAID)
     filed = root / VENDOR_FILES / "Halden Fiber" / "2026" / "12 2026" / f"{HALDEN}.pdf"
     assert not done.failed and numbers(filed) == ("5599000412", "1599000077")
-    again = only(ws.stamp_look(f"{HALDEN_LINE}\n{HALDEN_PAID}"))
-    assert again.state == "done" and "already" in again.why[0]
+    for again in (only(look(ws, HALDEN_LINE)), only(pay(ws, HALDEN_PAID))):
+        assert again.state == "done" and "already" in again.why[0]
+    assert pay(ws, HALDEN_PAID).payments[0].state == "match"
+    waits = ws.snapshot().paid["77120|900001"]
+    assert (waits.sap, waits.day.isoformat()) == ("1599000077", "2026-12-18")
+    ws.activity.undo(done.acts[0].id)
+    assert not filed.exists() and ws.snapshot().paid == {}
+    assert numbers(root / AWAITING / filed.name) == ("5599000412", "")
 
 
 def test_paid_but_not_recorded_stays_then_goes_all_the_way(place, ready, root):
-    paid_tracker(root)
     ws = ready()
     pdf = root / NOT_RECORDED / f"{HALDEN}.pdf"
-    row = only(ws.stamp_look(HALDEN_PAID))
+    row = only(pay(ws, HALDEN_PAID))
     assert (row.state, row.goes, row.moves) == ("ready", "1391 Pending", False)
-    ws.stamp(HALDEN_PAID, [row.id])
+    do_pay(ws, HALDEN_PAID)
     assert numbers(pdf) == ("", "1599000077")
-    row = only(ws.stamp_look(HALDEN_LINE))
+    row = only(look(ws, HALDEN_LINE))
     assert row.state == "ready" and row.goes.startswith("1391 Paid")
     assert row.lines == ["SAP 5599000412", "SAP 1599000077"]
 
 
 def test_a_payment_fills_the_blank_line(place, ready, root):
-    paid_tracker(root, when=(12, 16))
     pdf = root / AWAITING / f"{HALDEN}.pdf"
     (root / NOT_RECORDED / pdf.name).unlink()
     invoice_pdf(pdf, "77120", stamp=("5599000412", ""))
-    row = only(ready().stamp_look(HALDEN_PAID))
-    assert row.state == "check" and "few days off" in row.why[0]
-    assert row.lines == ["SAP 5599000412", "SAP 1599000077"]
+    row = only(pay(ready(), HALDEN_PAID))
+    assert row.state == "ready" and row.lines == ["SAP 5599000412", "SAP 1599000077"]
     invoice_pdf(pdf, "77120", stamp=("5599000412", "", ""))
-    row = only(ready().stamp_look(HALDEN_PAID))
+    row = only(pay(ready(), HALDEN_PAID))
     assert row.state == "check" and row.goes == "1391 Recorded" and not row.moves
     assert any("partly paid" in w for w in row.why)
+    invoice_pdf(pdf, "77120")  # in Recorded without its own number
+    row = only(pay(ready(), HALDEN_PAID))
+    assert row.state == "blocked" and "no SAP invoice number" in row.why[0]
 
 
 def test_one_payment_for_several_invoices(place, ready, root):
     rows = [list(r) for r in ROWS]
-    rows[0][13] = d(12, 18)
     credit = [*rows[0]]
     credit[4], credit[7], credit[15] = "CR-1", -200, "Halden Fiber Inv. CR-1 12-2-2026 ($200.00)"
     save_tracker(root / "2026 Accounts Payable.xlsx", [*rows, credit])
     invoice_pdf(root / NOT_RECORDED / f"{credit[15]}.pdf", "CR-1")
-    ws = ready()
-    plan = ws.stamp_look("1599000077\t12/18/2026\t1,000.00-\tPayment to HALDEN FIBER, INC")
-    assert [r.invoice for r in plan.rows] == ["77120", "CR-1"]
-    assert all(r.state == "ready" for r in plan.rows)
+    plan = pay(ready(), "1599000077\t12/18/2026\t1,000.00-\tPayment to HALDEN FIBER, INC")
+    assert {r.invoice for r in plan.rows} == {"77120", "CR-1"}
+    assert all(r.state == "ready" for r in plan.rows) and plan.payments[0].total == 1000
 
 
 @pytest.mark.parametrize(
@@ -210,12 +241,19 @@ def test_one_payment_for_several_invoices(place, ready, root):
         (HALDEN_LINE.replace("1,200.00", "1,250.00"), "check", "1,250.00"),
         (f"{HALDEN_LINE}\n{HALDEN_LINE.replace('412', '499')}", "blocked", "twice"),
         (f"{HALDEN_LINE}\n{ORCHARD_LINE.replace('413', '412')}", "blocked", "two invoices"),
-        (HALDEN_PAID, "blocked", "Payment Date"),
     ],
 )
 def test_doubts_are_never_ready(place, ready, line, state, why):
-    row = ready().stamp_look(line).rows[0]
+    row = look(ready(), line).rows[0]
     assert row.state == state and why in " ".join(row.why)
+
+
+def test_lines_for_the_other_tab_are_counted_not_guessed(place, ready):
+    ws = ready()
+    both = look(ws, f"{HALDEN_LINE}\n{HALDEN_PAID}")
+    assert both.others == 1 and only(both).given == ["5599000412"]
+    both = pay(ws, f"{HALDEN_LINE}\n{HALDEN_PAID}")
+    assert both.others == 1 and only(both).given == ["1599000077"]
 
 
 def orla(root, *rows, pdfs=None):
@@ -240,63 +278,120 @@ def paid_line(last, amount, vendor="Orla Freight", day=18, money=""):
 OURS = "1391 - US"
 
 
-def states(plan):
-    return [(r.state, r.invoice) for r in plan.rows]
+def got(plan):
+    """What AP ticked for each payment."""
+    return [[i.split("|")[0] for i in p.picked] for p in plan.payments]
 
 
 def test_equal_payments_are_never_a_guess(place, ready, root):
     freight = ("Orla Freight", OURS, "USD")
     two = f"{paid_line(77, '899.00')}\n{paid_line(78, '899.00')}"
     orla(root, ("A-1", 899, 18, *freight), ("A-2", 899, None, *freight))
-    plan = ready().stamp_look(two)
-    assert [r.state for r in plan.rows] == ["blocked"] * 2 and "2 payments" in plan.rows[0].why[0]
-    orla(root, ("A-1", 899, 18, *freight), ("A-2", 899, 18, *freight))
-    plan = ready().stamp_look(two)
-    assert (
-        states(plan) == [("check", "A-1"), ("check", "A-2")] and "your order" in plan.rows[0].why[0]
-    )
+    plan = pay(ready(), two)
+    assert got(plan) == [[], []] and plan.rows == []
+    assert all("Select" in p.note and len(p.choices) == 2 for p in plan.payments)
     # one invoice of 1,200, and two that come to 1,200
-    orla(root, ("A-1", 500, 18, *freight), ("A-2", 700, 18, *freight), ("A-3", 1200, 18, *freight))
+    orla(root, *[(n, a, None, *freight) for n, a in (("A-1", 500), ("A-2", 700), ("A-3", 1200))])
     for lines in (paid_line(77, "1,200.00"),
                   f"{paid_line(77, '1,200.00')}\n{paid_line(78, '1,200.00')}"):  # fmt: skip
-        assert {r.state for r in ready().stamp_look(lines).rows} == {"blocked"}
+        assert not any(got(pay(ready(), lines)))
+    # the tracker has the payment's date on one of them: that one
+    bills = ("A-1", 500, None, *freight), ("A-2", 700, None, *freight), ("A-3", 1200, 18, *freight)
+    orla(root, *bills)
+    assert got(pay(ready(), paid_line(77, "1,200.00"))) == [["A-3"]]
     # what one takes leaves a clear answer for the other
-    orla(root, ("B-1", 500, 18, *freight), ("B-2", 700, 18, *freight), ("B-3", 300, 18, *freight))
-    plan = ready().stamp_look(f"{paid_line(77, '1,000.00')}\n{paid_line(78, '500.00')}")
-    assert states(plan) == [("ready", "B-2"), ("ready", "B-3"), ("ready", "B-1")]
+    orla(root, ("B-1", 500, None, *freight), ("B-2", 700, None, *freight),
+         ("B-3", 300, None, *freight),
+         ("B-4", 500, None, *freight))  # fmt: skip
+    three = "\n".join([paid_line(77, "1,500.00"), paid_line(78, "500.00")])
+    assert got(pay(ready(), three)) == [[], []]
+    ids = {x: f"{x}|900050" for x in ("B-1", "B-2", "B-3", "B-4")}
+    plan = pay(ready(), three, picks={"1599000078": [ids["B-1"]]})
+    assert got(plan) == [["B-2", "B-3", "B-4"], ["B-1"]]
+    taken = {c.id: c.taken for c in plan.payments[0].choices}
+    assert taken[ids["B-1"]] == "1599000078" and taken[ids["B-2"]] == ""
 
 
-def test_the_exact_date_comes_first(place, ready, root):
-    orla(root, ("A-1", 899, 18, "Orla Freight", OURS, "USD"))
-    plan = ready().stamp_look(f"{paid_line(77, '899.00', day=16)}\n{paid_line(78, '899.00')}")
-    assert [r.state for r in plan.rows] == ["blocked", "ready"]
-    assert plan.rows[1].given == ["1599000078"]
+def test_the_person_decides(place, ready, root):
+    freight = (None, "Orla Freight", OURS, "USD")
+    orla(root, ("A-1", 500, *freight), ("A-2", 700, *freight))
+    line, one = paid_line(77, "500.00"), "A-1|900050"
+    ws = ready()
+    plan = pay(ws, line, picks={"1599000077": []})
+    assert got(plan) == [[]] and plan.payments[0].touched and plan.rows == []
+    # a sum that is not the payment is a doubt on each, and never done by itself
+    plan = pay(ws, line, picks={"1599000077": [one, "A-2|900050"]})
+    assert (plan.payments[0].state, plan.payments[0].total) == ("off", 1200)
+    assert {r.state for r in plan.rows} == {"check"} and "1,200.00" in plan.rows[0].why[0]
+    # an invoice is paid once, whatever the page sends
+    two = f"{line}\n{paid_line(78, '500.00')}"
+    plan = pay(ws, two, picks={"1599000077": [one], "1599000078": [one]})
+    assert got(plan) == [["A-1"], []]
+    # one of another company is never taken
+    plan = pay(ws, line, picks={"1599000077": ["OS-9|900002"]})
+    assert got(plan) == [[]]
+
+
+def test_a_payment_that_is_stamped_is_not_offered_again(place, ready, root):
+    """The same amount each month: the tracker does not have the first one's date yet."""
+    freight = (None, "Orla Freight", OURS, "USD")
+    orla(root, ("NOV", 899, *freight), ("DEC", 899, *freight))
+    ws = ready()
+    done = do_pay(ws, paid_line(77, "899.00"), picks={"1599000077": ["NOV|900050"]})
+    assert len(done.acts) == 1
+    plan = pay(ws, paid_line(78, "899.00"))
+    assert got(plan) == [["DEC"]] and [c.number for c in plan.payments[0].choices] == ["DEC"]
+
+
+def test_every_vendor_is_listed_only_when_asked(place, ready, root):
+    orla(root, ("A-1", 899, None, "Orla Freight", OURS, "USD"))
+    ws, line = ready(), paid_line(77, "899.00", "Another Name Entirely")
+    assert pay(ws, line).payments[0].choices == []
+    plan = pay(ws, line, wide=("1599000077",))
+    assert {"A-1", "77120"} <= {c.number for c in plan.payments[0].choices} and got(plan) == [[]]
+    row = only(pay(ws, line, picks={"1599000077": ["A-1|900050"]}))
+    assert row.state == "ready"
+
+
+
 
 
 def test_a_payment_is_for_that_vendor_company_and_currency(place, ready, root):
-    orla(root, ("A-1", 899, 18, "Orla Freight", OURS, "USD"))
-    row = only(ready().stamp_look(paid_line(77, "899.00", "Orla Freight Canada")))
-    assert row.state == "check" and "Orla Freight Canada" in row.why[0]
-    assert only(ready().stamp_look(paid_line(77, "899.00", "Orla Freight, LLC"))).state == "ready"
-    assert only(ready().stamp_look(paid_line(77, "899.00", money=" USD"))).state == "ready"
-    assert only(ready().stamp_look(paid_line(77, "899.00", money=" CAD"))).state == "blocked"
-    orla(root, ("A-1", 899, 18, "Orla Freight (Canada)", OURS, "USD"))
-    row = only(ready().stamp_look(paid_line(77, "899.00", "Birch Catering (Canada)")))
-    assert row.state == "blocked"
+    orla(root, ("A-1", 899, None, "Orla Freight", OURS, "USD"))
+    ws = ready()
+    for name, money, picked in (
+        ("Orla Freight, LLC", "", ["A-1"]), ("Orla Freight", " USD", ["A-1"]),
+        ("Orla Freight", " CAD", []), ("Birch Catering", "", []),
+    ):  # fmt: skip
+        assert got(pay(ws, paid_line(77, "899.00", name, money=money))) == [picked]
+    assert got(pay(ws, paid_line(77, "899.00"), "1279")) == [[]]
+    # a similar name does not count when one has the very name
+    orla(root, ("A-1", 899, None, "Orla Freight Canada", OURS, "USD"),
+         ("A-2", 100, None, "Orla Freight", OURS, "USD"))  # fmt: skip
+    assert got(pay(ready(), paid_line(77, "899.00"))) == [[]]
     # the same number in another company is another invoice
-    orla(root, ("RENT-12-2026", 2500, 18, "Orla Rent", OURS, "USD"), pdfs=())
+    orla(root, ("RENT-12-2026", 2500, None, "Orla Rent", OURS, "USD"), pdfs=())
     other = place["tech"] / NOT_RECORDED / "Orla Rent Inv. RENT-12-2026 12-1-2026 $1,000.00.pdf"
     invoice_pdf(other, "December 2026")
-    row = only(ready().stamp_look(paid_line(77, "2,500.00", "Orla Rent")))
+    row = only(pay(ready(), paid_line(77, "2,500.00", "Orla Rent")))
     assert row.state == "blocked" and "1279" in row.why[0]
+
+
+def test_two_currencies_are_never_added(place, ready, root):
+    orla(root, ("A-1", 500, None, "Orla Freight", OURS, "USD"),
+         ("A-2", 400, None, "Orla Freight", OURS, "CAD"))  # fmt: skip
+    ws, line = ready(), paid_line(77, "900.00")
+    assert got(pay(ws, line)) == [[]]
+    plan = pay(ws, line, picks={"1599000077": ["A-1|900050", "A-2|900050"]})
+    assert plan.payments[0].state == "mixed" and {r.state for r in plan.rows} == {"check"}
 
 
 def test_a_paid_stamp_is_never_added_to(place, ready, root):
     orla(root, ("A-1", 899, 18, "Orla Freight", OURS, "USD"))
     pdf = next((root / AWAITING).glob("Orla*A-1*"))
     invoice_pdf(pdf, "A-1", stamp=("5599000900", "1599000001"))
-    row = only(ready().stamp_look(paid_line(77, "899.00")))
-    assert row.state == "blocked" and "1599000001" in row.why[0]
+    plan = pay(ready(), paid_line(77, "899.00"), picks={"1599000077": ["A-1|900050"]})
+    assert plan.rows == [] and got(plan) == [[]] and plan.payments[0].choices == []
 
 
 @pytest.mark.parametrize(
@@ -304,7 +399,7 @@ def test_a_paid_stamp_is_never_added_to(place, ready, root):
 )
 def test_another_sap_number_on_the_page_is_a_doubt(place, ready, root, words):
     invoice_pdf(root / NOT_RECORDED / f"{HALDEN}.pdf", words, "Halden Fiber", "77120", "$1,200.00")
-    row = only(ready().stamp_look(HALDEN_LINE))
+    row = only(look(ready(), HALDEN_LINE))
     assert row.state != "ready" and "99000001" in " ".join(row.why)
 
 
@@ -316,7 +411,7 @@ def test_a_signed_pdf_is_a_doubt(place, ready, root):
         doc.xref_set_key(doc.pdf_catalog(), "Perms", f"<</DocMDP {x} 0 R>>")
         data = doc.tobytes()
     pdf.write_bytes(data)
-    row = only(ready().stamp_look(HALDEN_LINE))
+    row = only(look(ready(), HALDEN_LINE))
     assert row.state == "check" and "signed" in row.why[0]
 
 
@@ -324,40 +419,39 @@ def test_what_is_on_the_pdf_decides_too(place, ready, root):
     ws = ready()
     pdf = root / NOT_RECORDED / f"{HALDEN}.pdf"
     clean = invoice_pdf(pdf, "Something else")
-    assert "invoice number" in only(ws.stamp_look(HALDEN_LINE)).why[0]
+    assert "invoice number" in only(look(ws, HALDEN_LINE)).why[0]
     invoice_pdf(pdf, "77120", stamp=("5599000001", ""))
-    row = only(ws.stamp_look(HALDEN_LINE))
+    row = only(look(ws, HALDEN_LINE))
     assert row.state == "blocked" and "5599000001" in row.why[0]
     pdf.write_bytes(clean)
     invoice_pdf(root / AWAITING / pdf.name, "77120")
-    row = only(ws.stamp_look(HALDEN_LINE))
+    row = only(look(ws, HALDEN_LINE))
     assert row.state == "blocked" and "2 PDFs" in row.why[0]
 
 
 def test_vendor_folders_are_guessed_only_with_a_tick(place, ready, root):
-    paid_tracker(root)
-    both = f"{HALDEN_LINE}\n{HALDEN_PAID}"
+    record(ready())
     folder = root / VENDOR_FILES / "Halden Fiber"
     folder = folder.rename(folder.with_name("Halden Fiber Networks"))
-    row = only(ready().stamp_look(both))
-    assert row.state == "check" and "guessed" in row.why[0]
+    row = only(pay(ready(), HALDEN_PAID))
+    assert row.state == "check" and "matched by name" in row.why[0]
     (folder.with_name("Halden")).mkdir()
-    assert "2 folders" in only(ready().stamp_look(both)).why[0]
+    assert "2 folders" in only(pay(ready(), HALDEN_PAID)).why[0]
     for old in (folder, folder.with_name("Halden")):
         old.rename(old.with_name(old.name.replace("Halden", "Zzz")))
-    assert "no folder" in only(ready().stamp_look(both)).why[0]
+    assert "no folder" in only(pay(ready(), HALDEN_PAID)).why[0]
 
 
 @pytest.mark.parametrize(
     ("have", "goes"), [("11 2026", "12 2026"), ("2026/11", "2026\\12"), ("", "2026\\12 2026")]
 )
 def test_each_vendors_own_month_folders(place, ready, root, have, goes):
-    paid_tracker(root)
+    record(ready())
     vendor = root / VENDOR_FILES / "Halden Fiber"
     (vendor / "2026" / "11 2026").rmdir()
     (vendor / "2026").rmdir()
     (vendor / have).mkdir(parents=True, exist_ok=True)
-    row = only(ready().stamp_look(f"{HALDEN_LINE}\n{HALDEN_PAID}"))
+    row = only(pay(ready(), HALDEN_PAID))
     assert row.goes == f"1391 Paid\\Halden Fiber\\{goes}"
 
 
@@ -366,38 +460,43 @@ def test_each_vendors_own_month_folders(place, ready, root, have, goes):
 
 def test_what_changed_since_looking_is_left_alone(place, ready, root):
     ws = ready()
-    row = only(ws.stamp_look(HALDEN_LINE))
+    row = only(look(ws, HALDEN_LINE))
     pdf = root / NOT_RECORDED / f"{HALDEN}.pdf"
     invoice_pdf(pdf, "77120", "a newer scan")
     before = tree(root.parent.parent)
-    done = ws.stamp(HALDEN_LINE, [row.id])
-    assert done.act is None and "changed" in done.failed[0]
+    done = stamp(ws, HALDEN_LINE, [row.id])
+    assert not done.acts and "changed" in done.failed[0]
     assert tree(root.parent.parent) == before
 
 
 def test_a_failed_move_takes_the_stamp_off_again(place, ready, root, monkeypatch):
     ws = ready()
     both = f"{HALDEN_LINE}\n{ORCHARD_LINE}"
-    rows = ws.stamp_look(both).rows
+    rows = look(ws, both).rows
     was = (root / NOT_RECORDED / f"{HALDEN}.pdf").read_bytes()
 
     def no(*a):
         raise APError("file_busy", "It is open somewhere.")
 
     monkeypatch.setattr(ws.stamper.pdfs, "move", no)
-    done = ws.stamp(both, [r.id for r in rows])
+    done = stamp(ws, both, [r.id for r in rows])
     assert len(done.ids) == 1 and "open somewhere" in done.failed[0]
     assert (root / NOT_RECORDED / f"{HALDEN}.pdf").read_bytes() == was
-    assert ws.activity.load()[0].text == "Stamped Orchard Staffing OS-9, SAP 5599000413"
+    acts = {a.text: a for a in ws.activity.load()}
+    assert set(acts) == {
+        "Stamped Orchard Staffing OS-9, SAP 5599000413",
+        "Not done: Stamped and filed Halden Fiber 77120, SAP 5599000412",
+    }
+    assert [a.undo is None for a in acts.values() if a.text.startswith("Not")] == [True]
     monkeypatch.undo()
-    ws.activity.undo(done.act.id)  # also with the one that never happened in it
+    assert ws.activity.undo_batch(done.acts[0].batch)[1] == []
     assert numbers(place["tech"] / AWAITING / f"{ORCHARD}.pdf") == ()
 
 
 def test_a_pdf_ap_could_not_stamp_is_not_in_the_undo(place, ready, root, monkeypatch):
     ws = ready()
     both = f"{HALDEN_LINE}\n{ORCHARD_LINE}"
-    rows, real = ws.stamp_look(both).rows, ws.stamper.pdfs.add_to
+    rows, real = look(ws, both).rows, ws.stamper.pdfs.add_to
 
     def no(path, *a):
         if "Halden" in path.name:
@@ -405,10 +504,10 @@ def test_a_pdf_ap_could_not_stamp_is_not_in_the_undo(place, ready, root, monkeyp
         return real(path, *a)
 
     monkeypatch.setattr(ws.stamper.pdfs, "add_to", no)
-    done = ws.stamp(both, [r.id for r in rows])
+    done = stamp(ws, both, [r.id for r in rows])
     pdf = root / NOT_RECORDED / f"{HALDEN}.pdf"
     by_hand = pdf.rename(root / AWAITING / pdf.name)
-    ws.activity.undo(done.act.id)
+    ws.activity.undo(done.acts[0].id)
     assert by_hand.exists() and not pdf.exists()
 
 
@@ -418,23 +517,23 @@ def test_half_done_is_said_and_can_be_undone(place, ready, root, monkeypatch):
     def no(*a):
         raise APError("file_busy", "It is open somewhere.")
 
-    row = only(ws.stamp_look(HALDEN_LINE))
+    row = only(look(ws, HALDEN_LINE))
     pdf = root / NOT_RECORDED / f"{HALDEN}.pdf"
     was = pdf.read_bytes()
     with monkeypatch.context() as m:
         m.setattr(ws.stamper.pdfs, "move", no)
         m.setattr(ws.stamper.pdfs, "take_off", no)
-        done = ws.stamp(HALDEN_LINE, [row.id])
+        done = stamp(ws, HALDEN_LINE, [row.id])
     assert "History" in done.failed[0] and pdf.read_bytes() != was
     act = ws.activity.load()[0]
-    assert act.text == "1 not finished"
+    assert act.text.startswith("Not finished: ")
     ws.activity.undo(act.id)
     assert pdf.read_bytes() == was
 
 
 def test_without_a_saved_undo_nothing_is_touched(place, ready, root, monkeypatch):
     ws = ready()
-    row = only(ws.stamp_look(HALDEN_LINE))
+    row = only(look(ws, HALDEN_LINE))
     before = tree(root.parent.parent)
 
     def no(*a):
@@ -442,7 +541,7 @@ def test_without_a_saved_undo_nothing_is_touched(place, ready, root, monkeypatch
 
     monkeypatch.setattr(ws.activity.doc, "update", no)
     with pytest.raises(APError, match="Nothing was changed"):
-        ws.stamp(HALDEN_LINE, [row.id])
+        stamp(ws, HALDEN_LINE, [row.id])
     assert tree(root.parent.parent) == before and ws.activity.load() == []
 
 
@@ -458,7 +557,7 @@ def test_a_company_that_cannot_be_listed_stops_it(place, ready, monkeypatch):
 
     monkeypatch.setattr(os, "scandir", scandir)
     with pytest.raises(APError):
-        ws.stamp_look(HALDEN_LINE)
+        look(ws, HALDEN_LINE)
 
 
 def test_a_vendor_folder_that_is_a_link_is_refused(place, ready, root):
@@ -471,37 +570,53 @@ def test_a_vendor_folder_that_is_a_link_is_refused(place, ready, root):
         InvoicePdfs(ready().folders, sleep=lambda s: None).move(pdf, link / pdf.name)
 
 
-def test_undo_touches_nothing_when_a_pdf_is_not_as_ap_left_it(place, ready, root):
+def test_each_pdf_is_taken_back_by_itself(place, ready, root):
     ws = ready()
     both = f"{HALDEN_LINE}\n{ORCHARD_LINE}"
-    done = ws.stamp(both, [r.id for r in ws.stamp_look(both).rows])
+    done = stamp(ws, both, [r.id for r in look(ws, both).rows])
+    assert len(done.acts) == 2 and len({a.batch for a in done.acts}) == 1 and done.acts[0].batch
+    halden = next(a for a in done.acts if "Halden" in a.text)
+    ws.activity.undo(halden.id)
+    assert numbers(root / NOT_RECORDED / f"{HALDEN}.pdf") == ()
+    orchard = place["tech"] / AWAITING / f"{ORCHARD}.pdf"
+    assert numbers(orchard) == ("5599000413", "")
+    back, failed = ws.activity.undo_batch(halden.batch)
+    assert [a.text.split()[1] for a in back] == ["Orchard"] and not failed
+    assert numbers(orchard) == ()
+
+
+def test_undo_leaves_a_pdf_that_is_not_as_ap_left_it(place, ready, root):
+    ws = ready()
+    both = f"{HALDEN_LINE}\n{ORCHARD_LINE}"
+    done = stamp(ws, both, [r.id for r in look(ws, both).rows])
+    act = next(a for a in done.acts if "Halden" in a.text)
     new = root / AWAITING / f"{HALDEN}.pdf"
     stamped = new.read_bytes()
-    new.write_bytes(stamped + b"\n% a person's note")
-    before = tree(root.parent.parent)
+    new.write_bytes(changed := stamped + b"\n% a person's note")
     with pytest.raises(APError, match="nothing was undone"):
-        ws.activity.undo(done.act.id)
-    assert tree(root.parent.parent) == before
+        ws.activity.undo(act.id)
+    back, failed = ws.activity.undo_batch(act.batch)  # the other one still goes back
+    assert len(back) == len(failed) == 1 and new.read_bytes() == changed
+    assert numbers(place["tech"] / AWAITING / f"{ORCHARD}.pdf") == ()
     new.write_bytes(stamped)
     in_the_way = root / NOT_RECORDED / new.name
     in_the_way.write_bytes(b"another")
     with pytest.raises(APError, match="Another"):
-        ws.activity.undo(done.act.id)
+        ws.activity.undo(act.id)
     in_the_way.unlink()
     new.rename(in_the_way)  # AP stopped after moving it back: undo goes on from there
-    ws.activity.undo(done.act.id)
-    assert numbers(in_the_way) == () and ws.activity.load()[0].undone
+    ws.activity.undo(act.id)
+    assert numbers(in_the_way) == ()
+    assert next(a for a in ws.activity.load() if a.id == act.id).undone
 
 
 def test_a_newer_stamp_is_undone_first(place, ready, root):
-    paid_tracker(root)
     ws = ready()
-    first = ws.stamp(HALDEN_LINE, [only(ws.stamp_look(HALDEN_LINE)).id])
-    second = ws.stamp(HALDEN_PAID, [only(ws.stamp_look(HALDEN_PAID)).id])
+    first, second = record(ws), do_pay(ws, HALDEN_PAID)
     with pytest.raises(APError, match="nothing was undone"):
-        ws.activity.undo(first.act.id)
-    ws.activity.undo(second.act.id)
-    ws.activity.undo(first.act.id)
+        ws.activity.undo(first.acts[0].id)
+    ws.activity.undo(second.acts[0].id)
+    ws.activity.undo(first.acts[0].id)
     assert numbers(root / NOT_RECORDED / f"{HALDEN}.pdf") == ()
 
 
@@ -542,7 +657,7 @@ def test_the_writer_refuses_everything_else(place, ready, root):
 def test_a_path_too_long_for_windows_is_said(place, ready, monkeypatch):
     ws = ready()
     monkeypatch.setattr("ap.sap_numbers.LONGEST", 60)
-    row = only(ws.stamp_look(HALDEN_LINE))
+    row = only(look(ws, HALDEN_LINE))
     assert row.state == "blocked" and "too long" in row.why[0]
 
 
@@ -552,20 +667,23 @@ def test_a_folder_that_cannot_be_read_stops_it(place, ready, monkeypatch):
         "ap.sap_numbers._walk", lambda folder, failed: failed.append("no") or iter(())
     )
     with pytest.raises(APError, match="in full"):
-        ws.stamp_look(HALDEN_LINE)
+        look(ws, HALDEN_LINE)
 
 
 def test_the_bridge_checks_what_the_page_sends(tmp_path):
     api = Api(home=tmp_path, local=tmp_path / "l")
     for args in ((None,), (5,), ("x" * 50_000,)):
-        assert api.stamp_look(*args)["error"]["code"] == "invalid_input"
+        assert api.stamp_look({"lines": args[0]})["error"]["code"] == "invalid_input"
+    for more in ({"company": "../x"}, {"picks": {"x": []}}, {"wide": ["1"]}, {"picks": 5}):
+        assert api.stamp_look({"lines": "x", **more})["error"]["code"] == "invalid_input"
+    assert api.stamp_look(None)["error"]["code"] == "invalid_input"
     for rows in (None, [], ["../x"], ["a" * 24] * 500):
-        assert api.stamp("x", rows)["error"]["code"] == "invalid_input"
+        assert api.stamp({"lines": "x", "rows": rows})["error"]["code"] == "invalid_input"
 
 
 def test_paid_rows_stay_out(place, ready):
     assert TESSERA  # its PDF is in Paid: nothing in Pending or Recorded has its number
-    row = only(ready().stamp_look("5599000500\tRE\t10/01/2026\tTessera Print Inv. 5501"))
+    row = only(look(ready(), "5599000500\tRE\t10/01/2026\tTessera Print Inv. 5501"))
     assert row.state == "blocked"
 
 
@@ -573,7 +691,7 @@ def test_paid_rows_stay_out(place, ready):
 def test_a_pdf_somebody_changed_meanwhile_does_not_block_undo(place, ready, root, monkeypatch, how):
     ws = ready()
     both = f"{HALDEN_LINE}\n{ORCHARD_LINE}"
-    rows, real = ws.stamp_look(both).rows, ws.stamper.pdfs.add_to
+    rows, real = look(ws, both).rows, ws.stamper.pdfs.add_to
     old, recorded = (root / f / f"{HALDEN}.pdf" for f in (NOT_RECORDED, AWAITING))
 
     def add(path, *a):
@@ -587,9 +705,9 @@ def test_a_pdf_somebody_changed_meanwhile_does_not_block_undo(place, ready, root
         return real(path, *a)
 
     monkeypatch.setattr(ws.stamper.pdfs, "add_to", add)
-    done = ws.stamp(both, [r.id for r in rows])
+    done = stamp(ws, both, [r.id for r in rows])
     assert "History" not in done.failed[0]
-    ws.activity.undo(done.act.id)
+    assert ws.activity.undo_batch(done.acts[0].batch)[1] == []
     assert numbers(place["tech"] / AWAITING / f"{ORCHARD}.pdf") == ()
     assert old.exists() == (how == "edited") and recorded.exists() == (how == "moved to Recorded")
 
@@ -597,9 +715,9 @@ def test_a_pdf_somebody_changed_meanwhile_does_not_block_undo(place, ready, root
 def test_undo_leaves_a_pdf_a_person_moved_before_ap_got_to_it(place, ready, root):
     """AP stopped after writing the act down; the person filed the PDF by hand, without a stamp."""
     ws = ready()
-    done = ws.stamp(HALDEN_LINE, [only(ws.stamp_look(HALDEN_LINE)).id])
-    saved = done.act.undo
-    ws.activity.undo(done.act.id)
+    done = stamp(ws, HALDEN_LINE, [only(look(ws, HALDEN_LINE)).id])
+    saved = done.acts[0].undo
+    ws.activity.undo(done.acts[0].id)
     old, new = (root / f / f"{HALDEN}.pdf" for f in (NOT_RECORDED, AWAITING))
     old.rename(new)
     ws.stamper.undo(saved)
@@ -627,32 +745,35 @@ def test_a_recorded_line_for_another_company_is_a_doubt(place, ready, root):
     pdf = place["tech"] / NOT_RECORDED / "Orla Rent Inv. RENT-12-2026 12-1-2026 $1,000.00.pdf"
     invoice_pdf(pdf, "December 2026", "$1,000.00")
     line = "5599000412\tRE\t12/01/2026\tOrla Rent Inv. RENT-12-2026"
-    row = only(ready().stamp_look(line))
+    row = only(look(ready(), line))
     assert row.state == "check" and "1391" in row.why[0]
 
 
 def test_an_invoice_two_payments_want_goes_to_no_third(place, ready, root):
-    freight = (18, "Orla Freight", OURS, "USD")
+    freight = (None, "Orla Freight", OURS, "USD")
     orla(root, ("C-1", 899, *freight), ("C-2", 500, *freight), ("C-3", 300, *freight))
     twice = f"{paid_line(77, '899.00')}\n{paid_line(78, '899.00')}"
-    plan = ready().stamp_look(f"{twice}\n{paid_line(79, '300.00')}\n{paid_line(80, '1,399.00')}")
-    assert [r.state for r in plan.rows] == ["blocked", "blocked", "ready", "blocked"]
-    plan = ready().stamp_look(f"{twice}\n{paid_line(79, '899.00', day=16)}")
-    assert {r.state for r in plan.rows} == {"blocked"}
-    assert "Other payments" in plan.rows[2].why[0]
+    plan = pay(ready(), f"{twice}\n{paid_line(79, '300.00')}\n{paid_line(80, '1,399.00')}")
+    assert got(plan) == [[], [], ["C-3"], []]
+    assert "Another payment" in plan.payments[3].note
+
+
+def test_a_payment_number_twice_is_said(place, ready):
+    plan = pay(ready(), f"{HALDEN_PAID}\n{HALDEN_PAID.replace('1,200', '1,300')}")
+    assert all("twice" in p.problem and not p.picked for p in plan.payments) and not plan.rows
 
 
 def test_clear_cases_stay_clear(place, ready, root):
     orla(
         root,
-        ("RENT-12-2026", 2500, 18, "Orla Rent", OURS, "USD"),
-        ("RENT-12-2026", 900, 18, "Orla Rent Parking", OURS, "USD"),
-        ("Q-1", 899, 18, "Québec Fibre", OURS, "CAD"),
+        ("RENT-12-2026", 2500, None, "Orla Rent", OURS, "USD"),
+        ("RENT-12-2026", 900, None, "Orla Rent Parking", OURS, "USD"),
+        ("Q-1", 899, None, "Québec Fibre", OURS, "CAD"),
     )
     shutil.rmtree(root.parent.parent / "1280 - Rico" / "Accounts Payable" / AWAITING)
     ws = ready()
-    assert only(ws.stamp_look(paid_line(77, "2,500.00", "Orla Rent"))).state == "ready"
-    assert only(ws.stamp_look(paid_line(77, "899.00", "Quebec Fibre"))).state == "ready"
+    assert only(pay(ws, paid_line(77, "2,500.00", "Orla Rent"))).state == "ready"
+    assert only(pay(ws, paid_line(77, "899.00", "Quebec Fibre"))).state == "ready"
 
 
 # -- the spot and the color a person chooses ----------------------------------------------------
@@ -664,14 +785,14 @@ def test_no_clear_space_is_said_first_and_a_chosen_spot_solves_it(place, ready, 
     doc[0].draw_rect(doc[0].rect, fill=(0.1, 0.2, 0.4), color=None, overlay=False)
     path.write_bytes(old := doc.tobytes())
     ws = ready()
-    row = only(ws.stamp_look(HALDEN_LINE))
+    row = only(look(ws, HALDEN_LINE))
     assert row.state == "blocked" and "no clear space" in row.why[0]
     assert row.can_place and row.lines == ["SAP 5599000412", "SAP "]
-    assert ws.stamp(HALDEN_LINE, [row.id]).act is None and path.read_bytes() == old
+    assert stamp(ws, HALDEN_LINE, [row.id]).acts == [] and path.read_bytes() == old
     assert ws.pdf(f"{row.file_id}-plain")[1] == old
 
     places = {row.key: fillsign.Place(300, 40, white=True)}
-    chosen = only(ws.stamp_look(HALDEN_LINE, places))
+    chosen = only(look(ws, HALDEN_LINE, places))
     assert (chosen.state, chosen.placed, chosen.white, chosen.key) == ("ready", True, True, row.key)
     assert chosen.id != row.id
     shown = ws.pdf(chosen.file_id)[1]
@@ -679,83 +800,83 @@ def test_no_clear_space_is_said_first_and_a_chosen_spot_solves_it(place, ready, 
     assert ws.pdf(f"{chosen.file_id}-plain")[1] == old
     # another spot than the one that was looked at is not done
     moved = {row.key: fillsign.Place(200, 40, white=True)}
-    assert ws.stamp(HALDEN_LINE, [chosen.id], moved).act is None and path.read_bytes() == old
-    done = ws.stamp(HALDEN_LINE, [chosen.id], places)
+    assert stamp(ws, HALDEN_LINE, [chosen.id], moved).acts == [] and path.read_bytes() == old
+    done = stamp(ws, HALDEN_LINE, [chosen.id], places)
     new = root / AWAITING / path.name
-    assert done.act and b"1 1 1 rg" in new.read_bytes()
-    ws.activity.undo(done.act.id)
+    assert done.acts and b"1 1 1 rg" in new.read_bytes()
+    ws.activity.undo(done.acts[0].id)
     assert path.read_bytes() == old and not new.exists()
 
 
 def test_white_on_white_is_not_ready(place, ready):
     ws = ready()
-    row = only(ws.stamp_look(HALDEN_LINE))
+    row = only(look(ws, HALDEN_LINE))
     assert row.can_place and not row.placed
-    got = only(ws.stamp_look(HALDEN_LINE, {row.key: fillsign.Place(300, 500, white=True)}))
+    got = only(look(ws, HALDEN_LINE, {row.key: fillsign.Place(300, 500, white=True)}))
     assert got.state == "blocked" and "does not show there" in got.why[0] and got.can_place
 
 
 def test_a_stamp_that_is_filled_in_has_no_spot_to_choose(place, ready, root):
     path = root / NOT_RECORDED / f"{HALDEN}.pdf"
     invoice_pdf(path, "Halden Fiber", "77120", "$1,200.00", stamp=("", "1599000077"))
-    row = only(ready().stamp_look(HALDEN_LINE))
+    row = only(look(ready(), HALDEN_LINE))
     assert row.state != "blocked" and not row.can_place and not row.key
 
 
 # -- paid with 10% withheld (1280 only) ------------------------------------------------------------
 
 
-def paid(number, day, vendor, amount, company="1280", id=""):
+def row(number, amount, company="1280", money="USD", day=None, recorded=None):
     from types import SimpleNamespace
 
     return SimpleNamespace(
-        id=id or number, number=number, vendor=vendor, amount=amount, company=company,
-        currency="USD", payment_date=day, file_name="",
+        id=number, number=number, amount=amount, company=company, currency=money,
+        payment_date=day, date_recorded=recorded,
     )  # fmt: skip
 
 
-def matched(lines, rows):
-    """What each payment line was matched to, with what AP says about it."""
-    from ap.sap_numbers import Planner
-
-    plan = object.__new__(Planner)
-    plan.invoices, plan.order, got = rows, [], {}
-    plan._pay = lambda line, row, notes: got.setdefault(line.number, []).append((row.id, notes))
-    plan._blocked = lambda line, why: got.setdefault(line.number, []).append((None, [why]))
-    plan._payments(lines)
-    return got
+def test_ten_percent_withheld_only_in_1280():
+    one, two = row("M-1", 400.0), row("M-2", 600.0)
+    assert withheld([one, two], 900.0) and not withheld([one, two], 901.0) and not withheld([], 0)
+    assert not withheld([row("M-1", 1000.0, "1391")], 900.0)
+    odd = [row("M-1", 100.05)]  # 90.045: what is left, or the tax, can be the rounded one
+    assert withheld(odd, 90.05) and withheld(odd, 90.04) and not withheld(odd, 90.03)
 
 
-def test_ten_percent_withheld_is_a_doubt_and_only_in_1280():
-    day = d(12, 18)
-    line = PaidLine("1599000001", day, "Mango Farm", 900.0)
-    [(row, notes)] = matched([line], [paid("M-1", day, "Mango Farm", 1000.0)])["1599000001"]
-    assert row == "M-1" and "900.00 of 1,000.00" in notes[0] and "withheld" in notes[0]
-    [(row, _)] = matched([line], [paid("M-1", day, "Mango Farm", 1000.0, "1391")])["1599000001"]
-    assert row is None
-    two = [paid("M-1", day, "Mango Farm", 400.0), paid("M-2", day, "Mango Farm", 600.0)]
-    assert [r for r, n in matched([line], two)["1599000001"]] == ["M-1", "M-2"]
-    for amount in (90.05, 90.04):  # 90.045: what is left, or the tax, can be the rounded one
-        odd = PaidLine("1599000001", day, "Mango Farm", amount)
-        assert matched([odd], [paid("M-1", day, "Mango Farm", 100.05)])["1599000001"][0][0] == "M-1"
-    far = PaidLine("1599000001", day, "Mango Farm", 90.03)
-    assert matched([far], [paid("M-1", day, "Mango Farm", 100.05)])["1599000001"][0][0] is None
+def test_withheld_is_offered_but_never_ticked(place, ready, root):
+    farm = (None, "Mango Farm", "1280 - Rico", "USD")
+    orla(root, ("M-1", 1000, *farm), pdfs=())
+    rico = root.parent.parent / "1280 - Rico" / "Accounts Payable"
+    name = "Mango Farm Inv. M-1 12-1-2026 $1,000.00.pdf"
+    invoice_pdf(rico / AWAITING / name, "M-1", "$1,000.00", stamp=("5599000900", ""))
+    (rico / VENDOR_FILES / "Mango Farm").mkdir()
+    ws, line = ready(), paid_line(77, "900.00", "Mango Farm")
+    [one] = pay(ws, line, "1280").payments
+    assert (one.picked, one.hint, one.state) == ([], ["M-1|900050"], "none")
+    plan = pay(ws, line, "1280", picks={"1599000077": one.hint})
+    assert plan.payments[0].state == "withheld" and only(plan).state == "ready"
+    assert only(plan).goes == "1280 Paid\\Mango Farm\\2026\\12"
 
 
-def test_the_full_amount_comes_first_and_says_when_the_other_fits_too():
-    day = d(12, 18)
-    line = PaidLine("1599000001", day, "Mango Farm", 900.0)
-    rows = [paid("M-1", day, "Mango Farm", 1000.0), paid("M-2", day, "Mango Farm", 900.0)]
-    [(row, notes)] = matched([line], rows)["1599000001"]
-    assert row == "M-2" and "10% withheld it would fit Mango Farm M-1" in notes[0]
-    both = [paid("M-1", day, "Mango Farm", 1000.0), paid("M-3", day, "Mango Farm", 1000.0)]
-    [(row, notes)] = matched([line], both)["1599000001"]
-    assert row is None and "2 invoices" in notes[0]
+def test_the_sets_of_invoices_a_payment_fits():
+    day = date(2026, 12, 18)
+    a, b, c = row("A", 0.1), row("B", 0.2), row("C", 0.3)
+    names = lambda ways: [[r.id for r in w] for w in ways]  # noqa: E731
+    assert names(fits(30, [a, b], day)) == [["A", "B"]]  # in cents: 0.1 + 0.2 is 0.3
+    assert sorted(names(fits(30, [a, b, c], day))) == [["A", "B"], ["C"]]
+    done = row("C", 0.3, recorded=day)
+    assert names(fits(30, [a, b, done], day)) == [["C"]]  # recorded comes before pending
+    dated = [row("A", 0.1, day=day), row("B", 0.2, day=day)]
+    assert names(fits(30, [*dated, done], day)) == [["A", "B"]]  # the tracker's date before both
+    credit = [row("D", 5.0, day=day), row("E", 1.0, day=day), row("F", -1.0, day=day)]
+    assert names(fits(500, credit, day)) == [["D", "E", "F"]]  # all of that day, though D fits too
+    many = [row(str(n), float(2**n)) for n in range(13)]
+    assert names(fits(400, many, day)) == [["2"]] and fits(300, many, day) == []
 
 
 def test_a_slower_older_look_does_not_replace_the_newer(place, ready, monkeypatch):
     ws = ready()
-    row = only(ws.stamp_look(HALDEN_LINE))
+    row = only(look(ws, HALDEN_LINE))
     places = {row.key: fillsign.Place(300, 500)}
     real, newer = stamping.Stamper._jobs, []
 
@@ -763,9 +884,9 @@ def test_a_slower_older_look_does_not_replace_the_newer(place, ready, monkeypatc
         plan = real(self, *args)
         if not newer:  # while the first looks, the second starts and ends
             newer.append(None)
-            newer[0] = only(ws.stamp_look(HALDEN_LINE, places))
+            newer[0] = only(look(ws, HALDEN_LINE, places))
         return plan
 
     monkeypatch.setattr(stamping.Stamper, "_jobs", slow)
-    ws.stamp_look(HALDEN_LINE)
+    look(ws, HALDEN_LINE)
     assert ws.pdf(newer[0].file_id)

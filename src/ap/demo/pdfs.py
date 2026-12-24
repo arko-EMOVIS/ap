@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pymupdf
 
+from ap import fillsign
 from ap.demo.model import VENDORS, PdfSpec, World, money_text, r2
 
 PAGE = (612, 792)
@@ -180,9 +181,16 @@ def render(spec: PdfSpec, items: list[dict]) -> pymupdf.Document:
 def write_pdfs(w: World, root: Path, folder_of) -> None:
     """``folder_of(spec)`` gives the folder a PDF goes in."""
     items = w.state.get("invoice_items", {})
+    recorded = 0
     for spec in w.pdfs + w.extra_pdfs:
         folder = folder_of(root, spec)
         folder.mkdir(parents=True, exist_ok=True)
         doc = render(spec, items.get(str(spec.row.number), []))
-        doc.save(folder / f"{spec.name}.pdf", deflate=True, no_new_id=True)
+        path = folder / f"{spec.name}.pdf"
+        doc.save(path, deflate=True, no_new_id=True)
         doc.close()
+        if spec.stage == "awaiting":  # recorded: its number is on it, its payment's is not
+            recorded += 1
+            path.write_bytes(
+                fillsign.write(path.read_bytes(), (f"{5599100000 + recorded}", ""), folder)
+            )

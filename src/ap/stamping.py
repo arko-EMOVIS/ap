@@ -1,9 +1,10 @@
-"""SAP Numbers, done: stamp the PDFs a person ticked, move them, and take it all back.
+"""Stamp and Move, done: stamp the PDFs a person ticked, move them, and take it all back.
 
 What a person ticked is worked out again from the same pasted lines right before anything happens;
-a PDF for which anything changed since they looked is left alone. The act is written down before
-the first PDF is touched, so Undo is there even when AP stops halfway: it looks at every PDF and
-puts back what it finds changed.
+a PDF for which anything changed since they looked is left alone. Each PDF is an act of its own, so
+it can be taken back by itself, however long ago. The acts are written down before the first PDF is
+touched, so they are there even when AP stops halfway: taking one back looks at its PDF and puts
+back what it finds changed.
 """
 
 from __future__ import annotations
@@ -11,7 +12,7 @@ from __future__ import annotations
 import logging
 import threading
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -21,8 +22,8 @@ from ap.errors import APError
 from ap.folders import Folders
 from ap.io.invoice_pdfs import InvoicePdfs, digest
 from ap.io.safe import open_shared
-from ap.model import Act, Invoice, Setup, Stamping, StampRow
-from ap.sap_numbers import Job, Planner
+from ap.model import Act, Invoice, PayChoice, PayRow, Setup, Stamping, StampRow
+from ap.sap_numbers import RECORDED, Job, Payment, Plan, Planner
 
 log = logging.getLogger(__name__)
 
@@ -32,9 +33,20 @@ Places = dict[str, fillsign.Place]  # by Job.key
 BUSY = "AP is stamping already. Wait until it is done."
 
 
+@dataclass(frozen=True)
+class Ask:
+    """What the person pasted and chose."""
+
+    text: str
+    places: Places = field(default_factory=dict)
+    company: str = ""  # of payments; empty: these are recorded invoices
+    picks: dict[str, list[str]] = field(default_factory=dict)  # by payment, the ticked invoices
+    wide: tuple[str, ...] = ()  # payments that list every vendor's open invoices
+
+
 @dataclass
 class Done:
-    act: Act | None
+    acts: list[Act]
     ids: list[str]  # the rows that were done
     failed: list[str]  # "Harbor Telecom HT-90150: why"
     moved: dict[Path, Path]
@@ -55,15 +67,19 @@ class Stamper:
         self.sleep = sleep
         self.pdfs = InvoicePdfs(folders, sleep=sleep)
         self._base = folders.root.parent.parent  # what the paths in the history start from
-        self._shown: dict[str, Job] = {}
-        self._look = 0
+        self._shown: dict[bool, dict[str, Job]] = {}  # for payments, and for recorded invoices
+        self._look = {True: 0, False: 0}
         self._one = threading.Lock()
 
-    def _jobs(self, text: str, invoices: Iterable[Invoice], setup: Setup, places: Places | None):
-        plan = Planner(self.folders, invoices, setup, sleep=self.sleep).plan(text)
+    def _jobs(self, ask: Ask, invoices: Iterable[Invoice], setup: Setup) -> Plan:
+        planner = Planner(self.folders, invoices, setup, sleep=self.sleep)
+        if ask.company:
+            plan = planner.pay(ask.text, ask.company, ask.picks, ask.wide)
+        else:
+            plan = planner.plan(ask.text)
         for job in plan.jobs:
             if job.stamps and job.found and not job.stop:
-                self._try(job, (places or {}).get(job.key))
+                self._try(job, ask.places.get(job.key))
         return plan
 
     def _try(self, job: Job, place: fillsign.Place | None) -> None:
@@ -74,25 +90,55 @@ class Stamper:
         why = fillsign.problem(job.data, job.numbers, self.scratch, job.place)
         if why == fillsign.HIDDEN and not job.new_box:
             why = "Its new number would not show on that page. Fill it in in Acrobat."
-        job.stop = f"{why} Pick a spot." if why == fillsign.NO_SPOT else why
+        job.stop = f"{why} Place it manually." if why == fillsign.NO_SPOT else why
 
-    def look(
-        self,
-        text: str,
-        invoices: Iterable[Invoice],
-        setup: Setup,
-        places: Places | None = None,
-    ) -> Stamping:
-        mine = self._look = self._look + 1
-        plan = self._jobs(text, invoices, setup, places)
-        if mine == self._look:  # a slower, older look does not take the newer one's place
-            self._shown = {j.id: j for j in plan.jobs if j.found}
-        return Stamping(rows=[_row(j) for j in plan.jobs], unread=plan.unread)
+    def look(self, ask: Ask, invoices: Iterable[Invoice], setup: Setup) -> Stamping:
+        kind = bool(ask.company)
+        mine = self._look[kind] = self._look[kind] + 1
+        plan = self._jobs(ask, invoices, setup)
+        if mine == self._look[kind]:  # a slower, older look does not take the newer one's place
+            self._shown[kind] = {j.id: j for j in plan.jobs if j.found}
+        return Stamping(
+            rows=[_row(j) for j in plan.jobs],
+            unread=plan.unread,
+            others=plan.others,
+            payments=[self._payment(x) for x in plan.payments],
+        )
+
+    def _payment(self, x: Payment) -> PayRow:
+        return PayRow(
+            number=x.line.number,
+            day=x.line.day,
+            vendor=x.line.vendor,
+            amount=x.line.amount,
+            currency=x.line.currency,
+            choices=[
+                PayChoice(
+                    id=r.id,
+                    vendor=r.vendor,
+                    number=r.number,
+                    day=r.invoice_date,
+                    amount=r.amount,
+                    currency=r.currency,
+                    recorded=bool(r.date_recorded) or x.stage(r.id) == RECORDED,
+                    taken=x.taken.get(r.id, "") if x.taken.get(r.id) != x.line.number else "",
+                    row=x.jobs[r.id].id if r.id in x.jobs else "",
+                )
+                for r in x.rows
+            ],
+            picked=[r.id for r in x.picked],
+            touched=x.touched,
+            total=x.total,
+            state=x.state,
+            hint=[r.id for r in x.hint],
+            note=x.note,
+            problem=x.problem,
+        )
 
     # -- showing the PDF with its stamp --------------------------------------------------------
     def shown(self, file_id: str) -> tuple[Path, bytes] | None:
         """The PDF as it will be. When it cannot be stamped, as it is."""
-        job = self._shown.get(file_id.removeprefix(PREFIX).removesuffix(PLAIN))
+        job = self._of(file_id)
         if job is None or job.found is None:
             return None
         data = job.data
@@ -103,28 +149,25 @@ class Stamper:
                 log.info("no preview: %s", exc.message)
         return job.found.path, data
 
+    def _of(self, file_id: str) -> Job | None:
+        key = file_id.removeprefix(PREFIX).removesuffix(PLAIN)
+        return next((jobs[key] for jobs in list(self._shown.values()) if key in jobs), None)
+
     def path(self, file_id: str) -> Path | None:
-        job = self._shown.get(file_id.removeprefix(PREFIX).removesuffix(PLAIN))
+        job = self._of(file_id)
         return job.found.path if job and job.found else None
 
     # -- doing it --------------------------------------------------------------------------------
-    def run(
-        self,
-        text: str,
-        ids: list[str],
-        invoices: Iterable[Invoice],
-        setup: Setup,
-        places: Places | None = None,
-    ) -> Done:
+    def run(self, ask: Ask, ids: list[str], invoices: Iterable[Invoice], setup: Setup) -> Done:
         if not self._one.acquire(blocking=False):
             raise APError("busy", BUSY)
         try:
-            return self._run(text, ids, invoices, setup, places)
+            return self._run(ask, ids, invoices, setup)
         finally:
             self._one.release()
 
-    def _run(self, text, ids, invoices, setup, places) -> Done:
-        jobs = {j.id: j for j in self._jobs(text, invoices, setup, places).jobs}
+    def _run(self, ask, ids, invoices, setup) -> Done:
+        jobs = {j.id: j for j in self._jobs(ask, invoices, setup).jobs}
         chosen = [jobs[i] for i in dict.fromkeys(ids) if i in jobs]
         chosen = [j for j in chosen if j.state in ("ready", "check")]
         failed: list[str] = []
@@ -141,37 +184,34 @@ class Stamper:
             except APError as exc:
                 failed.append(f"{job.vendor} {job.invoice}: {exc.message}")
         if not ready:
-            return Done(None, [], failed, {})
+            return Done([], [], failed, {})
 
-        files = {j.id: self._saved(j, new) for j, new in ready}
-        act = self.activity.add("stamp", _said(ready), _undo(files.values()), must=True)
-        done: list[tuple[Job, bytes]] = []
-        half: list[Job] = []
+        each = [(_said(j), {"do": "stamp", "files": [self._saved(j, new)]}) for j, new in ready]
+        acts = self.activity.add_all("stamp", each, must=True)
+        done: list[Job] = []
+        kept: list[Act] = []
         moved: dict[Path, Path] = {}
-        for job, new in ready:
+        for (job, new), act, (text, undo) in zip(ready, acts, each, strict=True):
             on: list[Job] = []  # this one, once its stamp is on
             try:
                 self._one_pdf(job, new, on)
             except (APError, OSError) as exc:
                 log.warning("a PDF was not stamped", exc_info=True)
                 why = exc.message if isinstance(exc, APError) else "it could not be saved."
-                if self._untouched(files[job.id], bool(on)):
-                    del files[job.id]  # Undo has nothing to do with it
+                saved = undo["files"][0]
+                if self._untouched(saved, bool(on)):
+                    self.activity.amend(act, f"Not done: {text}", None)
                 else:
-                    half.append(job)
-                    files[job.id]["sap"] = ""  # not a PDF that is done
+                    saved |= {"sap": "", "paid": ""}  # not a PDF that is done
+                    self.activity.amend(act, f"Not finished: {text}", undo)
                     why += " Its stamp may still be on it: use Undo in History."
                 failed.append(f"{job.vendor} {job.invoice}: {why}")
                 continue
-            done.append((job, new))
+            done.append(job)
+            kept.append(act)
             if job.target:
                 moved[job.found.path] = job.target / job.found.path.name
-        if len(done) < len(ready):
-            text = _said(done) if done else "" if half else "Tried to stamp, nothing changed"
-            if half:
-                text += f"{'; ' if done else ''}{len(half)} not finished"
-            act = self.activity.amend(act, text, _undo(files.values()) if files else None)
-        return Done(act if done else None, [j.id for j, _ in done], failed, moved)
+        return Done(kept, [j.id for j in done], failed, moved)
 
     def _one_pdf(self, job: Job, new: bytes, on: list[Job]) -> None:
         path = job.found.path
@@ -212,6 +252,8 @@ class Stamper:
             "invoice": job.row.id if job.row else "",
             "facts": recorded.facts(job.row) if job.row else None,
             "sap": next((n for n in job.numbers if n and not n.startswith("15")), ""),
+            "paid": job.payment.number if job.payment else "",
+            "day": job.payment.day.isoformat() if job.payment else "",
         }
 
     # -- taking it back ----------------------------------------------------------------------------
@@ -269,22 +311,11 @@ def _digest_of(path: Path) -> str | None:
         raise APError("file_busy", f"{path.name} is open somewhere. Close it first.") from exc
 
 
-def _undo(files: Iterable[dict[str, Any]]) -> dict[str, Any]:
-    return {"do": "stamp", "files": list(files)}
-
-
-def _said(jobs: list[tuple[Job, bytes]]) -> str:
-    """ "Stamped and moved 6 PDFs for 1391, SAP 5599000412 to 5599000417" """
-    stamped = any(j.stamps for j, _ in jobs)
-    moved = any(j.target for j, _ in jobs)
-    verb = "Stamped and moved" if stamped and moved else "Stamped" if stamped else "Moved"
-    codes = ", ".join(sorted({j.company for j, _ in jobs}))
-    if len(jobs) == 1:
-        job = jobs[0][0]
-        return f"{verb} {job.vendor} {job.invoice}, SAP {', '.join(job.given)}"
-    numbers = sorted({n for j, _ in jobs for n in j.given})
-    span = numbers[0] if len(numbers) == 1 else f"{numbers[0]} to {numbers[-1]}"
-    return f"{verb} {len(jobs)} PDFs for {codes}, SAP {span}"
+def _said(job: Job) -> str:
+    """ "Stamped and filed Harbor Telecom HT-90150, SAP 5599000412" """
+    both = job.stamps and job.target
+    verb = "Stamped and filed" if both else "Stamped" if job.stamps else "Moved"
+    return f"{verb} {job.vendor} {job.invoice}, SAP {', '.join(job.given)}"
 
 
 def _row(job: Job) -> StampRow:

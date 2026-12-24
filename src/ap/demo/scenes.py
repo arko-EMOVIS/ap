@@ -31,6 +31,7 @@ def build_scenes(w: World) -> None:
     _consultants(w)
     _marked_done(w)
     _file_problems(w)
+    _to_pay(w)
 
 
 def _pr_became_po(w: World) -> None:
@@ -427,3 +428,14 @@ def _file_problems(w: World) -> None:
     w.extra_pdfs.append(PdfSpec(1391, "not_recorded", ghost.file_name, ghost, ghost.vendor))
     w.case("pdf_unexplained", "A PDF no tracker row explains", None, note="No tracker row")
 
+
+def _to_pay(w: World) -> None:
+    """One vendor with several recorded invoices and a credit memo: one payment for some of them."""
+    w.row(1391, "Gull Bay Cleaning", "GB-690", 640.00, ago=64, prpo="N/A", gr="N/A",
+          description="Office cleaning", requestor="Priya Nair", recorded=w.day(50),
+          paid=w.day(31), paid_by="AUTOPAY", last_update=w.day(31))
+    for number, amount, ago in (("GB-701", 640.00, 34), ("GB-702", 815.50, 30),
+                                ("GB-703", 640.00, 20), ("GB-C12", -115.50, 18)):  # fmt: skip
+        w.row(1391, "Gull Bay Cleaning", number, amount, ago=ago, prpo="N/A", gr="N/A",
+              description="Office cleaning", requestor="Priya Nair", recorded=w.day(ago - 12),
+              last_update=w.day(ago - 12))

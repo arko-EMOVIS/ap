@@ -114,7 +114,7 @@ def test_a_tick_changes_in_place_and_nothing_moves(app, ready):
     assert saved(app, row)["on"]
     whole.click()  # then nothing
     settle(page)
-    assert names(page) == before and "Nothing ticked" in card(page, "Priya Nair").inner_text()
+    assert names(page) == before and "None selected" in card(page, "Priya Nair").inner_text()
     mine = next(p for p in people(app) if p["person"]["name"] == "Priya Nair")
     assert not any(r["on"] for r in mine["rows"])
 
@@ -258,7 +258,7 @@ def test_find_need_a_look_and_pending_approval(ready):
     page.locator("#rem-find").fill("priya")
     assert [n for n in names(page) if n != " check"] == ["Priya Nair"]
     page.locator("#rem-find").fill("nothing like this")
-    page.locator("#rem-none").get_by_text("Nothing Found").wait_for()
+    page.locator("#rem-none").get_by_text("No Results").wait_for()
     page.locator("#rem-find").fill("")
     page.locator('.am-per[data-name=" check"] .am-per-name').click()
     assert page.locator('.am-per[data-name=" check"] [data-tick]').count() == 0

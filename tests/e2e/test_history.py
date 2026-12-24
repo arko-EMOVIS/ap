@@ -34,7 +34,7 @@ def test_history_lists_filters_and_undoes(app, page):
     page.locator("#history-find").fill("marked wrong")
     expect(rows).to_have_count(1)
     page.locator("#history-find").fill("nothing at all")
-    page.get_by_role("button", name="Show Everything").click()
+    page.get_by_role("button", name="Clear Filters").click()
     expect(rows).to_have_count(3)
     expect(page.locator("#history-find")).to_have_value("")
     expect(page.get_by_role("button", name="All", exact=True)).to_have_attribute(
@@ -43,7 +43,7 @@ def test_history_lists_filters_and_undoes(app, page):
 
     done = rows.filter(has_text="Marked done")
     done.evaluate("e => { e.dataset.same = 'yes' }")
-    done.get_by_role("button", name="Undo").click()
+    done.get_by_role("button", name="Reopen").click()
     expect(done).to_contain_text("Undone")
     expect(done).to_have_attribute("data-same", "yes")  # the row changed, it was not drawn again
     assert keys[0] not in ws.current_marks()

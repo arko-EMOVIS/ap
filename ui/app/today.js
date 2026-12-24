@@ -31,7 +31,7 @@
   function sections() {
     var all = shown(), pr = function (x) { return x.changes[0].field === 'PR/PO'; };
     return [
-      ['Not in the Tracker Yet', function (x) { return x.group === 0; }], ['PR/PO', function (x) { return x.group === 1 && pr(x); }],
+      ['Tracker Not Updated', function (x) { return x.group === 0; }], ['PR/PO', function (x) { return x.group === 1 && pr(x); }],
       ['GR', function (x) { return x.group === 1 && !pr(x); }], ['Suggestions', function (x) { return x.group === 2; }]
     ].map(function (g) {
       return { title: g[0], items: all.filter(g[1]).map(function (x) { return { id: x.id, title: x.inv.vendor, text: what(x), amount: S.amount(x.inv), note: x.inv.number }; }) };
@@ -61,7 +61,7 @@
     AP.drawWithNote(AP.$('today-work'), h`
       <header class="am-head"><div class="am-grow"><h2 class="s4-headline-small">${i.vendor}</h2><p class="am-muted">${P.under(i)}</p></div>${P.pdfButton(i.file_id)}</header>
       <section class="s4-pane am-act" aria-label="The change">
-        <div class="am-line"><p class="am-say am-grow">${why(x)}</p><span class="am-tags">${c.late ? AP.status('Not in the Tracker Yet', 'warning') : c.sure ? '' : AP.status('Suggestion, ' + c.confidence, 'info')}${low ? AP.status('PO Running Low', 'warning') : ''}</span></div>
+        <div class="am-line"><p class="am-say am-grow">${why(x)}</p><span class="am-tags">${c.late ? AP.status('Tracker Not Updated', 'warning') : c.sure ? '' : AP.status('Suggestion, ' + c.confidence, 'info')}${low ? AP.status('PO Running Low', 'warning') : ''}</span></div>
         ${P.changes(x.changes, i)}
         <div class="am-buttons"><button class="s4-button" type="button" id="today-copy"><span>Copy and Go to ${P.cell(c, i)}</span>${AP.kbd('Enter')}</button><span class="am-grow"></span>
           <button class="s4-button" data-variant="tonal" data-color="neutral" type="button" id="today-bad">Wrong${AP.kbd('W')}</button><button class="s4-button" data-variant="tonal" data-color="neutral" type="button" id="today-done">${AP.icon('check')}Done${AP.kbd('D')}</button></div>
@@ -91,7 +91,7 @@
     b.firstChild.textContent = 'Copy and Go to ' + P.cell(x.changes[line], x.inv);
     AP.$('today-work').querySelectorAll('[data-line]').forEach(function (el, k) { el.dataset.on = String(k === line); });
     var next = x.changes[x.changes.length - 1].next;
-    AP.$('today-told').textContent = told || (next ? 'After that: ' + next : '');
+    AP.$('today-told').textContent = told || (next ? 'Next: ' + next : '');
   }
   function copy() {
     var x = item(), c = x && x.changes[line]; if (!c || going || Date.now() - copyAt < TWICE) return;
@@ -211,7 +211,7 @@
     return [
       ['twins', S.twins().length, 'Duplicate', 'Duplicates', 'To check in SAP'],
       ['orders', S.snap.pos.filter(function (p) { return p.lane === 'short' && P.asks(p); }).length, 'PO Short', 'POs Short', 'Need another PO'],
-      ['shared', Object.keys(ask).length, 'Person Owes a GR', 'People Owe a GR', 'On shared invoices'],
+      ['shared', Object.keys(ask).length, 'Outstanding GR', 'Outstanding GRs', 'On shared invoices'],
       ['files', AP.filesView.list().length, 'File to Fix', 'Files to Fix', 'Name or folder'],
       ['ready', S.snap.invoices.filter(function (i) { return i.stage === 'ready'; }).length, 'Invoice Ready', 'Invoices Ready', 'To record in SAP']
     ].filter(function (x) { return x[1]; });
@@ -229,9 +229,9 @@
     if (peek && !S.twins().length) peek = false;
     if (peek) return void AP.draw(el, h`<div class="am-main am-peek"><header class="am-head"><button class="s4-icon-button" type="button" id="today-peek-back" aria-label="Back to Today" data-tooltip="Back to Today">${AP.icon('back')}</button><div class="am-grow"><h2 class="s4-headline-small">${AP.n(S.twins().length, 'Possible Duplicate')}</h2><p class="am-muted">The same vendor and invoice number is in the tracker more than once.</p></div></header>${S.twins().map(function (x) { return P.twins(x); })}</div>`);
     var done = S.doneToday(FIELDS), r = S.snap.run, held = r.held_suggestions, go = next();
-    AP.draw(el, h`<div class="am-finish am-done"><div><h2 class="s4-display-small">${done ? 'All Caught Up' : 'Nothing to Change'}</h2>
-      <p>${done ? 'You made ' + AP.n(done, 'change') + ' today. ' : ''}${held ? AP.n(held, 'suggestion') + (held === 1 ? ' waits' : ' wait') + ' for Claude’s next run.' : S.snap.changes.length ? done ? 'The next refresh checks them against the tracker.' : 'What is left was marked wrong.' : 'The tracker matches ' + (r.exports_fresh || !r.exports_date ? 'SAP' : 'the SAP exports from ' + AP.monthDay(r.exports_date)) + '.'}</p></div>
-      ${go.length ? h`<section class="am-onward" aria-labelledby="today-next"><h3 class="s4-group-title" id="today-next">Worth Doing Next</h3><div class="am-onward-row">${go.map(function (x) { return h`<button class="am-go" type="button" data-next="${x[0]}"><b>${x[1]}</b><span>${x[1] === 1 ? x[2] : x[3]}</span><span class="am-muted">${x[4]}</span>${AP.icon('chevron-right')}</button>`; })}</div></section>` : ''}</div>`);
+    AP.draw(el, h`<div class="am-finish am-done"><div><h2 class="s4-display-small">${done ? 'All Changes Completed' : 'No Open Changes'}</h2>
+      <p>${done ? AP.n(done, 'change') + ' made today. ' : ''}${held ? AP.n(held, 'suggestion') + (held === 1 ? ' waits' : ' wait') + ' for Claude’s next run.' : S.snap.changes.length ? done ? 'The next refresh checks them against the tracker.' : 'The remaining suggestions were marked wrong.' : 'The tracker matches ' + (r.exports_fresh || !r.exports_date ? 'SAP' : 'the SAP exports from ' + AP.monthDay(r.exports_date)) + '.'}</p></div>
+      ${go.length ? h`<section class="am-onward" aria-labelledby="today-next"><h3 class="s4-group-title" id="today-next">Next Steps</h3><div class="am-onward-row">${go.map(function (x) { return h`<button class="am-go" type="button" data-next="${x[0]}"><b>${x[1]}</b><span>${x[1] === 1 ? x[2] : x[3]}</span><span class="am-muted">${x[4]}</span>${AP.icon('chevron-right')}</button>`; })}</div></section>` : ''}</div>`);
   }
   document.addEventListener('click', function (e) {
     var b = e.target.closest('[data-next], #today-peek-back'); if (!b) return;

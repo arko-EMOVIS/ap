@@ -47,7 +47,7 @@ from ap.model import (
 from ap.po_months import by_month
 from ap.progress import Progress, posted_days
 from ap.reminders import ReminderStore, build_list, starts_unticked
-from ap.stamping import PREFIX, Done, Places, Stamper
+from ap.stamping import PREFIX, Ask, Done, Stamper
 
 log = logging.getLogger(__name__)
 
@@ -118,6 +118,17 @@ _SAID = {
     "wrong": ("wrong", "Marked wrong"),
     "emailed": ("mark", "Marked emailed"),
 }
+
+
+def _later_id(i: Invoice) -> str:
+    return LATER + hashlib.sha256(i.id.encode()).hexdigest()[:24]
+
+
+def _later(i: Invoice) -> Invoice:
+    """With an id to ask for its PDF with, when that is not in a folder a refresh reads."""
+    if i.file_id or not (i.file_name or i.number):
+        return i
+    return i.model_copy(update={"file_id": _later_id(i)})
 
 
 class Workspace:
@@ -240,7 +251,7 @@ class Workspace:
         when = f"invoice {rule.invoice}" if rule.invoice else "from now on"
         self.activity.add(
             "line",
-            f"Gave the {rule.item} line to {rule.person}, {when}",
+            f"Reassigned the {rule.item} line to {rule.person}, {when}",
             {"do": "line", "rule": rule.model_dump(mode="json")},
         )
         return rule
@@ -264,13 +275,16 @@ class Workspace:
             with self._lock:
                 paths = self._paths
             files = [f for f in files if f.kind != "move" or paths.get(f.file_id) not in filed]
+        paid = recorded.paid(acts, snap.invoices)
         return snap.model_copy(
             update={
+                "invoices": [_later(i) if i.id in paid else i for i in snap.invoices],
                 "files": files,
                 "marks": marks,
                 "run": run,
                 "duplicates": not_dismissed(snap.duplicates, marks),
                 "recorded": recorded.waiting(acts, snap.invoices),
+                "paid": paid,
             }
         )
 
@@ -481,11 +495,7 @@ class Workspace:
     @staticmethod
     def _with_file(i: Invoice) -> Invoice:
         """A paid invoice's PDF is looked for only when asked: it still gets an id to ask with."""
-        if i.stage != "paid" or i.file_id or not (i.file_name or i.number):
-            return i
-        return i.model_copy(
-            update={"file_id": LATER + hashlib.sha256(i.id.encode()).hexdigest()[:24]}
-        )
+        return _later(i) if i.stage == "paid" else i
 
     # -- noticing changes ----------------------------------------------------------------------
     def signature(self) -> Any:
@@ -627,7 +637,7 @@ class Workspace:
             what, undo = recorded.said(invoice, yes), recorded.undo_of(invoice, yes)
             return self.activity.add(recorded.KIND, what, undo, must=True)
 
-    # -- SAP numbers ---------------------------------------------------------------------------
+    # -- Stamp and Move ------------------------------------------------------------------------
     def _for_stamping(self) -> tuple[list[Invoice], Any]:
         with self._lock:
             snap = self._snapshot
@@ -635,11 +645,11 @@ class Workspace:
             raise APError("not_ready", "AP is still reading the tracker. Try again in a moment.")
         return snap.invoices, claude_run.load_setup(self.folders, self.sleep)[0]
 
-    def stamp_look(self, text: str, places: Places | None = None) -> Stamping:
-        return self.stamper.look(text, *self._for_stamping(), places)
+    def stamp_look(self, ask: Ask) -> Stamping:
+        return self.stamper.look(ask, *self._for_stamping())
 
-    def stamp(self, text: str, ids: list[str], places: Places | None = None) -> Done:
-        done = self.stamper.run(text, ids, *self._for_stamping(), places)
+    def stamp(self, ask: Ask, ids: list[str]) -> Done:
+        done = self.stamper.run(ask, ids, *self._for_stamping())
         self._follow(done.moved)
         return done
 
@@ -718,7 +728,9 @@ class Workspace:
         elif found is not None and found.is_file():
             path = found
         elif file_id.startswith(LATER):
-            inv = next((i for i in (snap.invoices if snap else ()) if i.file_id == file_id), None)
+            inv = next(
+                (i for i in (snap.invoices if snap else ()) if _later_id(i) == file_id), None
+            )
             if inv is None:
                 raise APError("not_found", "AP does not know that PDF. Refresh, then try again.")
             hit = listing.find_paid_pdf(

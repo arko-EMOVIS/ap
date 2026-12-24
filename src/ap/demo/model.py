@@ -28,6 +28,7 @@ VENDORS = {
     "Falconer Translation": 900116, "Ironwood Electric": 900117, "Marlowe Recruiting": 900118,
     "Saffron Catering": 900119, "Cinder Valley Water": 900120, "Redwing Glass": 900121,
     "Quarry Lane Signs": 900122, "Aster Field Events": 900123,
+    "Gull Bay Cleaning": 900124,
 }
 
 

@@ -87,6 +87,16 @@ one build. Until then no long test rounds.
   vendor, amount, date and PDF name, not by its place among repeats; a blank currency or unreadable amount gives no box; a stamp counts
   for the invoice the pasted line names, not the one that names the PDF; a PDF past Pending is warned about; *Not Recorded* also
   works after the stamp (the PDF keeps it). Not covered: a PDF still in Pending that already carries a SAP number is not noticed.
+- **Payments, one workflow, professional names (December 24, 2026), built; Arko is choosing the final names:**
+  1. Stamp and File (was SAP Numbers) has one box. Pasted 5500 lines are recorded invoices, 1500 lines are payments; when both are
+     pasted the invoices come first. For payments the person picks the company and ticks the invoices each payment covers. AP selects
+     only what matches to the cent in one way; the person's own selection is stamped as it is, with "Short" or "Over" beside it.
+  2. Recorded or paid in the app: the invoice stays listed under Update Tracker until the tracker has the date.
+  3. Every action can be taken back from its own row (Record in SAP, Stamp and File, the invoice's page, History), in any order.
+  4. Record in SAP: an invoice with a PO shows the PO's coding from SAP, never the tracker's; the list has an order menu.
+  5. No casual wording in the app ("please don't literally take my words"), and requests are fitted into what is there.
+  Claude's readings, not confirmed: a payment lists invoices whose tracker payment date is empty or within 7 days; Date Recorded is the
+  day Mark as Recorded was pressed; a similar vendor name with the exact amount is selected; 10% withheld is offered, not selected.
 - **Arko's notes from trying Record in SAP and SAP Numbers, built (December 24, 2026):**
   1. Record in SAP has plain copy boxes: "no need, just having the copy boxes there is enough". Claude's reading, not confirmed: the
      numbers, the lasting copied marks and Enter copying the next box went too; a box only flashes when copied.

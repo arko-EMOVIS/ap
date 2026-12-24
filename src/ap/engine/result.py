@@ -337,12 +337,6 @@ def _codings(number: str, po: dict) -> list[Coding]:
     return list(out.values())
 
 
-def _bare(code: str) -> str:
-    """A GL, WBS or cost center to compare: without what Excel or a person put around it."""
-    word = (code.split() or [""])[0].upper()
-    return re.sub(r"^(\d+)\.0+$", r"\1", word).lstrip("0")
-
-
 def _recording(
     r: dict, pdf: Pdf | None, pos: dict[str, dict] | None = None, tax_gl: dict | None = None
 ) -> Recording | None:
@@ -354,15 +348,6 @@ def _recording(
     gl, cost = _several(r.get("GL")), _several(r.get("WBS/Cost Center"))
     coding = [c for n in numbers if n in pos for c in _codings(n, pos[n])]
     unlisted = [n for n in numbers if n not in pos]
-    differs: list[str] = []
-    if coding and not unlisted:  # else the one it is from can be the one AP does not see
-        theirs = {_bare(x) for x in [*(c.gl for c in coding), *tax_gl.values()]}
-        differs += [f"GL {x}" for x in unique(gl) if x and _bare(x) not in theirs]
-        theirs = {_bare(x) for c in coding for x in (c.wbs, c.cost_center)}
-        differs += [
-            f"{'WBS' if '-' in x else 'cost center'} {x}"
-            for x in unique(cost) if x and _bare(x) not in theirs
-        ]  # fmt: skip
     taxed = str(r.get("_cc")) == "1320" and currency.upper() == "CAD"
     return Recording(
         pos=numbers,
@@ -377,7 +362,6 @@ def _recording(
         ],
         coding=coding,
         unlisted=unlisted,
-        differs=differs,
     )  # fmt: skip
 
 

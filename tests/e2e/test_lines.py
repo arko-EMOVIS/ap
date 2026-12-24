@@ -43,7 +43,7 @@ def test_give_a_line_and_undo(shared, home):
     line.hover()
     page.wait_for_function("b => getComputedStyle(b).opacity === '1'", arg=pencil.element_handle())
     pencil.click()
-    page.get_by_role("heading", name="Who Gets web_preview?").wait_for()
+    page.get_by_role("heading", name="Reassign web_preview").wait_for()
     form = page.locator("#shared-give")
     form.get_by_role("button", name="Save").click()
     assert "Enter who" in form.inner_text()
@@ -57,7 +57,7 @@ def test_give_a_line_and_undo(shared, home):
     (rule,) = rules(home)
     assert (rule["person"], rule["item"], rule["invoice"]) == ("Elena Voss", "web_preview", "")
     assert rule["account"] and rule["since"]
-    assert "Given to Elena Voss" in band(page, "Elena Voss").inner_text()
+    assert "Reassigned to Elena Voss" in band(page, "Elena Voss").inner_text()
     assert "web_preview" not in band(page, "Theo Lindqvist").inner_text()
 
     page.get_by_role("button", name="Take back web_preview").click()
@@ -72,7 +72,7 @@ def test_give_a_line_and_undo(shared, home):
 
 def test_an_account_nobody_has_with_the_keyboard_only_this_invoice(shared, home):
     page = shared
-    nobody = band(page, "Nobody Yet")
+    nobody = band(page, "Unassigned")
     assert "shared_audit" in nobody.inner_text()
     page.get_by_role("button", name="Give shared_audit to someone else").focus()
     page.keyboard.press("Enter")
@@ -92,11 +92,11 @@ def test_an_account_nobody_has_with_the_keyboard_only_this_invoice(shared, home)
     new.wait_for(timeout=30_000)
     assert "is not in today's PO list" in new.inner_text()
     assert "only this invoice" in new.inner_text()
-    assert band(page, "Nobody Yet").count() == 0
+    assert band(page, "Unassigned").count() == 0
     (rule,) = rules(home)
     assert (rule["po"], rule["since"]) == ("4599999999", None) and rule["invoice"]
     page.locator(".s4-snackbar button", has_text="Undo").last.click()
-    band(page, "Nobody Yet").wait_for(timeout=30_000)
+    band(page, "Unassigned").wait_for(timeout=30_000)
     assert rules(home) == []
 
 

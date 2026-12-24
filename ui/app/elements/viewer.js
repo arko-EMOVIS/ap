@@ -24,7 +24,7 @@
   }
   function bytes(b64) { var s = atob(b64), a = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; }
   function complain(r) { if (AP.isError(r)) AP.say(r.error.message); }
-  var TITLES = { not_found: 'PDF Not Found', pdf_missing: 'PDF Not Found', cloud_only: 'Still in the Cloud' };
+  var TITLES = { not_found: 'PDF Not Found', pdf_missing: 'PDF Not Found', cloud_only: 'Not Downloaded' };
   function esc(t) { return String(t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   /* the viewer is its own pane: only .am-viewer-pages scrolls. Scroll that element by hand (never scrollIntoView, which
      would also move the hidden-overflow panes around it) so that `el` lands `place` ('start' or 'center') in the pane */
@@ -51,14 +51,14 @@
         '<button class="s4-button" type="button" value="width" aria-pressed="true">Fit Width</button>' +
         '<button class="s4-button" type="button" value="page">Fit Page</button>' +
       '</div>' +
-      '<span class="am-viewer-wide">' + button('rotate', 'redo', 'Rotate the View') + '</span>' +
+      '<span class="am-viewer-wide">' + button('rotate', 'redo', 'Rotate View') + '</span>' +
       '<span class="am-viewer-grow"></span>' +
       '<span class="am-viewer-hits am-viewer-wide" aria-live="polite"></span>' +
       '<div class="s4-search am-viewer-wide" role="search"><span class="s4-icon" data-icon="search"></span>' +
         '<input class="s4-search-input" type="search" placeholder="Find in This PDF" aria-label="Find in this PDF" data-act="search">' +
       '</div>' +
-      '<span class="am-viewer-small">' + button('large', 'window-maximize', 'Open Large') + '</span>' +
-      button('folder', 'folder', 'Show in Folder') + button('external', 'export', 'Open in Your PDF App') +
+      '<span class="am-viewer-small">' + button('large', 'window-maximize', 'Expand') + '</span>' +
+      button('folder', 'folder', 'Show in Folder') + button('external', 'export', 'Open in PDF App') +
     '</div>' +
     '<div class="am-viewer-pages" tabindex="0" role="region" aria-label="Pages"></div>';
 
@@ -134,7 +134,7 @@
     return Promise.all([source, pdfjs()]).then(function (res) {
       if (token !== v.token) return;
       var r = res[0], lib = res[1];
-      if (AP.isError(r)) return v.broken(TITLES[r.error.code] || 'This PDF Can’t Be Shown', r.error.message, r.error.code);
+      if (AP.isError(r)) return v.broken(TITLES[r.error.code] || 'PDF Cannot Be Displayed', r.error.message, r.error.code);
       return lib.getDocument({ data: r.data, standardFontDataUrl: base() + 'standard_fonts/', wasmUrl: base() + 'wasm/', isEvalSupported: false, enableXfa: false }).promise
         .then(function (doc) {
           if (token !== v.token) return;
@@ -144,15 +144,15 @@
             if (v.search.value.trim()) v.highlight(false);
             return v.whenIdle(); }, function () {
             /* another PDF was shown meanwhile and this one was closed ("Transport destroyed"): nothing to say */
-            if (token === v.token) v.broken('This PDF Can’t Be Shown', 'It may be damaged. Try it in your PDF app.');
+            if (token === v.token) v.broken('PDF Cannot Be Displayed', 'It may be damaged. Try it in your PDF app.');
           });
         }, function (e) {
           if (token !== v.token) return;
           var pw = e && e.name === 'PasswordException';
-          v.broken(pw ? 'This PDF Has a Password' : 'This PDF Can’t Be Shown', pw ? 'Open it in your PDF app to type the password.' : 'It may be damaged. Try it in your PDF app.');
+          v.broken(pw ? 'Password Protected' : 'PDF Cannot Be Displayed', pw ? 'Open it in your PDF app to type the password.' : 'It may be damaged. Try it in your PDF app.');
         });
     }, function () {
-      if (token === v.token) v.broken('The Viewer Didn’t Start', 'Restart AP, then try again.');
+      if (token === v.token) v.broken('Viewer Unavailable', 'Restart AP, then try again.');
     });
   };
 
@@ -167,7 +167,7 @@
     this.setEnabled(false);
     this.state('<div class="s4-empty am-viewer-state"><span class="s4-empty-icon"><span class="s4-icon" data-icon="' + (code === 'cloud_only' ? 'cloud' : 'document') + '"></span></span>' +
       '<h3 class="s4-empty-title">' + esc(title) + '</h3><p class="s4-empty-text">' + esc(text) + '</p><div class="s4-row">' +
-      (TITLES[code] === TITLES.not_found ? '' : '<button class="s4-button" data-variant="tonal" data-color="neutral" type="button" data-broken="external">Open in Your PDF App</button>') +
+      (TITLES[code] === TITLES.not_found ? '' : '<button class="s4-button" data-variant="tonal" data-color="neutral" type="button" data-broken="external">Open in PDF App</button>') +
       '<button class="s4-button" data-variant="text" data-color="neutral" type="button" data-broken="again">Try Again</button></div></div>', false);
     var v = this;
     this.area.querySelectorAll('[data-broken]').forEach(function (b) {

@@ -2,7 +2,7 @@
    where it belongs, copies the right folder or name, and shows the file in its folder. */
 (function () {
   var AP = window.AP, h = AP.h, S = AP.store, P = AP.proof, WRONG = 'files-wrong', TWICE = 400, q, side, foot, last = null, told = '', copyClick = 0, settledAt = 0, leaving = false, undoNow = false, wanted = '', wantedAt = 0, back = null;
-  var KIND = [['move', 'Move'], ['rename', 'Rename'], ['missing', 'Not Found'], ['other', 'Look At']];
+  var KIND = [['move', 'Move'], ['rename', 'Rename'], ['missing', 'Not Found'], ['other', 'Review']];
 
   function list() {
     var late = S.late('file').map(function (c) { return c.key; });
@@ -16,7 +16,7 @@
   function sections() {
     var all = list();
     function one(f) { var i = S.inv[f.invoice_id]; return { id: f.key, title: i ? i.vendor : named(f), text: f.title, amount: i ? S.amount(i) : '', note: i ? i.number : '' }; }
-    return [{ title: 'Marked Done, Still There', items: all.filter(function (f) { return f.late; }).map(one) }].concat(KIND.map(function (k) {
+    return [{ title: 'Marked Done, Not Resolved', items: all.filter(function (f) { return f.late; }).map(one) }].concat(KIND.map(function (k) {
       return { title: k[1], items: all.filter(function (f) { return !f.late && f.kind === k[0]; }).map(one) };
     }));
   }
@@ -46,19 +46,19 @@
     AP.drawWithNote(el, h`
       <header class="am-head"><div class="am-grow"><h2 class="s4-headline-small">${i ? i.vendor : 'Not in the Tracker'}</h2><p class="am-muted">${i ? P.under(i) : named(f)}</p></div>${P.pdfButton(f.file_id)}</header>
       <section class="s4-pane am-act" aria-label="What is wrong">
-        <div class="am-line"><p class="am-say am-grow">${say(f, i)}</p>${f.late ? AP.status('Still Not Fixed', 'warning') : f.severity === 'high' ? AP.status('Fix First', 'error') : ''}</div>
+        <div class="am-line"><p class="am-say am-grow">${say(f, i)}</p>${f.late ? AP.status('Not Resolved', 'warning') : f.severity === 'high' ? AP.status('High Priority', 'error') : ''}</div>
         ${lines(f)}
         <div class="am-buttons">${act ? h`<button class="s4-button" type="button" id="files-copy">${act[0]}${AP.kbd('Enter')}</button>` : ''}<span class="am-grow"></span>
           <button class="s4-button" data-variant="tonal" data-color="neutral" type="button" id="files-bad">Wrong${AP.kbd('W')}</button><button class="s4-button" data-variant="tonal" data-color="neutral" type="button" id="files-done">${AP.icon('check')}Done${AP.kbd('D')}</button></div>
         <p class="am-muted am-told" id="files-told" role="status"></p>
         ${AP.wrongNote(WRONG, f.key, 'AP will not list it again.')}
       </section>
-      ${f.kind === 'move' || f.kind === 'other' ? h`<section class="s4-pane" aria-label="The file"><h3 class="s4-pane-title">The File</h3><dl class="am-facts am-found">${P.fact('Name', at.name)}${P.fact('Folder', f.kind === 'other' ? at.folder : '')}</dl></section>` : ''}`, WRONG);
+      ${f.kind === 'move' || f.kind === 'other' ? h`<section class="s4-pane" aria-label="The file"><h3 class="s4-pane-title">File</h3><dl class="am-facts am-found">${P.fact('Name', at.name)}${P.fact('Folder', f.kind === 'other' ? at.folder : '')}</dl></section>` : ''}`, WRONG);
     paint(f);
     if (last !== key) { el.scrollTop = 0; el.closest('.am-detail').scrollTop = 0; } last = key;
     side(h``, f.file_id, '', '');
   }
-  function paint(f) { AP.$('files-told').textContent = told || (f.kind === 'move' ? 'You move it. AP never does.' : f.kind === 'rename' ? 'You rename it. AP never does.' : f.kind === 'missing' ? 'Once it is saved there, it shows here after a refresh.' : ''); }
+  function paint(f) { AP.$('files-told').textContent = told || (f.kind === 'move' ? 'Move the file manually.' : f.kind === 'rename' ? 'Rename the file manually.' : f.kind === 'missing' ? 'Once it is saved there, it shows here after a refresh.' : ''); }
   function settle(status, note) {
     var f = get(q.current); if (!f || leaving || q.held() || Date.now() - settledAt < TWICE) return;
     var i = S.inv[f.invoice_id];
@@ -92,7 +92,7 @@
     q.render();
     var none = !list().length, el = AP.$('files-finished'), past = foot();
     AP.$('files-split').toggleAttribute('data-alone', none && !past); AP.$('files-work').closest('.am-duo').hidden = none; el.hidden = !none;
-    if (none) AP.draw(el, h`<div class="am-finish am-done"><div><h2 class="s4-display-small">Every File Is in Place</h2><p>Names, folders and the tracker agree.</p></div></div>`);
+    if (none) AP.draw(el, h`<div class="am-finish am-done"><div><h2 class="s4-display-small">No File Issues</h2><p>File names and folders match the tracker.</p></div></div>`);
     if (wanted && Date.now() - wantedAt > 8000) wanted = '';
     if (wanted && get(wanted)) { var k = wanted, a = document.activeElement; wanted = ''; q.select(k, q.visible() && (a === document.body || !!a.closest('#files-split, .s4-snackbar, .s4-snackbar-host, #undo'))); }
   }

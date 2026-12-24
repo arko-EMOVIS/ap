@@ -1,10 +1,14 @@
-"""Record in SAP, as a person uses it: copy box by box, say it is recorded, paste the numbers."""
+"""Record in SAP, as a person uses it: copy box by box, say it is recorded, finish up."""
 
 from __future__ import annotations
 
 import pytest
 
-from .test_smoke import ready
+pytest.importorskip("playwright")
+
+from playwright.sync_api import expect  # noqa: E402
+
+from .test_smoke import ready  # noqa: E402
 
 pytestmark = pytest.mark.e2e
 
@@ -75,7 +79,7 @@ def test_the_coding_of_the_po_is_apart(record):
     record.evaluate(
         """() => { var i = AP.store.snap.invoices.find(x => x.number === 'KC-881'), r = i.record;
              r.pos = ['4599000001', '4599000002']; r.unlisted = ['4599000002'];
-             r.gl = ['604000']; r.cost = ['E320099001']; r.differs = ['WBS 1391-160004'];
+             r.gl = ['604000']; r.cost = ['E320099001'];
              var c = (lines, gl, wbs, cost_center) =>
                ({ po: '4599000001', lines, gl, wbs, cost_center });
              r.coding = [c([10, 20], '622600', '', 'E320099001'),
@@ -84,14 +88,19 @@ def test_the_coding_of_the_po_is_apart(record):
     )
     choose(record, "KC-881")
     labels = [b[0] for b in shown(record)]
-    assert labels[-4:] == ["PO 1 of 2", "PO 2 of 2", "GL", "Cost Center"]
+    assert labels[-3:] == ["Description", "PO 1 of 2", "PO 2 of 2"]  # none from the tracker
     assert "Vendor ID" not in labels
     assert shown(record, PARTS) == [
         ["Lines 10, 20 GL", "622600"], ["Lines 10, 20 Cost Center", "E320099001"],
         ["Line 30 GL", "622700"], ["Line 30 WBS", "1391-1-2"],
     ]  # fmt: skip
     text = record.locator("#record-work").inner_text()
-    assert "4599000002 is not in SAP" in text and "The tracker has WBS 1391-160004" in text
+    assert "4599000002 is not in SAP" in text and "604000" not in text
+    record.evaluate(
+        """() => { AP.store.snap.invoices.find(x => x.number === 'KC-881').record.tax_parts =
+             [{ kind: 'GST', gl: '44990001', amount: 5 }]; AP.emit('data'); }"""
+    )
+    assert shown(record, PARTS)[-2:] == [["GST GL", "44990001"], ["GST Amount", "5.00"]]
 
 
 def test_the_buttons_stay_in_sight(record):
@@ -130,8 +139,11 @@ def test_a_batch_from_recorded_to_the_tracker(app, record):
     page.locator("#record-done").click()
     page.wait_for_function("id => AP.store.snap.recorded[id]", arg=batch[1]["id"])
 
-    page.locator("[data-record-paste]").click()
+    finish = page.locator("[data-finish]")
+    assert "Stamp and File (2)" in finish.inner_text()
+    finish.click()
     page.wait_for_function("document.activeElement.id === 'sap-lines'")
+    assert page.locator("[data-waits]").count() == 2  # what was recorded, before the paste
     lines = []
     for n, i in enumerate(batch):
         y, m, d = i["invoice_date"].split("-")
@@ -139,25 +151,90 @@ def test_a_batch_from_recorded_to_the_tracker(app, record):
         lines.append(f"559900{n:04}\tRE\t{m}/{d}/{y}\t{what}\t{i['amount']:,.2f}-")
     page.locator("#sap-lines").fill("\n".join(lines))
     page.locator("#sap-rows tbody tr").nth(1).wait_for()
-    page.wait_for_function("!document.querySelector('#sap-rows[data-busy]')")
+    page.wait_for_function("!document.querySelector('#sap-rows [data-busy]')")
+    assert page.locator("[data-waits]").count() == 0
     page.locator("#sap-run").click()
-    page.locator("#sap-enter").click()
+    page.locator("[data-enter]").nth(1).wait_for()
+    page.wait_for_function("document.querySelector('#sap-lines').value === ''")
+
+    page.evaluate("AP.go('record')")
+    assert "2 to update in the tracker" in page.locator("#bar-note").inner_text()
+    choose(page, batch[0]["number"])
     page.locator("#record-date").wait_for()
     assert "5599" in page.locator(".am-rec-state").inner_text()
-    page.wait_for_function(  # the open invoice is in sight, above the Paste button
-        """() => { var a = document.querySelector('#record-list [aria-selected=true]')
-             .getBoundingClientRect(), b = document.querySelector('#record-list')
-             .closest('.am-scroll').getBoundingClientRect();
-             return a.top >= b.top - 1 && a.bottom <= b.bottom + 1; }"""
-    )
-    assert "2 to enter in the tracker" in page.locator("#bar-note").inner_text()
-    page.locator("#record-not").click()  # reversed in SAP: back to the start, and Undo
+    did = page.locator("#record-work .am-did")
+    assert did.locator("[data-back]").all_inner_texts() == [
+        "Remove Stamp",
+        "Mark as Not Recorded",
+    ]
+    # reversed in SAP; the stamp stays
+    did.get_by_role("button", name="Mark as Not Recorded").click()
     page.locator(".s4-snackbar", has_text="Not recorded").wait_for()
     page.wait_for_function("Object.keys(AP.store.snap.recorded).length === 1")
     page.locator("#undo").click()
     page.wait_for_function("Object.keys(AP.store.snap.recorded).length === 2")
     assert {r["sap"] for r in app.api.snapshot()["snapshot"]["recorded"].values()} == {
         "5599000000", "5599000001"}  # fmt: skip
+
+    # only the stamp of one of them comes off: it is still recorded, and its PDF goes back
+    page.evaluate("AP.go('sap')")
+    page.locator("[data-enter]", has_text=batch[0]["number"]).get_by_role(
+        "button", name="Remove Stamp").click()  # fmt: skip
+    page.wait_for_function(
+        "id => (AP.store.snap.recorded[id] || {}).sap === ''", arg=batch[0]["id"]
+    )
+    page.locator("[data-waits]", has_text=batch[0]["number"]).wait_for()
+    assert page.locator("[data-enter]").count() == 1
+
+
+def test_go_back_to_one_recorded_before_the_others(app, record):
+    first = current(record)
+    for _ in range(4):
+        here = current(record)
+        record.locator("#record-done").click()
+        record.wait_for_function("id => (AP.store.snap.recorded[id] || {}).act", arg=here)
+        record.wait_for_timeout(1000)
+    record.evaluate("id => AP.open('invoice', id)", first)  # as search does
+    record.locator("#invoice-work .am-did").get_by_role("button", name="Not Recorded").click()
+    record.wait_for_function("id => !AP.store.snap.recorded[id]", arg=first)
+    assert len(app.api.snapshot()["snapshot"]["recorded"]) == 3
+    record.locator("#invoice-work .am-did").wait_for(state="detached")
+
+    record.evaluate("AP.go('sap')")
+    last = record.locator("[data-waits]").first
+    assert record.locator("[data-waits]").count() == 3
+    gone = last.get_attribute("data-waits")
+    last.get_by_role("button", name="Not Recorded").click()
+    record.wait_for_function("id => !AP.store.snap.recorded[id]", arg=gone)
+    assert record.locator("[data-waits]").count() == 2
+
+
+def test_another_order_and_back(record):
+    def amounts():
+        return record.evaluate(
+            """() => [...document.querySelectorAll('#record-list [role=option]')]
+                 .map(x => AP.store.inv[x.dataset.value].amount)"""
+        )
+
+    def pick(what):
+        record.locator("#record-sort").click()
+        record.locator("#record-orders").get_by_text(what, exact=True).click()
+        if what.startswith("Group"):  # a switch leaves the menu open
+            record.keyboard.press("Escape")
+
+    usual, heads = amounts(), record.locator("#record-list .s4-list-subheader")
+    many = heads.count()
+    pick("Largest Amount")
+    assert "Largest Amount" in record.locator("#record-sort").inner_text()
+    assert heads.count() == many and amounts() != usual
+    pick("Group by Company")
+    expect(heads).to_have_count(1)
+    assert amounts() == sorted(usual, reverse=True)
+    pick("Default Order")
+    assert amounts() == usual  # the same order, without the headings
+    pick("Group by Company")
+    expect(heads).to_have_count(many)
+    assert amounts() == usual
 
 
 def test_keys_skip_and_record(app, record):
@@ -169,7 +246,7 @@ def test_keys_skip_and_record(app, record):
     record.keyboard.press("r")
     record.wait_for_function("id => (AP.store.snap.recorded[id] || {}).act", arg=second)
     record.locator("#record-list [role=option]", has_text=second.split("|")[0]).click()
-    record.locator("#record-not").click()
+    record.locator("#record-work .am-did [data-back]").click()
     record.wait_for_function("id => !AP.store.snap.recorded[id]", arg=second)
 
 
@@ -196,7 +273,7 @@ def test_what_the_tracker_lacks_is_no_box(record):
     labels = [b[0] for b in shown(record)]
     assert "Currency" not in labels and "Amount" not in labels
     assert labels[-3:] == ["Cost Center 1 of 2", "GL 2 of 2", "WBS 2 of 2"]
-    assert record.locator(".am-rec-warn", has_text="past Pending").count() == 1
+    assert record.locator(".am-rec-warn", has_text="no longer in Pending").count() == 1
 
 
 def test_a_slow_double_click_records_one(app, record):

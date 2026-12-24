@@ -281,3 +281,5 @@ p.am-next { color: var(--md-sys-color-on-surface-variant); }
 /* ==================== REMINDERS ==================== */
 /* the screen that came in has the focus; a frame around all of it says nothing */
 .s4-view:focus-visible, .s4-subpage:focus-visible { outline: none; }
+.am-settings-list .s4-list-content::after { content: none; }
+.am-settings-list .s4-list-item { align-items: center; }

@@ -1,11 +1,26 @@
-/* SAP Numbers */
+/* Stamp and File */
+#sap-main > div:empty { display: none; }
+.am-sap-company { gap: var(--s4-space-4); margin-block-start: var(--s4-space-3); }
+.am-sap-company > p { margin: 0; font-weight: var(--md-sys-typescale-emphasized-body-large-weight); }
+#sap-rows, #sap-after { display: flex; flex-direction: column; gap: var(--s4-space-4); }
+.am-pay { display: flex; flex-direction: column; gap: var(--s4-space-2); }
+.am-pay p, .am-sap-list > p { margin: 0; }
+.am-pay-end { display: flex; flex-direction: column; align-items: end; gap: var(--s4-space-2); }
+.am-pay-sum { font-size: var(--md-sys-typescale-title-large-size); font-weight: var(--md-sys-typescale-emphasized-title-large-weight); font-variant-numeric: tabular-nums; }
+.am-pay-total { font-variant-numeric: tabular-nums; }
+.am-pay-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4-space-2); }
+.am-sap-table col[data-c="inv"] { inline-size: 26%; }
+.am-sap-table col[data-c="day"] { inline-size: calc(var(--s4-space-16) * 1.7); }
+.am-sap-date { display: flex; flex-direction: column; align-items: end; font-variant-numeric: tabular-nums; }
+.am-sap-date > small { color: var(--md-sys-color-on-surface-variant); font-size: var(--md-sys-typescale-body-small-size); }
+.am-sap-told { padding: var(--s4-space-1) var(--s4-space-4) 0; }
 .am-sap { flex: 1 1 0; min-block-size: 0; }
-.am-sap-field textarea { min-block-size: calc(var(--s4-space-16) * 2.25); font-variant-numeric: tabular-nums; white-space: pre; overflow-x: auto; tab-size: 4; }
+.am-sap-field textarea { min-block-size: calc(var(--s4-space-16) * 1.5); font-variant-numeric: tabular-nums; white-space: pre; overflow-x: auto; tab-size: 4; }
 .am-sap-table > table { table-layout: fixed; inline-size: 100%; }
 .am-sap-table col[data-c="tick"] { inline-size: var(--s4-space-12); }
 .am-sap-table col[data-c="no"] { inline-size: calc(var(--s4-space-16) * 1.8); }
 .am-sap-table col[data-c="amount"] { inline-size: calc(var(--s4-space-16) * 1.8); }
-.am-sap-table .s4-checkbox { display: flex; min-block-size: 0; }
+.am-sap-table .s4-checkbox { display: flex; min-block-size: 0; block-size: var(--s4-space-5); align-items: center; }
 .am-sap-table td { vertical-align: top; padding-block: var(--s4-space-2); overflow-wrap: anywhere; }
 .am-sap-table tbody tr { cursor: default; }
 .am-sap-table tr[aria-selected="true"] > td { background: var(--md-sys-color-surface-container-high); }
@@ -16,9 +31,8 @@
 .am-sap-done { display: inline-flex; color: var(--s4-color-success); }
 .am-sap .am-sap-warn { color: var(--s4-color-warning); }
 .am-sap-unread, .am-sap-result { display: grid; gap: var(--s4-space-1); }
-#sap-rows { transition: opacity var(--s4-motion-state); }
-#sap-rows[data-busy] { opacity: 0.6; }
-#sap-result:empty { display: none; }
+.am-sap-rows { transition: opacity var(--s4-motion-state); }
+.am-sap-rows[data-busy] { opacity: 0.6; }
 .am-sap .am-line { align-items: center; }
 .am-sap-spot { margin-block-start: var(--s4-space-1); }
 .am-sap-place { align-items: center; }

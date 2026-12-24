@@ -259,7 +259,6 @@ class Recording(M):
     tax_parts: list[TaxPart] = []  # GST and QST to post by hand: CAD invoices of 1320
     coding: list[Coding] = []  # what its POs have in SAP, for a manual adjustment
     unlisted: list[str] = []  # its POs that are not in SAP's PO list
-    differs: list[str] = []  # the tracker's GL, WBS and cost centers that no line of its POs has
 
 
 class Recorded(M):
@@ -268,6 +267,16 @@ class Recorded(M):
     at: datetime
     act: str  # what Undo takes back
     sap: str = ""  # its SAP number, once AP stamped it on the PDF
+    stamp: str = ""  # the act that did, to take only the stamp back
+
+
+class Paid(M):
+    """An invoice whose payment AP stamped, and the tracker has no Payment Date for it yet."""
+
+    at: datetime
+    act: str
+    sap: str  # the payment's number
+    day: date  # and date
 
 
 class Invoice(M):
@@ -469,6 +478,7 @@ class Act(M):
     text: str  # "Marked done: Harbor Telecom HT-90211, GR Yes"
     undo: dict[str, Any] | None = None  # what taking it back needs; None: it cannot be
     undone: datetime | None = None
+    batch: str = ""  # the same for what one press did
 
 
 # -- since last time, metrics ----------------------------------------------------------------
@@ -649,6 +659,7 @@ class Snapshot(M):
     metrics: Metrics = Field(default_factory=Metrics)
     marks: dict[str, Mark] = {}
     recorded: dict[str, Recorded] = {}  # by invoice id, made by the service from the history
+    paid: dict[str, Paid] = {}  # the same
 
 
 # -- what the engine reads ------------------------------------------------------------------------
@@ -693,10 +704,44 @@ class StampRow(M):
 
 
 class Stamping(M):
-    """What the SAP Numbers screen shows for the pasted lines."""
+    """What the Stamp and File screen shows for the pasted lines."""
 
     rows: list[StampRow]
     unread: list[str] = []
+    others: int = 0  # lines for the other tab: payments among recorded invoices, or the reverse
+    payments: list[PayRow] = []
+
+
+class PayChoice(M):
+    """An invoice a payment can have paid."""
+
+    id: str
+    vendor: str
+    number: str
+    day: date | None = None
+    amount: Money
+    currency: str = ""
+    recorded: bool = False
+    taken: str = ""  # the other payment that has it
+    row: str = ""  # its ``StampRow``, when it is ticked
+
+
+class PayRow(M):
+    """One pasted payment."""
+
+    number: str
+    day: date
+    vendor: str  # as SAP has it
+    amount: Money
+    currency: str = ""
+    choices: list[PayChoice] = []
+    picked: list[str] = []
+    touched: bool = False  # the person chose; else the ticks are AP's suggestion
+    total: Money = 0.0  # of the ticked ones
+    state: Literal["none", "match", "withheld", "off", "mixed"] = "none"
+    hint: list[str] = []  # these fit with tax withheld
+    note: str = ""
+    problem: str = ""
 
 
 class Setup(M):

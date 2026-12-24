@@ -227,7 +227,8 @@ def finish(
         now, names = clock(), at_work()
         if names:
             quiet = now
-        if now - quiet > 3 or now - start > (600 if "stamp" in names else 60):
+        slow = {"stamp", "undo_act", "undo_batch"} & set(names)
+        if now - quiet > 3 or now - start > (600 if slow else 60):
             log.warning("AP ended with threads still waiting (%s)", ", ".join(names) or "no work")
             logging.shutdown()
             leave(0)

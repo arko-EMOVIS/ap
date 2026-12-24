@@ -43,6 +43,7 @@ FIELDS = {
     "Invoice #": "Invoice #",
     "Company": "Company",
     "Date Recorded": "Date Recorded",
+    "Payment Date": "Payment Date",
 }
 HEADER_ROWS = 20
 HEADER_COLS = 100

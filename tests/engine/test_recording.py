@@ -67,13 +67,11 @@ def test_the_coding_of_its_po():
         ("4599000001", [10, 30], "622600", "", "E320099001"),
         ("4599000001", [20], "622600", "1320-160004-1", ""),
     ]
-    assert got.differs == ["WBS 1320-160004-2"]
-    assert _recording(row(GL="622700"), None, po).differs == ["GL 622700"]
 
 
-def test_a_po_that_is_not_listed_says_nothing_is_different():
+def test_a_po_that_is_not_listed_is_said():
     got = _recording(row(GL="622700"), None, {})
-    assert (got.unlisted, got.coding, got.differs) == (["4599000001"], [], [])
+    assert (got.unlisted, got.coding) == (["4599000001"], [])
 
 
 def test_gst_and_qst_only_for_cad_of_1320():
@@ -87,17 +85,6 @@ def test_gst_and_qst_only_for_cad_of_1320():
     assert parts() == [("GST", "44990001", 5.0), ("QST", "", 9.98)]
     assert parts(QST=None) == [("GST", "44990001", 5.0)]
     assert parts(_cc=1391) == parts(Currency="USD") == parts(GST=None, QST=0) == []
-    assert _recording(row(_cc=1320, GL="44990001"), None, {"4599000001": {"lines": [line(10)]}},
-                      gls).differs == []  # fmt: skip
-
-
-def test_the_same_code_written_another_way_is_not_different():
-    lines = [line(10, "0000622600", "1320-160004-1"), line(10, "0000622600", "1320-160004-1")]
-    po = {"4599000001": {"lines": lines}}
-    got = _recording(
-        row(GL="622600.0", **{"WBS/Cost Center": "1320-160004-1 (new site)"}), None, po
-    )
-    assert got.differs == [] and [c.lines for c in got.coding] == [[10]]
 
 
 def test_a_gl_typed_as_a_number_keeps_the_setup():

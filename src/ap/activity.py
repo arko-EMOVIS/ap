@@ -57,17 +57,29 @@ class Activity:
     ) -> Act:
         """Write down what was just done. ``undo`` holds plain JSON values only. ``must``: raise
         when the file did not take it, for what may not happen without an Undo."""
-        text = " ".join(str(text).split())[:TEXT_MAX]
-        act = Act(id=secrets.token_hex(8), at=self.now(), kind=kind, text=text, undo=undo)
+        return self.add_all(kind, [(text, undo)], must=must)[0]
+
+    def add_all(
+        self, kind: str, each: list[tuple[str, dict[str, Any] | None]], *, must: bool = False
+    ) -> list[Act]:
+        """Several things done with one press: an act each, so each can be taken back by itself.
+        They share a ``batch``, to be taken back together too."""
+        batch, now = secrets.token_hex(8) if len(each) > 1 else "", self.now()
+        acts = [
+            Act(id=secrets.token_hex(8), at=now, kind=kind, undo=undo, batch=batch,
+                text=" ".join(str(text).split())[:TEXT_MAX])
+            for text, undo in each
+        ]  # fmt: skip
         with self._saving:
-            self._save([*self._unsaved, act])
-            if must and any(a.id == act.id for a in self._unsaved):
-                self._unsaved = [a for a in self._unsaved if a.id != act.id]
+            self._save([*self._unsaved, *acts])
+            ids = {a.id for a in acts}
+            if must and any(a.id in ids for a in self._unsaved):
+                self._unsaved = [a for a in self._unsaved if a.id not in ids]
                 raise APError(
                     "not_saved", "AP could not save its history, so there would be no Undo. "
                     f"Nothing was changed. {self.doc.problem or 'Try again in a moment.'}",
                 )  # fmt: skip
-        return act
+        return acts
 
     def amend(self, act: Act, text: str, undo: dict[str, Any] | None) -> Act:
         """Say something else about what was just written down: not all of it worked."""
@@ -154,6 +166,20 @@ class Activity:
             done = act.model_copy(update={"undone": self.now()})
             self._mark(done)
             return done
+
+    def undo_batch(self, batch: str) -> tuple[list[Act], list[str]]:
+        """Take back all that was done with one press, newest first. One that cannot be taken back
+        does not keep the others: it is named in the second list."""
+        acts = [a for a in self.load() if batch and a.batch == batch]
+        done, failed = [], []
+        for act in acts:
+            if act.undone is not None or not act.undo:
+                continue
+            try:
+                done.append(self.undo(act.id))
+            except APError as exc:
+                failed.append(exc.message)
+        return done, failed
 
     def taken_back(self, key: str) -> None:
         """An item was put back without Undo: none of its acts counts any more."""

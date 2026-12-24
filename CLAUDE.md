@@ -87,6 +87,8 @@ What reading the code does not tell you:
   not confirmed", and carry on.
 - When the real data contradicts the plan, ask; do not silently pick one.
 - Show Arko any new custom visual piece before treating it as settled.
+- **Names and words in the app are professional, accurate and simple.** Arko's messages say what is wanted, never the wording: no phrase
+  of theirs goes on a button or heading. A request is a function to fit into what is there, not a new screen, tab or extra step of its own.
 - On a long build, send an update about every 30 minutes: percentages, and screenshots made with the made-up company.
 - In a report, say what changed, what was not tested, and what was assumed.
 

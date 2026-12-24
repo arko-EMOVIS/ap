@@ -8,7 +8,7 @@ from ap.app.bridge import Api
 from ap.errors import APError
 
 from .conftest import AWAITING, HALDEN, ROWS, d, save_tracker, tree
-from .test_sap_numbers import HALDEN_LINE, HALDEN_PAID, only, paid_tracker, place  # noqa: F401
+from .test_sap_numbers import HALDEN_LINE, HALDEN_PAID, do_pay, look, only, place, stamp  # noqa: F401
 
 ONE = "77120|900001"
 
@@ -56,27 +56,31 @@ def test_recorded_again_after_undo(ws):
 
 def test_the_stamp_brings_the_number_and_its_undo_takes_only_that(ws, root):
     act = ws.set_recorded(ONE)
-    done = ws.stamp(HALDEN_LINE, [only(ws.stamp_look(HALDEN_LINE)).id])
+    done = stamp(ws, HALDEN_LINE, [only(look(ws, HALDEN_LINE)).id])
     got = ws.snapshot().recorded[ONE]
     assert (got.sap, got.act) == ("5599000412", act.id)
-    ws.activity.undo(done.act.id)
+    ws.activity.undo(done.acts[0].id)
     assert ws.snapshot().recorded[ONE].sap == ""
 
 
 def test_a_stamp_alone_is_recorded_too(ws):
-    done = ws.stamp(HALDEN_LINE, [only(ws.stamp_look(HALDEN_LINE)).id])
+    done = stamp(ws, HALDEN_LINE, [only(look(ws, HALDEN_LINE)).id])
     assert ws.snapshot().recorded[ONE].sap == "5599000412"
-    ws.activity.undo(done.act.id)
+    ws.activity.undo(done.acts[0].id)
     assert ws.snapshot().recorded == {}
 
 
 def test_a_payment_number_is_not_a_recording(place, make_ws, root):  # noqa: F811
-    paid_tracker(root, c10="Yes")
+    tracker(root)
     ws = make_ws()
     ws.refresh_now()
-    done = ws.stamp(HALDEN_PAID, [only(ws.stamp_look(HALDEN_PAID)).id])
-    (file,) = done.act.undo["files"]
+    done = do_pay(ws, HALDEN_PAID)
+    (file,) = done.acts[0].undo["files"]
     assert file["invoice"] == ONE and file["sap"] == ""
+    snap = ws.snapshot()
+    assert snap.recorded == {} and snap.paid[ONE].sap == "1599000077"
+    ws.activity.undo(done.acts[0].id)
+    assert ws.snapshot().paid == {}
 
 
 def test_it_leaves_once_the_tracker_has_the_date(ws, root):
@@ -104,7 +108,7 @@ def test_a_stamp_that_was_not_finished_is_not_done(ws, root, monkeypatch):
 
     monkeypatch.setattr(ws.stamper.pdfs, "move", no)
     monkeypatch.setattr(ws.stamper.pdfs, "take_off", no)
-    done = ws.stamp(HALDEN_LINE, [only(ws.stamp_look(HALDEN_LINE)).id])
+    done = stamp(ws, HALDEN_LINE, [only(look(ws, HALDEN_LINE)).id])
     assert done.failed and not (root / AWAITING / f"{HALDEN}.pdf").exists()
     assert ws.snapshot().recorded == {}
 
@@ -173,7 +177,7 @@ def test_an_invoice_without_a_number_cannot_be_said_recorded(ws, root):
 def test_not_recorded_after_all_and_undo(ws):
     assert ws.set_recorded(ONE, False) is None  # it was not
     ws.set_recorded(ONE)
-    ws.stamp(HALDEN_LINE, [only(ws.stamp_look(HALDEN_LINE)).id])
+    stamp(ws, HALDEN_LINE, [only(look(ws, HALDEN_LINE)).id])
     act = ws.set_recorded(ONE, False)
     assert act.text == "Not recorded in SAP: Halden Fiber 77120"
     assert ws.snapshot().recorded == {}  # the old number does not count either
@@ -192,10 +196,10 @@ def test_a_number_is_for_the_invoice_it_names_not_for_the_file_name(ws, root):
     rows[0][15] = "Halden Fiber Inv. 77120 typed another way"
     save_tracker(root / "2026 Accounts Payable.xlsx", [*rows, copied])
     ws.refresh_now()
-    row = only(ws.stamp_look(HALDEN_LINE))
+    row = only(look(ws, HALDEN_LINE))
     assert row.state == "check" and "another invoice: Halden Fiber 88999" in " ".join(row.why)
     assert row.invoice_id == ONE
-    ws.stamp(HALDEN_LINE, [row.id])
+    stamp(ws, HALDEN_LINE, [row.id])
     assert list(ws.snapshot().recorded) == [ONE]
 
 
@@ -204,7 +208,7 @@ def test_a_number_finds_its_invoice_without_the_file_name(ws, root):
     rows[0][10], rows[0][15] = "Yes", None
     save_tracker(root / "2026 Accounts Payable.xlsx", rows)
     ws.refresh_now()
-    ws.stamp(HALDEN_LINE, [only(ws.stamp_look(HALDEN_LINE)).id])
+    stamp(ws, HALDEN_LINE, [only(look(ws, HALDEN_LINE)).id])
     assert ws.snapshot().recorded[ONE].sap == "5599000412"
 
 

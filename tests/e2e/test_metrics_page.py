@@ -34,7 +34,7 @@ def test_the_dashboard_is_one_screen_of_charts(app, page):
         for p in period["people"]
         if (n := sum(w["missing"] in ("PO", "PA", "GR") for w in p["waiting"]))
     }
-    rows = pane(page, "Who Invoices Wait For").locator(".am-bars > li")
+    rows = pane(page, "Invoices by Owner").locator(".am-bars > li")
     shown = dict(
         rows.evaluate_all(
             "x => x.map(r => [r.querySelector('.am-link').textContent,"
@@ -70,7 +70,7 @@ def test_a_name_opens_the_person(app, page):
     page.wait_for_function("copied !== ''")
     first = marcus["po_first"]
     assert (
-        f"no PR or PO for {first['of'] - first['yes']} of {first['of']} invoices"
+        f"{first['of'] - first['yes']} of {first['of']} invoices were received without a PR or PO"
         in page.evaluate("copied")
     )
     work.locator("[data-page-open=invoice]").first.click()

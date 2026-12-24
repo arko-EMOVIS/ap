@@ -46,7 +46,7 @@
         var at = q.order.indexOf(q.current), after = at < 0 ? [] : q.order.slice(at + 1).concat(q.order.slice(0, at).reverse());
         if (q.current && o.keys && !q.acted && q.mine !== q.current) {
           var at2 = document.activeElement, typing = split.contains(at2) && at2.matches('textarea'); hold(typing);
-          if (typing) AP.say('That item left the list, so its note was not used.');
+          if (typing) AP.say('That item is no longer in the list, so the note was not saved.');
         }
         q.current = after.filter(function (id) { return order.indexOf(id) >= 0; })[0] || order[0] || null; q.mine = null;
       }
@@ -140,8 +140,8 @@
         });
       var had = buttons().indexOf(document.activeElement), a = list.filter(function (r) { return r.today; }), b = list.filter(function (r) { return !r.today; });
       rows = [];
-      var drew = AP.draw(now, a.length ? h`<ul class="s4-list" data-style="segmented" aria-label="Done today"><li class="s4-list-subheader">Done Today <span class="am-sub">${a.length}</span></li>${a.map(one)}</ul>` : h``);
-      before.hidden = !b.length; before.firstChild.textContent = b.length + ' Marked Wrong Before';
+      var drew = AP.draw(now, a.length ? h`<ul class="s4-list" data-style="segmented" aria-label="Done today"><li class="s4-list-subheader">Completed Today <span class="am-sub">${a.length}</span></li>${a.map(one)}</ul>` : h``);
+      before.hidden = !b.length; before.firstChild.textContent = b.length + ' Previously Marked Wrong';
       drew = AP.draw(body, b.length ? h`<ul class="s4-list" data-style="segmented" aria-label="Marked wrong before">${b.map(one)}</ul>` : h``) || drew;
       /* on to the next one, so several can go back in a row */
       if (drew && had >= 0) { var left = buttons(), to = left[Math.min(had, left.length - 1)]; if (to) to.focus({ preventScroll: true }); }
@@ -155,7 +155,7 @@
   /* parts: what can be wrong by itself, when it is more than one thing: [[value, label], …] */
   AP.wrongNote = function (id, key, label, parts) {
     return h`<div class="s4-expand" id="${id}" data-variant="inset" hidden><form class="s4-expand-body" data-wrong="${key}">
-      ${parts ? h`<div class="s4-chip-set" data-select="multi" data-wrong-parts aria-label="What is wrong">${parts.map(function (p) { return h`<button class="s4-chip" data-type="filter" type="button" value="${p[0]}" aria-pressed="true">${p[1]}</button>`; })}</div>` : ''}<div class="s4-text-field am-wrong-field"><textarea id="${id}-note" rows="2"></textarea><label for="${id}-note">What Is Wrong? (Optional)</label></div>
+      ${parts ? h`<div class="s4-chip-set" data-select="multi" data-wrong-parts aria-label="What is wrong">${parts.map(function (p) { return h`<button class="s4-chip" data-type="filter" type="button" value="${p[0]}" aria-pressed="true">${p[1]}</button>`; })}</div>` : ''}<div class="s4-text-field am-wrong-field"><textarea id="${id}-note" rows="2"></textarea><label for="${id}-note">Reason (Optional)</label></div>
       <p class="am-muted">${label}</p>
       <div class="s4-expand-actions"><button class="s4-button" data-variant="text" data-color="neutral" type="button" data-expand-close="cancel">Cancel</button><button class="s4-button" data-variant="tonal" data-color="neutral" type="submit">Mark Wrong</button></div></form></div>`;
   };

@@ -54,7 +54,7 @@ def test_without_python_the_page_never_shows_made_up_invoices(browser, app):
     page.clock.run_for(5_000)
     assert page.evaluate("AP.backend") is None
     page.clock.run_for(20_000)
-    page.get_by_text("AP Did Not Start Properly").wait_for(timeout=10_000)
+    page.get_by_text("AP Could Not Start").wait_for(timeout=10_000)
     context.close()
 
 
@@ -193,7 +193,7 @@ def test_a_refused_folder_says_why(app, page):
         problems: ['That is not the 1391 Accounts Payable folder.'] };
         AP.store.phase = 'first-run'; AP.emit('state'); }""")
     text = page.locator("#cover").inner_text()
-    assert "That Is Not the Folder" in text and "not the 1391" in text
+    assert "Incorrect Folder" in text and "not the 1391" in text
 
 
 def test_ctrl_f_reaches_the_search_from_any_screen(app, page):

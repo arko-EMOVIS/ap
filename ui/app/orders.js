@@ -1,7 +1,7 @@
 /* Purchase Orders: which POs need a person (too little left, wrong project, still a PR), and the whole story of each. */
 (function () {
   var AP = window.AP, h = AP.h, S = AP.store, P = AP.proof, find = AP.$('orders-find'), q, last = null;
-  var LANE = { short: 'Not Enough', approval: 'Waiting for Approval' };
+  var LANE = { short: 'Insufficient', approval: 'Waiting for Approval' };
   function note(x) {
     var p = x.o;
     if (x.pr) return [AP.money(p.value, p.currency)];
@@ -22,7 +22,7 @@
     var el = AP.$('orders-work');
     AP.draw(el, id ? P.order(id) : find.value ? h`` : AP.empty('cart', 'No Purchase Orders', 'POs and PRs from the SAP exports show up here.'));
     if (last !== id) el.scrollTop = 0; last = id;
-  }, none: function () { return find.value ? AP.empty('search', 'Nothing Found', 'Try another word.') : AP.empty('cart', 'Nothing Here', 'No PO or PR is in use.'); } });
+  }, none: function () { return find.value ? AP.empty('search', 'No Results', 'Try a different search.') : AP.empty('cart', 'No Purchase Orders', 'No PO or PR is in use.'); } });
   AP.bar('orders', function () {
     var n = function (lane) { return S.orders().filter(function (x) { return x.lane === lane && (lane !== 'short' || P.asks(x.o)); }).length; }, a = n('short'), b = n('convert'), c = n('closed_wbs');
     return { note: [a ? a + (a === 1 ? ' needs' : ' need') + ' another PO' : '', c ? c + ' on a closed project' : '', b ? AP.n(b, 'PR') + ' to convert' : ''].filter(Boolean).join(', '), actions: AP.exportButton };

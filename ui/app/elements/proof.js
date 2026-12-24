@@ -73,19 +73,19 @@
     var docs = [].concat.apply([], pos.map(function (p) { return p.grs.filter(function (g) { return g.counts_for === i.id || (c && c.gr_docs.indexOf(g.doc) >= 0); }); }));
     var taxed = Math.abs(i.amount - i.net) > 0.005, cur = i.currency, a, b, guess = c && !c.sure;
     if (!nos.length) a = ['open', 'No PO yet'];
-    else if (pr && !pos.length) a = [guess ? 'check' : 'open', guess ? 'A guess' : 'Still a PR'];
+    else if (pr && !pos.length) a = [guess ? 'check' : 'open', guess ? 'Suggested' : 'Still a PR'];
     else if (!pos.length) a = ['wrong', 'Not in SAP'];
     else if (pos.some(function (p) { return !p.usable; })) a = ['open', 'In approval'];
-    else if (guess && c.field === 'PR/PO') a = ['check', 'A guess'];
+    else if (guess && c.field === 'PR/PO') a = ['check', 'Suggested'];
     else if (pos.some(function (p) { return S.shortFor(p, i, c); })) a = ['check', 'PO short'];
     else a = ['ok', 'Fits'];
     var gr = c && c.field === 'GR' ? c.to : grToo ? grToo.to : i.gr;
     if (!docs.length) b = gr === 'Yes' ? ['ok', 'Marked Yes'] : ['open', 'No GR yet'];
-    else if (guess && c.field === 'GR') b = ['check', 'A guess'];
-    else b = gr === 'Yes' ? ['ok', 'Covers it'] : ['check', gr === 'Partial' ? 'Covers part' : 'Tracker says ' + (gr || 'nothing')];
+    else if (guess && c.field === 'GR') b = ['check', 'Suggested'];
+    else b = gr === 'Yes' ? ['ok', 'Covered'] : ['check', gr === 'Partial' ? 'Partly covered' : 'Tracker says ' + (gr || 'nothing')];
     return h`<ol class="am-match" aria-label="Invoice, PO and GR">
       ${node('Invoice', AP.money(i.net, cur), i.number + (taxed ? ', before tax' : ''))}${link(a[0], a[1])}
-      ${node(pr && !pos.length ? 'PR' : pos.length > 1 ? pos.length + ' POs, Left' : 'PO, Left', pos.length ? money(pos, 'left') : pr ? AP.money(pr.value, pr.currency) : 'None', nos.join(', ') || 'Nobody has sent one', !pos.length && !pr)}${link(b[0], b[1])}
+      ${node(pr && !pos.length ? 'PR' : pos.length > 1 ? pos.length + ' POs, Left' : 'PO, Left', pos.length ? money(pos, 'left') : pr ? AP.money(pr.value, pr.currency) : 'None', nos.join(', ') || 'Not provided', !pos.length && !pr)}${link(b[0], b[1])}
       ${node(docs.length > 1 ? docs.length + ' GRs' : 'GR', docs.length ? money(docs, 'amount') : 'None', docs.length ? docs[0].posted_by : 'Nothing posted', !docs.length)}
     </ol>`;
   };
@@ -213,7 +213,7 @@
     var closed = b.gone > 0.004;
     function close() { if (closed) { closed = false; row(null, b.goneName, 'No more invoices can go on it', '', b.gone, exact ? take(b.gone) : p.left); } }
 
-    row(null, 'The PO', '', p.number, p.value, p.value, p.number);
+    row(null, 'PO value', '', p.number, p.value, p.value, p.number);
     if (exact && other > 0.004) row(null, 'Other invoices in SAP', 'Not matched to a row of the tracker', '', other, take(other));
     /* the waiting ones stand among the GRs by date, unless one came in before the last recorded one: then what is left would be
        counted in the wrong order, and they come last */
@@ -221,13 +221,13 @@
     var latest = past.reduce(function (d, x) { return !x.g && day(x) > d ? day(x) : d; }, '');
     if (exact && b.told && !b.credits.length && waits.every(function (x, k) { return day(x) && day(x) >= latest && (!k || day(x) >= day(waits[k - 1])); })) { past = past.concat(waits); waits = []; }
     past.sort(function (x, y) { return day(x).localeCompare(day(y)); }).forEach(function (x) { if (x.q) { close(); waiting(x); } else if (x.g) received(x.g); else recorded(x.i); });
-    if (!exact) row(null, 'All invoices in SAP', b.gone < -0.004 ? 'This is what counts. Part of it is above the value of its line' : 'This is what counts', '', p.invoiced, closed ? null : p.left);
+    if (!exact) row(null, 'All invoices in SAP', b.gone < -0.004 ? 'Used for the balance. Part of it is above the value of its line' : 'Used for the balance', '', p.invoiced, closed ? null : p.left);
     close();
     left = exact && !waits.length ? left : p.left;
-    b.credits.forEach(function (i) { row(i.received, 'Credit memo waiting', 'Taken off what waits', AP.link('invoice', i.id, i.number), i.net, take(i.net), i.number); });
+    b.credits.forEach(function (i) { row(i.received, 'Credit memo waiting', 'Deducted from waiting invoices', AP.link('invoice', i.id, i.number), i.net, take(i.net), i.number); });
     waits.forEach(waiting);
     if (!b.told) row(null, b.odd ? 'Left before the waiting invoices' : 'Left after the waiting invoices', '', '', null, b.odd ? p.left : p.left_after);
-    return h`<div class="s4-table-wrap am-table am-story" data-layout="scroll"><table class="s4-table" data-copy-cells><thead><tr><th scope="col">Date</th><th scope="col">What</th><th scope="col">Number</th><th scope="col" class="s4-num">${p.currency === 'CAD' ? 'Before Tax' : 'Amount'}</th><th scope="col" class="s4-num">Left on the PO</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+    return h`<div class="s4-table-wrap am-table am-story" data-layout="scroll"><table class="s4-table" data-copy-cells><thead><tr><th scope="col">Date</th><th scope="col">Transaction</th><th scope="col">Number</th><th scope="col" class="s4-num">${p.currency === 'CAD' ? 'Before Tax' : 'Amount'}</th><th scope="col" class="s4-num">Left on the PO</th></tr></thead><tbody>${rows}</tbody></table></div>`;
   };
 
   /* the PO by the month of its invoices, and the months it still covers (src/ap/po_months.py) */
@@ -263,7 +263,7 @@
         ${ask ? h`<div class="s4-row"><button class="s4-button" type="button" data-ask="${p.owner}">${AP.icon('mail')}Remind ${p.owner}</button>${P.copyButton('Copy Request', 'PO ' + p.number + (p.text ? ' (' + p.text + ')' : '') + ': ' + say[0].charAt(0).toLowerCase() + say[0].slice(1) + '.' + (S.short(p) ? ' Please submit another PO, or add ' + AP.money(S.short(p), p.currency) + ' to this one.' : ' Please submit another PO.'))}</div>` : ''}
       </section>
       ${P.months(p)}
-      <section class="s4-pane" aria-label="Everything on this PO"><h3 class="s4-pane-title">Everything on This PO</h3>${P.story(p)}</section>
+      <section class="s4-pane" aria-label="PO activity"><h3 class="s4-pane-title">PO Activity</h3>${P.story(p)}</section>
       <section class="s4-pane" aria-label="Details"><dl class="am-facts">${P.fact('Posts the GR', p.owner)}${P.fact('Company', p.company)}${P.fact('Vendor ID', p.vendor_id)}${P.fact('Coding', p.coding)}${P.fact('Delivery Date', AP.date(p.delivery_date))}</dl></section>`;
   };
   P.copyButton = function (label, value) { return h`<button class="s4-button" data-variant="tonal" data-color="neutral" type="button" data-copy-text="${value}">${AP.icon('copy')}${label}</button>`; };
@@ -276,7 +276,7 @@
     var waits = p.invoice_ids.concat(p.suggested_for).map(function (id) { return S.inv[id]; }).filter(Boolean);
     return h`<header class="am-head"><div class="am-grow"><h2 class="s4-headline-small">${p.vendor || 'No Vendor Yet'}</h2><p class="am-muted">PR ${p.number}${p.text ? ', ' + p.text : ''}</p></div>${P.copyButton('Copy PR', p.number)}</header>
       <section class="s4-pane" aria-label="The PR">
-        <div class="am-line"><h3 class="s4-title-large am-grow">${p.to_convert ? 'This PR is approved, but nobody has made it a PO yet' : p.approved ? 'This PR is approved' : 'Waiting for approval in SAP'}</h3>${AP.status(p.to_convert ? 'Convert to a PO' : p.status, p.to_convert || !p.approved ? 'warning' : '')}</div>
+        <div class="am-line"><h3 class="s4-title-large am-grow">${p.to_convert ? 'This PR is approved but not yet converted to a PO' : p.approved ? 'This PR is approved' : 'Waiting for approval in SAP'}</h3>${AP.status(p.to_convert ? 'Convert to a PO' : p.status, p.to_convert || !p.approved ? 'warning' : '')}</div>
         ${p.to_convert ? '' : p.po ? h`<p>It became ${AP.link('order', p.po, 'PO ' + p.po)}.</p>` : ''}${sentence(p.note)}
         <dl class="am-facts">${P.fact('Value', AP.money(p.value, p.currency))}${P.fact('Owner', p.owner)}${P.fact('Company', p.company)}${P.fact('Delivery Date', AP.date(p.delivery_date))}</dl></section>
       ${waits.length ? h`<section class="s4-pane" aria-label="Invoices for it"><h3 class="s4-pane-title">Invoices for It</h3><ul class="s4-list" data-style="segmented">${waits.map(function (i) {
@@ -302,20 +302,33 @@
       AP.draw(top, html);
       want = fileId ? { id: fileId, find: find || '' } : null;
       box.hidden = !fileId; none.hidden = !!fileId;
-      if (!fileId) AP.draw(none, AP.empty('document', 'PDF Not Found', missing || 'AP looked in the invoice folders and did not find it.'));
+      if (!fileId) AP.draw(none, AP.empty('document', 'PDF Not Found', missing || 'The PDF is not in the invoice folders.'));
       clearTimeout(timer); timer = setTimeout(load, 120);      /* holding Down through the list loads only where you stop */
     }
-    /* the viewer, once the column is on screen: SAP Numbers lets a person choose the stamp's spot on it */
+    /* the viewer, once the column is on screen: Stamp and File lets a person choose the stamp's spot on it */
     draw.viewer = function () { clearTimeout(timer); if (!box.getClientRects().length) return null; return view = view || AP.viewer.mount(box); };
     return draw;
   };
   /* on a narrow window the PDF is a page of its own */
   P.pdfButton = function (fileId) { return fileId ? h`<button class="s4-button am-narrow" data-variant="tonal" data-color="neutral" type="button" data-page-open="pdf" data-page-id="${fileId}">${AP.icon('document')}View PDF</button>` : ''; };
 
+  /* what the person did with this invoice, each with its way back, however long ago */
+  P.did = function (id) {
+    var acts = S.did(id), i = S.inv[id]; if (!acts.length) return '';
+    function say(t) { return t.replace(new RegExp(':? ' + (i.vendor + ' ' + i.number).replace(/[^\w ]/g, '\\$&') + '(, )?'), function (m, more) { return more ? (m[0] === ':' ? ': ' : ', ') : ''; }); }
+    return h`<section class="s4-pane am-did" aria-label="Activity"><h3 class="s4-pane-title">Activity</h3><ul class="s4-list" data-style="segmented">${acts.map(function (a) {
+      return h`<li><div class="s4-list-item am-past"><span class="s4-list-content"><span class="s4-list-headline">${say(a.text)}</span><span class="s4-list-supporting">${AP.when(a.at, S.today)}</span></span><button class="s4-button" data-variant="tonal" data-color="neutral" data-size="xs" type="button" data-back="${a.id}">${S.BACK[a.kind] || 'Undo'}</button></div></li>`;
+    })}</ul></section>`;
+  };
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-back]'), a = b && !b.disabled && S.acts.filter(function (x) { return x.id === b.dataset.back; })[0]; if (!a) return;
+    b.disabled = true; S.takeBack(a).then(function (ok) { if (!ok) b.disabled = false; });
+  });
+
   P.road = function (i) {
     var at = { no_po: 0, approval: 1, waiting_gr: 2, ready: 3, to_pay: 4, paid: 5 }[i.stage];
     if (at == null) return '';
-    return h`<ol class="am-road" aria-label="How far it is">${['PO Found', 'PO Approved', 'GR Posted', 'Recorded', 'Paid'].map(function (s, n) {
+    return h`<ol class="am-road" aria-label="Status">${['PO Found', 'PO Approved', 'GR Posted', 'Recorded', 'Paid'].map(function (s, n) {
       return h`<li data-state="${n < at ? 'done' : n === at ? 'here' : ''}" aria-current="${n === at ? 'step' : 'false'}"><i></i><span>${s}</span></li>`;
     })}</ol>`;
   };

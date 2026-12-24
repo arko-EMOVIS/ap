@@ -43,7 +43,7 @@ no spaces, commas as slashes. Field is `PR/PO`, `GR`, `FILE`, `GRREQ` or
 ## 2. The screens
 
 `src/ap/model.py` is the contract: the page draws a `Snapshot`. The design Arko chose is in `docs/REDESIGN.md`. Order:
-Today, Reminders, Files, Shared Invoices, Purchase Orders, Record in SAP, SAP Numbers, Metrics; History and Settings at the bottom.
+Today, Reminders, Files, Shared Invoices, Purchase Orders, Record in SAP, Stamp and File, Metrics; History and Settings at the bottom.
 
 1. **Today.** A list, the open change and its PDF. Old value, arrow, new value; *Copy and Go to Cell* never marks anything,
    Done and Wrong stand far from it. Below: what SAP shows, and the PO. *Done Today* at the foot, with Undo. One that did
@@ -60,7 +60,7 @@ Today, Reminders, Files, Shared Invoices, Purchase Orders, Record in SAP, SAP Nu
    as GL and WBS or cost center, for a manual adjustment. The person types it in SAP and says *Recorded*; the invoice then
    needs its SAP number, then its date in the tracker, and leaves when the tracker has that date. What Today still wants
    changed, a double entry or a missing GL is said before the boxes.
-7. **SAP Numbers.** Paste the lines from SAP; AP stamps the ticked PDFs and moves them to their next folder. The person can pick
+7. **Stamp and File.** One box for recorded invoices (5500) and payments (1500; the person picks the company and the invoices each one paid). Paste the lines from SAP; AP stamps the ticked PDFs and moves them to their next folder. The person can pick
    the stamp's spot on page 1, and make it white; when AP finds no clear space it says so and asks for a spot.
 8. **Metrics.** One screen of charts: who follows the purchasing process, then the invoices and the vendors. A name opens
    that person's page. A number about a person counts only

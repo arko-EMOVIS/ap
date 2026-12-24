@@ -28,9 +28,9 @@
   function look(el) {
     var t = S4.theme();
     AP.draw(el, h`<section class="s4-pane" aria-label="Appearance"><h2 class="s4-pane-title">Appearance</h2>
-      ${choice('look-zoom', 'Text Size', 'Everything grows together. Ctrl and + or - does the same.', SIZES.map(function (z) { return [z, z + '%']; }), AP.look.zoom())}
+      ${choice('look-zoom', 'Text Size', 'Scales the whole window. Shortcut: Ctrl and + or -.', SIZES.map(function (z) { return [z, z + '%']; }), AP.look.zoom())}
       ${choice('look-contrast', 'Contrast', 'Darker small text and stronger edges.', [[0, 'Standard'], [0.5, 'Higher'], [1, 'Highest']], t.contrast || 0)}
-      ${choice('look-mode', 'Light or Dark', 'Same as Windows follows your Windows setting.', [['light', 'Light'], ['dark', 'Dark'], ['system', 'Same as Windows']], t.mode || 'system')}</section>`);
+      ${choice('look-mode', 'Theme', 'Light, dark or the Windows setting.', [['light', 'Light'], ['dark', 'Dark'], ['system', 'Same as Windows']], t.mode || 'system')}</section>`);
   }
   root.addEventListener('click', function (e) {
     var b = e.target.closest('[id^="look-"] [value]'); if (!b) return;
@@ -50,18 +50,18 @@
   function folder(el) {
     var s = S.setup || {}, short = function (p) { return p && s.folder && p.indexOf(s.folder) === 0 ? p.slice(s.folder.length + 1) : p; };
     AP.draw(el, h`<section class="s4-pane" aria-label="Folder"><h2 class="s4-pane-title">Accounts Payable Folder</h2>
-      <p class="am-path">${s.folder || 'No folder yet'}</p>
+      <p class="am-path">${s.folder || 'Not set'}</p>
       <dl class="s4-dl"><div class="s4-dl-row"><dt>Tracker</dt><dd>${short(s.tracker) || 'Not found'}</dd></div><div class="s4-dl-row"><dt>SAP Exports</dt><dd>${short(s.exports) || 'Not found'}</dd></div><div class="s4-dl-row"><dt>Claude’s Results</dt><dd>${short(s.results) || 'No run yet'}</dd></div></dl>
       ${(s.problems || []).map(function (p) { return h`<p class="am-warn">${AP.icon('warning')}<span>${p}</span></p>`; })}
       <div class="s4-row"><button class="s4-button" data-variant="tonal" data-color="neutral" type="button" data-choose>Choose Folder</button></div></section>`);
   }
-  var KEYS = [['Next or Previous', ['↑', '↓']], ['Copy and Go to Cell', ['Enter']], ['Done', ['D']], ['Wrong', ['W']], ['Undo', ['Ctrl', 'Z']], ['Search', ['Ctrl', 'F']], ['Everything AP Can Do', ['Ctrl', 'K']], ['Export to Excel', ['Ctrl', 'E']], ['Open a Screen', ['Ctrl', '1 to 6']], ['Larger or Smaller Text', ['Ctrl', '+ or -']], ['Refresh', ['F5']], ['Back', ['Alt', '←']]];
+  var KEYS = [['Next or Previous Item', ['↑', '↓']], ['Copy and Go to Cell', ['Enter']], ['Done', ['D']], ['Wrong', ['W']], ['Undo', ['Ctrl', 'Z']], ['Search', ['Ctrl', 'F']], ['All Commands', ['Ctrl', 'K']], ['Export to Excel', ['Ctrl', 'E']], ['Go to Screen', ['Ctrl', '1 to 8']], ['Text Size', ['Ctrl', '+ or -']], ['Refresh', ['F5']], ['Back', ['Alt', '←']]];
   function keys(el) {
     AP.draw(el, h`<section class="s4-pane" aria-label="Keyboard Shortcuts"><h2 class="s4-pane-title">Keyboard Shortcuts</h2><dl class="am-keys">${KEYS.map(function (k) { return h`<div><dt>${k[0]}</dt><dd>${k[1].map(function (x) { return h`<kbd class="s4-kbd">${x}</kbd>`; })}</dd></div>`; })}</dl></section>`);
   }
   function about(el) {
     var i = S.info;
-    AP.draw(el, h`<section class="s4-pane" aria-label="Made-Up Data"><div class="am-line"><div class="am-grow"><h2 class="s4-pane-title">Made-Up Data</h2><p class="am-muted">Try AP or show it to someone without real invoices.</p></div><label class="s4-switch"><input type="checkbox" role="switch" id="demo" ${i.demo ? h`checked` : ''} aria-label="Use made-up data"><span class="s4-switch-track"><span class="s4-switch-handle"></span></span></label></div></section>
+    AP.draw(el, h`<section class="s4-pane" aria-label="Sample Data"><div class="am-line"><div class="am-grow"><h2 class="s4-pane-title">Sample Data</h2><p class="am-muted">Explore AP without real invoices.</p></div><label class="s4-switch"><input type="checkbox" role="switch" id="demo" ${i.demo ? h`checked` : ''} aria-label="Use sample data"><span class="s4-switch-track"><span class="s4-switch-handle"></span></span></label></div></section>
       <p class="am-muted am-about">AP ${i.version || ''}${i.build ? ', build ' + i.build : ''}. Drawn in Orion ${i.orion || ''}. Solar icons by 480 Design (CC BY 4.0).</p>`);
   }
 
@@ -79,7 +79,7 @@
     redraw: function (id) { if (id === now) render(); }
   };
   root.addEventListener('click', function (e) { var b = e.target.closest('[data-tab]'); if (b && b.dataset.tab !== now) { now = b.dataset.tab; render(true); AP.$('settings').querySelector('[data-tab="' + now + '"]').focus({ preventScroll: true }); } });
-  [['look', 'Appearance', 'light-mode', look], ['folder', 'Folder', 'folder', folder], ['keys', 'Shortcuts', 'info', keys], ['about', 'About', 'info', about]].forEach(function (t) { AP.settings.add({ id: t[0], label: t[1], icon: t[2], draw: t[3] }); });
+  [['look', 'Appearance', 'light-mode', look], ['folder', 'Folder', 'folder', folder], ['keys', 'Shortcuts', 'list', keys], ['about', 'About', 'info', about]].forEach(function (t) { AP.settings.add({ id: t[0], label: t[1], icon: t[2], draw: t[3] }); });
 
   AP.choose = function () {
     return AP.api.choose_folder().then(function (r) {
@@ -87,7 +87,7 @@
       if (r.cancelled) return;
       r.refused = !r.ready; S.setup = r; AP.settings.redraw('folder');
       if (r.ready) { S.snap = null; S.phase = 'loading'; AP.emit('state'); return S.load(); }
-      if (S.phase === 'first-run') AP.emit('state'); else AP.say(r.problems[0] || 'That folder does not have what AP needs.');
+      if (S.phase === 'first-run') AP.emit('state'); else AP.say(r.problems[0] || 'That folder does not contain the AP files.');
     });
   };
   document.addEventListener('click', function (e) { if (e.target.closest('[data-choose]')) AP.choose(); });

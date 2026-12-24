@@ -62,9 +62,9 @@
     st.forEach(function (s) { open += s.count; s.amounts.forEach(function (a) { by[a.currency] = (by[a.currency] || 0) + a.amount; }); });
     var late = st.reduce(function (a, s) { return a + s.ages.slice(1).reduce(function (x, y) { return x + y; }, 0); }, 0), oldest = Math.max.apply(null, st.map(function (s) { return s.oldest_days || 0; }).concat(0));
     return h`<section class="s4-pane am-dash-top" aria-label="Key numbers"><div class="s4-stat-row">
-      ${stat('Open Invoices', open, mine + (mine === 1 ? ' waits' : ' wait') + ' for you')}
+      ${stat('Open Invoices', open, mine + ' awaiting AP')}
       ${Object.keys(by).sort(function (a, b) { return by[b] - by[a]; }).map(function (c) { return stat('Open in ' + c, AP.short(by[c], c), AP.n(S.snap.invoices.filter(function (i) { return S.OPEN.indexOf(i.stage) >= 0 && i.currency === c; }).length, 'invoice')); })}
-      ${stat('Over 30 Days', late, oldest ? 'The oldest is ' + days(oldest) : 'Nothing that old')}
+      ${stat('Over 30 Days', late, oldest ? 'Oldest: ' + days(oldest) : 'None')}
       ${first.of < FEW ? stat('PO Before the Invoice', '–', since() || 'No invoices yet') : stat('PO Before the Invoice', percent(first) + '%', first.yes + ' of ' + first.of)}
       ${usual('Days to Record', step('record'))}${usual('Days to Pay', step('pay'))}</div>
       ${open ? h`<ol class="am-band" aria-label="Open invoices by stage">${st.filter(function (s) { return s.count; }).map(function (s) { return h`<li data-you="${s.stage === 'ready' || s.stage === 'to_pay'}" style="flex-grow: ${s.count}"><b>${s.count}</b><span>${S.STAGE[s.stage]}</span></li>`; })}</ol>` : ''}</section>`;
@@ -91,17 +91,17 @@
     if (!S.snap) return;
     var el = $('metrics-dash');
     /* a result saved by an older AP has no periods: the refresh that is running brings them */
-    if (!P()) { AP.draw(el, AP.empty('chart', 'One Moment', 'The numbers come with the next refresh.')); return; }
-    if (!P().people.length && !P().vendors.length) { AP.draw(el, AP.empty('chart', 'No Numbers Yet', 'They show up once the tracker has invoices.')); return; }
+    if (!P()) { AP.draw(el, AP.empty('chart', 'Loading', 'Metrics appear after the next refresh.')); return; }
+    if (!P().people.length && !P().vendors.length) { AP.draw(el, AP.empty('chart', 'No Metrics Yet', 'Metrics appear once the tracker has invoices.')); return; }
     var un = M().unnamed, watch = since();
     AP.draw(el, h`${numbers()}
-      ${pane('am-dash-6 am-dash-people', 'Who Invoices Wait For', un ? un + (un === 1 ? ' names' : ' name') + ' nobody' : '', waitingFor(), 'Open invoices with no requestor, or with several, are not in this chart.')}
+      ${pane('am-dash-6 am-dash-people', 'Invoices by Owner', un ? un + (un === 1 ? ' names' : ' name') + ' nobody' : '', waitingFor(), 'Open invoices with no requestor, or with several, are not in this chart.')}
       ${pane('am-dash-people', 'PO Before the Invoice', watch, poFirst(), FIRST)}
       ${pane('am-dash-people', 'Days to a GR', 'Median', toGr(), 'From the day the invoice came. A GR posted before that counts as 0 days.')}
       ${fig('m-flow', 'column', 'Received and Recorded', h`data-legend="toggle"`)}
       ${fig('m-days', 'column', 'Days to Record')}
       ${fig('m-age', 'column', 'Open Invoices by Days Waiting')}
-      ${pane('', 'Vendors Without a PO', watch, early(), 'Invoices without a PR or PO when AP first saw them.')}`);
+      ${pane('', 'Vendors Without POs', watch, early(), 'Invoices without a PR or PO when AP first saw them.')}`);
     charts(); person(); AP.bar.draw();
   }
 
@@ -109,7 +109,7 @@
   var page = document.querySelector('[data-page="person"]'), who = null;
   function waits(p) {
     var now = [];
-    if (p.no_po) now.push(AP.n(p.no_po, 'invoice') + (p.no_po === 1 ? ' has' : ' have') + ' no PO now');
+    if (p.no_po) now.push(AP.n(p.no_po, 'invoice') + (p.no_po === 1 ? ' has' : ' have') + ' no PO');
     if (p.no_gr) now.push((now.length ? p.no_gr : AP.n(p.no_gr, 'invoice')) + (p.no_gr === 1 ? ' waits' : ' wait') + ' for a GR');
     return now.length ? now.join(' and ') + '.' : 'Nothing waits for a PO or a GR now.';
   }
@@ -117,11 +117,11 @@
   function summary(p) {
     var f = p.po_first, out = [], all = P().everyone.to_po;
     if (f.of >= FEW) {
-      out.push('AP found no PR or PO for ' + (f.of - f.yes) + ' of ' + f.of + ' invoices when it first saw them, counted since ' + AP.monthDay(M().watched_since) + '.');
+      out.push((f.of - f.yes) + ' of ' + f.of + ' invoices were received without a PR or PO, counted since ' + AP.monthDay(M().watched_since) + '.');
       if (p.to_po.of >= FEW) out.push('A PO then took ' + days(p.to_po.days) + (all.of >= FEW ? ', against ' + all.days + ' for everyone.' : '.'));
     }
     out.push(waits(p));
-    if (p.oldest_days != null) out.push('The oldest came ' + days(p.oldest_days) + ' ago.');
+    if (p.oldest_days != null) out.push('The oldest was received ' + days(p.oldest_days) + ' ago.');
     return out.join(' ');
   }
   function invoice(id, amount, cur) {
@@ -139,11 +139,11 @@
     var p = byName(who), all = P().everyone;
     if (!p) { AP.draw($('person-work'), AP.empty('account', 'No Invoices', who + ' has none in ' + P().label.toLowerCase() + '.')); return; }
     AP.draw($('person-work'), h`<header class="am-head"><div class="am-grow"><p class="am-muted">${AP.n(p.invoices, 'invoice')}, ${P().label.toLowerCase()}</p></div><button class="s4-button" data-variant="tonal" data-color="neutral" type="button" id="person-copy">${AP.icon('copy')}Copy Summary</button>${p.waiting.length ? h`<button class="s4-button" type="button" id="person-remind">${AP.icon('mail')}Remind</button>` : ''}</header>
-      <section class="s4-pane am-dash-top" aria-label="Key numbers"><div class="s4-stat-row">${now('No PO Now', p.no_po, p.no_po_amounts)}${now('No GR Now', p.no_gr, p.no_gr_amounts)}
+      <section class="s4-pane am-dash-top" aria-label="Key numbers"><div class="s4-stat-row">${now('Missing PO', p.no_po, p.no_po_amounts)}${now('Missing GR', p.no_gr, p.no_gr_amounts)}
         ${p.po_first.of < FEW ? stat('PO Before the Invoice', '–', since() || 'No invoices yet') : stat('PO Before the Invoice', percent(p.po_first) + '%', all.po_first.of >= FEW ? 'Everyone ' + percent(all.po_first) + '%' : p.po_first.yes + ' of ' + p.po_first.of)}
         ${against('Days to a PO', p.to_po, all.to_po)}${against('Days to a GR', p.to_gr, all.to_gr)}${against('Days to Record', p.to_record, all.to_record)}</div></section>
-      ${p.waiting.length ? list('Waiting Now', 'What', p.waiting.map(function (w) { return h`<tr><td>${invoice(w.invoice_id, w.amount, w.currency)}</td><td>${came(w.invoice_id)}</td><td class="s4-num"><span class="${w.days > OLD && w.missing !== 'check' ? 'am-old' : ''}">${w.why || WHAT[w.missing]}</span>${w.days == null ? '' : h`<small>${days(w.days)}</small>`}</td></tr>`; })) : ''}
-      ${p.early.length ? list('No PO When First Seen', 'PO After', p.early.map(function (e) { return h`<tr><td>${invoice(e.invoice_id)}</td><td>${came(e.invoice_id)}</td><td class="s4-num">${e.days == null ? 'Not known' : days(e.days)}</td></tr>`; })) : ''}`);
+      ${p.waiting.length ? list('Waiting Now', 'Invoice', p.waiting.map(function (w) { return h`<tr><td>${invoice(w.invoice_id, w.amount, w.currency)}</td><td>${came(w.invoice_id)}</td><td class="s4-num"><span class="${w.days > OLD && w.missing !== 'check' ? 'am-old' : ''}">${w.why || WHAT[w.missing]}</span>${w.days == null ? '' : h`<small>${days(w.days)}</small>`}</td></tr>`; })) : ''}
+      ${p.early.length ? list('Received Without a PO', 'PO After', p.early.map(function (e) { return h`<tr><td>${invoice(e.invoice_id)}</td><td>${came(e.invoice_id)}</td><td class="s4-num">${e.days == null ? 'Not known' : days(e.days)}</td></tr>`; })) : ''}`);
   }
   page.addEventListener('s4-open', function (e) {
     if (e.target !== page) return; if (!e.detail.id) return e.preventDefault();

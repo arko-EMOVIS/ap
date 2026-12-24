@@ -1,4 +1,4 @@
-"""SAP Numbers: from pasted SAP lines to what each PDF gets and where it goes (docs/PLAN.md).
+"""Stamp and Move: from pasted SAP lines to what each PDF gets and where it goes (docs/PLAN.md).
 
 ``Planner.plan`` only reads. Each PDF is one ``Job``; whatever is not certain is a doubt:
 
@@ -45,7 +45,9 @@ LEGAL = re.compile(
     r"\b(?:inc|incorporated|llc|llp|lp|ltd|ltee|ltée|limited|limitée|corp|corporation|co|company)\b",
     re.I,
 )
-PENDING, RECORDED = "pending", "recorded"
+PENDING, RECORDED, PAID = "pending", "recorded", "paid"
+DAYS = 7  # the tracker's Payment Date and SAP's can be this far apart
+MOST = 12  # invoices of which AP tries every sum
 WITHHELD = {"1280": 0.10}  # some vendors there are paid this much less than their invoice
 SHORT_MONTHS = ("1280",)  # files under "2026\12", the others under "2026\12 2026"
 
@@ -170,6 +172,7 @@ class Job:
     place: fillsign.Place | None = None  # where a person wants a new stamp
     placeable: bool = False  # only its spot can be in the way
     row: Invoice | None = None  # the invoice a number is for: never only by the PDF's name
+    payment: PaidLine | None = None  # what is stamped now
 
     @property
     def stamps(self) -> bool:
@@ -204,9 +207,57 @@ class Job:
 
 
 @dataclass
+class Payment:
+    """One pasted payment, with the invoices it can have paid."""
+
+    line: PaidLine
+    rows: list[Invoice] = field(default_factory=list)
+    picked: list[Invoice] = field(default_factory=list)
+    taken: dict[str, str] = field(default_factory=dict)  # by invoice id, the payment that has it
+    jobs: dict[str, Job] = field(default_factory=dict)  # by invoice id, for the ticked ones
+    hint: list[Invoice] = field(default_factory=list)  # fits with tax withheld
+    touched: bool = False  # the person chose
+    note: str = ""
+    problem: str = ""
+
+    @property
+    def total(self) -> float:
+        return sum(_c(r.amount) for r in self.picked) / 100
+
+    @property
+    def rest(self) -> int:
+        """In cents: what the ticked invoices leave."""
+        return _c(self.line.amount) - _c(self.total)
+
+    @property
+    def state(self) -> str:
+        if not self.picked:
+            return "none"
+        if len({(r.currency or "").upper() for r in self.picked}) > 1:
+            return "mixed"
+        if self.rest == 0:
+            return "match"
+        return "withheld" if withheld(self.picked, self.line.amount) else "off"
+
+    def stage(self, row_id: str) -> str:
+        """Which folder its PDF is in, for a ticked one."""
+        job = self.jobs.get(row_id)
+        return job.found.stage if job and job.found else ""
+
+    @property
+    def says(self) -> str:
+        if self.state == "mixed":
+            return "The selected invoices are in two currencies."
+        paid = f"the payment is {self.line.amount:,.2f}"
+        return f"The selected invoices total {self.total:,.2f}, {paid}."
+
+
+@dataclass
 class Plan:
     jobs: list[Job]
     unread: list[str]
+    others: int = 0  # lines of the other kind: payments among recorded ones, or the reverse
+    payments: list[Payment] = field(default_factory=list)
 
 
 class Planner:
@@ -239,37 +290,49 @@ class Planner:
                         self.problems.append(f"The {code} “{sub.name}” folder")
         self.jobs: dict[Path, Job] = {}
         self.order: list[Job] = []
+        self._pdfs: dict[str, tuple[Found | None, str]] = {}
+        self._filed_at: dict[str, Found | None] = {}
 
-    # -- the pasted lines ----------------------------------------------------------------------
-    def plan(self, text: str) -> Plan:
+    def _check(self) -> None:
         if self.problems:  # a PDF that was not seen would look as if it were not there
             raise APError(
                 "folder", f"{self.problems[0]} could not be read in full. Is OneDrive running?"
             )
+
+    # -- recorded invoices -----------------------------------------------------------------------
+    def plan(self, text: str) -> Plan:
+        """The lines of recorded invoices, any company."""
+        self._check()
         lines, unread = read_lines(text)
         lines = list(dict.fromkeys(lines))  # the same line twice is one line
         recorded = [x for x in lines if isinstance(x, RecordedLine)]
-        paid = [x for x in lines if isinstance(x, PaidLine)]
         for line in recorded:
             self._recorded(line, recorded)
-        self._payments(paid)
+        self._finish_all()
+        return Plan(self.order, unread, len(lines) - len(recorded))
+
+    def _finish_all(self) -> None:
         for job in self.order:
             if not job.stop:
                 try:
                     self._finish(job)
                 except APError as exc:  # a folder that cannot be read
                     job.stop = exc.message
-        return Plan(self.order, unread)
 
-    def _blocked(self, line: RecordedLine | PaidLine, why: str) -> None:
+    def _blocked(self, line: RecordedLine | PaidLine, why: str) -> Job:
         job = Job(line.vendor, getattr(line, "invoice", ""), line.amount, given=[line.number])
         job.stop = why
         self.order.append(job)
+        return job
 
-    def _job(self, found: Found) -> Job:
-        """The one job of a PDF, with what is on it now."""
-        if found.path in self.jobs:
-            return self.jobs[found.path]
+    def _job(self, found: Found, use: bool = True) -> Job:
+        """The one job of a PDF, with what is on it now. ``use``: it is in the plan."""
+        job = self.jobs.get(found.path) or self._read(found)
+        if use and not any(j is job for j in self.order):
+            self.order.append(job)
+        return job
+
+    def _read(self, found: Found) -> Job:
         row = self._row_of(found)
         says = found.says
         job = Job(
@@ -282,7 +345,6 @@ class Planner:
             found,
         )
         self.jobs[found.path] = job
-        self.order.append(job)
         try:
             job.data, _ = read_steady(
                 found.path, "The PDF", waits=(0.3, 1.0), sleep=self.sleep,
@@ -291,10 +353,14 @@ class Planner:
         except APError as exc:
             job.stop = exc.message
             return job
-        seen = fillsign.look(job.data)
+        seen = _look(job.data)
         job.text = seen.text
         job.had = job.numbers = seen.stamp.numbers
         job.box = seen.stamp.box
+        if found.stage == PAID:
+            job.goes = f"{found.company} Paid"
+            job.notes.append("Stamped and filed already.")
+            return job
         if seen.problem:
             job.stop = seen.problem
         if seen.signed:
@@ -313,9 +379,11 @@ class Planner:
     def _recorded(self, line: RecordedLine, all_lines: list[RecordedLine]) -> None:
         same = [x for x in all_lines if alnum(x.invoice) == alnum(line.invoice)]
         if any(x.number != line.number and same_vendor(x.vendor, line.vendor) for x in same):
-            return self._blocked(line, "This invoice is in the lines twice, with two SAP numbers.")
+            self._blocked(line, "This invoice is in the lines twice, with two SAP numbers.")
+            return None
         if any(x.number == line.number and x != line for x in all_lines):
-            return self._blocked(line, "This SAP number is in the lines for two invoices.")
+            self._blocked(line, "This SAP number is in the lines for two invoices.")
+            return None
         fits = [f for f in self.files if f.says and alnum(f.says.number) == alnum(line.invoice)]
         if len(fits) > 1:  # house numbers such as RENT-12-2026 are used by several vendors
             for like in (equal_vendor, same_vendor):
@@ -327,12 +395,14 @@ class Planner:
                 if alnum(row.number) == alnum(line.invoice) and same_vendor(
                     row.vendor, line.vendor
                 ):
-                    if row.payment_date and self._filed(line.number, row) is None:
+                    if isinstance(self._filed(line.number, row), Job):
                         return None
-            return self._blocked(line, "No PDF in Pending or Recorded has this invoice number.")
+            self._blocked(line, "No PDF in Pending or Recorded has this invoice number.")
+            return None
         if len(fits) > 1:
             where = " and ".join(f"{f.company} {f.stage.title()}" for f in fits[:3])
-            return self._blocked(line, f"{len(fits)} PDFs have this invoice number: {where}.")
+            self._blocked(line, f"{len(fits)} PDFs have this invoice number: {where}.")
+            return None
         found = fits[0]
         job = self._job(found)
         job.given.insert(0, line.number)
@@ -399,93 +469,58 @@ class Planner:
             job.vendor, job.invoice, job.amount = row.vendor, row.number, row.amount
             job.currency, job.invoice_id = row.currency, row.id
 
-    # -- payments: matched to the tracker's Payment Date, vendor and amount ----------------------
-    def _payments(self, lines: list[PaidLine]) -> None:
-        """The surest matches first, for all lines together: the exact date before one a few days
-        off, the same name before a similar one. What could go two ways goes neither."""
-        rows = [i for i in self.invoices if i.payment_date]
-        taken: dict[int, tuple[list[Invoice], list[str]]] = {}
-        stopped: dict[int, str] = {}
-        contested: dict[str, Invoice] = {}  # what stopped payments could have paid: for nobody
-        guessed: list[Invoice] = []  # given in the pasted order
-        for n, line in enumerate(lines):
-            if any(x.number == line.number for x in lines[:n] + lines[n + 1 :]):
-                stopped[n] = "This payment number is in the lines twice."
-        ways = ((True, True), (True, False), (False, True), (False, False))
-        for exact, equal, less in [(*w, False) for w in ways] + [(*w, True) for w in ways]:
-            while True:  # what one payment takes can leave a clear answer for the next
-                used = {r.id for hits, _ in taken.values() for r in hits}
-                free = [r for r in rows if r.id not in used and r.id not in contested]
-                before = list(guessed)
-                open_ = [n for n in range(len(lines)) if n not in taken and n not in stopped]
-                options = {n: _options(lines[n], free, exact, equal, less) for n in open_}
-                options = {n: o for n, o in options.items() if o}
-                if not options:
-                    break
-                for n, found in options.items():
-                    ids = {r.id for o in found for r in o}
-                    rivals = [m for m, o in options.items() if ids & {r.id for x in o for r in x}]
-                    notes = []
-                    if len(found) == len(rivals) == 1:
-                        hits = found[0]
-                    elif (
-                        all(options[m] == found for m in rivals)
-                        and len(found) == len(rivals)
-                        and all(len(o) == 1 for o in found)
-                    ):
-                        hits = found[rivals.index(n)]
-                        notes.append("Payments of the same amount: AP took them in your order.")
-                        guessed += hits
-                    else:
-                        contested.update({r.id: r for o in found for r in o})
-                        stopped[n] = (
-                            f"{len(rivals)} payments fit {len(found)} "
-                            f"{'invoice' if len(found) == 1 else 'invoices or sums'} in the "
-                            "tracker, so AP cannot tell which is which. Enter the other "
-                            "Payment Dates first."
-                            if len(rivals) > 1
-                            else f"{len(found)} invoices, or sums of them, fit this payment."
-                        )
-                        continue
-                    if any(
-                        g.company == r.company and same_vendor(g.vendor, r.vendor)
-                        for g in before for r in hits
-                    ):  # fmt: skip
-                        notes.append("It fits after AP took equal payments in your order.")
-                    if not exact:
-                        notes.append("The tracker's Payment Date is a few days off.")
-                    if less:
-                        full = sum(r.amount for r in hits)
-                        notes.append(
-                            f"Paid {lines[n].amount:,.2f} of {full:,.2f}: 10% less, so it looks "
-                            "withheld."
-                        )
-                    if any(not equal_vendor(r.vendor, lines[n].vendor) for r in hits):
-                        notes.append(f"SAP says it was paid to {lines[n].vendor}.")
-                    taken[n] = (hits, notes)
-        used = {r.id for hits, _ in taken.values() for r in hits}
-        for n, (_, notes) in taken.items():
-            other = _options(lines[n], [r for r in rows if r.id not in used], True, False, True)
-            if other and not any("withheld" in x for x in notes):
-                r = other[0][0]
-                notes.append(f"With 10% withheld it would fit {r.vendor} {r.number} too.")
-        for n, line in enumerate(lines):
-            if n in taken:
-                for row in taken[n][0]:
-                    self._pay(line, row, taken[n][1])
-            else:
-                why = stopped.get(n, "")
-                rest = list(contested.values())
-                if not why and any(_options(line, rest, False, False, x) for x in (False, True)):
-                    why = "Other payments in these lines fit the same invoice."
-                self._blocked(
-                    line,
-                    why
-                    or "The tracker has no invoice with this vendor, amount and Payment Date. "
-                    "Enter the date in the tracker first.",
-                )
+    # -- payments: the person says which invoices each one paid ------------------------------------
+    def pay(
+        self,
+        text: str,
+        company: str,
+        picks: dict[str, list[str]] | None = None,
+        wide: Iterable[str] = (),
+    ) -> Plan:
+        """The payments of one company. ``picks``: by payment number, the invoices the person
+        ticked; one they did not touch gets AP's suggestion. ``wide``: payments that list the open
+        invoices of every vendor."""
+        self._check()
+        lines, unread = read_lines(text)
+        lines = list(dict.fromkeys(lines))
+        paid = [x for x in lines if isinstance(x, PaidLine)]
+        picks, wide = picks or {}, set(wide)
+        out = [Payment(line) for line in paid]
+        for one in out:
+            if sum(x.number == one.line.number for x in paid) > 1:
+                one.problem = "This payment number is in the lines twice."
+        live = [one for one in out if not one.problem]
+        for one in live:
+            one.rows = self._open(one.line, company, one.line.number in wide)
+        taken: dict[str, str] = {}
+        for one in live:  # what the person ticked comes first, and an invoice is paid once
+            number = one.line.number
+            if number in picks:
+                one.touched = True
+                ids = {r.id for r in one.rows}
+                extra = [r for r in self.invoices if r.id in set(picks[number]) - ids]
+                one.rows += [r for r in extra if r.company == company and not self._paid(r)]
+                one.picked = [r for r in one.rows if r.id in picks[number] and r.id not in taken]
+            else:  # stamped with this payment already
+                one.picked = [
+                    r for r in one.rows if r.id not in taken and number in self._stamp_of(r)
+                ]
+            taken.update({r.id: number for r in one.picked})
+        self._suggest([one for one in live if not one.touched], taken)
+        for one in live:
+            one.taken = {r.id: taken[r.id] for r in one.rows if r.id in taken}
+            for row in one.picked:
+                job = self._pay(one.line, row)
+                one.jobs[row.id] = job
+                if one.state in ("off", "mixed") and not job.stop:
+                    job.checks.append(one.says)
+        self._finish_all()
+        return Plan(self.order, unread, len(lines) - len(paid), out)
 
-    def _pay(self, line: PaidLine, row: Invoice, notes: list[str]) -> None:
+    def _pdf_of(self, row: Invoice) -> tuple[Found | None, str]:
+        """Its PDF in Pending or Recorded, else why there is not one."""
+        if row.id in self._pdfs:
+            return self._pdfs[row.id]
         want = alnum(row.file_name)
         fits = [
             f for f in self.files
@@ -500,31 +535,139 @@ class Planner:
                 f for f in own
                 if f in exact or not f.says or equal_vendor(f.says.vendor, row.vendor)
             ]  # fmt: skip
-        if len(own) != 1:
-            other = fits[0].company if fits and not own else ""
-            fits = own
-            why = f"{len(fits)} PDFs fit this invoice." if fits else self._filed(line.number, row)
-            if why and other:
-                why = f"The tracker has it in {row.company}, its PDF is in {other}."
-            if why:
-                self._blocked(line, why)
-                job = self.order[-1]
-                job.vendor, job.invoice, job.amount = row.vendor, row.number, row.amount
-                job.currency, job.company, job.invoice_id = row.currency, row.company, row.id
-            return
-        job = self._job(own[0])
-        job.row = job.row or row
+        if len(own) == 1:
+            out = own[0], ""
+        elif own:
+            out = None, f"{len(own)} PDFs fit this invoice."
+        elif fits:
+            out = None, f"The tracker has it in {row.company}, its PDF is in {fits[0].company}."
+        else:
+            out = None, ""
+        self._pdfs[row.id] = out
+        return out
+
+    def _stamp_of(self, row: Invoice) -> tuple[str, ...]:
+        """The numbers on its PDF, wherever it is."""
+        found, why = self._pdf_of(row)
+        if found is None and not why:
+            found = self._in_paid(row)
+        return self._job(found, use=False).had if found else ()
+
+    def _in_paid(self, row: Invoice) -> Found | None:
+        if row.id not in self._filed_at:
+            path = find_paid_pdf(
+                self.folders, row.company, row.vendor, row.number, row.file_name, own_only=True
+            )
+            self._filed_at[row.id] = path and Found(path, row.company, PAID, named(path.name))
+        return self._filed_at[row.id]
+
+    def _paid(self, row: Invoice, number: str = "") -> bool:
+        """Paid by another payment than ``number``: every line of its stamp is filled."""
+        had = self._stamp_of(row)
+        return bool(had[1:]) and "" not in had[1:] and number not in had
+
+    def _open(self, line: PaidLine, company: str, wide: bool) -> list[Invoice]:
+        """What this payment can have paid: this vendor's invoices that are not paid yet, or for
+        which the tracker has that date already."""
+
+        def may(r: Invoice) -> bool:
+            if r.company != company or r.stage == "na":
+                return False
+            if r.payment_date and abs((r.payment_date - line.day).days) > DAYS:
+                return False
+            if line.currency and r.currency and line.currency != r.currency.upper():
+                return False
+            return wide or same_vendor(r.vendor, line.vendor)
+
+        rows = [r for r in self.invoices if may(r) and not self._paid(r, line.number)]
+        return sorted(
+            rows,
+            key=lambda r: (
+                not same_vendor(r.vendor, line.vendor), r.vendor.casefold(),
+                r.invoice_date or date.max, r.number,
+            ),
+        )  # fmt: skip
+
+    def _suggest(self, payments: list[Payment], taken: dict[str, str]) -> None:
+        """Tick what surely fits. What one payment takes can leave a clear answer for the next;
+        what could go two ways goes neither."""
+        left = [one for one in payments if one.rest]
+        while left:
+            ways = {
+                id(one): fits(
+                    one.rest,
+                    [r for r in one.rows if r.id not in taken and self._alike(one, r)],
+                    one.line.day,
+                )
+                for one in left
+            }
+            sure = []
+            for one in left:
+                mine = ways[id(one)]
+                ids = {r.id for way in mine for r in way}
+                rivals = [
+                    x for x in left
+                    if x is not one and ids & {r.id for way in ways[id(x)] for r in way}
+                ]  # fmt: skip
+                if len(mine) == 1 and not rivals:
+                    sure.append(one)
+                elif mine:
+                    one.note = (
+                        "Another payment matches the same invoices. Select the correct invoices."
+                        if rivals
+                        else "More than one combination matches this amount. "
+                        "Select the correct invoices."
+                    )
+            for one in sure:
+                one.picked += ways[id(one)][0]
+                one.note = ""
+                taken.update({r.id: one.line.number for r in one.picked})
+            if not sure:
+                break
+            left = [one for one in left if one not in sure]
+        for one in left:
+            if one.note or one.picked:
+                continue
+            rows = [r for r in one.rows if r.id not in taken and self._alike(one, r)]
+            less = [way for way in _groups(rows, one.line.day) if withheld(way, one.line.amount)]
+            if len(less) == 1:
+                one.hint = less[0]
+
+    @staticmethod
+    def _alike(one: Payment, row: Invoice) -> bool:
+        """Only this vendor's are suggested. When one has the very name, not a similar one's."""
+        very = any(equal_vendor(r.vendor, one.line.vendor) for r in one.rows)
+        return (equal_vendor if very else same_vendor)(row.vendor, one.line.vendor)
+
+    def _pay(self, line: PaidLine, row: Invoice) -> Job:
+        found, why = self._pdf_of(row)
+        if found is None and not why:
+            filed = self._filed(line.number, row)
+            if isinstance(filed, Job):
+                return filed
+            why = filed
+        job = self._job(found) if found else None
+        if job and job.given:  # two tracker rows, one PDF
+            job, why = None, "Another selected invoice has the same PDF."
+        if job is None:
+            job = self._blocked(line, why)
+            job.vendor, job.invoice, job.amount = row.vendor, row.number, row.amount
+            job.currency, job.company, job.invoice_id = row.currency, row.company, row.id
+            return job
+        job.row = row
+        job.vendor, job.invoice, job.amount = row.vendor, row.number, row.amount
+        job.currency, job.invoice_id = row.currency, row.id
         job.given.append(line.number)
         if job.stop or line.number in job.numbers[1:]:
-            return
-        job.checks += [n for n in notes if n not in job.checks]
+            return job
+        job.payment = line
         says = job.found.says
         if says and says.amount is not None and abs(abs(row.amount) - says.amount) > 0.005:
             job.checks.append(f"The tracker has {row.amount:,.2f}, its name {says.amount:,.2f}.")
         paid = [n for n in job.numbers[1:] if n]
         if paid and "" not in job.numbers[1:]:
             job.stop = f"It has a payment number already: {', '.join(paid)}."
-            return
+            return job
         lines = list(job.numbers) or [""]
         blank = next((k for k in range(1, len(lines)) if not lines[k]), None)
         if blank is None:
@@ -532,31 +675,22 @@ class Planner:
         else:
             lines[blank] = line.number
         job.numbers = tuple(lines)
+        return job
 
-    def _filed(self, number: str, row: Invoice) -> str | None:
-        """None when the invoice's PDF is in its vendor's folder with this number; else why not."""
+    def _filed(self, number: str, row: Invoice) -> Job | str:
+        """Its PDF in its vendor's folder with this number on it; else why not."""
         path = find_paid_pdf(self.folders, row.company, row.vendor, row.number, row.file_name)
         if path is None:
             return "Its PDF is not in Pending or Recorded."
-        job = self.jobs.get(path)
-        if job is None:
-            try:
-                data, _ = read_steady(path, "The PDF", waits=(0.3,), sleep=self.sleep)
-            except APError as exc:
-                return exc.message
-            job = Job(row.vendor, row.number, row.amount, row.currency, row.company, row.id)
-            job.found = Found(path, row.company, RECORDED, named(path.name))
-            job.data = data
-            job.had = job.numbers = fillsign.look(data).stamp.numbers
-            job.goes = f"{row.company} Paid"
-            job.notes.append("Stamped and filed already.")
-        if number not in job.numbers:
+        job = self._job(Found(path, row.company, PAID, named(path.name)), use=False)
+        if job.stop:
+            return job.stop
+        if number not in job.had:
             return "Its PDF is in Paid already, without this number."
-        if path not in self.jobs:
-            self.jobs[path] = job
-            self.order.append(job)
+        job.vendor, job.invoice, job.amount = row.vendor, row.number, row.amount
+        job.currency, job.invoice_id, job.row = row.currency, row.id, row
         job.given.append(number)
-        return None
+        return self._job(job.found)
 
     # -- where it goes ---------------------------------------------------------------------------
     def _finish(self, job: Job) -> None:
@@ -569,10 +703,14 @@ class Planner:
         paid = [n for n in job.numbers[1:] if n]
         if not job.numbers[0]:
             if found.stage == RECORDED:
-                job.stop = "It has no SAP invoice number yet. Paste that line too."
+                job.stop = "It has no SAP invoice number yet. Stamp that first, in Recorded."
                 return
             job.goes = f"{found.company} Pending"
-            job.notes.append("Paid but not recorded, so it stays.")
+            job.notes.append(
+                "Its SAP invoice number is not on it yet, so it stays."
+                if job.row and job.row.date_recorded
+                else "Paid but not recorded, so it stays."
+            )
             return
         if paid and "" not in job.numbers[1:]:
             self._to_vendor(job)
@@ -591,7 +729,7 @@ class Planner:
         elif (job.target / found.path.name).exists():
             job.stop = f"A PDF with this name is in {job.goes} already."
         elif len(str(job.target / found.path.name)) > LONGEST:
-            job.stop = "The path would be too long for Windows. Move it by hand."
+            job.stop = "The path would be too long for Windows. Move it manually."
 
     def _recorded_folder(self, company: str) -> Path | None:
         fits = [d for d in _list(self.companies[company]) if STAGE_NAMES[1] in d.name.lower()]
@@ -621,16 +759,16 @@ class Planner:
                 job.stop = (
                     f"{len(near)} folders in {company} Paid could be this vendor’s."
                     if near
-                    else f"{company} Paid has no folder for {says.vendor}. Make it first."
+                    else f"{company} Paid has no folder for {says.vendor}. Create it first."
                 )
                 return
             own = near
-            job.checks.append(f"AP guessed the folder “{near[0].name}”.")
+            job.checks.append(f"Folder matched by name: “{near[0].name}”.")
         job.target = self._month(own[0], company, says.day)
         inside = job.target.relative_to(tops[0]).as_posix().replace("/", "\\")
         job.goes = f"{company} Paid\\{inside}"
         if not job.target.is_dir():
-            job.notes.append("AP makes its month folder.")
+            job.notes.append("A new month folder will be created.")
 
     @staticmethod
     def _month(vendor: Path, company: str, day: date) -> Path:
@@ -649,39 +787,78 @@ class Planner:
         return vendor / f"{day.year}" / long
 
 
-def _options(
-    line: PaidLine, rows: list[Invoice], exact: bool, equal: bool, less: bool = False
-) -> list[list[Invoice]]:
-    """What this payment could have paid: one invoice, or every open one of a company that day.
-    ``less``: with tax withheld, in a company where that happens."""
+def _c(amount: float) -> int:
+    """In cents, so sums are exact."""
+    return int(round(_cents(amount) * 100))
 
-    def pays(some: list[Invoice]) -> bool:
-        full = sum(r.amount for r in some)
-        if not less:
-            return abs(full - line.amount) < 0.005
-        rate = WITHHELD[some[0].company]  # the tax or what is left can be the one that is rounded
-        sums = [full], [r.amount for r in some]
-        nets = [sum(_cents(x * (1 - rate)) for x in xs) for xs in sums]
-        nets += [sum(x - _cents(x * rate) for x in xs) for xs in sums]
-        return any(abs(x - line.amount) < 0.005 for x in nets)
 
-    vendor = equal_vendor if equal else same_vendor
-    near = [
-        r for r in rows
-        if (r.payment_date == line.day if exact else abs((r.payment_date - line.day).days) <= 3)
-        and vendor(r.vendor, line.vendor)
-        and (not line.currency or line.currency == (r.currency or "").upper())
-        and (not less or r.company in WITHHELD)
-    ]  # fmt: skip
-    found = [[r] for r in near if pays([r])]
-    single = {r.id for one in found for r in one}
-    for key in sorted({(r.company, r.currency or "") for r in near}):
-        group = [r for r in near if (r.company, r.currency or "") == key]
-        for some in (group, [r for r in group if r.id not in single]):
-            if len(some) > 1 and pays(some):
-                if some not in found:
-                    found.append(some)
-    return found
+def _groups(rows: list[Invoice], day: date) -> list[list[Invoice]]:
+    """Each invoice, all with the payment's date in the tracker, and all: one currency at a time."""
+    out = [[r] for r in rows]
+    for money in sorted({(r.currency or "").upper() for r in rows}):
+        same = [r for r in rows if (r.currency or "").upper() == money]
+        for some in ([r for r in same if r.payment_date == day], same):
+            if len(some) > 1 and some not in out:
+                out.append(some)
+    return out
+
+
+def _sums(rows: list[Invoice], amount: int) -> list[list[Invoice]]:
+    """Every set of these invoices that comes to the amount."""
+    if len(rows) > MOST:  # among so many, some set would fit by accident
+        some = [[r] for r in rows] + [rows]
+        return [way for way in some if sum(_c(r.amount) for r in way) == amount]
+    cents, out = [_c(r.amount) for r in rows], []
+    for mask in range(1, 1 << len(rows)):
+        if sum(c for n, c in enumerate(cents) if mask >> n & 1) == amount:
+            out.append([r for n, r in enumerate(rows) if mask >> n & 1])
+    return out
+
+
+def fits(amount: int, rows: list[Invoice], day: date) -> list[list[Invoice]]:
+    """The sets of invoices a payment of ``amount`` cents can have paid, from the surest kind there
+    is: those with its date in the tracker, then the recorded ones, then any. One set: that is it.
+    """
+    kinds = [
+        [r for r in rows if r.payment_date == day],
+        [r for r in rows if r.date_recorded or r.payment_date],
+        rows,
+    ]
+    dated = kinds[0]
+    if len({(r.currency or "").upper() for r in dated}) == 1:
+        if sum(_c(r.amount) for r in dated) == amount:
+            return [dated]
+    for kind in kinds:
+        found: list[list[Invoice]] = []
+        for money in sorted({(r.currency or "").upper() for r in kind}):
+            found += _sums([r for r in kind if (r.currency or "").upper() == money], amount)
+        if found:
+            return found
+    return []
+
+
+def withheld(some: list[Invoice], amount: float) -> bool:
+    """What is paid when tax is withheld, in a company where that happens."""
+    if not some or some[0].company not in WITHHELD:
+        return False
+    rate = WITHHELD[some[0].company]  # the tax or what is left can be the one that is rounded
+    sums = [sum(r.amount for r in some)], [r.amount for r in some]
+    nets = [sum(_cents(x * (1 - rate)) for x in xs) for xs in sums]
+    nets += [sum(x - _cents(x * rate) for x in xs) for xs in sums]
+    return any(abs(x - amount) < 0.005 for x in nets)
+
+
+_looks: dict[str, fillsign.Look] = {}
+
+
+def _look(data: bytes) -> fillsign.Look:
+    """What is on a PDF, read once for as long as it stays the same: every tick looks again."""
+    key = digest(data)
+    if key not in _looks:
+        if len(_looks) > 500:
+            _looks.clear()
+        _looks[key] = fillsign.look(data)
+    return _looks[key]
 
 
 def _cents(amount: float) -> float:

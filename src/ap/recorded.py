@@ -1,4 +1,4 @@
-"""Record in SAP: which invoices a person recorded in SAP before the tracker says so.
+"""Which invoices a person recorded or paid in SAP before the tracker says so.
 
 Nothing of its own is saved. An act in the history (``ap.activity``) says that a person recorded an
 invoice, or that it is not recorded after all, and the act of a stamp says which SAP number AP put
@@ -16,7 +16,7 @@ from collections.abc import Iterable
 from typing import Any
 
 from ap.listing import alnum
-from ap.model import Act, Invoice, Recorded
+from ap.model import Act, Invoice, Paid, Recorded
 
 KIND = "recorded"
 
@@ -73,14 +73,16 @@ def _whose(saved: Any, key: Any, invoices: list[Invoice]) -> str:
 
 
 def waiting(acts: Iterable[Act], invoices: Iterable[Invoice]) -> dict[str, Recorded]:
-    """By invoice id, for what the tracker still calls Ready to Record. ``invoices`` is the whole
-    tracker, ``acts`` is newest first. The newest act wins, and a stamp adds its SAP number."""
+    """By invoice id, for what the tracker still calls Ready to Record, and for what AP stamped and
+    the tracker has no Date Recorded for. ``invoices`` is the whole tracker, ``acts`` is newest
+    first. The newest act wins, and a stamp adds its SAP number."""
     invoices = list(invoices)
     ready = {i.id for i in invoices if i.record is not None}
+    dateless = {i.id for i in invoices if i.date_recorded is None}
     typed: dict[str, Recorded] = {}
     stamped: dict[str, Recorded] = {}
     over: set[str] = set()  # said to be not recorded: what came before does not count
-    for act in acts if ready else ():
+    for act in acts:
         if act.undone is not None or not act.undo:
             continue
         if act.kind == KIND:
@@ -94,10 +96,27 @@ def waiting(acts: Iterable[Act], invoices: Iterable[Invoice]) -> dict[str, Recor
                 if isinstance(f, dict) and f.get("sap"):
                     whose = _whose(f.get("facts"), f.get("invoice"), invoices)
                     if whose not in over:
-                        one = Recorded(at=act.at, act=act.id, sap=f["sap"])
+                        one = Recorded(at=act.at, act=act.id, sap=f["sap"], stamp=act.id)
                         stamped.setdefault(whose, one)
     out = {}
-    for key in ready & (typed.keys() | stamped.keys()):
-        one = typed.get(key) or stamped[key]
-        out[key] = one.model_copy(update={"sap": stamped[key].sap if key in stamped else ""})
+    for key in ready & typed.keys() | (ready | dateless) & stamped.keys():
+        one, had = typed.get(key) or stamped[key], stamped.get(key)
+        out[key] = one.model_copy(
+            update={"sap": had.sap if had else "", "stamp": had.stamp if had else ""}
+        )
     return out
+
+
+def paid(acts: Iterable[Act], invoices: Iterable[Invoice]) -> dict[str, Paid]:
+    """By invoice id: a payment AP stamped, for as long as the tracker has no Payment Date."""
+    invoices = list(invoices)
+    out: dict[str, Paid] = {}
+    for act in acts:
+        if act.kind != "stamp" or act.undone is not None or not act.undo:
+            continue
+        for f in act.undo.get("files", ()):
+            if isinstance(f, dict) and f.get("paid") and f.get("day"):
+                whose = _whose(f.get("facts"), f.get("invoice"), invoices)
+                if whose:
+                    out.setdefault(whose, Paid(at=act.at, act=act.id, sap=f["paid"], day=f["day"]))
+    return {i.id: out[i.id] for i in invoices if i.id in out and i.payment_date is None}

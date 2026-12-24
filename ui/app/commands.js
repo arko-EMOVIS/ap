@@ -32,7 +32,7 @@
     { id: 'go.orders', label: 'Purchase Orders', group: 'Go', icon: 'cart', shortcut: 'mod+5', enabled: ready, run: go('orders') },
     { id: 'go.metrics', label: 'Metrics', group: 'Go', icon: 'chart', shortcut: 'mod+8', enabled: ready, run: go('metrics') },
     { id: 'go.record', label: 'Record in SAP', group: 'Go', icon: 'checklist', shortcut: 'mod+6', keywords: 'ready to record miro fb60 enter copy gl cost center wbs', enabled: ready, run: go('record') },
-    { id: 'go.sap', label: 'SAP Numbers', group: 'Go', icon: 'tag', shortcut: 'mod+7', keywords: 'stamp 5500 1500 payment recorded file move pdf', enabled: ready, run: go('sap') },
+    { id: 'go.sap', label: 'Stamp and File', group: 'Go', icon: 'tag', shortcut: 'mod+7', keywords: 'sap numbers stamp 5500 1500 payment recorded file move pdf', enabled: ready, run: go('sap') },
     { id: 'go.history', label: 'History', group: 'Go', icon: 'history', shortcut: 'mod+h', enabled: ready, run: go('history') },
     { id: 'settings', label: 'Settings', group: 'File', icon: 'settings', shortcut: 'mod+comma', enabled: ready, run: go('settings') },
     { id: 'keys', label: 'Keyboard Shortcuts', group: 'Help', icon: 'info', enabled: ready, run: function () { AP.settings.show('keys'); } },

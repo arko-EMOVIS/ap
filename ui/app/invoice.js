@@ -4,17 +4,25 @@
 
   /* ---------- one invoice ---------- */
   var page = document.querySelector('[data-page="invoice"]'), at = null, side = P.side(AP.$('invoice-side'));
+  function next(i, stage) {
+    var rec = S.snap.recorded[i.id];
+    if (S.snap.paid[i.id]) return 'Paid. Enter the Payment Date in the tracker.';
+    if (stage !== i.stage) return rec.sap ? 'Recorded in SAP. Enter the Date Recorded in the tracker.' : 'Recorded in SAP. Awaiting its SAP number.';
+    if (!i.next_step) return S.STAGE[stage] + '.';
+    return i.next_step + (i.waiting_on && i.waiting_on !== 'You' && i.next_step.indexOf(i.waiting_on) < 0 ? '. Waiting on ' + i.waiting_on : '') + (i.days != null ? '. Open for ' + AP.n(i.days, 'day') : '') + '.';
+  }
   function draw() {
     var i = at && S.inv[at]; if (!i) return;
-    var twin = S.twins(at);
+    var twin = S.twins(at), stage = S.stage(i);
     var pend = S.pending().filter(function (c) { return c.invoice_id === at; }), share = S.snap.shared.filter(function (s) { return s.invoice_id === at; })[0], file = S.files().filter(function (f) { return f.invoice_id === at; });
     AP.draw(AP.$('invoice-work'), h`
       <header class="am-head"><div class="am-grow"><h2 class="s4-headline-small">${i.vendor}</h2><p class="am-muted">${P.under(i, null, true)}${i.description ? ', ' + i.description : ''}</p></div>${P.pdfButton(i.file_id)}</header>
-      <section class="s4-pane" aria-label="How far it is">
-        <div class="am-line"><p class="am-say am-grow">${i.next_step ? h`${i.next_step}${i.waiting_on && i.next_step.indexOf(i.waiting_on) < 0 ? '. Waiting on ' + (i.waiting_on === 'You' ? 'you' : i.waiting_on) : ''}${i.days != null ? ', ' + AP.n(i.days, 'day') + ' so far' : ''}.` : S.STAGE[i.stage] + '.'}</p>${AP.status(S.STAGE[i.stage], i.stage === 'paid' ? 'success' : i.waiting_on === 'You' ? 'info' : '')}</div>
-        ${P.road(i)}
+      <section class="s4-pane" aria-label="Status">
+        <div class="am-line"><p class="am-say am-grow">${next(i, stage)}</p>${AP.status(S.STAGE[stage], stage === 'paid' ? 'success' : stage === i.stage && i.waiting_on === 'You' ? 'info' : '')}</div>
+        ${P.road(Object.assign({}, i, { stage: stage }))}
         ${i.flags.length ? h`<div class="s4-row">${i.flags.map(function (f) { return AP.status(f, 'warning'); })}</div>` : ''}
       </section>
+      ${P.did(at)}
       ${twin.map(function (d) { return P.twins(d, at); })}
       ${pend.length || share || file.length ? h`<section class="s4-pane" aria-label="To do"><h3 class="s4-pane-title">To Do</h3><ul class="s4-list" data-style="segmented">
         ${pend.map(function (c) { return h`<li><button class="s4-list-item" type="button" data-to-today="${i.id}">${AP.icon('inbox')}<span class="s4-list-content"><span class="s4-list-headline">${c.title}</span><span class="s4-list-supporting">Change ${c.field} to ${c.to}</span></span>${AP.icon('chevron-right')}</button></li>`; })}
@@ -31,7 +39,7 @@
     if (e.target !== page) return; if (!e.detail.id || (S.snap && !S.inv[e.detail.id])) return e.preventDefault();
     at = e.detail.id; page.dataset.title = 'Invoice ' + at.split('|')[0]; draw(); AP.$('invoice-work').scrollTop = 0;
   });
-  AP.on('data', draw);
+  AP.on('data', draw); AP.on('acts', draw);
   document.addEventListener('click', function (e) {
     var b = e.target.closest('[data-to-today], [data-to-shared], [data-go]'); if (!b) return;
     if (b.dataset.toToday) AP.today.open(b.dataset.toToday); else if (b.dataset.toShared) AP.sharedView.open(b.dataset.toShared); else AP.go(b.dataset.go);

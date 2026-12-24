@@ -18,13 +18,13 @@
     var owing = all.filter(function (s) { return S.owing(s).length; });
     return [
       { title: 'GR Needed', items: owing.map(one) },
-      { title: 'Every GR Is In', items: all.filter(function (s) { return !S.owing(s).length; }).map(one) }];
+      { title: 'All GRs Posted', items: all.filter(function (s) { return !S.owing(s).length; }).map(one) }];
   }
   function state(p) { return p.to_post <= 0 ? ['GR Posted', 'success'] : emailed(p) ? ['Emailed ' + AP.when(AP.local(emailed(p).at).slice(0, 10), S.today), 'info'] : ['To Email', 'warning']; }
 
   /* ---------- whose a line is: a person can give one to someone else, from now on or only here ---------- */
   var giving = null;   /* the open form: { id, line, person, po, only } */
-  var LINE_DAYS = 'Every Invoice From Now On', LINE_ONE = 'Only This Invoice';
+  var LINE_DAYS = 'All Future Invoices', LINE_ONE = 'Only This Invoice';
   function lineId(l) { return l.item + '|' + l.account + '|' + l.from_po; }
   function lineName(l) { return l.item.replace(/, credit memo \S+$/, ''); }   /* a credit memo follows its account */
   function lineAt(s, id) { return s.shares.reduce(function (a, p) { return a.concat(p.lines); }, []).concat(s.unassigned).filter(function (l) { return lineId(l) === id; })[0]; }
@@ -39,7 +39,7 @@
   function once(list) { return list.filter(function (v, k, a) { return a.indexOf(v) === k; }).sort(); }
   function giveForm(s, l) {
     var all = known(S.inv[s.invoice_id].vendor_id);
-    return h`<tr class="am-part am-give-row"><td colspan="6"><form class="am-give" id="shared-give" novalidate aria-labelledby="give-title"><h3 class="s4-title-small" id="give-title">Who Gets ${lineName(l)}?</h3>
+    return h`<tr class="am-part am-give-row"><td colspan="6"><form class="am-give" id="shared-give" novalidate aria-labelledby="give-title"><h3 class="s4-title-small" id="give-title">Reassign ${lineName(l)}</h3>
       <div class="am-give-fields"><div class="s4-text-field"><input id="give-person" list="give-people" maxlength="80" autocomplete="off"><label for="give-person">Person</label></div>
       <div class="s4-text-field"><input id="give-po" list="give-pos" maxlength="20" autocomplete="off"><label for="give-po">PO</label></div></div>
       <datalist id="give-people">${once(all.map(function (x) { return x[0]; })).map(function (n) { return h`<option value="${n}"></option>`; })}</datalist>
@@ -50,7 +50,7 @@
   function lineRow(s, l) {
     var under = [l.account, l.page ? 'page ' + l.page : ''].filter(Boolean).join(', '), id = lineId(l), here = giving && giving.id === s.invoice_id && giving.line === id;
     return h`<tr class="am-part"><td>${l.item}${under ? h`<small>${under}</small>` : ''}</td><td class="am-po-col"></td><td class="s4-num">${AP.money(l.amount, s.currency)}</td><td></td><td></td>
-      <td class="am-row-act"><button class="s4-icon-button am-line-edit" type="button" data-line-give="${id}" aria-expanded="${!!here}" aria-label="Give ${lineName(l)} to someone else" data-tooltip="Give to Someone Else">${AP.icon('edit')}</button></td></tr>${l.rule ? h`<tr class="am-part am-given"><td colspan="6"><small>Given to ${l.rule.person}${l.rule.invoice ? ', only this invoice' : ''}. <button class="am-link" type="button" data-line-back="${id}" aria-label="Take back ${lineName(l)}">Take Back</button></small></td></tr>` : ''}${here ? giveForm(s, l) : ''}`;
+      <td class="am-row-act"><button class="s4-icon-button am-line-edit" type="button" data-line-give="${id}" aria-expanded="${!!here}" aria-label="Give ${lineName(l)} to someone else" data-tooltip="Reassign">${AP.icon('edit')}</button></td></tr>${l.rule ? h`<tr class="am-part am-given"><td colspan="6"><small>Reassigned to ${l.rule.person}${l.rule.invoice ? ', only this invoice' : ''}. <button class="am-link" type="button" data-line-back="${id}" aria-label="Take back ${lineName(l)}">Remove Reassignment</button></small></td></tr>` : ''}${here ? giveForm(s, l) : ''}`;
   }
   /* what was typed so far, put back after the table is drawn again */
   function refill() {
@@ -76,7 +76,7 @@
     return AP.api.remove_line_rule(rule).then(function (r) {
       if (AP.isError(r)) return AP.say(r.error.message);
       var same = {}; Object.keys(rule).forEach(function (k) { if (k !== 'at') same[k] = rule[k]; });
-      AP.say(text || rule.item + ' was taken back.', text ? 'Undo' : '', text ? function () { sendRule(same, rule.item + ' goes to ' + rule.person + ' again.').then(function (x) { if (AP.isError(x)) AP.say(x.error.message); }); } : null);
+      AP.say(text || rule.item + ' was removed.', text ? 'Undo' : '', text ? function () { sendRule(same, rule.item + ' goes to ' + rule.person + ' again.').then(function (x) { if (AP.isError(x)) AP.say(x.error.message); }); } : null);
       S.recheck();
     });
   }
@@ -115,7 +115,7 @@
     var none = s.unassigned.reduce(function (a, l) { return a + l.amount; }, 0);
     var order = s.shares.slice().sort(function (a, b) { return (b.to_post > 0) - (a.to_post > 0); });
     return h`<div class="s4-table-wrap am-split-table" data-layout="scroll"><table class="s4-table"><thead><tr><th scope="col">Person and Lines</th><th scope="col" class="am-po-col">PO</th><th scope="col" class="s4-num">Billed</th><th scope="col" class="s4-num">GR in SAP</th><th scope="col" class="s4-num">GR to Post</th><th scope="col"><span class="s4-visually-hidden">Copy</span></th></tr></thead>
-      ${s.unassigned.length ? h`<tbody data-owes="true"><tr class="am-owner"><th scope="rowgroup">Nobody Yet<small>No PO is known for ${s.unassigned.length === 1 ? 'this account' : 'these accounts'}</small></th><td class="am-po-col"><span class="am-muted">None</span></td><td class="s4-num">${m(none)}</td><td></td><td></td><td></td></tr>${s.unassigned.map(function (l) { return lineRow(s, l); })}</tbody>` : ''}
+      ${s.unassigned.length ? h`<tbody data-owes="true"><tr class="am-owner"><th scope="rowgroup">Unassigned<small>No PO is known for ${s.unassigned.length === 1 ? 'this account' : 'these accounts'}</small></th><td class="am-po-col"><span class="am-muted">None</span></td><td class="s4-num">${m(none)}</td><td></td><td></td><td></td></tr>${s.unassigned.map(function (l) { return lineRow(s, l); })}</tbody>` : ''}
       ${order.map(function (p) {
         var owes = p.to_post > 0, sent = emailed(p), notes = p.notes.length ? p.notes : p.short > 0 ? ['The PO is ' + m(p.short) + ' short for this GR.'] : [];
         return h`<tbody data-owes="${owes}"><tr class="am-owner"><th scope="rowgroup">${p.person}<small class="am-po-under">${p.pos.map(function (n) { return h`<span class="am-po">${AP.link('order', n, n)}</span>`; })}</small>${sent && owes ? h`<small>${state(p)[0]}</small>` : ''}</th><td class="am-po-col">${p.pos.map(function (n) { return h`<span class="am-po">${AP.link('order', n, n)}</span>`; })}</td><td class="s4-num">${m(p.billed)}</td>
@@ -153,7 +153,7 @@
     var drawn = AP.draw(el, h`
       <header class="am-head"><div class="am-grow"><h2 class="s4-headline-small">${i.vendor}</h2><p class="am-muted">${P.under(i, s.shares.map(function (p) { return p.person; }).filter(function (n, k, a) { return n && a.indexOf(n) === k; }))}${s.period ? ', ' + s.period : ''}</p></div>${i.file_id ? h`<button class="s4-button" data-variant="tonal" data-color="neutral" type="button" data-page-open="pdf" data-page-id="${i.file_id}">${AP.icon('document')}View PDF</button>` : ''}</header>
       <section class="s4-pane" aria-label="Who posts what">
-        <div class="am-line"><div class="am-hero am-grow"><b>${left > 0 ? AP.money(left, s.currency) : AP.money(s.total, s.currency)}</b><span>${left > 0 ? 'GR Still to Post, of ' + AP.money(s.total, s.currency) : 'Every GR Is In'}</span></div><span class="am-muted">${s.shares.length - o.length} of ${s.shares.length} GRs posted</span></div>
+        <div class="am-line"><div class="am-hero am-grow"><b>${left > 0 ? AP.money(left, s.currency) : AP.money(s.total, s.currency)}</b><span>${left > 0 ? 'GR Still to Post, of ' + AP.money(s.total, s.currency) : 'All GRs Posted'}</span></div><span class="am-muted">${s.shares.length - o.length} of ${s.shares.length} GRs posted</span></div>
         ${table(s)}</section>`);
     if (key) { var back = Array.prototype.filter.call(el.querySelectorAll('[data-share-copy]'), function (b) { return b.dataset.shareCopy === key; })[0]; if (back) back.focus({ preventScroll: true }); }
     if (drawn && giving) refill();
@@ -163,7 +163,7 @@
   document.addEventListener('click', function (e) {
     var b = e.target.closest('[data-share-copy], [data-line-give], [data-line-back], [data-give-cancel]'), s = q && q.current && S.snap && get(q.current); if (!b || !s) return;
     if ('giveCancel' in b.dataset) return stopGiving();
-    if (b.dataset.lineBack) { var l = lineAt(s, b.dataset.lineBack); if (l && l.rule) dropRule(l.rule, lineName(l) + ' was taken back from ' + l.rule.person + '.'); return; }
+    if (b.dataset.lineBack) { var l = lineAt(s, b.dataset.lineBack); if (l && l.rule) dropRule(l.rule, lineName(l) + ' was removed from ' + l.rule.person + '.'); return; }
     if (b.dataset.lineGive) {
       if (giving && giving.line === b.dataset.lineGive) return stopGiving();
       giving = { id: s.invoice_id, line: b.dataset.lineGive, person: '', po: '', only: !S.inv[s.invoice_id].invoice_date }; open(s.invoice_id);
@@ -176,10 +176,10 @@
     var owing = S.snap.shared.filter(function (s) { return S.owing(s).length; }), who = [];
     owing.forEach(function (s) { who = who.concat(S.people(s)); });
     var n = who.filter(function (x, k) { return who.indexOf(x) === k; }).length;
-    return { note: n ? AP.n(n, 'person', 'people') + (n === 1 ? ' still owes a GR on ' : ' still owe a GR on ') + AP.n(owing.length, 'invoice') : S.snap.shared.length ? 'Every GR is in' : '', actions: AP.exportButton };
+    return { note: n ? AP.n(n, 'person', 'people') + ' with outstanding GRs on ' + AP.n(owing.length, 'invoice') : S.snap.shared.length ? 'All GRs posted' : '', actions: AP.exportButton };
   });
   AP.sharedView = { mail: mail, ids: function () { return find.value.trim() ? q.order.slice() : null; }, open: function (id) { AP.go('shared'); find.value = ''; q.render(); q.select(id); } };
-  q = AP.queue({ list: 'shared-list', sections: sections, open: open, none: function () { return find.value ? AP.empty('search', 'Nothing Found', 'Try another word.') : AP.empty('people', 'Nothing Here', 'No shared invoices right now.'); } });
+  q = AP.queue({ list: 'shared-list', sections: sections, open: open, none: function () { return find.value ? AP.empty('search', 'No Results', 'Try a different search.') : AP.empty('people', 'No Shared Invoices', 'No open invoice is shared.'); } });
   find.addEventListener('input', function () { q.render(); });
   AP.on('data', q.render);
 })();

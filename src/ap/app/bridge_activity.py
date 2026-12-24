@@ -30,3 +30,9 @@ class ActivityApi:
     def undo_act(self, act: Any = None) -> dict[str, Any]:
         data = _ActIn(act=act)
         return {"act": self._need().activity.undo(data.act).model_dump(mode="json")}
+
+    @_api
+    def undo_batch(self, batch: Any = None) -> dict[str, Any]:
+        """All that one press did. ``failed`` says what stayed as it is, and why."""
+        acts, failed = self._need().activity.undo_batch(_ActIn(act=batch).act)
+        return {"acts": [a.model_dump(mode="json") for a in acts], "failed": failed}

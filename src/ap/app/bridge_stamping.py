@@ -1,4 +1,4 @@
-"""The SAP Numbers screen. One part of ``Api`` (``bridge.py``)."""
+"""The Stamp and File screen. One part of ``Api`` (``bridge.py``)."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field, StringConstraints
 
 from ap.app.bridge_base import _api
 from ap.fillsign import Place
+from ap.stamping import Ask
 
 if TYPE_CHECKING:
     from ap.workspace import Workspace
@@ -25,12 +26,22 @@ class _PlaceIn(BaseModel):
     white: bool = False
 
 
+Number = Annotated[str, StringConstraints(pattern=r"^\d{10}$")]
+InvoiceId = Annotated[str, StringConstraints(min_length=1, max_length=600)]
+
+
 class _LookIn(BaseModel):
     lines: Lines
     places: dict[RowId, _PlaceIn] = Field(default={}, max_length=400)
+    company: Annotated[str, StringConstraints(pattern=r"^(\d{4})?$")] = ""
+    picks: dict[Number, Annotated[list[InvoiceId], Field(max_length=400)]] = Field(
+        default={}, max_length=400
+    )
+    wide: list[Number] = Field(default=[], max_length=400)
 
-    def chosen(self) -> dict[str, Place]:
-        return {k: Place(p.x, p.y, p.white) for k, p in self.places.items()}
+    def ask(self) -> Ask:
+        places = {k: Place(p.x, p.y, p.white) for k, p in self.places.items()}
+        return Ask(self.lines, places, self.company, dict(self.picks), tuple(self.wide))
 
 
 class _StampIn(_LookIn):
@@ -42,22 +53,24 @@ class StampingApi:
         raise NotImplementedError
 
     @_api
-    def stamp_look(self, lines: Any = None, places: Any = None) -> dict[str, Any]:
+    def stamp_look(self, ask: Any = None) -> dict[str, Any]:
         """What AP would do with the pasted SAP lines. Changes nothing. ``places``: the spots a
-        person chose for new stamps, by the row's ``key``."""
-        data = _LookIn(lines=lines, places=places or {})
-        return self._need().stamp_look(data.lines, data.chosen()).model_dump(mode="json")
+        person chose for new stamps, by the row's ``key``. With a ``company`` the lines are its
+        payments, and ``picks`` says which invoices the person ticked for each."""
+        data = _LookIn.model_validate(ask)
+        return self._need().stamp_look(data.ask()).model_dump(mode="json")
 
     @_api
-    def stamp(self, lines: Any = None, rows: Any = None, places: Any = None) -> dict[str, Any]:
-        """Stamp and move the ticked PDFs."""
-        data = _StampIn(lines=lines, rows=rows, places=places or {})
+    def stamp(self, ask: Any = None) -> dict[str, Any]:
+        """Stamp and move the PDFs of ``rows``."""
+        data = _StampIn.model_validate(ask)
         ws = self._need()
-        done = ws.stamp(data.lines, data.rows, data.chosen())
+        done = ws.stamp(data.ask(), data.rows)
         if done.ids:
             ws.refresh()
         return {
-            "act": done.act.model_dump(mode="json") if done.act else None,
+            "acts": [a.id for a in done.acts],
+            "batch": done.acts[0].batch if done.acts else "",
             "rows": done.ids,
             "moved": len(done.moved),
             "failed": done.failed,
