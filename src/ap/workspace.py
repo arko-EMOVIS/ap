@@ -22,7 +22,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from ap import claude_run, excel, folders, listing, metrics, sources
+from ap import claude_run, excel, folders, listing, metrics, recorded, sources
 from ap.activity import Activity
 from ap.duplicates import find_duplicates, not_dismissed
 from ap.errors import APError
@@ -52,7 +52,7 @@ from ap.stamping import PREFIX, Done, Stamper
 log = logging.getLogger(__name__)
 
 Engine = Callable[[EngineInput, Callable[[str], None]], Review]
-CACHE_VERSION = 4
+CACHE_VERSION = 5
 STEPS = (
     "Reading the tracker",
     "Reading the SAP exports",
@@ -149,10 +149,13 @@ class Workspace:
         self.activity.undoers.update(mark=self._undo_mark, line=self._undo_line)
         self.stamper = Stamper(self.folders, self.activity, cache / "stamps", sleep=sleep)
         self.activity.undoers.update(stamp=self._undo_stamps)
+        # the history itself says what was recorded: marking the act undone is all of it
+        self.activity.undoers[recorded.KIND] = lambda saved: None
         self.reminder_store = ReminderStore(self.area, self.folders.data, backups, now=now)
         self.copies = sources.Copies(self.area, cache, sleep)
         self.counts = Counts(self.area, cache / "export-counts.json")
         self._lock = threading.RLock()  # the fields below
+        self._recording = threading.Lock()
         self._running: threading.Thread | None = None
         self._snapshot: Snapshot | None = None
         self._paths: dict[str, str] = {}
@@ -251,13 +254,13 @@ class Workspace:
             snap = self._snapshot
         if snap is None:
             return None
-        marks = self.current_marks()
+        marks, acts = self.current_marks(), self.activity.load()
         notes = [*self.marks.warnings, *self.lines.warnings, *self.history.warnings,
                  *self.progress.warnings, *self.activity.warnings]
         warnings = list(dict.fromkeys([*notes, *snap.run.warnings]))
         run = snap.run.model_copy(update={"warnings": warnings, "demo": self.demo})
         files = snap.files
-        if any(f.kind == "move" for f in files) and (filed := self._just_filed()):
+        if any(f.kind == "move" for f in files) and (filed := self._just_filed(acts)):
             with self._lock:
                 paths = self._paths
             files = [f for f in files if f.kind != "move" or paths.get(f.file_id) not in filed]
@@ -267,6 +270,7 @@ class Workspace:
                 "marks": marks,
                 "run": run,
                 "duplicates": not_dismissed(snap.duplicates, marks),
+                "recorded": recorded.waiting(acts, snap.invoices),
             }
         )
 
@@ -604,6 +608,22 @@ class Workspace:
                 return c.label
         return ""
 
+    # -- Record in SAP -------------------------------------------------------------------------
+    def set_recorded(self, invoice_id: str) -> Act:
+        """A person recorded the invoice in SAP. AP writes down that they said so, nothing else."""
+        invoice = self.invoice(invoice_id)
+        if invoice.record is None:
+            raise APError("not_ready", "The tracker no longer says Ready to Record for this one.")
+        with self._recording:
+            acts = self.activity.load()
+            have = recorded.waiting(acts, [invoice]).get(invoice_id)
+            for act in acts:
+                if have and act.id == have.act:
+                    return act  # a second click
+            return self.activity.add(
+                recorded.KIND, recorded.said(invoice), recorded.undo_of(invoice), must=True
+            )
+
     # -- SAP numbers ---------------------------------------------------------------------------
     def _for_stamping(self) -> tuple[list[Invoice], Any]:
         with self._lock:
@@ -632,13 +652,13 @@ class Workspace:
             self._paths = {k: places.get(v, v) for k, v in self._paths.items()}
             self._found = {}
 
-    def _just_filed(self) -> set[str]:
+    def _just_filed(self, acts: list[Act]) -> set[str]:
         """PDFs AP moved lately: the tracker does not say so yet, which is no reason to list them
         as misplaced."""
         base, since = self.folders.root.parent.parent, self.now() - FILED
         return {
             str(base / f["to"])
-            for act in self.activity.load()
+            for act in acts
             if act.kind == "stamp" and act.undone is None and act.undo and act.at > since
             for f in act.undo.get("files", ())
             if f["to"] != f["from"]

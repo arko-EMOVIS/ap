@@ -34,6 +34,7 @@
 <link rel="stylesheet" href="app/metrics.css">
 <link rel="stylesheet" href="app/history.css">
 <link rel="stylesheet" href="app/sap.css">
+<link rel="stylesheet" href="app/record.css">
 </head>
 <body>
 <div class="s4-app" data-window data-phase="starting">
@@ -64,6 +65,7 @@
       <a class="s4-nav-item" href="#files" data-view="files"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="folder"></span></span><span class="s4-nav-label">Files</span><span class="am-count" id="count-files"></span></a>
       <a class="s4-nav-item" href="#shared" data-view="shared"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="people"></span></span><span class="s4-nav-label">Shared Invoices</span><span class="am-count" id="count-shared"></span></a>
       <a class="s4-nav-item" href="#orders" data-view="orders"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="cart"></span></span><span class="s4-nav-label">Purchase Orders</span><span class="am-count" id="count-orders"></span></a>
+      <a class="s4-nav-item" href="#record" data-view="record"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="checklist"></span></span><span class="s4-nav-label">Record in SAP</span><span class="am-count" id="count-record"></span></a>
       <a class="s4-nav-item" href="#sap" data-view="sap"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="tag"></span></span><span class="s4-nav-label">SAP Numbers</span></a>
       <a class="s4-nav-item" href="#metrics" data-view="metrics"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="chart"></span></span><span class="s4-nav-label">Metrics</span></a>
     </div>
@@ -114,6 +116,19 @@
           <section class="s4-split-pane am-detail" aria-label="The open file">
             <div class="am-duo"><div class="am-main" id="files-work"></div><aside class="am-side" id="files-side" aria-label="The PDF"></aside></div>
             <div class="am-finished" id="files-finished" hidden></div>
+          </section>
+        </div>
+      </section>
+
+      <section class="s4-view am-fill" data-view="record" data-title="Record in SAP" hidden>
+        <div class="s4-split am-split" id="record-split" data-resizable data-resize-key="ap-record">
+          <section class="s4-split-pane am-list" aria-label="Invoices to record">
+            <div class="am-scroll"><ul class="s4-list am-queue" id="record-list" data-style="segmented" role="listbox" aria-label="Invoices to record"></ul></div>
+            <div id="record-end"></div>
+          </section>
+          <section class="s4-split-pane am-detail" aria-label="The open invoice">
+            <div class="am-duo am-rec"><div class="am-main" id="record-work"></div><aside class="am-side" id="record-side" aria-label="The PDF"></aside></div>
+            <div class="am-finished" id="record-finished" hidden></div>
           </section>
         </div>
       </section>
@@ -227,6 +242,7 @@
 <script src="app/history.js"></script>
 <script src="app/search.js"></script>
 <script src="app/metrics.js"></script>
+<script src="app/record.js"></script>
 <script src="app/sap.js"></script>
 <script src="app/settings.js"></script>
 <script src="app/commands.js"></script>

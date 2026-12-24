@@ -108,6 +108,8 @@ class Row:
     paid_by: str = ""
     last_update: dt.date | None = None
     notes: str = ""
+    gl: str | int | None = None
+    cost: str | None = None
     file_name: str = ""
     row: int = 0  # set when the tracker is laid out
 

@@ -72,8 +72,15 @@ one build. Until then no long test rounds.
   waited for each other. Then, December 24: the top edge resizes the window (a Windows test drags it), a CC or contact box
   is kept when AP closes while it is typed in, and small layout fixes on every screen. Left as it is: no Snap menu over
   Maximize (Win+Z and Win+arrows work), and text a little soft on a second monitor with another scaling.
-- **Record in SAP: Arko said yes to starting (December 24, 2026).** They have three option pictures (1A, 1B, 1C); nothing is built
-  until they pick. Posting stays with the person (rule 4).
+- **Record in SAP, built (December 24, 2026), option 1A:** the list, the PDF, and numbered copy boxes. Arko's words: the order is
+  company, invoice date, number, amount, currency, description ("[Vendor Name] Inv. [Invoice #]"), then PO(s), then GL and cost
+  center or WBS, each if there is one; batches by company, then with or without a PO, "as those are entered using different
+  t-codes"; after a batch the SAP lines are pasted and AP stamps and moves. Several GLs or cost centers are written with slashes
+  in the tracker, "and it's always one or the other for cost center or WBS, unless it's multiple". Posting stays with the person
+  (rule 4). "Recorded" is an act in the history, not a mark, so the daily run and the skill see nothing new.
+  Claude's readings, not confirmed: an invoice with a PO and a GL goes under With PO; as many GLs as cost centers go line by
+  line (GL 1, its cost center, GL 2, ...); tax is said under the vendor's name and has no box; a credit memo's amount is copied without
+  the minus; Date Recorded for the tracker is the day Recorded was pressed.
 - **Acting on an item, Claude's readings, not confirmed:** several possible POs for one cell are separate items, marked one by one; D marks
   every change on the invoice and W lets the person pick; when a refresh takes the open item away, keys and Done wait a moment;
   a PO with more invoiced than received stays under Not Enough, but AP does not ask for another PO.

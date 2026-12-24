@@ -60,7 +60,7 @@ def write_tracker(w: World, path: Path) -> None:
             r.received, COMPANIES[r.company][1], r.vendor_id, r.vendor, _number(r.number),
             r.invoice_date, r.currency, r.tax, r.gst, r.qst, r.amount, r.description, r.requestor,
             _number(r.prpo), r.gr, None, None, r.last_update, RECORDER, r.recorded,
-            r.notes or None, None, None, None, "No", None, None, r.paid, r.paid_by or None,
+            r.notes or None, r.gl, r.cost, None, "No", None, None, r.paid, r.paid_by or None,
             age, None if age is None else _aging(age), status_of(r), r.file_name,
         ])
         for col in (1, 6, 16, 18, 20, 28):

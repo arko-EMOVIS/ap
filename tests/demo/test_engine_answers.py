@@ -63,3 +63,16 @@ def test_shared_invoices(review):
     shared = {s.invoice_id.split("|")[0]: s for s in review.shared}
     assert len(shared["5990001234"].shares) == 5
     assert len(shared["BC-2211"].shares) == 3
+
+
+def test_what_is_typed_in_sap_comes_from_the_tracker(review):
+    ready = {i.number: i for i in review.invoices if i.record}
+    assert all(i.record is None for i in review.invoices if i.stage in ("to_pay", "paid", "na"))
+    trip, french = ready["CT-60411"], ready["FT-2208"]
+    assert trip.record.model_dump() == {
+        "pos": [], "gl": ["625100"], "cost": ["13910100"], "taxes": [],
+    }  # fmt: skip
+    assert french.record.gl == ["622600", "622700"]
+    assert french.record.taxes == [("GST", 50.00), ("QST", 99.75)]
+    assert french.record.cost == ["13200300", "1320-160004"]
+    assert any(i.record.pos and i.record.gl for i in ready.values())  # a PO and a GL

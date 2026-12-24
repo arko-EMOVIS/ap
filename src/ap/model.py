@@ -228,6 +228,24 @@ class SharedInvoice(M):
 
 
 # -- invoices ------------------------------------------------------------------------------
+class Recording(M):
+    """What a person types in SAP for an invoice the tracker says is Ready to Record: the parts
+    the invoice's other fields do not have. All of it is the tracker's, nothing is worked out."""
+
+    pos: list[str] = []  # the POs in the PR/PO cell
+    gl: list[str] = []
+    cost: list[str] = []  # WBS or cost center
+    taxes: list[tuple[str, Money]] = []  # what the amount includes: ("GST", 200.00)
+
+
+class Recorded(M):
+    """An invoice a person recorded in SAP that the tracker still calls Ready to Record."""
+
+    at: datetime
+    act: str  # what Undo takes back
+    sap: str = ""  # its SAP number, once AP stamped it on the PDF
+
+
 class Invoice(M):
     id: str  # "<invoice #>|<vendor id>", with "|2" and so on when a pair repeats
     row: int
@@ -259,6 +277,7 @@ class Invoice(M):
     po_numbers: list[str] = []
     shared: bool = False
     doubt: str = ""  # why AP cannot tell how much of its GR is posted already
+    record: Recording | None = None  # only while the tracker says Ready to Record
 
 
 class Duplicate(M):
@@ -414,7 +433,7 @@ class LineRule(M):
 
 
 # -- what was done in AP ----------------------------------------------------------------------
-ActKind = Literal["done", "wrong", "mark", "reminder", "line", "export", "stamp"]
+ActKind = Literal["done", "wrong", "mark", "reminder", "line", "export", "stamp", "recorded"]
 
 
 class Act(M):
@@ -605,6 +624,7 @@ class Snapshot(M):
     duplicates: list[Duplicate] = []  # made by the service from the invoices
     metrics: Metrics = Field(default_factory=Metrics)
     marks: dict[str, Mark] = {}
+    recorded: dict[str, Recorded] = {}  # by invoice id, made by the service from the history
 
 
 # -- what the engine reads ------------------------------------------------------------------------

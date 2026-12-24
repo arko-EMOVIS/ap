@@ -42,6 +42,7 @@ FIELDS = {
     "File Name": "File Name",
     "Invoice #": "Invoice #",
     "Company": "Company",
+    "Date Recorded": "Date Recorded",
 }
 HEADER_ROWS = 20
 HEADER_COLS = 100

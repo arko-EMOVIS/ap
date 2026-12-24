@@ -5,7 +5,7 @@
   var S = AP.store = {
     info: {}, setup: null, snap: null, marks: {}, inv: {}, po: {}, pr: {}, change: {},
     phase: 'starting',          /* starting, first-run, loading, ready, failed (no data at all), lost (no Python) */
-    refreshing: false, step: null, error: '', acked: {}, mine: {}, began: 0
+    refreshing: false, step: null, error: '', acked: {}, mine: {}, rec: {}, began: 0
   };
   S.OPEN = ['no_po', 'approval', 'waiting_gr', 'ready', 'to_pay'];
   S.STAGE = { no_po: 'No PO', approval: 'In Approval', waiting_gr: 'Waiting for GR', ready: 'Ready to Record', to_pay: 'To Be Paid', paid: 'Paid', na: 'Not Tracked' };
@@ -19,6 +19,11 @@
       var x = S.mine[k];
       if (x.saved && (x.saved < S.began || Date.now() - x.saved > 10000)) { delete S.mine[k]; return; }
       if (x.mark) { S.marks[k] = x.mark; S.acked[k] = true; } else delete S.marks[k];
+    });
+    /* the same for what was just recorded in SAP */
+    Object.keys(S.rec).forEach(function (id) {
+      var x = S.rec[id];
+      if (x.saved && Date.now() - x.saved > 10000) delete S.rec[id]; else if (!snap.recorded[id]) snap.recorded[id] = x.entry;
     });
     S.inv = index(snap.invoices, 'id'); S.po = index(snap.pos, 'number'); S.pr = index(snap.prs, 'number'); S.change = index(snap.changes, 'key');
     /* SAP writes vendor names in capitals; the tracker's spelling is the one people read */
@@ -97,6 +102,18 @@
       return true;
     });
   };
+  /* a person recorded it in SAP. AP only remembers that; the promise gives the act for Undo, or false */
+  S.setRecorded = function (id) {
+    var entry = { at: S.today + 'T' + new Date().toTimeString().slice(0, 8), act: '', sap: '' }, mine = S.rec[id] = { entry: entry, saved: 0 };
+    S.snap.recorded[id] = entry; AP.emit('data');
+    return AP.api.set_recorded(id).then(function (r) {
+      if (AP.isError(r)) { if (S.rec[id] === mine) { delete S.rec[id]; delete S.snap.recorded[id]; } AP.emit('data'); AP.say(r.error.message); return false; }
+      mine.saved = Date.now(); entry.act = r.act;
+      return r.act;
+    });
+  };
+  /* what Python knows now, without reading the files again */
+  S.reload = function () { return AP.api.snapshot().then(function (r) { if (r && r.snapshot) { take(r.snapshot); AP.emit('data'); } }); };
   /* ---------- what was done, and taking it back (src/ap/activity.py) ---------- */
   S.acts = [];
   S.readActs = function () { return AP.api.activity().then(function (r) { if (!AP.isError(r)) { S.acts = r.acts; AP.emit('acts'); } }); };
@@ -113,7 +130,7 @@
      Python at once, so closing AP loses none */
   var page = String(Date.now()) + Math.random(), turn = 0;
   S.queue = queue;
-  ['set_mark', 'clear_mark', 'assign_line', 'remove_line_rule', 'export_excel', 'open_reminders'].forEach(function (m) {
+  ['set_mark', 'clear_mark', 'assign_line', 'remove_line_rule', 'export_excel', 'open_reminders', 'set_recorded'].forEach(function (m) {
     var call = AP.api[m];
     AP.api[m] = function () {
       var a = Array.prototype.slice.call(arguments);
@@ -132,11 +149,11 @@
       if (AP.isError(r)) { AP.say(r.error.message); return false; }
       var undo = r.act.undo || {};
       if (undo.do === 'mark') { delete S.mine[undo.key]; delete S.acked[undo.key]; }
+      if (undo.do === 'recorded') delete S.rec[undo.key];
       AP.say('Undone: ' + r.act.text);
       AP.emit('undone', r.act);
-      return Promise.all([S.readActs(), AP.api.snapshot()]).then(function (a) {
-        if (a[1] && a[1].snapshot) { take(a[1].snapshot); AP.emit('data'); }
-        if (undo.do !== 'mark' || r.act.kind === 'wrong') S.recheck();
+      return Promise.all([S.readActs(), S.reload()]).then(function () {
+        if (undo.do !== 'recorded' && (undo.do !== 'mark' || r.act.kind === 'wrong')) S.recheck();
         return true;
       });
     }));

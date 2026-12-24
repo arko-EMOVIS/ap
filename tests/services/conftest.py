@@ -11,7 +11,7 @@ import openpyxl
 import pytest
 
 from ap.engine import loading
-from ap.model import Change, EngineInput, Invoice, Review
+from ap.model import Change, EngineInput, Invoice, Recording, Review
 from ap.workspace import Workspace
 
 TODAY = date(2026, 12, 22)
@@ -169,6 +169,7 @@ def fake_engine(inp: EngineInput, progress) -> Review:
                 days=None if stage == "paid" else (inp.today - day["Date Received"]).days,
                 date_recorded=day["Date Recorded"], payment_date=day["Payment Date"],
                 file_name=v["File Name"], file_id=by_name.get(v["File Name"].lower(), ""),
+                record=Recording(pos=[str(v["PR/PO"])]) if stage == "ready" else None,
             )
         )  # fmt: skip
     change = Change(

@@ -43,7 +43,7 @@ no spaces, commas as slashes. Field is `PR/PO`, `GR`, `FILE`, `GRREQ` or
 ## 2. The screens
 
 `src/ap/model.py` is the contract: the page draws a `Snapshot`. The design Arko chose is in `docs/REDESIGN.md`. Order:
-Today, Reminders, Files, Shared Invoices, Purchase Orders, Metrics; History and Settings at the bottom.
+Today, Reminders, Files, Shared Invoices, Purchase Orders, Record in SAP, SAP Numbers, Metrics; History and Settings at the bottom.
 
 1. **Today.** A list, the open change and its PDF. Old value, arrow, new value; *Copy and Go to Cell* never marks anything,
    Done and Wrong stand far from it. Below: what SAP shows, and the PO. *Done Today* at the foot, with Undo. One that did
@@ -55,10 +55,15 @@ Today, Reminders, Files, Shared Invoices, Purchase Orders, Metrics; History and 
    to post. A person's table can be copied.
 5. **Purchase Orders.** What needs action first. One PO: what to do, one bar, its months (and how many more it
    covers, when it is billed monthly), and everything on it in order.
-6. **Metrics.** One screen of charts: who follows the purchasing process, then the invoices and the vendors. A name opens
+6. **Record in SAP.** What the tracker calls Ready to Record, by company, then with or without a PO. The PDF, and beside it a
+   numbered box to copy for each field, in SAP's order. The person types it in SAP and says *Recorded*; the invoice then
+   needs its SAP number, then its date in the tracker, and leaves when the tracker has that date. What Today still wants
+   changed, a double entry or a missing GL is said before the boxes.
+7. **SAP Numbers.** Paste the lines from SAP; AP stamps the ticked PDFs and moves them to their next folder.
+8. **Metrics.** One screen of charts: who follows the purchasing process, then the invoices and the vendors. A name opens
    that person's page. A number about a person counts only
    what is known.
-7. **History.** Everything done in AP, with Undo.
+9. **History.** Everything done in AP, with Undo.
 
 There is no Invoices screen: the search in the title bar (Ctrl+F) opens any invoice, vendor, PO, PR or person; Ctrl+K lists
 the commands. *Export to Excel* asks where, and replaces its own file only while nobody changed it.
@@ -80,8 +85,6 @@ select nothing. Never write a cell, never save, never change a filter; if a filt
 
 ## 5. Later, not now
 
-- PDF stamping and filing: built, in review (`docs/STATUS.md`). The SAP number skill does it until then.
-- Reminder emails: being designed now, for all pending invoices (`docs/STATUS.md`, 63).
 - A fill-in for Arko; several people at once.
 - Claude writing only the data file, and the workbook retiring.
 

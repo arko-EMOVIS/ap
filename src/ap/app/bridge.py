@@ -66,6 +66,10 @@ class _MarkIn(BaseModel):
     status: Literal["done", "wrong", "emailed"]
 
 
+class _IdIn(BaseModel):
+    invoice: Text
+
+
 class _CellIn(BaseModel):
     invoice: Text
     column: Text
@@ -505,6 +509,11 @@ class Api(ActivityApi, ExportApi, MetricsApi, RemindersApi, StampingApi):
     def clear_mark(self, key: Any = None, turn: Any = None) -> dict[str, Any]:
         self._turns.run(turn, lambda: self._need().clear_mark(key))
         return {"cleared": True}
+
+    @_api
+    def set_recorded(self, invoice_id: Any = None) -> dict[str, Any]:
+        data = _IdIn(invoice=invoice_id)
+        return {"act": self._need().set_recorded(data.invoice).id}
 
     # -- whose a line of a shared invoice is -------------------------------------------------------
     @_api

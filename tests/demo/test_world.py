@@ -99,7 +99,7 @@ def test_tracker_layout_and_sizes(world_home):
     status = [r["Status"] for r in data]
     assert 280 <= len(data) <= 380
     assert 55 <= status.count("Pending") <= 70
-    assert status.count("Ready to Record") == 10
+    assert status.count("Ready to Record") == 14  # four of them without a PO
     unpaid = [r for r in data if r["Status"] == "Recorded" and not r["Payment Date"]]
     assert 18 <= len(unpaid) <= 25
     assert {r["Company"][:4] for r in data} == {"1279", "1280", "1320", "1391"}

@@ -127,6 +127,7 @@ class Stamper:
                     del files[job.id]  # Undo has nothing to do with it
                 else:
                     half.append(job)
+                    files[job.id]["sap"] = ""  # not a PDF that is done
                     why += " Its stamp may still be on it: use Undo in History."
                 failed.append(f"{job.vendor} {job.invoice}: {why}")
                 continue
@@ -176,6 +177,8 @@ class Stamper:
             "size": len(job.data),
             "before": digest(job.data),
             "after": digest(new),
+            "invoice": job.invoice_id,
+            "sap": next((n for n in job.numbers if n and not n.startswith("15")), ""),
         }
 
     # -- taking it back ----------------------------------------------------------------------------

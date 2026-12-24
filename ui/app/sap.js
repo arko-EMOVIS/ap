@@ -39,7 +39,7 @@
   function render() {
     var none = !plan || !plan.rows.length && !plan.unread.length;
     AP.draw($('sap-result'), result ? h`<section class="s4-pane am-sap-result" aria-label="What was done">
-      ${result.rows.length ? h`<div class="am-line"><p class="am-grow">Now enter ${result.rows.length === 1 ? 'it' : 'them'} in the tracker. AP never does.</p><button class="s4-button" data-variant="tonal" data-color="neutral" type="button" data-cmd-run="tracker">Open Tracker</button></div>` : ''}
+      ${result.rows.length ? h`<div class="am-line"><p class="am-grow">Now enter ${result.rows.length === 1 ? 'it' : 'them'} in the tracker. AP never does.</p>${AP.recordView.toEnter() ? h`<button class="s4-button" data-variant="tonal" data-color="neutral" type="button" id="sap-enter">Show ${result.rows.length === 1 ? 'It' : 'Them'}</button>` : h`<button class="s4-button" data-variant="tonal" data-color="neutral" type="button" data-cmd-run="tracker">Open Tracker</button>`}</div>` : ''}
       ${result.failed.map(function (t) { return h`<p class="am-sap-warn">Not done: ${t}</p>`; })}</section>` : h``);
     AP.draw(rows, problem ? AP.empty('warning', 'AP Could Not Look', problem, h`<button class="s4-button" data-variant="tonal" data-color="neutral" type="button" id="sap-again">Try Again</button>`)
       : none ? (looking ? h`<p class="am-muted" role="status">Looking at the PDFs…</p>` : box.value.trim() ? AP.empty('search', 'Nothing to Stamp', 'AP found no SAP numbers in these lines.') : h``)
@@ -67,7 +67,7 @@
       result = r.rows.length || r.failed.length ? r : null;
       if (r.act) AP.say(words(r.rows.length, r.moved, true), 'Undo', function () { S.undo(r.act.id); });
       S.readActs();
-      return look();
+      return S.reload().then(look);        /* they wait for the tracker now */
     });
   }
   function words(n, moved, past) { return (moved ? (past ? 'Stamped and Moved ' : 'Stamp and Move ') : past ? 'Stamped ' : 'Stamp ').replace(/M(?=oved )/, past ? 'm' : 'M') + AP.n(n, 'PDF'); }
@@ -82,7 +82,12 @@
     var r = plan.rows.filter(function (x) { return x.id === current; })[0], pane = $('sap-side').querySelector('.am-side-pdf');
     if (r.file_id && !pane.getClientRects().length) AP.open('pdf', r.file_id);     /* a narrow window has no room beside */
   });
-  document.addEventListener('click', function (e) { if (e.target.closest('#sap-run')) run(); });
+  document.addEventListener('click', function (e) { if (e.target.closest('#sap-run')) run(); else if (e.target.closest('#sap-enter')) AP.recordView.enter(); });
+  /* the person said they want to paste: the cursor goes in the box, once the screen has come in and put it elsewhere */
+  AP.sapView = { paste: function () {
+    var n = 0, t = setInterval(function () { if (AP.view() === 'sap') box.focus({ preventScroll: true }); if (++n > 8) clearInterval(t); }, 60);
+    AP.go('sap');
+  } };
   AP.on('data', function () { if (box.value.trim() && !running) look(); });
   AP.on('undone', function (act) { if (act.kind === 'stamp') { result = null; } });
   AP.bar('sap', function () {

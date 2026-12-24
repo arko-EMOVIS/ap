@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
@@ -15,6 +16,7 @@ from ap.model import (
     PurchaseOrder,
     PurchaseRequest,
     Queued,
+    Recording,
     Review,
     Share,
     SharedInvoice,
@@ -306,6 +308,29 @@ def _title_flag(f: str) -> str:
     )
 
 
+_NOTHING = {"", "N/A", "NA", "NO", "NONE", "-", "TBD"}
+
+
+def _several(v) -> list[str]:
+    """The values of a GL or WBS/Cost Center cell, written with slashes between them. One that
+    comes twice stays twice: the first GL goes with the first cost center, and so on."""
+    if cell_text(v).strip().upper() in _NOTHING:
+        return []
+    parts = (" ".join(p.split()) for p in re.split(r"[/,;\n]", cell_text(v)))
+    return [p for p in parts if p.upper() not in _NOTHING]
+
+
+def _recording(r: dict) -> Recording | None:
+    if r["_status"] != "Ready to Record" or not r["_ours"]:
+        return None
+    return Recording(
+        pos=unique(r["_cell"].pos),
+        gl=_several(r.get("GL")),
+        cost=_several(r.get("WBS/Cost Center")),
+        taxes=[(t, money(r.get(t))) for t in ("Tax", "GST", "QST") if money(r.get(t))],
+    )
+
+
 def _invoices(run: Run, asked: Asked) -> list[Invoice]:
     by_row = {d.row: d for d in run.match.decisions}
     shared = {p.item.row["_row"] for led in run.ledgers for p in led.parts}
@@ -369,6 +394,7 @@ def _invoices(run: Run, asked: Asked) -> list[Invoice]:
                 po_numbers=numbers,
                 shared=r["_row"] in shared,
                 doubt=run.ctx.doubt_on(r["_row"]),
+                record=_recording(r),
             )
         )
     return out

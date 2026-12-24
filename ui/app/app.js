@@ -82,6 +82,7 @@
     badge('today', AP.today.left(), 'to change');
     badge('orders', S.orders().filter(function (x) { return x.lane === 'short' || x.lane === 'convert' || x.lane === 'closed_wbs'; }).length, 'need you');
     badge('files', AP.filesView.list().length, 'to fix');
+    badge('record', AP.recordView.left(), 'to record');
     badge('shared', S.snap.shared.filter(function (s) { return S.owing(s).length; }).length, 'with a GR to post');
     status(); S4.commands.refresh(); AP.bar.draw();
   });

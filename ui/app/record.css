@@ -1,0 +1,30 @@
+/* Record in SAP: the PDF, and beside it the numbered boxes in the order SAP asks for them */
+.am-rec-boxes { display: flex; flex-direction: column; gap: var(--s4-space-1); }
+.am-rec-box.s4-copy { grid-template-columns: var(--s4-space-8) minmax(0, 1fr) auto; padding-block: var(--s4-space-2); background: var(--md-sys-color-surface-container-low); transition: background-color var(--s4-motion-state), color var(--s4-motion-state); }
+.am-rec-box > :is(.s4-copy-label, .s4-copy-value) { grid-column: 2; }
+.am-rec-box > .s4-icon { grid-area: 1 / 3 / span 2; }
+.am-rec-n { grid-area: 1 / 1 / span 2; color: var(--md-sys-color-on-surface-variant); font-size: var(--md-sys-typescale-title-medium-size); font-variant-numeric: tabular-nums; }
+.am-rec-box > .s4-copy-value { font-weight: var(--md-sys-typescale-emphasized-body-large-weight); }
+.am-rec-box[data-copied] :is(.am-rec-n, .s4-icon) { color: var(--s4-color-success); }
+.am-rec-box[data-copied] > .s4-copy-value { color: var(--md-sys-color-on-surface-variant); }
+/* the next one to copy */
+.am-rec-box[data-next] { background: var(--md-sys-color-inverse-surface); color: var(--md-sys-color-inverse-on-surface); }
+.am-rec-box[data-next] :is(.am-rec-n, .s4-copy-label, .s4-copy-value, .s4-icon) { color: inherit; }
+.am-rec-warn { display: flex; align-items: center; gap: var(--s4-space-2); padding: var(--s4-space-2) var(--s4-space-3); border-radius: var(--md-sys-shape-corner-large); background: var(--s4-color-warning-container); color: var(--s4-color-on-warning-container); }
+.am-rec-state > .s4-copy { background: var(--md-sys-color-surface-container-high); }
+#record-end { flex: 0 0 auto; padding-block-end: var(--s4-space-4); }
+#record-end:empty { display: none; }
+#record-end > .s4-button { inline-size: 100%; }
+.am-rec > .am-main { container-type: inline-size; }
+/* the PDF is what a person checks here: it stays beside the boxes in a smaller window than elsewhere */
+@container am-detail (width >= 600px) {
+  .am-rec.am-duo { display: grid; grid-template-rows: minmax(0, 1fr); gap: var(--s4-space-4); block-size: 100%; overflow: hidden; }
+  .am-rec > .am-main { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+  .am-rec > .am-side { min-block-size: 0; padding-block-end: var(--s4-space-4); }
+  .am-rec .am-side-pdf:not([hidden]) { display: flex; flex: 1 1 0; min-block-size: 0; }
+  .am-rec .am-side-none:not([hidden]) { display: grid; place-items: center; flex: 1 1 0; border-radius: var(--s4-shape-pane); background: var(--md-sys-color-surface-container-low); }
+  .am-rec .am-narrow { display: none; }
+  .am-rec.am-duo { grid-template-columns: minmax(0, 1fr) clamp(calc(var(--s4-space-16) * 4.6), 34cqi, calc(var(--s4-space-16) * 7)); }
+  .am-rec > .am-side { grid-area: 1 / 1; }
+  .am-rec > .am-main { grid-area: 1 / 2; }
+}
