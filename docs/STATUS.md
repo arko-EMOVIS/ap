@@ -101,6 +101,8 @@ one build. Until then no long test rounds.
      without a PO (Arko: yes).
   6. Record in SAP, the list: vendor name, invoice number and amount matter most to Arko; the days go, the invoice date is "ok".
      Claude's reading: vendor and amount on the first line; the invoice number on the second, as easy to read, with the date small beside it.
+  7. Record in SAP, an invoice without a PO: the second box, after Company, is the Vendor ID (Arko), from the tracker's Vendor ID column.
+     Claude's reading: when that cell is empty, AP says so like the other missing facts; an invoice with a PO does not get the box.
   Done already, not in an exe yet: the sort order above.
 - **Acting on an item, Claude's readings, not confirmed:** several possible POs for one cell are separate items, marked one by one; D marks
   every change on the invoice and W lets the person pick; when a refresh takes the open item away, keys and Done wait a moment;
