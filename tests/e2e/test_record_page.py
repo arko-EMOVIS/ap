@@ -183,3 +183,26 @@ def test_a_slow_double_click_records_one(app, record):
     record.locator("#record-done").click()
     record.wait_for_timeout(700)
     assert len(app.api.snapshot()["snapshot"]["recorded"]) == 1
+
+
+def test_the_order_is_company_po_vendor_date_number(record):
+    seen = record.evaluate(
+        """() => {
+          var all = AP.store.snap.invoices.filter(i => i.record), one = all.filter(
+            i => i.company === '1391' && i.record.pos.length);
+          [['beta', '2026-12-02', 'A-10'], ['Beta', '2026-12-02', 'A-9'],
+           ['Beta', '2026-12-01', 'Z-1'], ['Alpha', '2026-12-09', '5'], ['Alpha', null, '1']]
+            .forEach((v, n) => Object.assign(one[n],
+              { vendor: v[0], invoice_date: v[1], number: v[2], days: n }));
+          AP.emit('data');
+          var list = document.querySelector('#record-list'), out = {}, at = '';
+          list.querySelectorAll('.s4-list-subheader, [role=option]').forEach(x => {
+            if (x.matches('.s4-list-subheader')) out[at = x.firstChild.textContent.trim()] = [];
+            else out[at].push(AP.store.inv[x.dataset.value].number);
+          });
+          return out;
+        }"""
+    )
+    assert seen["1391 With PO"] == ["5", "1", "Z-1", "A-9", "A-10"]
+    groups = list(seen)
+    assert groups == sorted(groups)  # "1391 With PO" before "1391 Without PO"

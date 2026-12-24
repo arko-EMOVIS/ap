@@ -8,7 +8,12 @@
 
   function state(i) { var r = S.snap.recorded[i.id]; return !r ? 'ready' : r.sap ? 'enter' : 'number'; }
   function all() { return S.snap.invoices.filter(function (i) { return i.record; }); }
-  function of(what) { return all().filter(function (i) { return state(i) === what; }).sort(function (a, b) { return (b.days || 0) - (a.days || 0) || a.row - b.row; }); }
+  /* Arko's order: company, vendor, invoice date, invoice number (9 before 10); one with no date comes last of its vendor */
+  var words = new Intl.Collator('en', { numeric: true, sensitivity: 'base' }).compare;
+  function order(a, b) {
+    return words(a.company, b.company) || words(a.vendor, b.vendor) || words(a.invoice_date || '9999', b.invoice_date || '9999') || words(a.number, b.number) || a.row - b.row;
+  }
+  function of(what) { return all().filter(function (i) { return state(i) === what; }).sort(order); }
 
   function sections() {
     function one(i) { return { id: i.id, title: i.vendor, text: i.days == null ? '' : AP.n(i.days, 'day'), amount: S.amount(i), note: i.number }; }
