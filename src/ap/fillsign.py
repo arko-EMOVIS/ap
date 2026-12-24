@@ -32,6 +32,9 @@ ASC, DESC = 1.040, 0.325  # Acrobat's Arial box, of the size
 LEFT, TOP, PAD = 5.23639, 17.716, 3.0  # where Arko's own Acrobat stamps stand; clear space around
 MAX_DOWN = 0.30  # of the page: a stamp never goes lower
 CHARS = range(32, 127)
+HIDDEN = "The stamp does not show there. Pick another spot or color."
+LATER = "The payment number would not show there later. Pick another spot or color."
+SHOWS = 60  # of 255: how much a stamp has to differ from what is under it
 BLACK, WHITE = "0 0 0", "1 1 1"
 NO_SPOT = "There is no clear space at the top of page 1."
 SAP_LIKE = re.compile(r"(?<!\d)(?:55|15)\d{8}(?!\d)")
@@ -152,7 +155,9 @@ def write(
     if before.stamp.numbers and not before.stamp.box:
         raise StampError("Its stamp is not a Fill & Sign box. Change it in Acrobat.")
     scratch.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=scratch, prefix="stamp-") as folder:
+    with tempfile.TemporaryDirectory(
+        dir=scratch, prefix="stamp-", ignore_cleanup_errors=True
+    ) as folder:
         # PyMuPDF can only add to a file on the disk, not to bytes
         path = Path(folder) / "invoice.pdf"
         path.write_bytes(data)
@@ -316,7 +321,7 @@ def _add(
     member = _new(doc, f"<</Type/OCMD/OCGs {group} 0 R>>")
     wide, low, high = _extent(widths, lines)
     # from the box (up is up, 0 is the first line) to the page as it is seen, to the PDF's own
-    m = pymupdf.Matrix(1, 0, 0, -1, *spot) * ~page.rotation_matrix * ~page.transformation_matrix
+    m = pymupdf.Matrix(1, 0, 0, -1, *spot) * ~_seen(page)
     r = pymupdf.Rect(0, low, wide, high) * m
     around = f"[{r.x0:.6g} {r.y0:.6g} {r.x1:.6g} {r.y1:.6g}]"
     form = "<</Type/XObject/Subtype/Form/FormType 1"
@@ -458,20 +463,37 @@ def _chosen(page, lines: list[str], place: Place) -> tuple[float, float]:
     return x, y + up
 
 
-_spots: dict[tuple[str, int, int], bool] = {}
+def _seen(page) -> pymupdf.Matrix:
+    """From the PDF's own coordinates to the page as it is seen. MuPDF's own answer: PyMuPDF's two
+    matrices together are wrong for a page that is turned and also cropped or offset."""
+    m = pymupdf.mupdf.FzMatrix()
+    pymupdf.mupdf.pdf_page_transform(page._pdf_page(), pymupdf.mupdf.FzRect(), m)
+    return pymupdf.Matrix(m.a, m.b, m.c, m.d, m.e, m.f)
 
 
-def has_spot(data: bytes, numbers: tuple[str, ...]) -> bool:
-    """Whether AP finds a clear spot for a new stamp by itself."""
-    lines = lines_of(numbers)
-    key = hashlib.sha256(data).hexdigest(), len(lines), max(map(len, lines))
-    if key not in _spots:
-        with _open(data) as doc:
-            found = find_spot(doc[0], lines) is not None
-        if len(_spots) > 2000:
-            _spots.clear()
-        _spots[key] = found
-    return _spots[key]
+_tried: dict[tuple, str] = {}
+
+
+def problem(
+    data: bytes, numbers: tuple[str, ...], scratch: Path, place: Place | None = None
+) -> str:
+    """Why this stamp cannot be made, or nothing. Tried for real, so it is said before anything is
+    done; with a blank line, the number that comes there later has to show too."""
+    key = hashlib.sha256(data).hexdigest(), numbers, place
+    if key not in _tried:
+        try:
+            new, why = write(data, numbers, scratch, place), ""
+            if not all(numbers):
+                try:
+                    write(new, tuple(n or "0" * 10 for n in numbers), scratch)
+                except StampError as exc:
+                    why = LATER if exc.message == HIDDEN else exc.message
+        except StampError as exc:
+            why = exc.message
+        if len(_tried) > 2000:
+            _tried.clear()
+        _tried[key] = why
+    return _tried[key]
 
 
 def find_spot(page, lines: list[str]) -> tuple[float, float] | None:
@@ -488,7 +510,7 @@ def find_spot(page, lines: list[str]) -> tuple[float, float] | None:
         except Exception:  # a picture nothing draws
             continue
         for r in rects:
-            r = r * page.rotation_matrix & page.rect
+            r = r * ~page.transformation_matrix * _seen(page) & page.rect
             if not r.is_empty and r.width * r.height <= 0.15 * whole:
                 ink[
                     int(r.y0 * s) : int(np.ceil(r.y1 * s)), int(r.x0 * s) : int(np.ceil(r.x1 * s))
@@ -528,9 +550,9 @@ def _prove(old: bytes, new: bytes, numbers: tuple[str, ...], area: pymupdf.Rect 
             for doc in (a, b):
                 box = next(x for x in _boxes(doc, doc[0]) if x.lines[0].startswith("SAP"))
                 area |= _drawn(doc, box)
-        change = _different(a[0], b[0])
-        if change is not None and change.is_empty:
-            raise StampError("The stamp does not show there. Pick another spot or color.")
+        change, strong = _different(a[0], b[0])
+        if change is not None and strong < SHOWS:
+            raise StampError(HIDDEN)
         if change is None or not (area + (-2, -2, 2, 2)).contains(change):
             raise bad
         # the other pages: their objects did not change, which is quicker to see than to draw
@@ -550,24 +572,26 @@ def _drawn(doc, box: _Box) -> pymupdf.Rect:
 
     page = doc[0]
     m = pymupdf.Matrix(*numbers("Matrix"))
-    seen = pymupdf.Rect(numbers("BBox")) * m * page.transformation_matrix * page.rotation_matrix
+    seen = pymupdf.Rect(numbers("BBox")) * m * _seen(page)
     return seen.normalize()
 
 
-def _different(a, b) -> pymupdf.Rect | None:
+def _different(a, b) -> tuple[pymupdf.Rect | None, int]:
+    """Where two pages differ, and how much at most (0 to 255). None: they are not the same size."""
     one, two = a.get_pixmap(dpi=96, alpha=False), b.get_pixmap(dpi=96, alpha=False)
     if (one.width, one.height, one.stride) != (two.width, two.height, two.stride):
-        return None
+        return None, 0
     shape = (one.height, one.stride)
-    ys, xs = np.nonzero(
-        np.frombuffer(one.samples, np.uint8).reshape(shape)
-        != np.frombuffer(two.samples, np.uint8).reshape(shape)
+    gap = np.abs(
+        np.frombuffer(one.samples, np.uint8).reshape(shape).astype(np.int16)
+        - np.frombuffer(two.samples, np.uint8).reshape(shape)
     )
+    ys, xs = np.nonzero(gap)
     if not len(ys):
-        return pymupdf.Rect()
+        return pymupdf.Rect(), 0
     k = 72 / 96
     x0, x1 = int(xs.min()) // one.n, int(xs.max()) // one.n + 1
-    return pymupdf.Rect(x0 * k, int(ys.min()) * k, x1 * k, (int(ys.max()) + 1) * k)
+    return pymupdf.Rect(x0 * k, int(ys.min()) * k, x1 * k, (int(ys.max()) + 1) * k), int(gap.max())
 
 
 def _dangling(doc) -> set[tuple[int, int]]:

@@ -128,7 +128,7 @@ def dark(rotation=0) -> bytes:
 @pytest.mark.parametrize("rotation", [0, 90, 180, 270])
 def test_a_person_chooses_the_spot_and_white(tmp_path, rotation):
     data = dark(rotation)
-    assert not fillsign.has_spot(data, (DOC, ""))
+    assert "no clear space" in fillsign.problem(data, (DOC, ""), tmp_path)
     with pytest.raises(StampError, match="no clear space"):
         write(data, (DOC, ""), tmp_path)
     new = write(data, (DOC, ""), tmp_path, Place(300, 500, white=True))
@@ -167,3 +167,49 @@ def test_a_stamp_nobody_can_see_is_refused(tmp_path):
 )  # fmt: skip
 def test_the_color_of_a_box(stream, color):
     assert fillsign._color(stream) == color
+
+
+ODD = [
+    {"CropBox": "[50 60 500 600]"},
+    {"MediaBox": "[-100 -200 512 592]"},
+    {"MediaBox": "[-100 -200 512 592]", "CropBox": "[-50 -100 400 500]"},
+    {"UserUnit": "2"},
+]
+
+
+@pytest.mark.parametrize("rotation", [0, 90, 180, 270])
+@pytest.mark.parametrize("keys", ODD)
+def test_turned_pages_that_are_cropped_or_offset(tmp_path, keys, rotation):
+    """PyMuPDF's own matrices are wrong for these."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=612, height=792)
+    page.insert_text((200, 400), "Total 100.00")
+    for key, value in keys.items():
+        doc.xref_set_key(page.xref, key, value)
+    doc.xref_set_key(page.xref, "Rotate", str(rotation))
+    data = doc.tobytes()
+    assert fillsign.problem(data, (DOC, ""), tmp_path) == ""
+    new = write(data, (DOC, ""), tmp_path, Place(150, 100))
+    with pymupdf.open(stream=new) as doc:
+        seen = fillsign._drawn(doc, fillsign._boxes(doc, doc[0])[0])
+        assert abs(seen.x0 - 150) < 0.6 and abs(seen.y0 - 100) < 0.6 and seen.width > seen.height
+    assert look(write(new, (DOC, PAY), tmp_path)).stamp.numbers == (DOC, PAY)
+
+
+def test_a_payment_number_that_could_not_show_later_is_said_now(tmp_path):
+    doc = pymupdf.open()
+    page = doc.new_page(width=612, height=792)
+    page.draw_rect(pymupdf.Rect(0, 0, 612, 30), fill=(0, 0, 0.3), color=None)
+    data = doc.tobytes()
+    place = Place(300, 16, white=True)  # its second line is on white paper
+    write(data, (DOC, ""), tmp_path, place)
+    assert "payment number would not show" in fillsign.problem(data, (DOC, ""), tmp_path, place)
+    assert fillsign.problem(data, (DOC, ""), tmp_path, Place(300, 100)) == ""
+
+
+def test_black_on_nearly_black_does_not_show(tmp_path):
+    doc = pymupdf.open()
+    page = doc.new_page(width=612, height=792)
+    page.draw_rect(page.rect, fill=(0.02, 0.02, 0.02), color=None)
+    with pytest.raises(StampError, match="does not show there"):
+        write(doc.tobytes(), (DOC, ""), tmp_path, Place(300, 100))

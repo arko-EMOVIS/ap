@@ -8,7 +8,7 @@ from pathlib import Path
 import pymupdf
 import pytest
 
-from ap import fillsign
+from ap import fillsign, stamping
 from ap.app.bridge import Api
 from ap.errors import APError
 from ap.io.invoice_pdfs import InvoicePdfs, digest
@@ -735,8 +735,11 @@ def test_ten_percent_withheld_is_a_doubt_and_only_in_1280():
     assert row is None
     two = [paid("M-1", day, "Mango Farm", 400.0), paid("M-2", day, "Mango Farm", 600.0)]
     assert [r for r, n in matched([line], two)["1599000001"]] == ["M-1", "M-2"]
-    odd = PaidLine("1599000001", day, "Mango Farm", 0.9 * 100.05 + 0.005)  # 90.045 is 90.05
-    assert matched([odd], [paid("M-1", day, "Mango Farm", 100.05)])["1599000001"][0][0] == "M-1"
+    for amount in (90.05, 90.04):  # 90.045: what is left, or the tax, can be the rounded one
+        odd = PaidLine("1599000001", day, "Mango Farm", amount)
+        assert matched([odd], [paid("M-1", day, "Mango Farm", 100.05)])["1599000001"][0][0] == "M-1"
+    far = PaidLine("1599000001", day, "Mango Farm", 90.03)
+    assert matched([far], [paid("M-1", day, "Mango Farm", 100.05)])["1599000001"][0][0] is None
 
 
 def test_the_full_amount_comes_first_and_says_when_the_other_fits_too():
@@ -748,3 +751,21 @@ def test_the_full_amount_comes_first_and_says_when_the_other_fits_too():
     both = [paid("M-1", day, "Mango Farm", 1000.0), paid("M-3", day, "Mango Farm", 1000.0)]
     [(row, notes)] = matched([line], both)["1599000001"]
     assert row is None and "2 invoices" in notes[0]
+
+
+def test_a_slower_older_look_does_not_replace_the_newer(place, ready, monkeypatch):
+    ws = ready()
+    row = only(ws.stamp_look(HALDEN_LINE))
+    places = {row.key: fillsign.Place(300, 500)}
+    real, newer = stamping.Stamper._jobs, []
+
+    def slow(self, *args):
+        plan = real(self, *args)
+        if not newer:  # while the first looks, the second starts and ends
+            newer.append(None)
+            newer[0] = only(ws.stamp_look(HALDEN_LINE, places))
+        return plan
+
+    monkeypatch.setattr(stamping.Stamper, "_jobs", slow)
+    ws.stamp_look(HALDEN_LINE)
+    assert ws.pdf(newer[0].file_id)

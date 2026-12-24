@@ -296,7 +296,7 @@
   P.side = function (el) {
     el.innerHTML = '<div class="am-side-top"></div><div class="am-side-pdf"></div><div class="am-side-none" hidden></div>';
     var top = el.children[0], box = el.children[1], none = el.children[2], view = null, timer = 0, want = null;
-    function load() { if (want && box.getClientRects().length) { view = view || AP.viewer.mount(box); view.load(want.id, want.find); } }
+    function load() { if (view && view.picking) return; if (want && box.getClientRects().length) { view = view || AP.viewer.mount(box); view.load(want.id, want.find); } }
     new ResizeObserver(load).observe(el);
     function draw(html, fileId, find, missing) {
       AP.draw(top, html);

@@ -332,8 +332,15 @@ def _codings(number: str, po: dict) -> list[Coding]:
             one = out.setdefault(
                 what, Coding(po=number, lines=[], gl=what[0], wbs=what[1], cost_center=what[2])
             )
-            one.lines.append(x["line"])
+            if x["line"] not in one.lines:
+                one.lines.append(x["line"])
     return list(out.values())
+
+
+def _bare(code: str) -> str:
+    """A GL, WBS or cost center to compare: without what Excel or a person put around it."""
+    word = (code.split() or [""])[0].upper()
+    return re.sub(r"^(\d+)\.0+$", r"\1", word).lstrip("0")
 
 
 def _recording(
@@ -349,12 +356,12 @@ def _recording(
     unlisted = [n for n in numbers if n not in pos]
     differs: list[str] = []
     if coding and not unlisted:  # else the one it is from can be the one AP does not see
-        theirs = {c.gl for c in coding} | set(tax_gl.values())
-        differs += [f"GL {x}" for x in unique(gl) if x and x not in theirs]
-        theirs = {c.wbs for c in coding} | {c.cost_center for c in coding}
+        theirs = {_bare(x) for x in [*(c.gl for c in coding), *tax_gl.values()]}
+        differs += [f"GL {x}" for x in unique(gl) if x and _bare(x) not in theirs]
+        theirs = {_bare(x) for c in coding for x in (c.wbs, c.cost_center)}
         differs += [
             f"{'WBS' if '-' in x else 'cost center'} {x}"
-            for x in unique(cost) if x and x not in theirs
+            for x in unique(cost) if x and _bare(x) not in theirs
         ]  # fmt: skip
     taxed = str(r.get("_cc")) == "1320" and currency.upper() == "CAD"
     return Recording(

@@ -30,4 +30,4 @@
   .am-rec > .am-main { grid-area: 1 / 2; }
 }
 /* long coding never pushes the buttons out of sight */
-.am-rec-end { position: sticky; inset-block-end: 0; z-index: 1; padding-block: var(--s4-space-2); background: var(--am-page); }
+.am-rec-end { position: sticky; inset-block-end: calc(-1 * var(--s4-space-6)); margin-block-end: calc(-1 * var(--s4-space-6)); z-index: 1; padding-block: var(--s4-space-2) var(--s4-space-4); background: var(--am-page); }

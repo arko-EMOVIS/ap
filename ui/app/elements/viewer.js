@@ -178,7 +178,7 @@
   /* the scale for the zoom mode, from the first page (invoices are one size throughout) */
   Viewer.prototype.scaleFor = function (mode) {
     var p = this.pages[0]; if (!p) return CSS_UNITS;
-    var vp = p.getViewport({ scale: 1, rotation: this.rotation });
+    var vp = p.getViewport({ scale: 1, rotation: turned(p, this.rotation) });
     var cs = getComputedStyle(this.area), padX = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight), padY = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
     var w = this.area.clientWidth - padX;
     if (mode === 'width') return Math.max(MIN_ZOOM, Math.min(w / vp.width, MAX_FIT * CSS_UNITS));
@@ -251,7 +251,7 @@
     v.scale = v.scaleFor(v.mode);
     v.zoomText.textContent = Math.round(v.scale / CSS_UNITS * 100) + '%';
     v.pageEls.forEach(function (box, i) {
-      var vp = v.pages[i].getViewport({ scale: v.scale, rotation: v.rotation }), s = box._ap;
+      var vp = v.pages[i].getViewport({ scale: v.scale, rotation: turned(v.pages[i], v.rotation) }), s = box._ap;
       var w = Math.floor(vp.width), h = Math.floor(vp.height);
       box.style.width = w + 'px'; box.style.height = h + 'px';
       box.style.setProperty('--total-scale-factor', String(v.scale));
@@ -294,6 +294,8 @@
     v.pump();
   };
 
+  /* PDF.js takes the whole turn: the page's own (/Rotate) and what the person added */
+  function turned(page, more) { return (page.rotate + more) % 360; }
   function stale(v, s) { return !s.canvas || s.scale !== v.scale || s.rot !== v.rotation || s.dpr !== (window.devicePixelRatio || 1); }
 
   /* decide what to draw, cancel what is no longer wanted, drop what is far */
@@ -325,7 +327,7 @@
 
   Viewer.prototype.draw = function (i) {
     var v = this, box = v.pageEls[i], s = box._ap, scale = v.scale, rot = v.rotation, gen = v.gen, lib = loaded;
-    var dpr = window.devicePixelRatio || 1, vp = v.pages[i].getViewport({ scale: scale, rotation: rot });
+    var dpr = window.devicePixelRatio || 1, vp = v.pages[i].getViewport({ scale: scale, rotation: turned(v.pages[i], rot) });
     var px = Math.floor(vp.width * dpr) * Math.floor(vp.height * dpr);
     var out = px > MAX_PIXELS ? dpr * Math.sqrt(MAX_PIXELS / px) : dpr;     /* a huge zoom never asks for a huge canvas */
     var canvas = document.createElement('canvas');
@@ -413,16 +415,16 @@
      o: { fileId, lines, size: [width, height] in points, white, at: [x, y] or null, done(x, y), stop() }. The spot is the
      stamp's top left corner, in points of the page as it is seen. Returns { white(on), end() }. */
   Viewer.prototype.pick = function (o) {
-    var v = this, over = false, ghost, cover, at = o.at ? o.at.slice() : null, pt = 1;
-    function page() { var p = v.pages[0].getViewport({ scale: 1, rotation: 0 }); return [p.width, p.height]; }
+    var v = this, over = false, ghost, cover, sizes, at = o.at ? o.at.slice() : null, pt = 1;
+    function page() { var p = v.pages[0].getViewport({ scale: 1, rotation: turned(v.pages[0], 0) }); return [p.width, p.height]; }
     function put(x, y) {
       var p = page(); pt = v.pageEls[0].clientWidth / p[0];
       at = [Math.max(1, Math.min(x, p[0] - o.size[0] - 1)), Math.max(1, Math.min(y, p[1] - o.size[1] - 1))];
       ghost.style.left = at[0] * pt + 'px'; ghost.style.top = at[1] * pt + 'px';
       ghost.style.width = o.size[0] * pt + 'px'; ghost.style.height = o.size[1] * pt + 'px'; ghost.style.fontSize = 12 * pt + 'px';
     }
-    function from(e) { var r = v.pageEls[0].getBoundingClientRect(); put((e.clientX - r.left) / pt - o.size[0] / 2, (e.clientY - r.top) / pt - o.size[1] / 2); }
-    function end() { if (over) return; over = true; document.removeEventListener('keydown', key, true); if (cover) cover.remove(); }
+    function from(e) { var r = v.pageEls[0].getBoundingClientRect(); pt = r.width / page()[0]; put((e.clientX - r.left) / pt - o.size[0] / 2, (e.clientY - r.top) / pt - o.size[1] / 2); }
+    function end() { if (over) return; over = true; v.picking = false; if (sizes) sizes.disconnect(); document.removeEventListener('keydown', key, true); if (cover) cover.remove(); }
     function set() { var x = at[0], y = at[1]; end(); o.done(x, y); }
     function key(e) {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); end(); o.stop(); return; }
@@ -431,9 +433,10 @@
       if (d) put(at[0] + d[0] * n, at[1] + d[1] * n); else if (e.key !== 'Enter') return;
       e.preventDefault(); e.stopPropagation(); if (!d) set();
     }
-    document.addEventListener('keydown', key, true);
+    document.addEventListener('keydown', key, true); v.picking = true;
     v.load(o.fileId).then(function () {
-      if (over || !v.pageEls.length || v.fileId !== o.fileId) return;
+      if (over) return;
+      if (!v.pageEls.length || v.fileId !== o.fileId) { end(); o.stop(); return; }
       if (v.rotation) { v.rotation = 0; v.relayout(); }
       v.go(1);
       cover = document.createElement('div'); cover.className = 'am-viewer-pick'; cover.setAttribute('data-s4-skip', '');
@@ -442,6 +445,9 @@
       if (at) put(at[0], at[1]); else put(5, 5);
       cover.addEventListener('pointermove', from);
       cover.addEventListener('click', function (e) { from(e); set(); });
+      /* the window changes size: the stamp stays on its spot, and a page that is no longer on screen ends it */
+      sizes = new ResizeObserver(function () { if (over) return; if (v.pageEls[0].clientWidth) put(at[0], at[1]); else { end(); o.stop(); } });
+      sizes.observe(v.pageEls[0]);
       v.area.focus({ preventScroll: true });
     });
     return { white: function (on) { o.white = on; if (ghost) ghost.toggleAttribute('data-white', on); }, end: end };

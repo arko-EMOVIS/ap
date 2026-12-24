@@ -659,9 +659,11 @@ def _options(
         full = sum(r.amount for r in some)
         if not less:
             return abs(full - line.amount) < 0.005
-        part = 1 - WITHHELD[some[0].company]
-        each = sum(_cents(r.amount * part) for r in some)
-        return any(abs(x - line.amount) < 0.005 for x in (_cents(full * part), each))
+        rate = WITHHELD[some[0].company]  # the tax or what is left can be the one that is rounded
+        sums = [full], [r.amount for r in some]
+        nets = [sum(_cents(x * (1 - rate)) for x in xs) for xs in sums]
+        nets += [sum(x - _cents(x * rate) for x in xs) for xs in sums]
+        return any(abs(x - line.amount) < 0.005 for x in nets)
 
     vendor = equal_vendor if equal else same_vendor
     near = [

@@ -102,6 +102,9 @@ one build. Until then no long test rounds.
   8. SAP Numbers: a person can pick the stamp's spot on page 1 and make it white. AP now says before Stamp is pressed when it finds no
      clear space. Claude's readings, not confirmed: white goes with a spot the person picked; a stamp that is filled in later keeps
      its place and color; a stamp nobody could see (white on white) is refused; AP does not stop a spot that covers text.
+  An independent review the same day found nine faults, none that harms a PDF, all fixed with a test each or by hand: turned pages showed
+  unturned in the viewer (so a spot landed elsewhere), a person's untick was lost after a spot change, and pages that are turned and
+  cropped could not be stamped. Every stamp is now tried during the look, with its later payment number too.
   To do in the skills next time they change: `ap-matching` does not know `left_typed` in `ap-marks.json`; `apply-sap-number` writes a
   white stamp again in black when it fills it in.
 - **Acting on an item, Claude's readings, not confirmed:** several possible POs for one cell are separate items, marked one by one; D marks

@@ -84,7 +84,8 @@ def test_a_doubt_starts_without_a_tick(app, page, lines):
     assert page.locator("#sap-rows tbody tr").count() == 0
 
 
-def test_a_person_picks_the_spot_and_the_color(app, page, lines):
+@pytest.mark.parametrize("turn", [0, 90])
+def test_a_person_picks_the_spot_and_the_color(app, page, lines, turn):
     from pathlib import Path
 
     import pymupdf
@@ -93,6 +94,7 @@ def test_a_person_picks_the_spot_and_the_color(app, page, lines):
     with pymupdf.open(path) as doc:
         blue = (0.1, 0.2, 0.4)
         doc[0].draw_rect(doc[0].rect, fill=blue, color=None, overlay=False)
+        doc[0].set_rotation(turn)
         data = doc.tobytes()
     Path(path).write_bytes(data)
     paste(page, one)
@@ -109,7 +111,8 @@ def test_a_person_picks_the_spot_and_the_color(app, page, lines):
     page.locator('#sap-color button[value="white"]').click()
     page.locator(".am-stamp-ghost[data-white]").wait_for()
     box = page.locator("#sap-side .am-viewer-page").first.bounding_box()
-    page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    assert (box["width"] > box["height"]) == (turn == 90)
+    page.mouse.click(box["x"] + box["width"] * 0.7, box["y"] + box["height"] * 0.3)
     page.locator("#sap-rows input:checked").wait_for(state="attached")
     page.locator("#sap-side", has_text="Pick Another Spot").wait_for()
     page.locator("#sap-run").click()
@@ -118,8 +121,8 @@ def test_a_person_picks_the_spot_and_the_color(app, page, lines):
     assert new.read_bytes()[: len(data)] == data and b"1 1 1 rg" in new.read_bytes()
     with pymupdf.open(new) as doc:
         seen = fillsign._drawn(doc, fillsign._boxes(doc, doc[0])[0])
-        middle, want = (seen.tl + seen.br) / 2, (doc[0].rect.tl + doc[0].rect.br) / 2
-        assert abs(middle.x - want.x) < 3 and abs(middle.y - want.y) < 3
+        middle, whole = (seen.tl + seen.br) / 2, doc[0].rect
+        assert abs(middle.x - whole.width * 0.7) < 3 and abs(middle.y - whole.height * 0.3) < 3
 
 
 def test_the_arrows_place_it_and_ap_s_spot_comes_back(page, lines):
@@ -133,3 +136,40 @@ def test_the_arrows_place_it_and_ap_s_spot_comes_back(page, lines):
     page.locator("#sap-auto").click()
     page.locator("#sap-auto").wait_for(state="detached")
     assert page.locator("#sap-rows input:checked").count() == 1
+
+
+def pick(page, down):
+    page.locator("#sap-side [data-spot]").click()
+    page.locator(".am-stamp-ghost").wait_for()
+    for _ in range(down):
+        page.keyboard.press("Shift+ArrowDown")
+    page.keyboard.press("Enter")
+
+
+def test_an_unticked_pdf_stays_unticked_whatever_its_spot(page, lines):
+    (one, _, _), _ = lines
+    paste(page, one)
+    page.locator("#sap-rows .s4-checkbox").click()
+    ticked = page.locator("#sap-rows input:checked")
+    pick(page, 20)
+    page.locator("#sap-auto").wait_for()
+    assert ticked.count() == 0
+    page.locator('#sap-color button[value="white"]').click()  # white on white: refused
+    page.locator("#sap-rows", has_text="does not show there").wait_for()
+    page.locator('#sap-color button[value="black"]').click()
+    page.locator("#sap-rows tr[data-state=ready]").wait_for()
+    assert ticked.count() == 0 and page.locator("#sap-rows input").count() == 1
+
+
+def test_the_window_can_change_size_while_picking(page, lines):
+    (one, _, _), _ = lines
+    paste(page, one)
+    page.locator("#sap-side [data-spot]").click()
+    ghost = page.locator(".am-stamp-ghost")
+    ghost.wait_for()
+    size = page.viewport_size
+    page.set_viewport_size({"width": size["width"] - 120, "height": size["height"] - 60})
+    page.wait_for_timeout(700)
+    assert ghost.count() == 1
+    page.keyboard.press("Enter")
+    page.locator("#sap-auto").wait_for()

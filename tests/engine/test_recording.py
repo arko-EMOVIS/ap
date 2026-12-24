@@ -89,3 +89,18 @@ def test_gst_and_qst_only_for_cad_of_1320():
     assert parts(_cc=1391) == parts(Currency="USD") == parts(GST=None, QST=0) == []
     assert _recording(row(_cc=1320, GL="44990001"), None, {"4599000001": {"lines": [line(10)]}},
                       gls).differs == []  # fmt: skip
+
+
+def test_the_same_code_written_another_way_is_not_different():
+    lines = [line(10, "0000622600", "1320-160004-1"), line(10, "0000622600", "1320-160004-1")]
+    po = {"4599000001": {"lines": lines}}
+    got = _recording(
+        row(GL="622600.0", **{"WBS/Cost Center": "1320-160004-1 (new site)"}), None, po
+    )
+    assert got.differs == [] and [c.lines for c in got.coding] == [[10]]
+
+
+def test_a_gl_typed_as_a_number_keeps_the_setup():
+    from ap.model import Setup
+
+    assert Setup.model_validate({"tax_gl": {"GST": 44990001}}).tax_gl == {"GST": "44990001"}

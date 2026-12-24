@@ -6,15 +6,15 @@
   var places = {}, picking = null, pickWhite = false, later = false;       /* where a person wants a new stamp, by the row's key */
 
   function can(r) { return r.state === 'ready' || r.state === 'check'; }
-  function on(r) { return can(r) && (r.id in ticks ? ticks[r.id] : r.state === 'ready'); }
+  function on(r) { return can(r) && (tick(r) in ticks ? ticks[tick(r)] : r.state === 'ready'); }
   function rowOf(id) { return plan && plan.rows.filter(function (r) { return r.id === id; })[0]; }
-  function same(r) { return [r.state].concat(r.given, r.lines, r.why, r.goes).join('\n'); }
+  /* a person's tick stays with the PDF for as long as AP says the same about it, wherever its stamp goes */
+  function tick(r) { return r.key ? [r.key, r.state].concat(r.given, r.lines, r.why, r.goes).join('\n') : r.id; }
   function ticked() { return plan ? plan.rows.filter(on) : []; }
 
   function look() {
     clearTimeout(timer);
-    var text = box.value, mine = ++turn, open = rowOf(current), was = {}; stopPicking();
-    if (plan) plan.rows.forEach(function (r) { if (r.key && can(r) && r.id in ticks) was[r.key + same(r)] = ticks[r.id]; });
+    var text = box.value, mine = ++turn, open = rowOf(current); stopPicking();
     $('sap-clear').hidden = !text;
     if (!text.trim()) { plan = null; looking = false; problem = ''; return render(); }
     looking = true; problem = ''; render();
@@ -24,8 +24,8 @@
       if (AP.isError(r)) { problem = r.error.message; plan = null; }
       else {
         plan = r;
-        /* another spot makes another row: the selection stays with the PDF, and the tick too when AP says the same about it */
-        r.rows.forEach(function (x) { if (!x.key) return; var t = was[x.key + same(x)]; if (t != null) ticks[x.id] = t; if (open && open.key === x.key) current = x.id; });
+        /* another spot makes another row: the selection stays with the PDF */
+        r.rows.forEach(function (x) { if (x.key && open && open.key === x.key) current = x.id; });
       }
       render();
     });
@@ -92,7 +92,7 @@
     var had = places[r.key]; pickWhite = !!(had && had.white);
     picking = { id: id };
     picking.tool = view.pick({ fileId: r.file_id + '-plain', lines: r.lines, size: r.size, white: pickWhite, at: had ? [had.x, had.y] : null,
-      done: function (x, y) { picking = null; places[r.key] = { x: x, y: y, white: pickWhite }; if (r.state === 'blocked') delete ticks[r.id]; look(); },
+      done: function (x, y) { picking = null; places[r.key] = { x: x, y: y, white: pickWhite }; look(); },
       stop: stopped });
     drawSpot(r);
   }
@@ -113,7 +113,7 @@
 
   box.addEventListener('input', function () { result = null; clearTimeout(timer); timer = setTimeout(look, 350); });
   $('sap-clear').addEventListener('click', function () { box.value = ''; result = null; look(); });
-  rows.addEventListener('change', function (e) { var id = e.target.dataset.tick; if (id) { ticks[id] = e.target.checked; current = id; show(); AP.bar.draw(); } });
+  rows.addEventListener('change', function (e) { var id = e.target.dataset.tick; if (id) { ticks[tick(rowOf(id))] = e.target.checked; current = id; show(); AP.bar.draw(); } });
   rows.addEventListener('click', function (e) {
     if (e.target.closest('#sap-again')) return void look();
     var to = e.target.closest('[data-spot]'); if (to) return pick(to.dataset.spot);

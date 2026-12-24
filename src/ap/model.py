@@ -11,7 +11,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 
 Money = Annotated[float, AfterValidator(lambda v: round(v, 2) + 0.0)]
 Stage = Literal["no_po", "approval", "waiting_gr", "ready", "to_pay", "paid", "na"]
@@ -711,6 +711,13 @@ class Setup(M):
     # company -> the vendor as PDFs are named -> its folder in Vendors' Files
     vendor_folders: dict[str, dict[str, str]] = {}
     tax_gl: dict[str, str] = {}  # "GST" and "QST" -> the GL of 1320 it is posted to
+
+    @field_validator("tax_gl", mode="before")
+    @classmethod
+    def _typed_as_numbers(cls, v: object) -> object:
+        if not isinstance(v, dict):
+            return v
+        return {k: str(x) if type(x) is int else x for k, x in v.items()}
 
 
 class EngineInput(M):

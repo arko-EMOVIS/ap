@@ -56,26 +56,25 @@ class Stamper:
         self.pdfs = InvoicePdfs(folders, sleep=sleep)
         self._base = folders.root.parent.parent  # what the paths in the history start from
         self._shown: dict[str, Job] = {}
+        self._look = 0
         self._one = threading.Lock()
 
     def _jobs(self, text: str, invoices: Iterable[Invoice], setup: Setup, places: Places | None):
         plan = Planner(self.folders, invoices, setup, sleep=self.sleep).plan(text)
         for job in plan.jobs:
-            if job.new_box and not job.stop:
-                self._place_it(job, (places or {}).get(job.key))
+            if job.stamps and job.found and not job.stop:
+                self._try(job, (places or {}).get(job.key))
         return plan
 
-    def _place_it(self, job: Job, place: fillsign.Place | None) -> None:
-        """A new stamp needs a spot: the person's, else one AP finds. Said before they press."""
-        job.place = place
-        try:
-            if place:
-                fillsign.write(job.data, job.numbers, self.scratch, place)
-            elif not fillsign.has_spot(job.data, job.numbers):
-                job.stop = f"{fillsign.NO_SPOT} Pick a spot."
-        except fillsign.StampError as exc:
-            job.stop = exc.message
-        job.placeable = True
+    def _try(self, job: Job, place: fillsign.Place | None) -> None:
+        """Whether its stamp can be made, said before they press. A new one needs a spot: the
+        person's, else one AP finds."""
+        if job.new_box:
+            job.place, job.placeable = place, True
+        why = fillsign.problem(job.data, job.numbers, self.scratch, job.place)
+        if why == fillsign.HIDDEN and not job.new_box:
+            why = "Its new number would not show on that page. Fill it in in Acrobat."
+        job.stop = f"{why} Pick a spot." if why == fillsign.NO_SPOT else why
 
     def look(
         self,
@@ -84,8 +83,10 @@ class Stamper:
         setup: Setup,
         places: Places | None = None,
     ) -> Stamping:
+        mine = self._look = self._look + 1
         plan = self._jobs(text, invoices, setup, places)
-        self._shown = {j.id: j for j in plan.jobs if j.found}
+        if mine == self._look:  # a slower, older look does not take the newer one's place
+            self._shown = {j.id: j for j in plan.jobs if j.found}
         return Stamping(rows=[_row(j) for j in plan.jobs], unread=plan.unread)
 
     # -- showing the PDF with its stamp --------------------------------------------------------
