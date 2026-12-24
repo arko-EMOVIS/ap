@@ -8,7 +8,8 @@ from .test_smoke import ready
 
 pytestmark = pytest.mark.e2e
 
-BOXES = "#record-work [data-box]"
+BOXES = "#record-work .am-rec-boxes .s4-copy"
+PARTS = "#record-work .am-rec-part .s4-copy"
 
 
 @pytest.fixture
@@ -25,8 +26,8 @@ def choose(page, number):
     page.locator("#record-work h2 + p", has_text=number).wait_for()
 
 
-def shown(page):
-    return page.locator(BOXES).evaluate_all(
+def shown(page, where=BOXES):
+    return page.locator(where).evaluate_all(
         "all => all.map(b => [b.querySelector('.s4-copy-label').textContent, b.dataset.copyValue])"
     )
 
@@ -40,30 +41,66 @@ def current(page):
 def test_the_boxes_are_in_saps_order(record):
     choose(record, "FT-2208")
     assert shown(record) == [
-        ["Company", "1320"], ["Invoice Date", shown(record)[1][1]], ["Invoice Number", "FT-2208"],
+        ["Company", "1320"], ["Vendor ID", shown(record)[1][1]],
+        ["Invoice Date", shown(record)[2][1]], ["Invoice Number", "FT-2208"],
         ["Amount", "1149.75"], ["Currency", "CAD"],
         ["Description", "Falconer Translation Inv. FT-2208"],
         ["GL 1 of 2", "622600"], ["Cost Center 1 of 2", "13200300"],
         ["GL 2 of 2", "622700"], ["WBS 2 of 2", "1320-160004"],
     ]  # fmt: skip
-    assert "GST" in record.locator("#record-work h2 + p").inner_text()
+    assert shown(record)[1][1].isdigit()
+    assert shown(record, PARTS) == [
+        ["GST GL", "44990001"], ["GST Amount", "50.00"],
+        ["QST GL", "44990002"], ["QST Amount", "99.75"],
+    ]  # fmt: skip
+    row = record.locator("#record-list [aria-selected=true]").inner_text()
+    assert "FT-2208" in row and "days" not in row and shown(record)[2][1] in row
     titles = record.locator("#record-list .s4-list-subheader").all_inner_texts()
     assert titles == sorted(titles)  # by company, with a PO first
     assert any("1391 With PO" in t for t in titles) and any("1391 Without PO" in t for t in titles)
 
 
-def test_copying_leads_from_box_to_box(record):
+def test_a_box_copies_and_nothing_points_at_the_next(record):
     choose(record, "CT-60411")
-    following = record.locator(f"{BOXES}[data-next]")
-    assert following.get_attribute("data-box") == "0"
-    record.locator(BOXES).nth(0).click()
-    record.locator(f'{BOXES}[data-next][data-box="1"]').wait_for()
-    record.locator(BOXES).nth(3).click()  # another order: on from there
-    record.locator(f'{BOXES}[data-next][data-box="4"]').wait_for()
+    before = record.locator("#record-work").inner_html()
+    record.locator(BOXES).nth(3).click()
     record.locator("#record-list [aria-selected=true]").focus()
     record.keyboard.press("Enter")
-    record.locator(f'{BOXES}[data-next][data-box="5"]').wait_for()
-    assert record.locator(f"{BOXES}[data-copied]").count() == 3
+    record.wait_for_timeout(2500)  # the flash of a copied box is over
+    assert record.locator("#record-work [data-next], #record-work [data-copied]").count() == 0
+    assert record.locator("#record-work").inner_text() and "am-rec-n" not in before
+
+
+def test_the_coding_of_the_po_is_apart(record):
+    record.evaluate(
+        """() => { var i = AP.store.snap.invoices.find(x => x.number === 'KC-881'), r = i.record;
+             r.pos = ['4599000001', '4599000002']; r.unlisted = ['4599000002'];
+             r.gl = ['604000']; r.cost = ['E320099001']; r.differs = ['WBS 1391-160004'];
+             var c = (lines, gl, wbs, cost_center) =>
+               ({ po: '4599000001', lines, gl, wbs, cost_center });
+             r.coding = [c([10, 20], '622600', '', 'E320099001'),
+                         c([30], '622700', '1391-1-2', '')];
+             AP.emit('data'); }"""
+    )
+    choose(record, "KC-881")
+    labels = [b[0] for b in shown(record)]
+    assert labels[-4:] == ["PO 1 of 2", "PO 2 of 2", "GL", "Cost Center"]
+    assert "Vendor ID" not in labels
+    assert shown(record, PARTS) == [
+        ["Lines 10, 20 GL", "622600"], ["Lines 10, 20 Cost Center", "E320099001"],
+        ["Line 30 GL", "622700"], ["Line 30 WBS", "1391-1-2"],
+    ]  # fmt: skip
+    text = record.locator("#record-work").inner_text()
+    assert "4599000002 is not in SAP" in text and "The tracker has WBS 1391-160004" in text
+
+
+def test_the_buttons_stay_in_sight(record):
+    record.set_viewport_size({"width": 1280, "height": 700})
+    choose(record, "FT-2208")
+    record.wait_for_function(
+        """() => { var b = document.querySelector('#record-done').getBoundingClientRect();
+             return b.bottom <= innerHeight && b.top > 0; }"""
+    )
 
 
 def test_a_batch_from_recorded_to_the_tracker(app, record):
@@ -146,21 +183,6 @@ def test_an_error_puts_it_back(app, record, monkeypatch):
     record.locator("#record-done").click()
     record.locator(".s4-snackbar", has_text="could not be saved").wait_for()
     assert record.evaluate("Object.keys(AP.store.snap.recorded).length") == 0
-
-
-def test_a_value_that_changed_is_to_copy_again(record):
-    choose(record, "CT-60411")
-    for n in range(5):
-        record.locator(BOXES).nth(n).click()
-    record.locator(f'{BOXES}[data-next][data-box="5"]').wait_for()
-    record.evaluate(
-        """() => { var i = AP.store.inv[document.querySelector('#record-list [aria-selected=true]')
-             .dataset.value]; i.amount = 1300.5; i.record.gl = ['625100', '625200'];
-             AP.emit('data'); }"""
-    )
-    record.locator("#record-work", has_text="1,300.50").wait_for()
-    copied = record.locator(f"{BOXES}[data-copied] .s4-copy-label").all_inner_texts()
-    assert copied == ["Company", "Invoice Date", "Invoice Number", "Currency"]
 
 
 def test_what_the_tracker_lacks_is_no_box(record):

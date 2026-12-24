@@ -8,6 +8,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from ap.model import (
+    Coding,
     EngineInput,
     FileIssue,
     GrDoc,
@@ -21,6 +22,7 @@ from ap.model import (
     Share,
     SharedInvoice,
     ShareLine,
+    TaxPart,
 )
 
 from .audit import KINDS, Audit, Pdf, audit_pdfs
@@ -321,18 +323,55 @@ def _several(v) -> list[str]:
     return parts if any(parts) else []
 
 
-def _recording(r: dict, pdf: Pdf | None) -> Recording | None:
+def _codings(number: str, po: dict) -> list[Coding]:
+    """The coding of each line of a PO; lines with the same one are together."""
+    out: dict[tuple, Coding] = {}
+    for x in po["lines"]:
+        what = x["gl"], x["wbs"], x["cost_center"]
+        if any(what):
+            one = out.setdefault(
+                what, Coding(po=number, lines=[], gl=what[0], wbs=what[1], cost_center=what[2])
+            )
+            one.lines.append(x["line"])
+    return list(out.values())
+
+
+def _recording(
+    r: dict, pdf: Pdf | None, pos: dict[str, dict] | None = None, tax_gl: dict | None = None
+) -> Recording | None:
     currency = cell_text(r.get("Currency")).strip()
     if r["_status"] != "Ready to Record" or not r["_ours"]:
         return None
+    pos, tax_gl = pos or {}, tax_gl or {}
+    numbers = unique(r["_cell"].pos)
+    gl, cost = _several(r.get("GL")), _several(r.get("WBS/Cost Center"))
+    coding = [c for n in numbers if n in pos for c in _codings(n, pos[n])]
+    unlisted = [n for n in numbers if n not in pos]
+    differs: list[str] = []
+    if coding and not unlisted:  # else the one it is from can be the one AP does not see
+        theirs = {c.gl for c in coding} | set(tax_gl.values())
+        differs += [f"GL {x}" for x in unique(gl) if x and x not in theirs]
+        theirs = {c.wbs for c in coding} | {c.cost_center for c in coding}
+        differs += [
+            f"{'WBS' if '-' in x else 'cost center'} {x}"
+            for x in unique(cost) if x and x not in theirs
+        ]  # fmt: skip
+    taxed = str(r.get("_cc")) == "1320" and currency.upper() == "CAD"
     return Recording(
-        pos=unique(r["_cell"].pos),
-        gl=_several(r.get("GL")),
-        cost=_several(r.get("WBS/Cost Center")),
+        pos=numbers,
+        gl=gl,
+        cost=cost,
         taxes=[(t, money(r.get(t))) for t in ("Tax", "GST", "QST") if money(r.get(t))],
         missing=["currency"] * (not currency) + ["amount"] * no_amount(r),
         filed=pdf is not None and pdf.stage != "not_recorded",
-    )
+        tax_parts=[
+            TaxPart(kind=t, gl=tax_gl.get(t, ""), amount=money(r.get(t)))
+            for t in ("GST", "QST") if taxed and money(r.get(t))
+        ],
+        coding=coding,
+        unlisted=unlisted,
+        differs=differs,
+    )  # fmt: skip
 
 
 def _invoices(run: Run, asked: Asked) -> list[Invoice]:
@@ -398,7 +437,7 @@ def _invoices(run: Run, asked: Asked) -> list[Invoice]:
                 po_numbers=numbers,
                 shared=r["_row"] in shared,
                 doubt=run.ctx.doubt_on(r["_row"]),
-                record=_recording(r, pdf),
+                record=_recording(r, pdf, run.ctx.ex.po, run.ctx.setup.tax_gl),
             )
         )
     return out

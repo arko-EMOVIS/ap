@@ -82,3 +82,54 @@ def test_a_doubt_starts_without_a_tick(app, page, lines):
     assert page.locator("#sap-run").is_enabled()
     page.locator("#sap-clear").click()
     assert page.locator("#sap-rows tbody tr").count() == 0
+
+
+def test_a_person_picks_the_spot_and_the_color(app, page, lines):
+    from pathlib import Path
+
+    import pymupdf
+
+    (one, _, path), _ = lines
+    with pymupdf.open(path) as doc:
+        blue = (0.1, 0.2, 0.4)
+        doc[0].draw_rect(doc[0].rect, fill=blue, color=None, overlay=False)
+        data = doc.tobytes()
+    Path(path).write_bytes(data)
+    paste(page, one)
+    assert page.locator("#sap-rows input").count() == 0
+    page.locator("#sap-rows", has_text="no clear space").wait_for()
+    page.locator("#sap-rows [data-spot]").click()
+    ghost = page.locator(".am-stamp-ghost")
+    ghost.wait_for()
+    page.keyboard.press("Escape")
+    ghost.wait_for(state="detached")
+
+    page.locator("#sap-side [data-spot]").click()
+    ghost.wait_for()
+    page.locator('#sap-color button[value="white"]').click()
+    page.locator(".am-stamp-ghost[data-white]").wait_for()
+    box = page.locator("#sap-side .am-viewer-page").first.bounding_box()
+    page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    page.locator("#sap-rows input:checked").wait_for(state="attached")
+    page.locator("#sap-side", has_text="Pick Another Spot").wait_for()
+    page.locator("#sap-run").click()
+    page.locator(".s4-snackbar", has_text="Stamped and moved 1 PDF").wait_for()
+    new = Path(path.replace(PENDING, RECORDED))
+    assert new.read_bytes()[: len(data)] == data and b"1 1 1 rg" in new.read_bytes()
+    with pymupdf.open(new) as doc:
+        seen = fillsign._drawn(doc, fillsign._boxes(doc, doc[0])[0])
+        middle, want = (seen.tl + seen.br) / 2, (doc[0].rect.tl + doc[0].rect.br) / 2
+        assert abs(middle.x - want.x) < 3 and abs(middle.y - want.y) < 3
+
+
+def test_the_arrows_place_it_and_ap_s_spot_comes_back(page, lines):
+    (one, _, _), _ = lines
+    paste(page, one)
+    page.locator("#sap-side [data-spot]").click()
+    page.locator(".am-stamp-ghost").wait_for()
+    for _ in range(3):
+        page.keyboard.press("Shift+ArrowDown")
+    page.keyboard.press("Enter")
+    page.locator("#sap-auto").click()
+    page.locator("#sap-auto").wait_for(state="detached")
+    assert page.locator("#sap-rows input:checked").count() == 1

@@ -315,6 +315,7 @@ def _cloud(w: World) -> None:
         CLOUD_CREDIT: doc(CLOUD_CREDIT, c.invoice_date, True, CLOUD_INVOICE, c,
                           CREDIT_ACCOUNT[2]),
     }
+    w.setup["tax_gl"] = {"GST": "44990001", "QST": "44990002"}
     w.setup["cloud_vendor_ids"] = [str(w.vid(CLOUD))]
     w.setup["cloud_groups"] = [
         {"key": key, "owner": owner, "po": pos[key].number, "coding": coding,

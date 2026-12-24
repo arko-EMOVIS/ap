@@ -51,3 +51,41 @@ def test_a_pdf_that_is_past_pending():
     assert _recording(row(), Pdf).filed and not _recording(row(), None).filed
     Pdf.stage = "not_recorded"
     assert not _recording(row(), Pdf).filed
+
+
+def line(n, gl="622600", wbs="", cost_center=""):
+    return {"line": n, "gl": gl, "wbs": wbs, "cost_center": cost_center}
+
+
+def test_the_coding_of_its_po():
+    po = {"4599000001": {"lines": [
+        line(10, cost_center="E320099001"), line(20, wbs="1320-160004-1"),
+        line(30, cost_center="E320099001"), line(40, gl=""),
+    ]}}  # fmt: skip
+    got = _recording(row(**{"GL": 622600, "WBS/Cost Center": "1320-160004-2/E320099001"}), None, po)
+    assert [(c.po, c.lines, c.gl, c.wbs, c.cost_center) for c in got.coding] == [
+        ("4599000001", [10, 30], "622600", "", "E320099001"),
+        ("4599000001", [20], "622600", "1320-160004-1", ""),
+    ]
+    assert got.differs == ["WBS 1320-160004-2"]
+    assert _recording(row(GL="622700"), None, po).differs == ["GL 622700"]
+
+
+def test_a_po_that_is_not_listed_says_nothing_is_different():
+    got = _recording(row(GL="622700"), None, {})
+    assert (got.unlisted, got.coding, got.differs) == (["4599000001"], [], [])
+
+
+def test_gst_and_qst_only_for_cad_of_1320():
+    gls = {"GST": "44990001"}
+    tax = {"GST": 5.0, "QST": 9.98, "Tax": 1.0}
+
+    def parts(**cells):
+        got = _recording(row(**{"_cc": 1320, **tax, **cells}), None, None, gls)
+        return [(t.kind, t.gl, t.amount) for t in got.tax_parts]
+
+    assert parts() == [("GST", "44990001", 5.0), ("QST", "", 9.98)]
+    assert parts(QST=None) == [("GST", "44990001", 5.0)]
+    assert parts(_cc=1391) == parts(Currency="USD") == parts(GST=None, QST=0) == []
+    assert _recording(row(_cc=1320, GL="44990001"), None, {"4599000001": {"lines": [line(10)]}},
+                      gls).differs == []  # fmt: skip

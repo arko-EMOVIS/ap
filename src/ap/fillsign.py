@@ -12,6 +12,7 @@ it is returned, and nothing here writes outside the given scratch folder.
 
 from __future__ import annotations
 
+import hashlib
 import os
 import random
 import re
@@ -31,6 +32,8 @@ ASC, DESC = 1.040, 0.325  # Acrobat's Arial box, of the size
 LEFT, TOP, PAD = 5.23639, 17.716, 3.0  # where Arko's own Acrobat stamps stand; clear space around
 MAX_DOWN = 0.30  # of the page: a stamp never goes lower
 CHARS = range(32, 127)
+BLACK, WHITE = "0 0 0", "1 1 1"
+NO_SPOT = "There is no clear space at the top of page 1."
 SAP_LIKE = re.compile(r"(?<!\d)(?:55|15)\d{8}(?!\d)")
 SAP_LINE = re.compile(r"^SAP ?(\d*)\s*$", re.M)
 
@@ -49,6 +52,16 @@ class Stamp:
 
     numbers: tuple[str, ...] = ()
     box: bool = False
+
+
+@dataclass(frozen=True)
+class Place:
+    """Where the top left corner of a new stamp goes on page 1 as it is seen, in points, and
+    whether it is white, for a dark page."""
+
+    x: float
+    y: float
+    white: bool = False
 
 
 @dataclass
@@ -124,10 +137,12 @@ def _stamp(doc: pymupdf.Document) -> Stamp:
 # -- writing ----------------------------
 
 
-def write(data: bytes, numbers: tuple[str, ...], scratch: Path) -> bytes:
+def write(
+    data: bytes, numbers: tuple[str, ...], scratch: Path, place: Place | None = None
+) -> bytes:
     """The same PDF with its stamp reading ``numbers`` (an empty one is a blank SAP line). A box
-    that is there is filled in; otherwise a new one goes to the highest, then leftmost clear spot.
-    """
+    that is there is filled in, in its own color; otherwise a new one goes where ``place`` says,
+    or to the highest, then leftmost clear spot."""
     if not numbers or any(n and not re.fullmatch(r"\d{10}", n) for n in numbers):
         raise ValueError("a SAP number has 10 digits")
     lines = lines_of(numbers)
@@ -150,10 +165,11 @@ def write(data: bytes, numbers: tuple[str, ...], scratch: Path) -> bytes:
                     _fill(doc, box, lines, font, widths)
                     area = None
                 else:
-                    spot = find_spot(page, lines)
+                    spot = _chosen(page, lines, place) if place else find_spot(page, lines)
                     if spot is None:
-                        raise StampError("There is no clear space at the top of page 1.")
-                    _add(doc, page, spot, lines, font, widths)
+                        raise StampError(NO_SPOT)
+                    color = WHITE if place and place.white else BLACK
+                    _add(doc, page, spot, lines, font, widths, color)
                     area = _area(spot, lines)
                 doc.saveIncr()
             new = path.read_bytes()
@@ -273,12 +289,19 @@ def java_hash(text: str) -> int:
     return h - (1 << 32) if h >= (1 << 31) else h
 
 
-def _text_stream(lines: list[str]) -> bytes:
-    out = ["BT", "/P BMC ", "0 0 0 rg", "0 i ", "/RelativeColorimetric ri", f"/TT0 {SIZE:g} Tf",
+def _text_stream(lines: list[str], color: str) -> bytes:
+    out = ["BT", "/P BMC ", f"{color} rg", "0 i ", "/RelativeColorimetric ri", f"/TT0 {SIZE:g} Tf",
            "0 Tc 0 Tw 0 Ts 100 Tz 0 Tr 1 0 0 1 0 0 Tm", f"({lines[0]})Tj", "EMC "]  # fmt: skip
     for line in lines[1:]:
         out += ["/P BMC ", f"0 -{LEAD:g} TD", f"({line})Tj", "EMC "]
     return ("\n".join([*out, "ET"]) + "\n").encode("latin-1")
+
+
+def _color(stream: str) -> str:
+    """The color a box's words have: what is filled in later looks the same."""
+    seen = re.findall(r"(?<![\d.])([\d.]+ [\d.]+ [\d.]+)\s+rg\b", stream)
+    gray = re.findall(r"(?<![\d.])([\d.]+)\s+g\b", stream)
+    return seen[-1] if seen else " ".join(gray[-1:] * 3) or BLACK
 
 
 def _extent(widths: dict[int, int], lines: list[str]) -> tuple[float, float, float]:
@@ -286,7 +309,9 @@ def _extent(widths: dict[int, int], lines: list[str]) -> tuple[float, float, flo
     return wide, -(LEAD * (len(lines) - 1) + DESC * SIZE), ASC * SIZE
 
 
-def _add(doc, page, spot: tuple[float, float], lines: list[str], font: int, widths) -> None:
+def _add(
+    doc, page, spot: tuple[float, float], lines: list[str], font: int, widths, color: str
+) -> None:
     group = _layer(doc)
     member = _new(doc, f"<</Type/OCMD/OCGs {group} 0 R>>")
     wide, low, high = _extent(widths, lines)
@@ -300,9 +325,9 @@ def _add(doc, page, spot: tuple[float, float], lines: list[str], font: int, widt
         f"{form}/BBox[0 {low:.4g} {wide:.6g} {high:.4g}]"
         f"/Matrix[{m.a:.6g} {m.b:.6g} {m.c:.6g} {m.d:.6g} {m.e:.6g} {m.f:.6g}]"
         f"/Resources<</Font<</TT0 {font} 0 R>>/ProcSet[/PDF/Text]>>"
-        "/ADBE_FillSign<</Type/FillSignData/Subtype/text/AutoWidth true/FieldColor[0 0 0]"
+        f"/ADBE_FillSign<</Type/FillSignData/Subtype/text/AutoWidth true/FieldColor[{color}]"
         f"/Size[{wide:.6g} {high - low:.4g}]/Text {java_hash(chr(10).join(lines))}>>>>",
-        _text_stream(lines),
+        _text_stream(lines, color),
     )
     fields = _new(
         doc,
@@ -332,7 +357,8 @@ def _fill(doc, box: _Box, lines: list[str], font: int, widths) -> None:
     doc.xref_set_key(box.xref, "BBox", f"[0 {low:.4g} {wide:.6g} {high:.4g}]")
     doc.xref_set_key(box.xref, "ADBE_FillSign/Size", f"[{wide:.6g} {high - low:.4g}]")
     doc.xref_set_key(box.xref, "ADBE_FillSign/Text", str(java_hash("\n".join(lines))))
-    doc.update_stream(box.xref, _text_stream(lines), compress=False)
+    color = _color((doc.xref_stream(box.xref) or b"").decode("latin-1"))
+    doc.update_stream(box.xref, _text_stream(lines, color), compress=False)
     at = [float(v) for v in doc.xref_get_key(box.xref, "Matrix")[1].strip("[]").split()]
     r = pymupdf.Rect(0, low, wide, high) * pymupdf.Matrix(*at)
     for xref in box.parents:
@@ -418,6 +444,36 @@ def _area(spot: tuple[float, float], lines: list[str]) -> pymupdf.Rect:
     return pymupdf.Rect(x - 2, y - up - 2, x + wide + 2, y + down + 2)
 
 
+def size_of(numbers: tuple[str, ...]) -> tuple[float, float]:
+    """How wide and high a stamp is, in points."""
+    wide, up, down = _reach(lines_of(numbers))
+    return wide, up + down
+
+
+def _chosen(page, lines: list[str], place: Place) -> tuple[float, float]:
+    """The spot a person chose, moved inside the page when it is over the edge."""
+    wide, up, down = _reach(lines)
+    x = max(1.0, min(place.x, page.rect.width - wide - 1))
+    y = max(1.0, min(place.y, page.rect.height - up - down - 1))
+    return x, y + up
+
+
+_spots: dict[tuple[str, int, int], bool] = {}
+
+
+def has_spot(data: bytes, numbers: tuple[str, ...]) -> bool:
+    """Whether AP finds a clear spot for a new stamp by itself."""
+    lines = lines_of(numbers)
+    key = hashlib.sha256(data).hexdigest(), len(lines), max(map(len, lines))
+    if key not in _spots:
+        with _open(data) as doc:
+            found = find_spot(doc[0], lines) is not None
+        if len(_spots) > 2000:
+            _spots.clear()
+        _spots[key] = found
+    return _spots[key]
+
+
 def find_spot(page, lines: list[str]) -> tuple[float, float] | None:
     """As HIGH as possible first, then as far LEFT as possible there (Arko's rule). A logo's whole
     area is taken, not only its dark pixels; a picture over 15% of the page is a scan."""
@@ -439,17 +495,16 @@ def find_spot(page, lines: list[str]) -> tuple[float, float] | None:
                 ] = True
     total = np.pad(ink.astype(np.int32).cumsum(0).cumsum(1), ((1, 0), (1, 0)))
 
-    def clear(x0: float, y0: float, x1: float, y1: float) -> bool:
-        a, b = max(0, int(x0 * s)), max(0, int(y0 * s))
-        c = min(ink.shape[1], int(np.ceil(x1 * s)))
-        d = min(ink.shape[0], int(np.ceil(y1 * s)))
-        return total[d, c] - total[b, c] - total[d, a] + total[b, a] == 0
-
     wide, up, down = _reach(lines)
+    xs = np.arange(LEFT, page.rect.width - LEFT - wide)
+    a = np.maximum(0, ((xs - PAD) * s).astype(int))
+    c = np.minimum(ink.shape[1], np.ceil((xs + wide + PAD) * s).astype(int))
     for y in np.arange(TOP, TOP + page.rect.height * MAX_DOWN):
-        for x in np.arange(LEFT, page.rect.width - LEFT - wide):
-            if clear(x - PAD, y - up - PAD, x + wide + PAD, y + down + PAD):
-                return float(x), float(y)
+        b = max(0, int((y - up - PAD) * s))
+        d = min(ink.shape[0], int(np.ceil((y + down + PAD) * s)))
+        clear = np.flatnonzero(total[d, c] - total[b, c] - total[d, a] + total[b, a] == 0)
+        if len(clear):
+            return float(xs[clear[0]]), float(y)
     return None
 
 
@@ -474,6 +529,8 @@ def _prove(old: bytes, new: bytes, numbers: tuple[str, ...], area: pymupdf.Rect 
                 box = next(x for x in _boxes(doc, doc[0]) if x.lines[0].startswith("SAP"))
                 area |= _drawn(doc, box)
         change = _different(a[0], b[0])
+        if change is not None and change.is_empty:
+            raise StampError("The stamp does not show there. Pick another spot or color.")
         if change is None or not (area + (-2, -2, 2, 2)).contains(change):
             raise bad
         # the other pages: their objects did not change, which is quicker to see than to draw
@@ -507,7 +564,7 @@ def _different(a, b) -> pymupdf.Rect | None:
         != np.frombuffer(two.samples, np.uint8).reshape(shape)
     )
     if not len(ys):
-        return None
+        return pymupdf.Rect()
     k = 72 / 96
     x0, x1 = int(xs.min()) // one.n, int(xs.max()) // one.n + 1
     return pymupdf.Rect(x0 * k, int(ys.min()) * k, x1 * k, (int(ys.max()) + 1) * k)

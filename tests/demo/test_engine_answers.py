@@ -72,7 +72,12 @@ def test_what_is_typed_in_sap_comes_from_the_tracker(review):
     assert trip.record.model_dump() == {
         "pos": [], "gl": ["625100"], "cost": ["13910100"], "taxes": [],
         "missing": [], "filed": False,
+        "tax_parts": [], "coding": [], "unlisted": [], "differs": [],
     }  # fmt: skip
+    assert [(t.kind, t.gl, t.amount) for t in french.record.tax_parts] == [
+        ("GST", "44990001", 50.00), ("QST", "44990002", 99.75),
+    ]  # fmt: skip
+    assert all(i.record.coding or i.record.unlisted for i in ready.values() if i.record.pos)
     assert french.record.gl == ["622600", "622700"]
     assert french.record.taxes == [("GST", 50.00), ("QST", 99.75)]
     assert french.record.cost == ["13200300", "1320-160004"]

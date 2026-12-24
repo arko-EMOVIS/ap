@@ -228,9 +228,27 @@ class SharedInvoice(M):
 
 
 # -- invoices ------------------------------------------------------------------------------
+class Coding(M):
+    """The GL and WBS or cost center of one or more lines of a PO, as SAP's PO list has them."""
+
+    po: str
+    lines: list[int]  # 10, 20: the lines that have this coding
+    gl: str = ""
+    wbs: str = ""
+    cost_center: str = ""
+
+
+class TaxPart(M):
+    """The GST or QST in an invoice, with the GL it is posted to ("" when AP was not told)."""
+
+    kind: str
+    gl: str = ""
+    amount: Money
+
+
 class Recording(M):
     """What a person types in SAP for an invoice the tracker says is Ready to Record: the parts
-    the invoice's other fields do not have. All of it is the tracker's, nothing is worked out."""
+    the invoice's other fields do not have. All of it is the tracker's, but for ``coding``."""
 
     pos: list[str] = []  # the POs in the PR/PO cell
     gl: list[str] = []  # one that is N/A in a list is "", so the others keep their place
@@ -238,6 +256,10 @@ class Recording(M):
     taxes: list[tuple[str, Money]] = []  # what the amount includes: ("GST", 200.00)
     missing: list[str] = []  # "currency", "amount": blank or unreadable, so nothing to copy
     filed: bool = False  # its PDF is past Pending already: somebody may have recorded it
+    tax_parts: list[TaxPart] = []  # GST and QST to post by hand: CAD invoices of 1320
+    coding: list[Coding] = []  # what its POs have in SAP, for a manual adjustment
+    unlisted: list[str] = []  # its POs that are not in SAP's PO list
+    differs: list[str] = []  # the tracker's GL, WBS and cost centers that no line of its POs has
 
 
 class Recorded(M):
@@ -663,6 +685,11 @@ class StampRow(M):
     goes: str = ""  # "1391 Recorded"
     moves: bool = False
     why: list[str] = []  # what is in the way, or to check, first; then what is good to know
+    key: str = ""  # this PDF as it is now, whatever is done with it: what a chosen spot is for
+    can_place: bool = False  # a new stamp goes on it, so a person can choose its spot and color
+    placed: bool = False  # they did
+    white: bool = False
+    size: tuple[float, float] | None = None  # of the stamp, in points
 
 
 class Stamping(M):
@@ -683,6 +710,7 @@ class Setup(M):
     cloud_groups: list[SharedGroup] = []
     # company -> the vendor as PDFs are named -> its folder in Vendors' Files
     vendor_folders: dict[str, dict[str, str]] = {}
+    tax_gl: dict[str, str] = {}  # "GST" and "QST" -> the GL of 1320 it is posted to
 
 
 class EngineInput(M):

@@ -298,13 +298,16 @@
     var top = el.children[0], box = el.children[1], none = el.children[2], view = null, timer = 0, want = null;
     function load() { if (want && box.getClientRects().length) { view = view || AP.viewer.mount(box); view.load(want.id, want.find); } }
     new ResizeObserver(load).observe(el);
-    return function (html, fileId, find, missing) {
+    function draw(html, fileId, find, missing) {
       AP.draw(top, html);
       want = fileId ? { id: fileId, find: find || '' } : null;
       box.hidden = !fileId; none.hidden = !!fileId;
       if (!fileId) AP.draw(none, AP.empty('document', 'PDF Not Found', missing || 'AP looked in the invoice folders and did not find it.'));
       clearTimeout(timer); timer = setTimeout(load, 120);      /* holding Down through the list loads only where you stop */
-    };
+    }
+    /* the viewer, once the column is on screen: SAP Numbers lets a person choose the stamp's spot on it */
+    draw.viewer = function () { clearTimeout(timer); if (!box.getClientRects().length) return null; return view = view || AP.viewer.mount(box); };
+    return draw;
   };
   /* on a narrow window the PDF is a page of its own */
   P.pdfButton = function (fileId) { return fileId ? h`<button class="s4-button am-narrow" data-variant="tonal" data-color="neutral" type="button" data-page-open="pdf" data-page-id="${fileId}">${AP.icon('document')}View PDF</button>` : ''; };

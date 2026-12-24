@@ -216,6 +216,10 @@ p.am-next { color: var(--md-sys-color-on-surface-variant); }
 .am-viewer-pages:focus-visible { outline: var(--s4-focus-ring-width) solid var(--s4-focus-ring-color); outline-offset: calc(var(--s4-focus-ring-width) * -1); }
 .am-viewer-page { position: relative; flex: 0 0 auto; background: var(--md-sys-color-surface-container-lowest); color: var(--md-sys-color-on-surface); }
 .am-viewer-page > canvas { display: block; }
+/* choosing the stamp's spot: the stamp under the pointer, as big as it will be. The paper is always light, so is this */
+.am-viewer-pick { position: absolute; inset: 0; z-index: 3; cursor: crosshair; touch-action: none; overflow: hidden; }
+.am-stamp-ghost { position: absolute; white-space: pre; font-family: Arial, "Liberation Sans", sans-serif; line-height: 1; padding-block-start: 0.18em; color: var(--md-sys-color-on-surface); box-shadow: 0 0 0 2px var(--md-sys-color-primary); border-radius: var(--md-sys-shape-corner-extra-small); pointer-events: none; }
+.am-stamp-ghost[data-white] { color: var(--md-sys-color-surface-container-lowest); }
 .am-viewer-skeleton { inline-size: min(100%, calc(var(--s4-space-16) * 13)); aspect-ratio: 8.5 / 11; }
 .am-viewer-state { padding: var(--s4-space-10) var(--s4-space-4); }
 /* PDF.js's text layer over the canvas: see-through text that can be selected, found and copied */

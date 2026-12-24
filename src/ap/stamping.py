@@ -27,6 +27,8 @@ from ap.sap_numbers import Job, Planner
 log = logging.getLogger(__name__)
 
 PREFIX = "stamp-"  # a file id that shows the PDF with its stamp
+PLAIN = "-plain"  # at its end: as it is now, to choose a spot on
+Places = dict[str, fillsign.Place]  # by Job.key
 BUSY = "AP is stamping already. Wait until it is done."
 
 
@@ -56,43 +58,72 @@ class Stamper:
         self._shown: dict[str, Job] = {}
         self._one = threading.Lock()
 
-    def _jobs(self, text: str, invoices: Iterable[Invoice], setup: Setup):
-        return Planner(self.folders, invoices, setup, sleep=self.sleep).plan(text)
+    def _jobs(self, text: str, invoices: Iterable[Invoice], setup: Setup, places: Places | None):
+        plan = Planner(self.folders, invoices, setup, sleep=self.sleep).plan(text)
+        for job in plan.jobs:
+            if job.new_box and not job.stop:
+                self._place_it(job, (places or {}).get(job.key))
+        return plan
 
-    def look(self, text: str, invoices: Iterable[Invoice], setup: Setup) -> Stamping:
-        plan = self._jobs(text, invoices, setup)
+    def _place_it(self, job: Job, place: fillsign.Place | None) -> None:
+        """A new stamp needs a spot: the person's, else one AP finds. Said before they press."""
+        job.place = place
+        try:
+            if place:
+                fillsign.write(job.data, job.numbers, self.scratch, place)
+            elif not fillsign.has_spot(job.data, job.numbers):
+                job.stop = f"{fillsign.NO_SPOT} Pick a spot."
+        except fillsign.StampError as exc:
+            job.stop = exc.message
+        job.placeable = True
+
+    def look(
+        self,
+        text: str,
+        invoices: Iterable[Invoice],
+        setup: Setup,
+        places: Places | None = None,
+    ) -> Stamping:
+        plan = self._jobs(text, invoices, setup, places)
         self._shown = {j.id: j for j in plan.jobs if j.found}
         return Stamping(rows=[_row(j) for j in plan.jobs], unread=plan.unread)
 
     # -- showing the PDF with its stamp --------------------------------------------------------
     def shown(self, file_id: str) -> tuple[Path, bytes] | None:
         """The PDF as it will be. When it cannot be stamped, as it is."""
-        job = self._shown.get(file_id.removeprefix(PREFIX))
+        job = self._shown.get(file_id.removeprefix(PREFIX).removesuffix(PLAIN))
         if job is None or job.found is None:
             return None
         data = job.data
-        if job.stamps and not job.stop:
+        if job.stamps and not job.stop and not file_id.endswith(PLAIN):
             try:
-                data = fillsign.write(data, job.numbers, self.scratch)
+                data = fillsign.write(data, job.numbers, self.scratch, job.place)
             except fillsign.StampError as exc:
                 log.info("no preview: %s", exc.message)
         return job.found.path, data
 
     def path(self, file_id: str) -> Path | None:
-        job = self._shown.get(file_id.removeprefix(PREFIX))
+        job = self._shown.get(file_id.removeprefix(PREFIX).removesuffix(PLAIN))
         return job.found.path if job and job.found else None
 
     # -- doing it --------------------------------------------------------------------------------
-    def run(self, text: str, ids: list[str], invoices: Iterable[Invoice], setup: Setup) -> Done:
+    def run(
+        self,
+        text: str,
+        ids: list[str],
+        invoices: Iterable[Invoice],
+        setup: Setup,
+        places: Places | None = None,
+    ) -> Done:
         if not self._one.acquire(blocking=False):
             raise APError("busy", BUSY)
         try:
-            return self._run(text, ids, invoices, setup)
+            return self._run(text, ids, invoices, setup, places)
         finally:
             self._one.release()
 
-    def _run(self, text, ids, invoices, setup) -> Done:
-        jobs = {j.id: j for j in self._jobs(text, invoices, setup).jobs}
+    def _run(self, text, ids, invoices, setup, places) -> Done:
+        jobs = {j.id: j for j in self._jobs(text, invoices, setup, places).jobs}
         chosen = [jobs[i] for i in dict.fromkeys(ids) if i in jobs]
         chosen = [j for j in chosen if j.state in ("ready", "check")]
         failed: list[str] = []
@@ -104,7 +135,7 @@ class Stamper:
             try:
                 new = job.data
                 if job.stamps:
-                    new = fillsign.write(job.data, job.numbers, self.scratch)
+                    new = fillsign.write(job.data, job.numbers, self.scratch, job.place)
                 ready.append((job, new))
             except APError as exc:
                 failed.append(f"{job.vendor} {job.invoice}: {exc.message}")
@@ -256,11 +287,12 @@ def _said(jobs: list[tuple[Job, bytes]]) -> str:
 
 
 def _row(job: Job) -> StampRow:
+    can_place = job.new_box and (not job.stop or job.placeable)
     return StampRow(
         id=job.id,
         state=job.state,
         given=job.given,
-        lines=[] if job.stop else fillsign.lines_of(job.numbers),
+        lines=[] if job.stop and not can_place else fillsign.lines_of(job.numbers),
         vendor=job.vendor,
         invoice=job.invoice,
         amount=job.amount,
@@ -271,4 +303,9 @@ def _row(job: Job) -> StampRow:
         goes=job.goes,
         moves=job.target is not None,
         why=[job.stop] if job.stop else [*job.checks, *job.notes],
+        key=job.key if can_place else "",
+        can_place=can_place,
+        placed=job.place is not None,
+        white=job.place is not None and job.place.white,
+        size=fillsign.size_of(job.numbers) if can_place else None,
     )

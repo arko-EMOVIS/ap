@@ -409,6 +409,44 @@
 
   Viewer.prototype.rotate = function () { if (!this.doc) return; this.rotation = (this.rotation + 90) % 360; return this.relayout(); };
 
+  /* choose a spot on page 1 for a stamp: it follows the pointer, a click (or the arrows and Enter) sets it, Escape stops.
+     o: { fileId, lines, size: [width, height] in points, white, at: [x, y] or null, done(x, y), stop() }. The spot is the
+     stamp's top left corner, in points of the page as it is seen. Returns { white(on), end() }. */
+  Viewer.prototype.pick = function (o) {
+    var v = this, over = false, ghost, cover, at = o.at ? o.at.slice() : null, pt = 1;
+    function page() { var p = v.pages[0].getViewport({ scale: 1, rotation: 0 }); return [p.width, p.height]; }
+    function put(x, y) {
+      var p = page(); pt = v.pageEls[0].clientWidth / p[0];
+      at = [Math.max(1, Math.min(x, p[0] - o.size[0] - 1)), Math.max(1, Math.min(y, p[1] - o.size[1] - 1))];
+      ghost.style.left = at[0] * pt + 'px'; ghost.style.top = at[1] * pt + 'px';
+      ghost.style.width = o.size[0] * pt + 'px'; ghost.style.height = o.size[1] * pt + 'px'; ghost.style.fontSize = 12 * pt + 'px';
+    }
+    function from(e) { var r = v.pageEls[0].getBoundingClientRect(); put((e.clientX - r.left) / pt - o.size[0] / 2, (e.clientY - r.top) / pt - o.size[1] / 2); }
+    function end() { if (over) return; over = true; document.removeEventListener('keydown', key, true); if (cover) cover.remove(); }
+    function set() { var x = at[0], y = at[1]; end(); o.done(x, y); }
+    function key(e) {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); end(); o.stop(); return; }
+      if (!cover || e.ctrlKey || e.altKey || e.metaKey || e.target.closest('button, input, textarea')) return;
+      var d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key], n = e.shiftKey ? 20 : 2;
+      if (d) put(at[0] + d[0] * n, at[1] + d[1] * n); else if (e.key !== 'Enter') return;
+      e.preventDefault(); e.stopPropagation(); if (!d) set();
+    }
+    document.addEventListener('keydown', key, true);
+    v.load(o.fileId).then(function () {
+      if (over || !v.pageEls.length || v.fileId !== o.fileId) return;
+      if (v.rotation) { v.rotation = 0; v.relayout(); }
+      v.go(1);
+      cover = document.createElement('div'); cover.className = 'am-viewer-pick'; cover.setAttribute('data-s4-skip', '');
+      ghost = document.createElement('div'); ghost.className = 'am-stamp-ghost'; ghost.textContent = o.lines.join('\n'); ghost.toggleAttribute('data-white', !!o.white);
+      cover.appendChild(ghost); v.pageEls[0].appendChild(cover);
+      if (at) put(at[0], at[1]); else put(5, 5);
+      cover.addEventListener('pointermove', from);
+      cover.addEventListener('click', function (e) { from(e); set(); });
+      v.area.focus({ preventScroll: true });
+    });
+    return { white: function (on) { o.white = on; if (ghost) ghost.toggleAttribute('data-white', on); }, end: end };
+  };
+
   Viewer.prototype.find = function () { this.search.focus(); this.search.select(); };
 
   Viewer.prototype.openExternal = function () {

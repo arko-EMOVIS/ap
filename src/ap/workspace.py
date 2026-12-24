@@ -47,7 +47,7 @@ from ap.model import (
 from ap.po_months import by_month
 from ap.progress import Progress, posted_days
 from ap.reminders import ReminderStore, build_list, starts_unticked
-from ap.stamping import PREFIX, Done, Stamper
+from ap.stamping import PREFIX, Done, Places, Stamper
 
 log = logging.getLogger(__name__)
 
@@ -635,11 +635,11 @@ class Workspace:
             raise APError("not_ready", "AP is still reading the tracker. Try again in a moment.")
         return snap.invoices, claude_run.load_setup(self.folders, self.sleep)[0]
 
-    def stamp_look(self, text: str) -> Stamping:
-        return self.stamper.look(text, *self._for_stamping())
+    def stamp_look(self, text: str, places: Places | None = None) -> Stamping:
+        return self.stamper.look(text, *self._for_stamping(), places)
 
-    def stamp(self, text: str, ids: list[str]) -> Done:
-        done = self.stamper.run(text, ids, *self._for_stamping())
+    def stamp(self, text: str, ids: list[str], places: Places | None = None) -> Done:
+        done = self.stamper.run(text, ids, *self._for_stamping(), places)
         self._follow(done.moved)
         return done
 

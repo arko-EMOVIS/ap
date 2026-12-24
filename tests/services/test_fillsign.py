@@ -6,7 +6,7 @@ import pymupdf
 import pytest
 
 from ap import fillsign
-from ap.fillsign import Stamp, StampError, look, write
+from ap.fillsign import Place, Stamp, StampError, look, write
 
 DOC, PAY, PAY2 = "5599000412", "1599000077", "1599000078"
 
@@ -114,3 +114,56 @@ def test_pages_that_share_or_inherit_their_resources(tmp_path):
     for data in (new, write(doc.tobytes(), (DOC, ""), tmp_path)):
         with pymupdf.open(stream=data) as got:
             assert "SAP" in got[0].get_text() and "SAP" not in got[1].get_text()
+
+
+def dark(rotation=0) -> bytes:
+    """No clear space at the top: the skill's rule finds no spot."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=612, height=792)
+    page.draw_rect(pymupdf.Rect(0, 0, 612, 792), fill=(0.1, 0.2, 0.4), color=None)
+    page.set_rotation(rotation)
+    return doc.tobytes()
+
+
+@pytest.mark.parametrize("rotation", [0, 90, 180, 270])
+def test_a_person_chooses_the_spot_and_white(tmp_path, rotation):
+    data = dark(rotation)
+    assert not fillsign.has_spot(data, (DOC, ""))
+    with pytest.raises(StampError, match="no clear space"):
+        write(data, (DOC, ""), tmp_path)
+    new = write(data, (DOC, ""), tmp_path, Place(300, 500, white=True))
+    assert new[: len(data)] == data and look(new).stamp == Stamp((DOC, ""), box=True)
+    with pymupdf.open(stream=new) as doc:
+        page = doc[0]
+        wide, high = fillsign.size_of((DOC, ""))
+        seen = fillsign._drawn(doc, fillsign._boxes(doc, page)[0])
+        want = pymupdf.Rect(300, 500, 300 + wide, 500 + high)
+        assert max(abs(p - q) for p, q in zip(seen, want, strict=True)) < 0.6
+        pix = page.get_pixmap(clip=want, colorspace=pymupdf.csGRAY)
+        assert max(pix.samples) > 240  # white
+    paid = write(new, (DOC, PAY), tmp_path)  # filled in later: it stays white
+    with pymupdf.open(stream=paid) as doc:
+        box = fillsign._boxes(doc, doc[0])[0]
+        assert b"1 1 1 rg" in doc.xref_stream(box.xref)
+        assert box.lines == [f"SAP {DOC}", f"SAP {PAY}"]
+
+
+def test_a_spot_over_the_edge_is_moved_inside(tmp_path):
+    new = write(invoice(), (DOC, ""), tmp_path, Place(5000, 5000))
+    with pymupdf.open(stream=new) as doc:
+        seen = fillsign._drawn(doc, fillsign._boxes(doc, doc[0])[0])
+        assert doc[0].rect.contains(seen) and seen.x1 > 600 and seen.y1 > 780
+
+
+def test_a_stamp_nobody_can_see_is_refused(tmp_path):
+    with pytest.raises(StampError, match="does not show there"):
+        write(invoice(), (DOC, ""), tmp_path, Place(300, 600, white=True))
+
+
+@pytest.mark.parametrize(
+    ("stream", "color"),
+    [("0 0 0 rg", "0 0 0"), ("1 1 1 rg\n", "1 1 1"), ("1 g", "1 1 1"), ("0 0.5 1 rg", "0 0.5 1"),
+     ("0 0 0 1 k", "0 0 0"), ("", "0 0 0")],
+)  # fmt: skip
+def test_the_color_of_a_box(stream, color):
+    assert fillsign._color(stream) == color

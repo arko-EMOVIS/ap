@@ -87,23 +87,23 @@ one build. Until then no long test rounds.
   vendor, amount, date and PDF name, not by its place among repeats; a blank currency or unreadable amount gives no box; a stamp counts
   for the invoice the pasted line names, not the one that names the PDF; a PDF past Pending is warned about; *Not Recorded* also
   works after the stamp (the PDF keeps it). Not covered: a PDF still in Pending that already carries a SAP number is not noticed.
-- **To build, only when Arko says so** (notes from trying Record in SAP, December 24, 2026; more to come, then one new exe):
-  1. Record in SAP: no highlight on the next box to copy, "no need, just having the copy boxes there is enough" (too "hand holdy").
-     Claude's reading, not confirmed: the numbers, the lasting copied marks and Enter copying the next box go too; a box only flashes when copied.
-  2. SAP Numbers: the skill's list of vendor folder names goes in `ap-setup.json` in the data folder, never in git (Arko: "sure").
-  3. SAP Numbers: match 1280 payments that are 10% less than the invoice (withholding), always without a tick (Arko: "yes indeed").
-  4. Record in SAP, an invoice with a PO: a separate section with the GL and the WBS or cost center of each PO line, from the Purchase
-     Order list, for manual adjustments; a note when the tracker's differ (theirs did: AP showed what the tracker has typed).
-     Cost centers can start with a letter. Arko: both drafts look good, but the
-     tracker's GL and WBS or cost center boxes stay too, "just in case". PO lines with the same coding are shown once.
-  5. Record in SAP, CAD invoices of 1320: a GST and QST section, each with its GL and its amount to copy. The two GLs Arko gave go in
-     `ap-setup.json`, not in git. Only when the tracker has GST or QST, with or
-     without a PO (Arko: yes).
-  6. Record in SAP, the list: vendor name, invoice number and amount matter most to Arko; the days go, the invoice date is "ok".
-     Claude's reading: vendor and amount on the first line; the invoice number on the second, as easy to read, with the date small beside it.
-  7. Record in SAP, an invoice without a PO: the second box, after Company, is the Vendor ID (Arko), from the tracker's Vendor ID column.
-     Claude's reading: when that cell is empty, AP says so like the other missing facts; an invoice with a PO does not get the box.
-  Done already, not in an exe yet: the sort order above.
+- **Arko's notes from trying Record in SAP and SAP Numbers, built (December 24, 2026):**
+  1. Record in SAP has plain copy boxes: "no need, just having the copy boxes there is enough". Claude's reading, not confirmed: the
+     numbers, the lasting copied marks and Enter copying the next box went too; a box only flashes when copied.
+  2. With a PO: "Coding on the PO", the GL and the WBS or cost center of its lines from the Purchase Order list, for manual
+     adjustments. Lines with the same coding are shown once; a note says when the tracker's GL, WBS or cost center is not on the PO.
+     The tracker's own boxes stay "just in case". A number with a dash is a WBS, any other a cost center.
+  3. CAD invoices of 1320 with GST or QST in the tracker, with or without a PO: each with its GL and amount to copy. The GLs are
+     `tax_gl` in `ap-setup.json`, not in git.
+  4. Without a PO the second box is the Vendor ID; Record in SAP warns when the tracker has none.
+  5. The list: vendor and amount, then the invoice number as easy to read, with the date small beside it. No days.
+  6. SAP Numbers: a 1280 payment 10% less than the invoice (withheld) is matched, always without a tick ("yes indeed").
+  7. SAP Numbers: the skill's vendor folder names are `vendor_folders` in `ap-setup.json`, not in git.
+  8. SAP Numbers: a person can pick the stamp's spot on page 1 and make it white. AP now says before Stamp is pressed when it finds no
+     clear space. Claude's readings, not confirmed: white goes with a spot the person picked; a stamp that is filled in later keeps
+     its place and color; a stamp nobody could see (white on white) is refused; AP does not stop a spot that covers text.
+  To do in the skills next time they change: `ap-matching` does not know `left_typed` in `ap-marks.json`; `apply-sap-number` writes a
+  white stamp again in black when it fills it in.
 - **Acting on an item, Claude's readings, not confirmed:** several possible POs for one cell are separate items, marked one by one; D marks
   every change on the invoice and W lets the person pick; when a refresh takes the open item away, keys and Done wait a moment;
   a PO with more invoiced than received stays under Not Enough, but AP does not ask for another PO.

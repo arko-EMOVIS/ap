@@ -15,6 +15,7 @@ in Pending.
 from __future__ import annotations
 
 import difflib
+import math
 import os
 import re
 import unicodedata
@@ -45,6 +46,7 @@ LEGAL = re.compile(
     re.I,
 )
 PENDING, RECORDED = "pending", "recorded"
+WITHHELD = {"1280": 0.10}  # some vendors there are paid this much less than their invoice
 SHORT_MONTHS = ("1280",)  # files under "2026\12", the others under "2026\12 2026"
 
 
@@ -165,11 +167,24 @@ class Job:
     stop: str = ""  # blocked, and why
     checks: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    place: fillsign.Place | None = None  # where a person wants a new stamp
+    placeable: bool = False  # only its spot can be in the way
     row: Invoice | None = None  # the invoice a number is for: never only by the PDF's name
 
     @property
     def stamps(self) -> bool:
         return self.numbers != self.had
+
+    @property
+    def new_box(self) -> bool:
+        """A stamp has to be made, not filled in, so it needs a spot."""
+        return self.stamps and not self.had and self.found is not None
+
+    @property
+    def key(self) -> str:
+        """This PDF as it is now, whatever is done with it."""
+        where = str(self.found.path) if self.found else ""
+        return digest(f"{where}\n{digest(self.data)}".encode("utf-8", "surrogatepass"))[:24]
 
     @property
     def state(self) -> str:
@@ -184,7 +199,7 @@ class Job:
         """The same only while everything about it is: what the person saw is what is done."""
         where = str(self.found.path) if self.found else ""
         parts = [where, digest(self.data), *self.given, "|", *self.numbers, str(self.target or "")]
-        parts += [self.stop, *self.checks, self.vendor, self.invoice]
+        parts += [self.stop, *self.checks, self.vendor, self.invoice, repr(self.place)]
         return digest("\n".join(parts).encode("utf-8", "surrogatepass"))[:24]
 
 
@@ -396,13 +411,14 @@ class Planner:
         for n, line in enumerate(lines):
             if any(x.number == line.number for x in lines[:n] + lines[n + 1 :]):
                 stopped[n] = "This payment number is in the lines twice."
-        for exact, equal in ((True, True), (True, False), (False, True), (False, False)):
+        ways = ((True, True), (True, False), (False, True), (False, False))
+        for exact, equal, less in [(*w, False) for w in ways] + [(*w, True) for w in ways]:
             while True:  # what one payment takes can leave a clear answer for the next
                 used = {r.id for hits, _ in taken.values() for r in hits}
                 free = [r for r in rows if r.id not in used and r.id not in contested]
                 before = list(guessed)
                 open_ = [n for n in range(len(lines)) if n not in taken and n not in stopped]
-                options = {n: _options(lines[n], free, exact, equal) for n in open_}
+                options = {n: _options(lines[n], free, exact, equal, less) for n in open_}
                 options = {n: o for n, o in options.items() if o}
                 if not options:
                     break
@@ -438,16 +454,29 @@ class Planner:
                         notes.append("It fits after AP took equal payments in your order.")
                     if not exact:
                         notes.append("The tracker's Payment Date is a few days off.")
+                    if less:
+                        full = sum(r.amount for r in hits)
+                        notes.append(
+                            f"Paid {lines[n].amount:,.2f} of {full:,.2f}: 10% less, so it looks "
+                            "withheld."
+                        )
                     if any(not equal_vendor(r.vendor, lines[n].vendor) for r in hits):
                         notes.append(f"SAP says it was paid to {lines[n].vendor}.")
                     taken[n] = (hits, notes)
+        used = {r.id for hits, _ in taken.values() for r in hits}
+        for n, (_, notes) in taken.items():
+            other = _options(lines[n], [r for r in rows if r.id not in used], True, False, True)
+            if other and not any("withheld" in x for x in notes):
+                r = other[0][0]
+                notes.append(f"With 10% withheld it would fit {r.vendor} {r.number} too.")
         for n, line in enumerate(lines):
             if n in taken:
                 for row in taken[n][0]:
                     self._pay(line, row, taken[n][1])
             else:
                 why = stopped.get(n, "")
-                if not why and _options(line, list(contested.values()), False, False):
+                rest = list(contested.values())
+                if not why and any(_options(line, rest, False, False, x) for x in (False, True)):
                     why = "Other payments in these lines fit the same invoice."
                 self._blocked(
                     line,
@@ -620,24 +649,42 @@ class Planner:
         return vendor / f"{day.year}" / long
 
 
-def _options(line: PaidLine, rows: list[Invoice], exact: bool, equal: bool) -> list[list[Invoice]]:
-    """What this payment could have paid: one invoice, or every open one of a company that day."""
+def _options(
+    line: PaidLine, rows: list[Invoice], exact: bool, equal: bool, less: bool = False
+) -> list[list[Invoice]]:
+    """What this payment could have paid: one invoice, or every open one of a company that day.
+    ``less``: with tax withheld, in a company where that happens."""
+
+    def pays(some: list[Invoice]) -> bool:
+        full = sum(r.amount for r in some)
+        if not less:
+            return abs(full - line.amount) < 0.005
+        part = 1 - WITHHELD[some[0].company]
+        each = sum(_cents(r.amount * part) for r in some)
+        return any(abs(x - line.amount) < 0.005 for x in (_cents(full * part), each))
+
     vendor = equal_vendor if equal else same_vendor
     near = [
         r for r in rows
         if (r.payment_date == line.day if exact else abs((r.payment_date - line.day).days) <= 3)
         and vendor(r.vendor, line.vendor)
         and (not line.currency or line.currency == (r.currency or "").upper())
+        and (not less or r.company in WITHHELD)
     ]  # fmt: skip
-    found = [[r] for r in near if abs(r.amount - line.amount) < 0.005]
+    found = [[r] for r in near if pays([r])]
     single = {r.id for one in found for r in one}
     for key in sorted({(r.company, r.currency or "") for r in near}):
         group = [r for r in near if (r.company, r.currency or "") == key]
         for some in (group, [r for r in group if r.id not in single]):
-            if len(some) > 1 and abs(sum(r.amount for r in some) - line.amount) < 0.005:
+            if len(some) > 1 and pays(some):
                 if some not in found:
                     found.append(some)
     return found
+
+
+def _cents(amount: float) -> float:
+    """Rounded to cents, half away from zero, as SAP does: 0.125 is 0.13."""
+    return math.copysign(math.floor(abs(amount) * 100 + 0.5 + 1e-6) / 100, amount)
 
 
 def _us(day: date) -> str:

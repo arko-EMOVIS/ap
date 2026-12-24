@@ -20,3 +20,6 @@
 #sap-rows[data-busy] { opacity: 0.6; }
 #sap-result:empty { display: none; }
 .am-sap .am-line { align-items: center; }
+.am-sap-spot { margin-block-start: var(--s4-space-1); }
+.am-sap-place { align-items: center; }
+.am-sap-place > p { margin: 0; }

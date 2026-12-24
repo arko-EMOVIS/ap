@@ -653,3 +653,98 @@ def test_clear_cases_stay_clear(place, ready, root):
     ws = ready()
     assert only(ws.stamp_look(paid_line(77, "2,500.00", "Orla Rent"))).state == "ready"
     assert only(ws.stamp_look(paid_line(77, "899.00", "Quebec Fibre"))).state == "ready"
+
+
+# -- the spot and the color a person chooses ----------------------------------------------------
+
+
+def test_no_clear_space_is_said_first_and_a_chosen_spot_solves_it(place, ready, root):
+    path = root / NOT_RECORDED / f"{HALDEN}.pdf"
+    doc = pymupdf.open(stream=path.read_bytes())
+    doc[0].draw_rect(doc[0].rect, fill=(0.1, 0.2, 0.4), color=None, overlay=False)
+    path.write_bytes(old := doc.tobytes())
+    ws = ready()
+    row = only(ws.stamp_look(HALDEN_LINE))
+    assert row.state == "blocked" and "no clear space" in row.why[0]
+    assert row.can_place and row.lines == ["SAP 5599000412", "SAP "]
+    assert ws.stamp(HALDEN_LINE, [row.id]).act is None and path.read_bytes() == old
+    assert ws.pdf(f"{row.file_id}-plain")[1] == old
+
+    places = {row.key: fillsign.Place(300, 40, white=True)}
+    chosen = only(ws.stamp_look(HALDEN_LINE, places))
+    assert (chosen.state, chosen.placed, chosen.white, chosen.key) == ("ready", True, True, row.key)
+    assert chosen.id != row.id
+    shown = ws.pdf(chosen.file_id)[1]
+    assert fillsign.look(shown).stamp.numbers == ("5599000412", "")
+    assert ws.pdf(f"{chosen.file_id}-plain")[1] == old
+    # another spot than the one that was looked at is not done
+    moved = {row.key: fillsign.Place(200, 40, white=True)}
+    assert ws.stamp(HALDEN_LINE, [chosen.id], moved).act is None and path.read_bytes() == old
+    done = ws.stamp(HALDEN_LINE, [chosen.id], places)
+    new = root / AWAITING / path.name
+    assert done.act and b"1 1 1 rg" in new.read_bytes()
+    ws.activity.undo(done.act.id)
+    assert path.read_bytes() == old and not new.exists()
+
+
+def test_white_on_white_is_not_ready(place, ready):
+    ws = ready()
+    row = only(ws.stamp_look(HALDEN_LINE))
+    assert row.can_place and not row.placed
+    got = only(ws.stamp_look(HALDEN_LINE, {row.key: fillsign.Place(300, 500, white=True)}))
+    assert got.state == "blocked" and "does not show there" in got.why[0] and got.can_place
+
+
+def test_a_stamp_that_is_filled_in_has_no_spot_to_choose(place, ready, root):
+    path = root / NOT_RECORDED / f"{HALDEN}.pdf"
+    invoice_pdf(path, "Halden Fiber", "77120", "$1,200.00", stamp=("", "1599000077"))
+    row = only(ready().stamp_look(HALDEN_LINE))
+    assert row.state != "blocked" and not row.can_place and not row.key
+
+
+# -- paid with 10% withheld (1280 only) ------------------------------------------------------------
+
+
+def paid(number, day, vendor, amount, company="1280", id=""):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(
+        id=id or number, number=number, vendor=vendor, amount=amount, company=company,
+        currency="USD", payment_date=day, file_name="",
+    )  # fmt: skip
+
+
+def matched(lines, rows):
+    """What each payment line was matched to, with what AP says about it."""
+    from ap.sap_numbers import Planner
+
+    plan = object.__new__(Planner)
+    plan.invoices, plan.order, got = rows, [], {}
+    plan._pay = lambda line, row, notes: got.setdefault(line.number, []).append((row.id, notes))
+    plan._blocked = lambda line, why: got.setdefault(line.number, []).append((None, [why]))
+    plan._payments(lines)
+    return got
+
+
+def test_ten_percent_withheld_is_a_doubt_and_only_in_1280():
+    day = d(12, 18)
+    line = PaidLine("1599000001", day, "Mango Farm", 900.0)
+    [(row, notes)] = matched([line], [paid("M-1", day, "Mango Farm", 1000.0)])["1599000001"]
+    assert row == "M-1" and "900.00 of 1,000.00" in notes[0] and "withheld" in notes[0]
+    [(row, _)] = matched([line], [paid("M-1", day, "Mango Farm", 1000.0, "1391")])["1599000001"]
+    assert row is None
+    two = [paid("M-1", day, "Mango Farm", 400.0), paid("M-2", day, "Mango Farm", 600.0)]
+    assert [r for r, n in matched([line], two)["1599000001"]] == ["M-1", "M-2"]
+    odd = PaidLine("1599000001", day, "Mango Farm", 0.9 * 100.05 + 0.005)  # 90.045 is 90.05
+    assert matched([odd], [paid("M-1", day, "Mango Farm", 100.05)])["1599000001"][0][0] == "M-1"
+
+
+def test_the_full_amount_comes_first_and_says_when_the_other_fits_too():
+    day = d(12, 18)
+    line = PaidLine("1599000001", day, "Mango Farm", 900.0)
+    rows = [paid("M-1", day, "Mango Farm", 1000.0), paid("M-2", day, "Mango Farm", 900.0)]
+    [(row, notes)] = matched([line], rows)["1599000001"]
+    assert row == "M-2" and "10% withheld it would fit Mango Farm M-1" in notes[0]
+    both = [paid("M-1", day, "Mango Farm", 1000.0), paid("M-3", day, "Mango Farm", 1000.0)]
+    [(row, notes)] = matched([line], both)["1599000001"]
+    assert row is None and "2 invoices" in notes[0]

@@ -56,10 +56,12 @@ Today, Reminders, Files, Shared Invoices, Purchase Orders, Record in SAP, SAP Nu
 5. **Purchase Orders.** What needs action first. One PO: what to do, one bar, its months (and how many more it
    covers, when it is billed monthly), and everything on it in order.
 6. **Record in SAP.** What the tracker calls Ready to Record, by company, then with or without a PO. The PDF, and beside it a
-   numbered box to copy for each field, in SAP's order. The person types it in SAP and says *Recorded*; the invoice then
+   box to copy for each field, in SAP's order; then GST and QST with their GLs (CAD invoices of 1320), and what the PO has in SAP
+   as GL and WBS or cost center, for a manual adjustment. The person types it in SAP and says *Recorded*; the invoice then
    needs its SAP number, then its date in the tracker, and leaves when the tracker has that date. What Today still wants
    changed, a double entry or a missing GL is said before the boxes.
-7. **SAP Numbers.** Paste the lines from SAP; AP stamps the ticked PDFs and moves them to their next folder.
+7. **SAP Numbers.** Paste the lines from SAP; AP stamps the ticked PDFs and moves them to their next folder. The person can pick
+   the stamp's spot on page 1, and make it white; when AP finds no clear space it says so and asks for a spot.
 8. **Metrics.** One screen of charts: who follows the purchasing process, then the invoices and the vendors. A name opens
    that person's page. A number about a person counts only
    what is known.
