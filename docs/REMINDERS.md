@@ -24,6 +24,10 @@ email of every ticked person; "Open Only This One" opens one. Ticking never re-s
 - **Already in SAP:** when Today has a sure change that would settle it, the row starts unticked, with a warning.
   A suggestion only warns. A part whose PO is not in today's exports starts unticked as well, and the email never asks
   for a new PO because of it.
+- **For a later month** (Arko, December 25, 2026: a GR for next month's rent would be a cost of this month): an invoice dated in a
+  later month starts unticked, with the month as the reason, and is ticked by itself once that month starts. Claude's
+  reading, not confirmed: so does one dated this month whose description names only later months ("January rent"), and one that
+  still needs a PO (`src/ap/future_month.py`).
 - **The tracker first** (Arko, December 22, 2026: "there should be a pop up or reminder or something to tell me to update
   the spreadsheet"): while a sure change is open in Today for an invoice here, also one left out as pending approval, a
   bar above the list says for how many and leads to Today. Opening an email asks once for the same
