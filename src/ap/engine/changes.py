@@ -94,7 +94,7 @@ class ChangeMaker:
             yield self._prpo(d), (_refs(d.prpo) or [""])[-1]
         if d.gr_changed:
             yield self._gr(d), (_refs(d.prpo) or [""])[-1]
-        if d.status != "Pending":
+        if not d.is_pending:
             return
         for c in d.candidates:
             to = add_to_cell(d.prpo or "", c.notation)
@@ -318,6 +318,8 @@ class ChangeMaker:
             then = "Then the PR still has to become an approved PO."
         elif not c.usable:
             then = "Then the PO still needs approval."
+        elif (c.open_gr or 0) >= d.net - 0.005 and d.net > 0 and d.no_vendor:
+            then = "Its unused GR covers the invoice. The vendor still needs to be set up in SAP."
         elif (c.open_gr or 0) >= d.net - 0.005 and d.net > 0:
             then = "Its unused GR covers the invoice, so it is then ready to record."
         else:
@@ -361,6 +363,8 @@ class ChangeMaker:
         then = "Then it is ready to record."
         if c.ref not in d.pos:
             then = f"With the PR/PO changed to {c.ref}, it is ready to record."
+        if d.no_vendor:
+            then = "Then the vendor still needs to be set up in SAP."
         return self._change(
             d,
             "GR",
@@ -408,7 +412,7 @@ def _sentence(c: Candidate) -> str:
 
 
 def next_sentence(s: Step) -> str:
-    if not s.who or s.kind in ("ok", "update"):
+    if not s.who or s.kind in ("ok", "update", "vendor"):
         return s.what + "."
     if s.who == NO_RECEPTOR:
         return f"{s.what}. SAP does not say who receives this PO."

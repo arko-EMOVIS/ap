@@ -28,7 +28,8 @@ def test_stages_and_currencies_apart():
     ready = next(s for s in m.stages if s.stage == "ready")
     assert ready.count == 4
     assert [(a.currency, a.amount) for a in ready.amounts] == [("USD", 0.3), ("CAD", 30.0)]
-    assert [s.stage for s in m.stages] == ["no_po", "approval", "waiting_gr", "ready", "to_pay"]
+    assert [s.stage for s in m.stages][1:] == ["no_po", "approval", "waiting_gr", "ready", "to_pay"]
+    assert m.stages[0].stage == "vendor_setup"
     assert m.stages[0].count == 0 and m.stages[0].amounts == []
 
 

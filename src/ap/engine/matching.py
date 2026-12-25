@@ -24,6 +24,7 @@ from .claims import (
 from .context import Context, Item, Note, Split
 from .decisions import Decision, decide
 from .lines import give_lines
+from .loading import WAITING
 from .notation import update_key
 from .references import is_credit_for, is_placeholder, names, names_another, plain
 from .shared import shared_period, split_cloud_invoices, split_from_sheet
@@ -42,8 +43,6 @@ from .util import (
     unique,
     usage_month,
 )
-
-WAITING = ("Pending", "Ready to Record")
 
 
 @dataclass
@@ -703,6 +702,6 @@ def match(ctx: Context) -> Match:
     decisions = [decide(ctx, item) for item in items.values()]
     sugs = {}
     for d in decisions:
-        if d.status == "Pending" and d.gr != "Yes" and d.net > 0 and not no_amount(d.item.row):
+        if d.is_pending and d.gr != "Yes" and d.net > 0 and not no_amount(d.item.row):
             sugs[d.row] = gr_suggestions(ctx, d.item.row, d.pos, d.net, d.flags)
     return Match(ctx, items, decisions, sugs)

@@ -33,7 +33,15 @@ from .context import Context
 from .decisions import NO_AMOUNT, ODD_TAX, Decision, Step, next_step
 from .evidence import Evidence, status_words
 from .history import check_done, news, previous_run
-from .loading import EXPORTS, Exports, Tracker, load_exports, load_tracker
+from .loading import (
+    EXPORTS,
+    VENDOR_SETUP,
+    WAITING,
+    Exports,
+    Tracker,
+    load_exports,
+    load_tracker,
+)
 from .matching import Match, match
 from .notation import gr_request_key, parse_prpo, update_key
 from .posting import where_to_post
@@ -53,8 +61,6 @@ from .util import (
     total,
     unique,
 )
-
-WAITING = ("Pending", "Ready to Record")
 
 
 @dataclass
@@ -283,7 +289,8 @@ def _respect_wrong(ctx: Context, d: Decision) -> None:
         if d.gr == "Yes" and (d.step.kind == "ok" or d.gr_unsure):
             d.gr = d.now_gr.strip() or "No"
             d.flags = [f for f in d.flags if f != "Ready to Record"]
-            d.step = Step("Check the GR, you marked Yes as wrong", "update")
+            if not d.no_vendor:
+                d.step = Step("Check the GR, you marked Yes as wrong", "update")
 
 
 # -- invoices --------------------
@@ -308,6 +315,8 @@ _NO_PO = {
 
 
 def _stage(d: Decision, by_row: dict[int, Decision], deep: int = 0) -> str:
+    if d.no_vendor:
+        return "vendor_setup"
     mate = None if d.item.guessed else d.item.netted_with
     if mate and mate["_row"] in by_row and deep < 2:  # a credit memo waits with its invoice
         return _stage(by_row[mate["_row"]], by_row, deep + 1)
@@ -420,13 +429,16 @@ def _invoices(run: Run, asked: Asked) -> list[Invoice]:
                 who = "You"
             numbers = unique(numbers + d.pos)
             flags = [_title_flag(f) for f in d.flags if f != "Ready to Record"]
-            findings = [n.text for n in d.notes]
+            # the stage and the next step say already that it has no vendor ID
+            told = ("unsure_vendor",) if d.no_vendor else ()
+            findings = [n.text for n in d.notes if n.kind not in told]
         elif r["_status"] == "Recorded":
             stage = "paid" if paid else "to_pay"
             if not paid:
                 step, who = "Pay it in SAP", "You"
         else:  # not one of our companies, so it was not matched
-            stage, step, who = "waiting_gr", "Correct the company in the tracker", "You"
+            stage = "vendor_setup" if r["_status"] == VENDOR_SETUP else "waiting_gr"
+            step, who = "Correct the company in the tracker", "You"
             flags, findings = ["Company Not Readable"], [odd_company(r)]
         since = as_date(r.get("Date Received")) or as_date(r.get("Invoice Date"))
         open_ = stage not in ("paid", "na")

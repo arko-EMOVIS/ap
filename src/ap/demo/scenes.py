@@ -230,7 +230,7 @@ def _notation(w: World) -> None:
     r = w.row(1391, "Dana Whitlock", f"EXPENSE-{d:%m%d%y}", 86.40, ago=5, vendor_id=None,
               description="Parking and mileage", requestor="Dana Whitlock", prpo="N/A", gr="N/A")
     w.case("employee_expense", "Employee expense: no vendor ID, no PO needed", r, prpo="N/A",
-           gr="N/A", note="No PO needed: nothing to match")
+           gr="N/A", note="No PO needed: nothing to match. Vendor Setup")
 
     a = w.po(1391, "Saffron Catering", Line("Team lunch order", 940.00, 940.00), owner="Priya Nair",
              receipts=[Receipt(940.00, 4, "INV-7001", "Priya Nair")])

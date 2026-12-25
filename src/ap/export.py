@@ -60,6 +60,7 @@ ILLEGAL_NAME = re.compile(r'[<>:"/\\|?*]')
 RESERVED = re.compile(r"^(CON|PRN|AUX|NUL|COM[0-9¹²³]|LPT[0-9¹²³])$", re.I)
 
 STAGES = {
+    "vendor_setup": "Vendor Setup",
     "no_po": "No PO",
     "approval": "In Approval",
     "waiting_gr": "Waiting for GR",

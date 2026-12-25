@@ -27,7 +27,7 @@ numbers, PO numbers and amounts stay the same. "Expected" is what the matching s
 | `po_typo` | Typo in the PO number | Ironwood Electric IE-7781 | PR/PO to the corrected number; GR No to Yes [PO number looks wrong, Ready to Record] |
 | `several_pos` | Several POs in one cell | Marlowe Recruiting MR-3302 | GR No to Yes [Ready to Record] |
 | `cad_taxes` | CAD with GST and QST: the PO is net of both | Tessera Print TP-9140 | GR No to Yes [Ready to Record] |
-| `employee_expense` | Employee expense: no vendor ID, no PO needed | Dana Whitlock EXPENSE-121726 | No change. No PO needed: nothing to match |
+| `employee_expense` | Employee expense: no vendor ID, no PO needed | Dana Whitlock EXPENSE-121726 | No change. No PO needed: nothing to match. Vendor Setup |
 | `shared_number_a` | Two vendors share an invoice number (1 of 2) | Saffron Catering INV-7001 | GR No to Yes [Ready to Record] |
 | `shared_number_b` | Two vendors share an invoice number (2 of 2) | Cinder Valley Water INV-7001 | No change [No GR] |
 | `cloud_shared` | Cloud invoice shared by five owners | Nimbus Cloud 5990001234 | No change [Partial GR] |

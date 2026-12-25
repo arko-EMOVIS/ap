@@ -52,18 +52,18 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 NAME = "ap-reminders.json"
-WAITING = ("no_po", "approval", "waiting_gr")
-ORDER = {"PO": 0, "PA": 1, "GR": 2}
+WAITING = ("vendor_setup", "no_po", "approval", "waiting_gr")
+ORDER = {"VENDOR": 0, "PO": 1, "PA": 2, "GR": 3}
 NO_OWNER = "No receptor in SAP"  # the engine's words for a share nobody owns
 WATCHED = timedelta(days=30)  # how long an opened message is looked for in Sent Items
 KEEP_TICKS = timedelta(days=90)
 TEXT_MAX = 200
 SETTING_TEXT_MAX = 1000
 EMAIL_TEXT_MAX = 2000
-ONE_LINE = ("subject", "po_heading", "pa_heading", "gr_heading")
+ONE_LINE = ("subject", "vendor_heading", "po_heading", "pa_heading", "gr_heading")
 EMAIL_TEXT = (
-    *ONE_LINE, "greeting", "intro", "attached", "po_request", "po_partly", "po_more",
-    "pa_request", "gr_request", "gr_deadline", "contact", "contact_people", "closing",
+    *ONE_LINE, "greeting", "intro", "attached", "vendor_request", "po_request", "po_partly",
+    "po_more", "pa_request", "gr_request", "gr_deadline", "contact", "contact_people", "closing",
 )  # fmt: skip
 RECENT = timedelta(days=6)  # "already opened" counts today and the six days before
 
@@ -385,6 +385,14 @@ def _same_vendor(a: Invoice, b: Invoice) -> bool:
     return same_vendor_name(a.vendor, b.vendor)
 
 
+def _recorded_with(memo: Invoice, number: str) -> bool:
+    if memo.next_step == f"Record it with invoice {number}":
+        return True
+    # its next step can be its vendor
+    says = f"This credit memo is recorded together with invoice {number}: "
+    return memo.stage == "vendor_setup" and any(f.startswith(says) for f in memo.findings)
+
+
 def _named_memos(i: Invoice, snapshot: Snapshot) -> list[Invoice]:
     """The credit memos that name this invoice and are recorded with it. The GR only has to cover
     what is left. Not one whose invoice is only AP's guess: that one takes nothing off."""
@@ -393,7 +401,7 @@ def _named_memos(i: Invoice, snapshot: Snapshot) -> list[Invoice]:
         for m in snapshot.invoices
         if m.amount < 0
         and "Netted with Invoice" in m.flags
-        and m.next_step == f"Record it with invoice {i.number}"
+        and _recorded_with(m, i.number)
         and m.currency == i.currency
         and _same_vendor(m, i)
         and _numbers(m.prpo) == _numbers(i.prpo)
@@ -416,6 +424,17 @@ def _rows(snapshot: Snapshot) -> Iterable[tuple[str | None, bool, ReminderRow]]:
         theirs = [c for c in changes.get(i.id, ()) if c.key not in wrong]
         if i.id in again:
             yield None, False, _check_row(i, "This invoice is in the tracker twice.", missing)
+            continue
+        if i.stage == "vendor_setup" and i.amount < 0 and "Netted with Invoice" in i.flags:
+            continue  # its invoice is what is asked about
+        if i.stage == "vendor_setup":  # one thing to ask, whatever its PO and GR say
+            zero = "The amount is 0.00 in the tracker. Check it first."
+            why = i.unread or (zero if abs(i.amount) < 0.01 else "")
+            row = ReminderRow(
+                **_same(i), id=i.id, missing="VENDOR", amount=i.amount, pos=_numbers(i.prpo),
+                on=not why, warning=why,
+            )  # fmt: skip
+            yield i.requestor, i.amount < 0, row
             continue
         # GR = Partial on a shared invoice: some of the people posted, the others are still asked
         if (i.shared or i.id in shares) and (missing or i.gr.strip().upper() == "PARTIAL"):

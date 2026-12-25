@@ -13,7 +13,7 @@ from dataclasses import dataclass, field, replace
 from ap.model import LineRule, Mark, Setup
 
 from .claims import Memo, Opened, Piece, Taker, open_pieces, use_up
-from .loading import Exports, Tracker
+from .loading import WAITING, Exports, Tracker
 from .notation import one_digit_away, split_key
 from .references import credit_names, is_credit_for, names, names_another, plain
 from .util import (
@@ -391,7 +391,7 @@ class Context:
         return [
             (cell_text(r.get("Invoice #")), as_date(r.get("Invoice Date")))
             for r in self.tracker.rows
-            if r["_status"] in ("Pending", "Ready to Record")
+            if r["_status"] in WAITING
             and (po in r["_cell"].pos or cell_text(r.get("Vendor ID")) == str(supplier))
         ]
 

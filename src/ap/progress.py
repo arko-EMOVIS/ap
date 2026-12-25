@@ -31,7 +31,13 @@ KEEP = timedelta(days=400)
 LATE = timedelta(days=7)  # seen longer after it came, the first look proves nothing either way
 GAP = timedelta(days=3)  # a weekend: with a longer one before it, a first day is not known
 DATES = ("seen", "po", "gr", "posted", "recorded")
-OPEN = ("no_po", "approval", "waiting_gr", "ready", "to_pay")
+OPEN = ("vendor_setup", "no_po", "approval", "waiting_gr", "ready", "to_pay")
+
+# what the engine's stage "no_po" rests on, for one whose stage is its vendor
+NO_PO = {
+    "no po", "new po needed", "part has no po yet", "possible pr/po found", "po on invoice",
+    "pr cancelled", "pr not in exports", "replacement pr needed",
+}  # fmt: skip
 
 Had = Literal["yes", "no", "unsure"]
 
@@ -127,13 +133,19 @@ def single(invoices: list[Invoice]) -> list[Invoice]:
     return [i for i in invoices if i.number.strip() and rows[i.number.strip(), i.vendor_id] == 1]
 
 
+def lacks_po(i: Invoice) -> bool:
+    """No PR or PO that is enough, whether or not its vendor is in SAP."""
+    waits = i.stage == "vendor_setup" and any(f.casefold() in NO_PO for f in i.flags)
+    return i.stage == "no_po" or waits
+
+
 def to_check(i: Invoice) -> str:
     """Why nobody can say yet that it misses a PO or a GR, in a few words; empty when it is
     clear."""
     flags = {f.casefold() for f in i.flags}
     if "po number looks wrong" in flags:
         return "PO Number Looks Wrong"
-    if i.stage == "no_po":
+    if lacks_po(i):
         if flags & {"po on invoice", "possible pr/po found"}:
             return "PO to Confirm"
         if flags & {"new po needed", "part has no po yet"}:
@@ -146,7 +158,7 @@ def to_check(i: Invoice) -> str:
 def had_order(i: Invoice) -> Had:
     """Whether it has a PR or PO. A number that is only suggested, cancelled, mistyped or not
     enough is neither a yes nor a no."""
-    if i.stage == "no_po":
+    if lacks_po(i):
         return "unsure" if to_check(i) else "no"
     known = re.search(r"\d{6}", i.prpo) or i.po_numbers
     return "yes" if known and to_check(i) in ("", "GR to Check") else "unsure"
@@ -158,7 +170,10 @@ def _has_po(i: Invoice) -> bool:
 
 
 def _has_gr(i: Invoice) -> bool:
-    return i.stage in ("ready", "to_pay", "paid") and i.gr.strip().upper() != "N/A"
+    gr = i.gr.strip().upper()
+    if i.stage == "vendor_setup":  # the GR does not wait for the vendor
+        return gr == "YES"
+    return i.stage in ("ready", "to_pay", "paid") and gr != "N/A"
 
 
 class Posted(NamedTuple):

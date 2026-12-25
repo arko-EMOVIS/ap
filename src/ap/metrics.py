@@ -38,7 +38,7 @@ from ap.model import (
     Waiting,
 )
 from ap.progress import OPEN as OPEN_STAGES
-from ap.progress import Posted, Watched, had_order, needs_po, to_check
+from ap.progress import Posted, Watched, had_order, lacks_po, needs_po, to_check
 
 CURRENCY_ORDER = ("USD", "CAD", "EUR", "GBP")
 AGES = (("0 to 30 Days", 30), ("31 to 60 Days", 60), ("61 to 90 Days", 90), ("Over 90 Days", None))
@@ -48,7 +48,9 @@ NO_NAME = ("", "na", "no", "none", "tbd")  # what is written for nobody, as lett
 MONTHS = 12
 VENDORS = 15
 HISTORY = 400
-MISSING: dict[str, Missing] = {"no_po": "PO", "approval": "PA", "waiting_gr": "GR"}
+MISSING: dict[str, Missing] = {
+    "vendor_setup": "VENDOR", "no_po": "PO", "approval": "PA", "waiting_gr": "GR",
+}  # fmt: skip
 
 
 def open_invoices(invoices: Iterable[Invoice]) -> list[Invoice]:
@@ -241,7 +243,7 @@ def _missing(i: Invoice) -> Waiting | None:
     what = MISSING.get(i.stage)
     if what is None or i.amount < 0:
         return None
-    why = to_check(i)
+    why = "" if what == "VENDOR" else to_check(i)
     return Waiting(
         invoice_id=i.id,
         missing="check" if why else what,
@@ -289,7 +291,9 @@ def parts(
         if i.amount < 0:
             continue
         owners: dict[str, list[Share]] = defaultdict(list)
-        for x in by_id[i.id].shares if i.id in by_id else []:
+        # its vendor is one thing to ask one person: no part of it is asked for yet
+        split = i.id in by_id and i.stage != "vendor_setup"
+        for x in by_id[i.id].shares if split else []:
             if x.person != NO_OWNER and (name := person_name(x.person)):
                 owners[name.casefold()].append(x)
         for mine in owners.values():
@@ -312,7 +316,7 @@ def _person(name: str, rows: list[Part], since: date, facts: Facts) -> PersonMet
     waiting = sorted((p.waiting for p in rows if p.waiting), key=lambda w: -(w.days or 0))
     no_po = [w for w in waiting if w.missing == "PO"]
     no_gr = [w for w in waiting if w.missing == "GR"]
-    early = [i for i in whole if i.stage != "no_po" and facts.seen.came_early(i)]
+    early = [i for i in whole if not lacks_po(i) and facts.seen.came_early(i)]
     early.sort(key=lambda i: _arrived(i) or since, reverse=True)
     return PersonMetrics(
         name=name,

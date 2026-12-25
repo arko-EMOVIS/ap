@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 
 from ap.model import PdfFile
 
-from .loading import OUR_COMPANIES, Tracker
+from .loading import OUR_COMPANIES, WAITING, Tracker
 from .notation import update_key
 from .util import as_date, cell_text, fmt_date, odd_company
 
@@ -161,16 +161,16 @@ def expected_stage(r: dict) -> str | None:
     the vendor's folder once it is paid."""
     if r["_status"] == "N/A":
         return None
-    if r["_status"] in ("Pending", "Ready to Record"):
+    if r["_status"] in WAITING:
         return "not_recorded"
     return "paid" if as_date(r.get("Payment Date")) else "awaiting"
 
 
 def _status_words(r: dict) -> str:
     paid = as_date(r.get("Payment Date"))
-    if paid and r["_status"] in ("Pending", "Ready to Record"):
-        return f"{r['_status']}, paid {fmt_date(paid)}"
-    return f"Paid {fmt_date(paid)}" if paid else r["_status"]
+    if paid and r["_status"] in WAITING:
+        return f"{r['_says']}, paid {fmt_date(paid)}"
+    return f"Paid {fmt_date(paid)}" if paid else r["_says"]
 
 
 def _name_diffs(file_name: str, tracker_name: str) -> list[tuple[str, str, str]]:
@@ -306,7 +306,7 @@ def audit_pdfs(
             for c in ("Date Recorded", "Payment Date", "Last Update")
         )
         if stage is None or not (
-            r["_status"] in ("Pending", "Ready to Record")
+            r["_status"] in WAITING
             or changed
             or (number, vendor.strip()) in was_open
         ):

@@ -40,6 +40,8 @@ from .util import (
 OUR_COMPANIES = {1279, 1280, 1320, 1391}
 PLANT_TO_COMPANY = {2791: 1279, 2801: 1280, 3201: 1320, 3911: 1391}
 USABLE_PO_STATUS = {"approved", "without release strategy"}
+VENDOR_SETUP = "Vendor Setup"  # the vendor is not in SAP yet, so the invoice cannot be recorded
+WAITING = ("Pending", "Ready to Record", VENDOR_SETUP)  # the statuses of what is not recorded
 
 EXPORTS = {
     "po": "Purchase Order list",
@@ -408,7 +410,7 @@ _TRACKER_USED = [
 
 @dataclass
 class Tracker:
-    rows: list[dict]  # header -> value, plus _row, _status, _cell, _cc, _ours, _net
+    rows: list[dict]  # header -> value, plus _row, _status, _says, _cell, _cc, _ours, _net
     letters: dict[str, str]  # header -> column letter
     cloud: dict | None = None
     no_column: list[str] = field(default_factory=list)  # headings AP uses that are not there
@@ -429,6 +431,12 @@ def tracker_status(r: dict) -> str:
     if prpo == "N/A" or (ok and named):
         return "Ready to Record"
     return "Pending"
+
+
+def _needs_vendor(r: dict) -> bool:
+    """Not recorded, and no Vendor ID. A credit memo with a Date Recorded counts as recorded."""
+    booked = money(r.get("Amount")) < 0 and as_date(r.get("Date Recorded"))
+    return r["_status"] in WAITING and not cell_text(r.get("Vendor ID")).strip() and not booked
 
 
 def net_amount(r: dict) -> float:
@@ -489,7 +497,9 @@ def make_tracker(header: list, rows: list[tuple[int, tuple]], cloud: dict | None
         for tax in ("GST", "QST"):  # one typed as text is the number, when that is certain
             if isinstance(r.get(tax), str) and (typed := read_money(r[tax])) is not None:
                 r[tax] = typed
-        r["_status"] = cached if good else tracker_status(r)
+        r["_status"] = r["_says"] = cached if good else tracker_status(r)
+        if _needs_vendor(r):  # whatever the tracker calls it: it cannot be recorded
+            r["_status"] = VENDOR_SETUP
         r["_cell"] = parse_prpo(r.get("PR/PO"))
         r["_cc"] = company_code(r.get("Company"))
         r["_ours"] = r["_cc"] in OUR_COMPANIES

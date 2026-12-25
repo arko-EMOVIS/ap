@@ -14,7 +14,9 @@ from typing import Annotated, Any, Literal
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 
 Money = Annotated[float, AfterValidator(lambda v: round(v, 2) + 0.0)]
-Stage = Literal["no_po", "approval", "waiting_gr", "ready", "to_pay", "paid", "na"]
+Stage = Literal[
+    "vendor_setup", "no_po", "approval", "waiting_gr", "ready", "to_pay", "paid", "na"
+]  # fmt: skip
 MarkStatus = Literal["done", "wrong", "emailed"]
 
 
@@ -332,7 +334,7 @@ class Duplicate(M):
 
 
 # -- reminders: who is asked for what (docs/REMINDERS.md) --------------------------------------
-Missing = Literal["PO", "PA", "GR"]  # no PO, pending approval, no GR
+Missing = Literal["VENDOR", "PO", "PA", "GR"]  # no vendor in SAP, no PO, pending approval, no GR
 
 
 class Person(M):
@@ -395,6 +397,11 @@ class ReminderSettings(M):
         "the missing {Missing} is in place."
     )
     attached: str = "Please see the attached invoices for reference."
+    vendor_heading: str = "Vendor Setup ({VendorCount})"
+    vendor_request: str = (
+        "Please complete the vendor setup for the invoices below as soon as possible, so they can "
+        "be recorded in SAP."
+    )
     po_heading: str = "Missing PO ({POCount})"
     po_request: str = (
         "Please submit a PO for the invoices below as soon as possible. If a PR or PO has already "
@@ -548,7 +555,7 @@ class Waiting(M):
 
     invoice_id: str
     # check: it cannot be said yet that a PO or a GR is missing; ``why`` says what to look at
-    missing: Literal["PO", "PA", "GR", "check"]
+    missing: Literal["VENDOR", "PO", "PA", "GR", "check"]
     why: str = ""
     amount: Money  # their part, of a shared invoice
     currency: str

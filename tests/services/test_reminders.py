@@ -937,3 +937,35 @@ def test_the_same_po_written_another_way_is_not_another_po(cell, to, other):
     (person,) = listed(s).people
     assert ("Today has another PO" in person.rows[0].warning) == other
     assert person.rows[0].on
+
+
+# -- the vendor is not in SAP yet -----------------------------------------------------------------
+@pytest.mark.parametrize(("prpo", "gr"), [("No", "No"), ("4599000001", "Partial"), ("N/A", "N/A")])
+def test_a_vendor_to_set_up_is_one_row_first(prpo, gr):
+    new = inv("Z", vendor_id="", id="Z|", prpo=prpo, gr=gr, stage="vendor_setup", days=1)
+    (priya,) = listed(snap(inv("A", days=9), new, inv("B", prpo="No", stage="no_po"))).people
+    assert [(r.missing, r.id) for r in priya.rows] == [
+        ("VENDOR", "Z|"), ("PO", "B|900001"), ("GR", "A|900001"),
+    ]  # fmt: skip
+    assert all(r.on and not r.warning for r in priya.rows)
+
+
+@pytest.mark.parametrize("kw", [{"unread": "No amount."}, {"amount": 0}])
+def test_a_vendor_to_set_up_without_an_amount_starts_off(kw):
+    (p,) = listed(snap(inv(vendor_id="", stage="vendor_setup", **kw))).people
+    assert [(r.on, bool(r.warning)) for r in p.rows] == [(False, True)]
+
+
+def test_a_vendor_to_set_up_with_nobody_to_ask_or_a_credit_memo():
+    got = listed(
+        snap(
+            inv("A", vendor_id="", stage="vendor_setup", requestor=""),
+            inv("B", vendor_id="", stage="vendor_setup", amount=-5),
+        )
+    )
+    assert not got.people and [r.on for r in got.check] == [False, False]
+
+
+def test_settings_from_before_the_vendor_text_still_load():
+    old = ReminderSettings().model_dump(exclude={"vendor_heading", "vendor_request"})
+    assert ReminderSettings.model_validate(old) == ReminderSettings()

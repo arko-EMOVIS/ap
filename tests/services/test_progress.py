@@ -421,3 +421,31 @@ def test_old_sap_exports_say_nothing_about_a_person(progress):
     assert list(seen.invoices) == [bare(1, 0).id]
     seen = progress.save([bare(1, 0), bare(2, 0)], {}, TODAY, fresh=False)
     assert list(seen.invoices) == [bare(1, 0).id]
+
+
+# -- the vendor is not in SAP yet -----------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("flags", "cell", "want"),
+    [(["No PO"], "No", "no"), (["New PO Needed"], PO, "unsure"), ([], PO, "yes")],
+)
+def test_whether_it_came_with_a_po_does_not_wait_for_its_vendor(flags, cell, want):
+    raw = empty()
+    look(raw, [inv(1, "vendor_setup", prpo=cell, gr="No", received=TODAY, flags=flags)])
+    assert raw["invoices"]["1|1"]["had"] == want
+
+
+def test_its_gr_counts_from_the_tracker():
+    raw = empty()
+    x = inv(1, "vendor_setup", prpo=PO, gr="No", received=TODAY)
+    look(raw, [x])
+    assert "gr" not in raw["invoices"]["1|1"]
+    look(raw, [x.model_copy(update={"gr": "Yes"})], day(-1))
+    assert raw["invoices"]["1|1"]["gr"] == day(-1).isoformat()
+
+
+def test_a_person_waits_with_it():
+    m = make_metrics([inv(1, "vendor_setup", requestor="Priya Nair", received=TODAY)], TODAY)
+    (p,) = m.periods[0].people
+    assert [(w.missing, w.why) for w in p.waiting] == [("VENDOR", "")]
+    assert (p.no_po, p.no_gr) == (0, 0)
+    assert next(s for s in m.stages if s.stage == "vendor_setup").count == 1

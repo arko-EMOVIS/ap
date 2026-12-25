@@ -12,6 +12,7 @@ import unicodedata
 from ap.model import LineRule
 
 from .context import Context, Item, Note
+from .loading import WAITING
 from .util import CENT, as_date, cell_text, fmt, is_po, total, unique
 
 NO_RECEPTOR = "No receptor in SAP"
@@ -99,7 +100,7 @@ def rule_for(ctx: Context, item: Item, rules: list[LineRule]) -> LineRule | None
 
 
 def waiting(item: Item) -> bool:
-    return item.row["_status"] in ("Pending", "Ready to Record")
+    return item.row["_status"] in WAITING
 
 
 def may_be_on(
