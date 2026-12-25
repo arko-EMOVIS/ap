@@ -30,6 +30,13 @@ IN_USD = ROWS[:3]  # a tracker with other currencies needs the tax columns
 SAVED = "Halden Fiber Inv. HF-1001 12-1-2026 $1,000.00.pdf"
 
 
+@pytest.fixture(autouse=True)
+def deep_folders(monkeypatch):
+    """The folders of the tests are deeper than the real ones, above all on Windows."""
+    for module in ("ap.new_invoices", "ap.saving", "ap.io.invoice_pdfs"):
+        monkeypatch.setattr(f"{module}.LONGEST", 1000)
+
+
 @pytest.fixture
 def emails(tmp_path) -> Path:
     out = tmp_path / "Emails"
@@ -44,10 +51,8 @@ def folder(root) -> Path:
 
 
 @pytest.fixture
-def open_ws(make_ws, emails, root, monkeypatch):
+def open_ws(make_ws, emails, root):
     save_tracker(root / "2026 Accounts Payable.xlsx", IN_USD)
-    for module in ("ap.new_invoices", "ap.saving", "ap.io.invoice_pdfs"):  # these are deep
-        monkeypatch.setattr(f"{module}.LONGEST", 1000)
 
     def make(**kw):
         ws = make_ws(**kw)
