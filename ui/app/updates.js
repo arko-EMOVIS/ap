@@ -16,7 +16,7 @@
   function draw(el) {
     var ready = now.state === 'ready';
     /* two parts: news of a check never draws over the key a person is typing */
-    AP.draw(el, h`<div class="am-part" id="update-now"></div><div class="am-part" id="update-key"></div>`);
+    AP.draw(el, h`<div class="am-update-part" id="update-now"></div><div class="am-update-part" id="update-key"></div>`);
     AP.draw(AP.$('update-now'), h`<section class="s4-pane" aria-label="Updates"><div class="am-line"><div class="am-grow"><h2 class="s4-pane-title">Updates</h2>
         <p class="am-muted" role="status">${says()}</p>${now.checked_at ? h`<p class="am-muted">Last checked ${AP.when(now.checked_at, S.today)}. Installed: ${(S.info.build || '').replace(/^beta/, 'AP Beta')}.</p>` : ''}</div>
         ${ready ? h`<button class="s4-button" type="button" data-update-restart>Restart to Update</button>` : h`<button class="s4-button" data-variant="tonal" data-color="neutral" type="button" id="update-check" ${busy() ? h`disabled` : ''}>Check for Updates</button>`}</div>
