@@ -725,3 +725,20 @@ def test_file_issues_report_it_after_the_number_was_corrected(loose):
 def test_a_credit_memo_with_its_invoices_number_waits(loose):
     ws, found = loose(row("HF-1001", "Halden Fiber Cr. X 12-1-2026 $(9.00)", amount=-9))
     assert found() == 0
+
+
+def test_two_windows_take_turns(ws, open_ws, folder, monkeypatch):
+    """The second one finds nothing half done: not a PDF that the first is about to take out."""
+    other = open_ws()
+    monkeypatch.setattr("ap.io.safe.LOCK_WAIT", 0)
+    with ws.desk._only_one():
+        with pytest.raises(APError, match="Another AP window"):
+            save(other)
+    assert list(folder.glob("*HF-1001*")) == []
+    save(other)
+    with ws.desk._only_one():
+        with pytest.raises(APError, match="Another AP window"):
+            undo(other)
+    assert (folder / SAVED).is_file()
+    undo(other)
+    assert len(removed(other)) == 1

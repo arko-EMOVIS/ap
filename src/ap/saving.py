@@ -34,7 +34,7 @@ from ap.folders import Folders, _dirs
 from ap.inbox import Inbox, read_pdf_of
 from ap.io.invoice_pdfs import LONGEST, InvoicePdfs, digest, digest_of, taken_by
 from ap.io.jsondoc import JsonDoc
-from ap.io.safe import WriteArea, open_shared
+from ap.io.safe import WriteArea, open_shared, process_lock
 from ap.listing import STAGE_NAMES, words
 from ap.model import Act, FileIssue, Invoice, M
 from ap.msg import clean
@@ -255,10 +255,15 @@ class Desk:
         self.now, self.sleep = now, sleep
         self.store = SavedStore(area, folders.data, backups, now=now)
         self.pdfs = pdfs
+        self._lock_file = backups / "saving.lock"
         self.emails: Path | None = None  # the email folder, once it is chosen
         self._base = folders.root.parent.parent
         self._values: dict[str, dict[str, Value]] = {}  # the fields as last shown, by item
         self._digests: dict[Path, tuple[int, int, str]] = {}  # size, time, content
+
+    def _only_one(self) -> Any:
+        """One AP window on this PC at a time saves or undoes."""
+        return process_lock(self._lock_file, "Another AP window is saving. Try again in a moment.")
 
     # -- the list --------------------------------------------------------------------------------
     def folders_to_save(self) -> dict[str, Path]:
@@ -370,7 +375,7 @@ class Desk:
         if folder is None:
             raise APError("no_folder", f"The folder for new invoices of {code} was not found. "
                           "Is OneDrive running?")  # fmt: skip
-        with self.pdfs.one:
+        with self.pdfs.one, self._only_one():
             return self._save(item, code, folder / item.file_name)
 
     def _save(self, item: NewInvoice, code: str, target: Path) -> SavedCopy:
@@ -488,7 +493,7 @@ class Desk:
         item, key, sha = (str(saved.get(name)) for name in ("item", "key", "sha"))
         if not re.fullmatch(r"[0-9a-f]{16}", key):
             raise APError("not_possible", "That cannot be undone.")
-        with self.pdfs.one:
+        with self.pdfs.one, self._only_one():
             if self.store.was_removed(item, key):  # what is there now is from a later save
                 raise APError("changed", "This was undone already.")
             if digest_of(self._removed(path, key)) != sha:
