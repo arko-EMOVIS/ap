@@ -395,3 +395,25 @@ def test_a_person_is_chosen_for_what_needs_review(app, ready):
     # and from History, whatever came after it
     page.evaluate("AP.go('history')")
     page.locator("[data-undo]").first.wait_for()
+
+
+def test_saved_is_said_only_when_the_newest_words_are(app, ready):
+    page = ready
+    page.locator("#rem-text").click()
+    page.locator("#mail-greeting").wait_for()
+    page.evaluate("""() => {
+      window.answers = [];
+      const real = AP.api.set_reminder_settings;
+      const hold = r => new Promise(ok => answers.push(() => ok(r)));
+      AP.api.set_reminder_settings = c => real(c).then(hold);
+    }""")
+    page.locator("#mail-greeting").fill("Hi")
+    page.wait_for_function("answers.length === 1")
+    page.locator("#mail-greeting").fill("Hi there")
+    page.wait_for_function("answers.length === 2")
+    page.evaluate("answers[0]()")
+    page.wait_for_timeout(200)
+    assert page.locator("#mail-saved").inner_text() == ""
+    page.evaluate("answers[1]()")
+    page.locator("#mail-saved", has_text="Saved").wait_for()
+    assert settings_of(app)["greeting"] == "Hi there"

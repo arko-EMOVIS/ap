@@ -106,7 +106,7 @@
       if (!ok) { say('Not copied. Try again.'); return; }
       return go(c).then(function (a) {
         var r = a[0], c = a[1]; copied[c.key] = true; copyAt = Date.now();
-        if (!AP.isError(r)) say(r.hidden ? 'Copied. ' + (r.message || 'A filter hides that row in Excel.') : 'Copied, ' + r.cell + ' is selected in Excel.');
+        if (!AP.isError(r)) say(r.hidden ? 'Copied. ' + (r.message || 'A filter hides that row in Excel.') : 'Copied, ' + r.cell + ' is selected in Excel.' + (r.cleared ? ' AP cleared the filter.' : ''));
         else if (r.error.code === 'tracker_not_open') { say('Copied. The tracker is not open.'); AP.say('The tracker is not open.', 'Open Tracker', AP.openTracker); }
         else say('Copied. ' + r.error.message);
         var now = q.current === id && item(), next = now && !AP.isError(r) ? now.changes.findIndex(function (y) { return !copied[y.key]; }) : -1;

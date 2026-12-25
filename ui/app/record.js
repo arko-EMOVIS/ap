@@ -80,7 +80,7 @@
     var tax = i.record.taxes.filter(function (t) { return !i.record.tax_parts.some(function (p) { return p.kind === t[0]; }); }).map(function (t) { return AP.money(t[1], i.currency) + ' ' + (t[0] === 'Tax' ? 'tax' : t[0]); });
     return 'Invoice ' + i.number + ', ' + S.amount(i) + (tax.length ? ', includes ' + tax.join(' and ') : '');
   }
-  function box(b) { return h`<button class="s4-copy am-rec-box" type="button" data-copy-value="${b[2] == null ? b[1] : b[2]}"><span class="s4-copy-label">${b[0]}</span><span class="s4-copy-value">${b[1]}</span></button>`; }
+  function box(b) { return h`<button class="s4-copy am-rec-box" type="button" data-copy-value="${b[2] == null ? b[1] : b[2]}"><span class="s4-copy-label">${b[0]}</span><span class="s4-copy-value">${AP.copyValue(b[1])}</span></button>`; }
   function part(title, body) { return h`<section class="am-rec-part" aria-label="${title}"><h3 class="s4-group-title">${title}</h3>${body}</section>`; }
   function taxes(i) {
     var all = i.record.tax_parts; if (!all.length) return '';
@@ -183,7 +183,7 @@
     return AP.toClipboard(date).then(function (ok) {
       if (!ok) return 'Not copied. Try again.';
       return AP.api.go_to_cell(i.id, field).then(function (r) {
-        if (!AP.isError(r)) return r.hidden ? 'Copied. ' + (r.message || 'A filter hides that row in Excel.') : 'Copied, ' + r.cell + ' is selected in Excel. It leaves this list once the tracker is saved.';
+        if (!AP.isError(r)) return r.hidden ? 'Copied. ' + (r.message || 'A filter hides that row in Excel.') : 'Copied, ' + r.cell + ' is selected in Excel.' + (r.cleared ? ' AP cleared the filter.' : '') + ' It leaves this list once the tracker is saved.';
         if (r.error.code === 'tracker_not_open') AP.say('The tracker is not open.', 'Open Tracker', AP.openTracker);
         return 'Copied. ' + r.error.message;
       });

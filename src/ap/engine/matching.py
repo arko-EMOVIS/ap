@@ -12,6 +12,7 @@ from .claims import (
     MISFIT,
     MISTYPED,
     NO_COMPANY,
+    NO_STATUS,
     TAKEN,
     UNKNOWN,
     UNSURE,
@@ -38,6 +39,7 @@ from .util import (
     money,
     no_amount,
     norm_words,
+    odd_status,
     tolerance,
     total,
     unique,
@@ -487,13 +489,16 @@ def _find_monthly(ctx: Context, items: dict[int, Item], takers: list[Taker]) -> 
 
 def _not_matched(ctx: Context) -> dict[str, str]:
     """The POs of the invoices that are not looked at, but may be what a GR is for or may have used
-    it: the company cannot be read, or it is recorded since the exports with no readable amount."""
+    it: the company or the status cannot be read, or it is recorded since the exports with no
+    readable amount."""
     out = {}
     for r in ctx.tracker.rows:
         late = ctx.is_late(r)
-        if not (late or r["_status"] in WAITING):
+        odd = bool(odd_status(r))
+        if not (late or odd or r["_status"] in WAITING):
             continue
-        why = NO_COMPANY if not r["_ours"] else UNKNOWN if late and no_amount(r) else ""
+        why = UNKNOWN if late and no_amount(r) else ""
+        why = NO_STATUS if odd else why if r["_ours"] else NO_COMPANY
         if why:
             cell = r["_cell"]
             from_prs = [po for num in cell.prs if num in ctx.pr for po in ctx.pr[num]["pos"]]
@@ -537,7 +542,8 @@ def _share_out(ctx: Context, items: dict[int, Item]) -> None:
             mine,
             pieces,
             all(ctx.monthly[po] for po in pos),
-            next((unknown[po] for po in pos if po in unknown), ""),
+            # the strictest one: another vendor's invoice says the least
+            min((unknown[po] for po in pos if po in unknown), key=MISFIT.__eq__, default=""),
             lambda x, cur=cur: fmt(x, cur),
             [
                 r["_net"]
@@ -654,6 +660,7 @@ def _find_booked(ctx: Context, items: dict[int, Item], late: set[int]) -> None:
     knows."""
     for r in ctx.tracker.rows:
         day = as_date(r.get("Date Recorded"))
+        # however old: a GR it did not reverse is still open today
         if day and r["_status"] != "N/A" and no_amount(r) and may_be_credit(r):
             number = cell_text(r.get("Invoice #")).strip()
             prs = [po for x in r["_cell"].prs if x in ctx.pr for po in ctx.pr[x]["pos"]]

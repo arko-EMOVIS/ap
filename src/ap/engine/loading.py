@@ -23,12 +23,14 @@ from ap.headings import headings
 from .notation import parse_prpo
 from .util import (
     CENT,
+    STATUSES,
     EngineError,
     as_date,
     blank,
     cell_text,
     company_code,
     currency,
+    is_nameless,
     is_po,
     money,
     norm_ref,
@@ -113,6 +115,7 @@ _AMOUNTS["mp"] = _AMOUNTS["rtp"]
 _AS_EMPTY = [
     "#N/A", "#N/A N/A", "#NA", "-1.#IND", "-1.#QNAN", "-NaN", "-nan", "1.#IND", "1.#QNAN", "<NA>",
     "N/A", "NA", "NULL", "NaN", "None", "n/a", "nan", "null",
+    "#REF!", "#VALUE!", "#NAME?", "#DIV/0!", "#NUM!", "#NULL!",
 ]  # fmt: skip
 
 
@@ -194,11 +197,23 @@ def find_exports(where: str | Path) -> dict[str, Path]:
     return found
 
 
+def _keep_errors(book: pd.ExcelFile) -> None:
+    """pandas reads a cell that holds an Excel error as an empty one. This reads it as its text."""
+    reader = book._reader
+    convert = reader._convert_cell
+
+    def one(cell):
+        return str(cell.value) if getattr(cell, "data_type", "") == "e" else convert(cell)
+
+    reader._convert_cell = one
+
+
 def _frame(kind: str, path: Path) -> pd.DataFrame:
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            with pd.ExcelFile(path) as book:
+            with pd.ExcelFile(path, engine="openpyxl") as book:
+                _keep_errors(book)
                 typed = [str(c) for c in book.parse(nrows=0).columns]
                 names = headings(typed, _NEEDED[kind] + _ALSO[kind])
                 amounts = [t for t, n in zip(typed, names, strict=True) if n in _AMOUNTS[kind]]
@@ -223,13 +238,14 @@ def _frame(kind: str, path: Path) -> pd.DataFrame:
 def _read_amounts(kind: str, df: pd.DataFrame) -> None:
     """Amounts typed as text become numbers. One that is no number refuses the file, when it is on
     a line that AP reads: as 0 it could make a GR look open, or gone."""
+    currencies = df["Document currency" if kind == "md" else "Currency"].map(currency).tolist()
     for column in _AMOUNTS[kind]:
         values = df[column].tolist()
         for n, v in enumerate(values):
             if blank(v) or (isinstance(v, int | float) and not isinstance(v, bool)):
                 continue
             text = v.strip() if isinstance(v, str) else str(v)
-            values[n] = typed_amount(text) if isinstance(v, str) and text else None
+            values[n] = typed_amount(text, currencies[n]) if isinstance(v, str) else None
             if values[n] is None and text and _is_read(kind, df.iloc[n]):
                 raise EngineError(
                     f"The SAP export “{EXPORTS[kind]}” was not used: “{text[:40]}” in the column "
@@ -456,10 +472,12 @@ _TRACKER_NEEDED = [
     "Invoice Date", "Currency", "Date Recorded", "Payment Date",
 ]  # fmt: skip
 _TAXES = ["GST", "QST"]  # needed too, but for a tracker of US invoices that never had them
+# only shown, so no answer depends on them: one that is there twice does not stop the run
+_TRACKER_SHOWN = ["Notes", "Tax", "GL", "WBS/Cost Center", "Last Update"]
 # without one of these AP works, and says so
 _TRACKER_USED = [
-    "Date Received", "Requestor", "Description", "Paid By", "Status", "File Name", "Notes", "Tax",
-    "GL", "WBS/Cost Center", "Service Period", "Last Update",
+    "Date Received", "Requestor", "Description", "Paid By", "Status", "File Name",
+    "Service Period", *_TRACKER_SHOWN,
 ]  # fmt: skip
 
 
@@ -469,7 +487,14 @@ class Tracker:
     letters: dict[str, str]  # header -> column letter
     cloud: dict | None = None
     no_column: list[str] = field(default_factory=list)  # headings AP uses that are not there
+    twice: list[str] = field(default_factory=list)  # and those that are there twice, in words
     recorded_on: dict[str, list[dict]] = field(default_factory=dict)  # PO -> recorded rows
+
+
+def _known_status(text: str) -> str:
+    """The cell's status. " pending" is Pending; any other text stays as it is."""
+    text = " ".join(text.split())
+    return next((s for s in STATUSES if s.upper() == text.upper()), text)
 
 
 def tracker_status(r: dict) -> str:
@@ -528,30 +553,41 @@ def make_tracker(header: list, rows: list[tuple[int, tuple]], cloud: dict | None
         gone += no_tax
     if gone:
         raise EngineError(f"The tracker has no column named {', '.join(gone)}.")
+    twice = []
     for name in (*_TRACKER_NEEDED, *_TAXES, *_TRACKER_USED):
         at = [_letter(j) for j, h in enumerate(names) if h == name]
-        if len(at) > 1:  # nobody knows which one is right
-            many = "two" if len(at) == 2 else len(at)
-            raise EngineError(
-                f"The tracker has {many} columns named {name} ({' and '.join(at)}). Rename or "
-                "remove the extra one."
-            )
-    out = Tracker(rows=[], letters={h: _letter(j) for j, h in enumerate(names)}, cloud=cloud)
+        if len(at) < 2:
+            continue
+        many = "two" if len(at) == 2 else len(at)
+        said = f"The tracker has {many} columns named {name} ({' and '.join(at)})."
+        if name not in _TRACKER_SHOWN:  # nobody knows which one is right
+            raise EngineError(f"{said} Rename or remove the extra one.")
+        twice.append(f"{said} AP reads column {at[0]}. Rename or remove the extra one.")
+        names = [f"col{j}" if h == name and _letter(j) != at[0] else h for j, h in enumerate(names)]
+    out = Tracker(
+        rows=[], letters={h: _letter(j) for j, h in enumerate(names)}, cloud=cloud, twice=twice
+    )
     out.no_column = no_tax + [c for c in _TRACKER_USED if c not in names]
     recorded = defaultdict(list)
     for number, values in rows:
         r = dict(zip(names, values, strict=False))
         if all(r.get(c) in (None, "") for c in ("Vendor Name", "Invoice #", "Amount")):
             continue
+        r["_cell"] = parse_prpo(r.get("PR/PO"))
+        kept = ("File Name", "Date Recorded", "Invoice Date", "Requestor")
+        used = r["_cell"].pos or r["_cell"].prs or any(r.get(c) for c in kept)
+        if is_nameless(r) and not used:
+            continue
         cached = r.get("Status")  # what the workbook worked out, when it is there
         good = isinstance(cached, str) and cached.strip() and not cached.startswith("#")
         r["_row"] = number
         r["Currency"] = currency(r.get("Currency")) or None
         for tax in ("GST", "QST"):  # one typed as text is the number, when that is certain
-            if isinstance(r.get(tax), str) and (typed := read_money(r[tax])) is not None:
+            if isinstance(r.get(tax), str) and (
+                typed := read_money(r[tax], r["Currency"] or "")
+            ) is not None:
                 r[tax] = typed
-        r["_status"] = cached if good else tracker_status(r)
-        r["_cell"] = parse_prpo(r.get("PR/PO"))
+        r["_status"] = _known_status(cached) if good else tracker_status(r)
         r["_cc"] = company_code(r.get("Company"))
         r["_ours"] = r["_cc"] in OUR_COMPANIES
         r["_net"] = net_amount(r)

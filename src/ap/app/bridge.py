@@ -444,14 +444,20 @@ class Api(
                 "results": None,
             }
         f = ws.folders
-        problems = []
+        problems, missing_what = [], ""
         tracker = f.tracker(self._today())
         if not f.root.is_dir():
             problems.append(folders.gone(f.root))
+            missing_what = "folder"
         elif tracker is None:
-            problems.append("The AP tracker is not in this folder.")
+            problems.append(
+                "The AP tracker is not in this folder right now. It may be closing in Excel, or "
+                "OneDrive may be replacing it."
+            )
+            missing_what = "tracker"
         elif not f.exports.is_dir():
             problems.append("There is no “SAP Exports” folder beside the tracker.")
+            missing_what = "exports"
         ready = not problems
         if ready:
             missing = [c for c in folders.COMPANIES if c not in f.companies()]
@@ -465,6 +471,7 @@ class Api(
             "ready": ready,
             "folder": str(f.root),
             "problems": problems,
+            "missing": missing_what,  # it was there before: worth trying again
             "tracker": str(tracker) if tracker else None,
             "exports": str(f.exports) if f.exports.is_dir() else None,
             "results": str(results) if results else None,
@@ -497,7 +504,7 @@ class Api(
             root = folders.pick(picked, self._today())
         except APError as exc:
             # nothing is remembered: the folder used until now stays
-            return {**self._status(ws), "problems": [exc.message]}
+            return {**self._status(ws), "problems": [exc.message], "missing": ""}
         with self._lock:
             if self._real is None or self._real.folders.root != root:
                 self._remember(root)

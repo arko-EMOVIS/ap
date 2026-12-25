@@ -244,9 +244,15 @@ def test_done_and_an_early_refresh_say_that_the_tracker_has_not_changed(app, pag
     page.wait_for_function("!AP.store.refreshing")  # the one that opening the page starts
     page.evaluate("""async () => {
         const S = AP.store, key = S.snap.changes.find(c => c.sure).key;
-        await S.mark(key, 'done');
-        await new Promise(ok => setTimeout(ok, 50));
-        window.doneKey = key; window.again = false;
+        await S.mark(key, 'done'); window.doneKey = key;
+    }""")
+    # one of AP's own may have begun before the mark, and Refresh does nothing while it runs
+    app.api._need().wait(30)
+    page.wait_for_timeout(500)  # its result is on its way to the page
+    page.evaluate("""async () => {
+        const S = AP.store;
+        while (S.refreshing) await new Promise(ok => setTimeout(ok, 50));
+        window.again = false;
         AP.on('snapshot', () => { window.again = true; });
         S.refresh();
     }""")
@@ -288,7 +294,12 @@ def test_a_file_of_the_page_that_did_not_arrive_is_asked_for_again(app, browser,
     page.wait_for_function(with_rules, arg=[name, name.endswith(".js")], timeout=20_000)
     page.locator("#today-list [aria-selected=true]").wait_for()
     assert len(lost) == 2
-    assert [name] in [list(a[0]) for n, a in app.calls if n == "page_missed"]
+    for _ in range(100):  # the page is ready before its message to Python has arrived
+        told = [list(a[0]) for n, a in app.calls if n == "page_missed"]
+        if told:
+            break
+        page.wait_for_timeout(100)
+    assert [name] in told
     context.close()
 
 
@@ -343,3 +354,50 @@ def test_the_top_edge_asks_windows_to_resize(app, page):
     assert asked == [["resize"]]
     page.evaluate("document.documentElement.setAttribute('data-window-state', 'maximized')")
     assert not page.locator("#edge").is_visible()  # nothing above a maximized window
+
+
+def test_today_is_one_click_away_after_several_invoices(app, page):
+    ready(app, page)
+    ids = page.evaluate("AP.store.snap.invoices.slice(0, 3).map(i => i.id)")
+    for one in ids:
+        page.evaluate("id => AP.open('invoice', id)", one)
+        page.wait_for_function("id => (S4.pages.current(AP.app()) || {}).id === id", arg=one)
+    page.locator('.s4-nav-rail [data-view="today"]').click()
+    page.wait_for_function("!S4.pages.current(AP.app())", timeout=3000)
+    page.locator("#today-list").wait_for()
+
+
+def test_an_and_sign_reads_as_one(app, page, monkeypatch):
+    ready(app, page)
+    page.wait_for_function("!AP.store.refreshing")
+    ws = app.api._need()  # a refresh would put the real invoice back
+    monkeypatch.setattr(ws, "refresh", lambda: False)
+    ws.wait(30)
+    page.wait_for_timeout(500)  # its result is on its way to the page
+    page.wait_for_function("!AP.store.refreshing")
+    page.evaluate("""() => { const i = AP.store.snap.invoices.find(i => i.record && i.record.ready);
+        i.vendor = 'Halden & Son <b>'; i.number = 'HF-12345678901234'; AP.emit('data');
+        AP.go('record'); }""")
+    page.locator("#record-list [role=option]", has_text="HF-12345678901234").click()
+    box = page.locator("#record-work .s4-copy", has_text="Description")
+    box.wait_for()
+    page.wait_for_timeout(400)
+    assert "Halden & Son <b> Inv. HF-12345678901234" in box.inner_text().replace("\u200b", "")
+
+
+def test_a_tracker_missing_for_a_moment_can_be_tried_again(app, page, home):
+    ready(app, page)
+    page.wait_for_function("!AP.store.refreshing")
+    tracker = next(p for p in home.glob("*Accounts Payable*.xlsx"))
+    away = tracker.with_name("away.tmp")
+    tracker.rename(away)
+    page.goto("about:blank")
+    page.goto(app.url)
+    cover = page.locator("#cover")
+    cover.get_by_role("button", name="Try Again").wait_for()
+    assert "Tracker Not Found" in cover.inner_text()
+    cover.get_by_role("button", name="Try Again").click()
+    page.wait_for_function("document.body.innerText.includes('still not there')")
+    away.rename(tracker)
+    cover.get_by_role("button", name="Try Again").click()
+    page.wait_for_function("AP.store.phase === 'ready'", timeout=20000)

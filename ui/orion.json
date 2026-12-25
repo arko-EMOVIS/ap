@@ -55,6 +55,16 @@
       "what": "Short dates under the open-invoices chart: the first label ran into the second",
       "where": "app/metrics.js",
       "issue": "https://github.com/4RK0S4H4/Orion/issues/46"
+    },
+    {
+      "what": "A copy box spoils \"&\" and the like when it adds line breaks",
+      "where": "app/kit.js",
+      "issue": "https://github.com/4RK0S4H4/Orion/issues/58"
+    },
+    {
+      "what": "Another item on the open page left dead steps for Back and the sidebar",
+      "where": "app/kit.js",
+      "issue": "https://github.com/4RK0S4H4/Orion/issues/59"
     }
   ],
   "ignore": []
