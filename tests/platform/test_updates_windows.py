@@ -1,4 +1,4 @@
-"""What only Windows can prove about updates: a running exe is replaced, and Windows keeps the key."""
+"""What only Windows can prove about updates: a running exe is replaced; Windows keeps the key."""
 
 from __future__ import annotations
 
