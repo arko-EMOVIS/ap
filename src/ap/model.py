@@ -477,7 +477,8 @@ class LineRule(M):
 
 # -- what was done in AP ----------------------------------------------------------------------
 ActKind = Literal[
-    "done", "wrong", "mark", "reminder", "line", "assign", "export", "stamp", "move", "recorded"
+    "done", "wrong", "mark", "reminder", "line", "assign", "export", "stamp", "move", "rename",
+    "recorded",
 ]  # fmt: skip
 
 
@@ -731,6 +732,17 @@ class MoveRow(M):
     folders: bool = False  # it goes to a vendor's folder: another one can be selected
 
 
+class RenameRow(M):
+    """What AP would do with one misnamed PDF."""
+
+    key: str  # the issue's
+    id: str  # what a person agrees to: another one once anything about it changed
+    state: Literal["ready", "check", "blocked"]
+    was: str = ""
+    name: str = ""  # exactly what it will be called
+    why: list[str] = []
+
+
 class PdfChoice(M):
     """A PDF in Pending or Recorded, to select one by hand."""
 
@@ -775,7 +787,8 @@ class PayRow(M):
     touched: bool = False  # the person chose; else the ticks are AP's suggestion
     total: Money = 0.0  # of the ticked ones
     state: Literal["none", "match", "withheld", "off", "mixed"] = "none"
-    hint: list[str] = []  # these fit with tax withheld
+    hint: list[str] = []  # these fit with tax withheld, or with ``shares``
+    shares: list[str] = []  # the other payments of the same invoice
     note: str = ""
     problem: str = ""
 

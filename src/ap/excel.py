@@ -1,7 +1,8 @@
 """Go to Cell: select an invoice's cell in the tracker the person has open in Excel (PLAN §3).
 
-It only looks and selects. It never writes a cell, saves, closes, or changes a filter: the only
-Excel calls here read a property, read a block of values, or are ``Application.Goto``.
+It only looks and selects. It never writes a cell, saves or closes: the only Excel calls here read
+a property, read a block of values, or are ``Application.Goto``. One thing more, when a filter hides
+the row a person asked for: that table's filter is cleared, which changes no cell and no sorting.
 
 The row is found again every time, by the invoice number, the vendor ID and the vendor name,
 because rows move when people sort. When the tracker has the invoice twice, the amount, the dates
@@ -27,6 +28,7 @@ from typing import Any, Protocol
 from urllib.parse import unquote
 
 from ap.errors import APError
+from ap.headings import headings
 from ap.model import Invoice
 
 log = logging.getLogger(__name__)
@@ -45,6 +47,7 @@ FIELDS = {
     "Date Recorded": "Date Recorded",
     "Payment Date": "Payment Date",
 }
+HEADINGS = (*KEYS, *FIELDS.values(), "Amount", "Invoice Date", "Date Received")
 HEADER_ROWS = 20
 HEADER_COLS = 100
 
@@ -52,6 +55,7 @@ BUSY = "Excel is busy. Finish editing the cell, then try again."
 NOT_OPEN = "The tracker is not open in Excel. Open it, then try again."
 PROTECTED = "The tracker is open in Protected View. Click Enable Editing in Excel, then try again."
 NO_ANSWER = "Excel did not answer. Try again."
+CLEARED = " AP cleared the filter."
 NOT_WINDOWS = "Go to Cell works on Windows, with the tracker open in Excel."
 
 
@@ -70,6 +74,8 @@ class ExcelDoor(Protocol):
     def workbooks(self) -> list[Any]: ...
 
     def protected(self) -> list[str]: ...  # full names of files open in Protected View
+
+    def clear_filter(self, cell: Any) -> bool: ...  # its table's filter; False: none on
 
     def to_front(self, workbook: Any) -> bool: ...
 
@@ -222,7 +228,7 @@ def find_spot(ws: Any, invoice: Invoice, field: str, twins: Sequence[Invoice] = 
     top = ws.Range(f"A1:{column_letter(max(last_col, 2))}{HEADER_ROWS}").Value
     header_row, names = 0, []
     for n, row in enumerate(top, start=1):
-        texts = [" ".join(cell_text(v).split()) for v in row]
+        texts = headings(map(cell_text, row), HEADINGS)
         if "Invoice #" in texts and "PR/PO" in texts:
             header_row, names = n, texts
             break
@@ -331,28 +337,39 @@ def _open_tracker(door: ExcelDoor, target: Target) -> Any:
 
 
 def go_to(
-    door: ExcelDoor, target: Target, invoice: Invoice, field: str, twins: Sequence[Invoice] = ()
+    door: ExcelDoor, target: Target, invoice: Invoice, field: str, twins: Sequence[Invoice] = (),
+    cleared: list[bool] | None = None,
 ) -> dict[str, Any]:
-    """One try. ``ExcelBusy`` when Excel turned a call away."""
+    """One try. ``ExcelBusy`` when Excel turned a call away. ``cleared`` gets an entry when a filter
+    was cleared, so a later try, or an error, can still say so."""
+    cleared = [] if cleared is None else cleared
     wb = _open_tracker(door, target)
     ws = _sheet(wb)
     spot = find_spot(ws, invoice, field, twins)
     cell = ws.Range(spot.cell)
     hidden_row = bool(cell.EntireRow.Hidden)
     hidden_col = bool(cell.EntireColumn.Hidden)
+    if hidden_row and not cleared and door.clear_filter(cell):
+        cleared.append(True)
+        hidden_row = bool(cell.EntireRow.Hidden)
     wb.Application.Goto(cell, False)
     front = door.to_front(wb)
     if hidden_row:
-        text = f"Cell {spot.cell} is selected, but a filter hides row {spot.row}."
+        text = f"Cell {spot.cell} is selected, but row {spot.row} is hidden."
     elif hidden_col:
         text = f"Cell {spot.cell} is selected, but its column is hidden."
     elif not front:
         text = f"Cell {spot.cell} is selected. Switch to Excel to see it."
     else:
         text = f"Cell {spot.cell} is selected."
+    if cleared:
+        text += CLEARED
     if bool(wb.ReadOnly):
         text += " The tracker is open read-only, so changes to it cannot be saved."
-    return {"ok": True, "cell": spot.cell, "hidden": hidden_row or hidden_col, "message": text}
+    return {
+        "ok": True, "cell": spot.cell, "hidden": hidden_row or hidden_col,
+        "cleared": bool(cleared), "message": text,
+    }  # fmt: skip
 
 
 def _try(*args: Any) -> dict[str, Any] | tuple[str, str] | None:
@@ -384,16 +401,17 @@ def go_to_cell(
     if field not in FIELDS:
         raise APError("invalid_input", "That is not a tracker column AP knows.")
     end = clock() + patience
+    cleared: list[bool] = []
     with door.session():
         while True:
-            got = _try(door, target, invoice, field, twins)
+            got = _try(door, target, invoice, field, twins, cleared)
             if got is not None or clock() >= end:
                 break
             sleep(0.25)
     if got is None:
-        raise APError("excel_busy", BUSY)
+        raise APError("excel_busy", BUSY + CLEARED * bool(cleared))
     if isinstance(got, tuple):
-        raise APError(*got)
+        raise APError(got[0], got[1] + CLEARED * bool(cleared))
     return got
 
 
@@ -406,14 +424,14 @@ APPLICATION_ERROR = 0x800A03EC  # "1004": Goto while a cell is being edited or a
 BUSY_CODES = {RPC_E_CALL_REJECTED, RPC_E_SERVERCALL_RETRYLATER, VBA_E_IGNORE, APPLICATION_ERROR}
 
 
-def busy_error(exc: BaseException) -> bool:
+def busy_error(exc: BaseException, busy: set[int] = BUSY_CODES) -> bool:
     """Is this COM error Excel saying "not now"? The code is on the error itself or, for an
     error inside Excel, in its details."""
     codes = [getattr(exc, "hresult", None)]
     info = getattr(exc, "excepinfo", None)
     if isinstance(info, tuple) and len(info) >= 6:
         codes.append(info[5])
-    return any(isinstance(c, int) and (c & 0xFFFFFFFF) in BUSY_CODES for c in codes)
+    return any(isinstance(c, int) and (c & 0xFFFFFFFF) in busy for c in codes)
 
 
 class _Guarded:
@@ -467,6 +485,28 @@ def _asking(fn: Callable[[], Any]) -> Any:
         raise
 
 
+def clear_filter(cell: Any) -> bool:
+    """Show all rows of the table the cell is in, or of the sheet's own filter. The filter buttons,
+    the sorting and every other table stay. It is outside ``_Guarded`` so the guard can go on
+    refusing ``AutoFilter`` and ``ShowAllData`` everywhere else. Excel refusing it (a protected
+    sheet, error 1004) is no error: the row stays hidden, and AP says so. Busy is tried again."""
+    raw = cell._obj if isinstance(cell, _Guarded) else cell
+    try:
+        table = raw.ListObject
+        kept = (table if table is not None else raw.Worksheet).AutoFilter
+        if kept is None or not kept.FilterMode:
+            return False
+        kept.ShowAllData()
+    except AttributeError as exc:  # as in ``_asking``
+        raise ExcelBusy from exc
+    except Exception as exc:
+        if busy_error(exc, BUSY_CODES - {APPLICATION_ERROR}):
+            raise ExcelBusy from exc
+        log.info("Excel did not clear the filter", exc_info=True)
+        return False
+    return True
+
+
 class ComDoor:  # pragma: no cover - needs Windows and Excel
     """Excel through COM. Every running Excel is found through Windows' Running Object Table,
     where each open workbook is listed by its path or web address."""
@@ -488,6 +528,9 @@ class ComDoor:  # pragma: no cover - needs Windows and Excel
 
             gc.collect()  # let go of Excel's objects before COM closes on this thread
             pythoncom.CoUninitialize()
+
+    def clear_filter(self, cell: Any) -> bool:
+        return clear_filter(cell)
 
     def _applications(self) -> list[Any]:
         import pythoncom

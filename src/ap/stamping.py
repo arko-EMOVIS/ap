@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from ap import fillsign, moving, recorded
+from ap import fillsign, moving, recorded, renaming
 from ap.activity import Activity
 from ap.errors import APError
 from ap.folders import Folders
@@ -30,6 +30,7 @@ from ap.model import (
     PayChoice,
     PayRow,
     PdfChoice,
+    RenameRow,
     Setup,
     Stamping,
     StampRow,
@@ -42,7 +43,7 @@ PREFIX = "stamp-"  # a file id that shows the PDF with its stamp
 PLAIN = "-plain"  # at its end: as it is now, to choose a spot on
 Places = dict[str, fillsign.Place]  # by Job.key
 BUSY = "AP is filing already. Wait until it is done."
-FILING = ("stamp", "move")  # the acts that put a PDF in another folder
+FILING = ("stamp", "move", "rename")  # the acts that put a PDF somewhere else
 
 
 @dataclass(frozen=True)
@@ -169,7 +170,7 @@ class Stamper:
                     amount=r.amount,
                     currency=r.currency,
                     recorded=r.id in x.recorded,
-                    taken=x.taken.get(r.id, "") if x.taken.get(r.id) != x.line.number else "",
+                    taken=x.taken.get(r.id, ""),
                     row=x.jobs[r.id].id if r.id in x.jobs else "",
                 )
                 for r in x.rows
@@ -179,6 +180,7 @@ class Stamper:
             total=x.total,
             state=x.state,
             hint=[r.id for r in x.hint],
+            shares=x.shares,
             note=x.note,
             problem=x.problem,
         )
@@ -279,8 +281,8 @@ class Stamper:
                 continue
             done.append(job)
             kept.append(act)
-            if job.target:
-                moved[job.found.path] = job.target / job.found.path.name
+            if job.ends_at != job.found.path:
+                moved[job.found.path] = job.ends_at
         for act in kept:
             act.undo["files"][0].pop("open", None)
         self.activity.amend_all(kept)
@@ -323,6 +325,44 @@ class Stamper:
         finally:
             self._one.release()
 
+    # -- misnamed PDFs -------------------------------------------------------------------------
+    def look_renames(
+        self,
+        issues: Iterable[FileIssue],
+        paths: dict[str, str],
+        invoices: Iterable[Invoice],
+        rows: list[renaming.Row],
+    ) -> list[RenameRow]:
+        found = renaming.plan(self.folders, issues, paths, invoices, rows, sleep=self.sleep)
+        return [r.row() for r in found]
+
+    def rename(
+        self,
+        key: str,
+        agreed: str,
+        issues: Iterable[FileIssue],
+        paths: dict[str, str],
+        invoices: Iterable[Invoice],
+        rows: list[renaming.Row],
+    ) -> Done:
+        """Give this issue's PDF the tracker's name. ``agreed``: the ``RenameRow.id`` they saw."""
+        if not self._one.acquire(blocking=False):
+            raise APError("busy", BUSY)
+        try:
+            mine = [i for i in issues if i.kind == "rename" and i.key == key]
+            some = renaming.plan(self.folders, mine, paths, invoices, rows, sleep=self.sleep)
+            if not some:
+                raise APError("not_found", "AP does not know that PDF. Refresh, then try again.")
+            one = some[0]
+            if one.job.stop:
+                raise APError("not_possible", one.job.stop)
+            if one.id != agreed:
+                raise APError("changed", "The PDF or the tracker changed since you looked, so AP "
+                              "left it alone. Look at it again.")  # fmt: skip
+            return self._do([(one.job, one.job.data)], "rename", [renaming.said(one)], [])
+        finally:
+            self._one.release()
+
     def settle(self, acts: Iterable[Act]) -> bool:
         """AP was closed or stopped while it filed: say what became of each PDF it had written
         down. True when something was settled."""
@@ -344,6 +384,8 @@ class Stamper:
                 elif at_old == f["after"] != f["before"]:
                     f |= {"sap": "", "paid": ""}
                     text = f"Not finished: {text}"
+                elif at_old is at_new is None and f["before"] == f["after"]:
+                    text = f"Not finished: {text}"  # moved by hand since: it may have been done
                 else:
                     text, undo = f"Not done: {text}", None
                 out.append(act.model_copy(update={"text": text, "undo": undo}))
@@ -355,6 +397,9 @@ class Stamper:
 
     def _one_pdf(self, job: Job, new: bytes, on: list[Job]) -> None:
         path = job.found.path
+        if job.rename_to:
+            self.pdfs.rename(path, job.rename_to, digest(new))
+            return
         if job.stamps:
             self.pdfs.add_to(path, job.data, new)
             on.append(job)
@@ -374,7 +419,7 @@ class Stamper:
             old, new = self._place(f["from"]), self._place(f["to"])
             if not stamped and f["before"] != f["after"]:
                 return f["after"] not in (_digest_of(old), _digest_of(new))
-            if f["before"] == f["after"]:  # only a move: another copy may hold the taken name
+            if f["before"] == f["after"]:  # only its place: another copy may hold the taken name
                 return old.is_file()
             return _digest_of(old) == f["before"] and (
                 new == old or _digest_of(new) not in (f["before"], f["after"])
@@ -384,10 +429,9 @@ class Stamper:
 
     def _saved(self, job: Job, new: bytes) -> dict[str, Any]:
         path = job.found.path
-        target = job.target / path.name if job.target else path
         return {
             "from": path.relative_to(self._base).as_posix(),
-            "to": target.relative_to(self._base).as_posix(),
+            "to": job.ends_at.relative_to(self._base).as_posix(),
             "size": len(job.data),
             "before": digest(job.data),
             "after": digest(new),
@@ -408,11 +452,35 @@ class Stamper:
         if not self._one.acquire(blocking=False):
             raise APError("busy", BUSY)
         try:
-            steps = [self._back(f) for f in saved["files"]]
+            try:
+                steps = [self._back(f) for f in saved["files"]]
+            except APError as exc:
+                later = self._later(saved) if exc.code == "changed" else None
+                if later is None:
+                    raise
+                raise APError(
+                    "changed", "AP changed this PDF again since, so nothing was undone. Undo this "
+                    f"first: {later.text}.",
+                ) from exc
             for step in steps:
                 step()
         finally:
             self._one.release()
+
+    def _later(self, saved: dict[str, Any]) -> Act | None:
+        """The newest act that stands on this one: it changed the PDF where this one, or one
+        after it, had left it."""
+        acts = self.activity.load()
+        at = next((n for n, a in enumerate(acts) if a.undo == saved and a.undone is None), 0)
+        places, last = {f["to"] for f in saved["files"]}, None
+        for act in reversed(acts[:at]):  # oldest first
+            if act.kind not in FILING or act.undone is not None or not act.undo:
+                continue
+            for f in act.undo.get("files", ()):
+                if f["from"] in places:
+                    places = places - {f["from"]} | {f["to"]}
+                    last = act
+        return last
 
     def _back(self, f: dict[str, Any]) -> Callable[[], None]:
         old, new = self._place(f["from"]), self._place(f["to"])
@@ -422,6 +490,8 @@ class Stamper:
         if new != old and at_new == before != after and at_old is None:
             return lambda: None  # AP stamps before it moves: a person moved this one
         if new != old and at_new in (before, after):
+            if at_old is not None and old.parent == new.parent:
+                raise APError("taken", f"Another file is named {old.name} now. Rename that first.")
             if at_old is not None:
                 raise APError("taken", f"Another {old.name} is in its old folder. Move that first.")
             here = at_new
@@ -435,7 +505,9 @@ class Stamper:
             )
 
         def go() -> None:
-            if new != old:
+            if new.name != old.name:
+                self.pdfs.rename(new, old.name, here)
+            elif new != old:
                 self.pdfs.move(new, old)
             if here == after != before:
                 self.pdfs.take_off(old, after, size, before)

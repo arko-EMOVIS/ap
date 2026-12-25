@@ -36,6 +36,7 @@
     { id: 'go.history', label: 'History', group: 'Go', icon: 'history', shortcut: 'mod+h', enabled: ready, run: go('history') },
     { id: 'settings', label: 'Settings', group: 'File', icon: 'settings', shortcut: 'mod+comma', enabled: ready, run: go('settings') },
     { id: 'keys', label: 'Keyboard Shortcuts', group: 'Help', icon: 'info', enabled: ready, run: function () { AP.settings.show('keys'); } },
+    { id: 'updates', label: 'Check for Updates', group: 'Help', icon: 'download', keywords: 'version new beta', enabled: function () { return ready() && AP.updates.can(); }, run: function () { AP.settings.show('updates'); AP.updates.check(); } },
     { id: 'about', label: 'About AP', group: 'Help', icon: 'info', enabled: ready, run: function () { AP.settings.show('about'); } }
   ]);
   S4.commands.menu('ap', [
@@ -43,7 +44,7 @@
     { label: 'Edit', items: ['undo', 'find'] },
     { label: 'View', items: ['go.today', 'go.reminders', 'go.shared', 'go.orders', 'go.record', 'go.sap', 'go.files', 'go.metrics', 'go.history', '-', 'larger', 'smaller', 'normal', '-', 'dark'] },
     { label: 'Invoice', items: ['copy', 'reminders', 'directory'] },
-    { label: 'Help', items: ['keys', 'about'] }
+    { label: 'Help', items: ['keys', 'updates', 'about'] }
   ]);
   /* the screen or page in front changed: say again what can be done here (once it is really in front) */
   var soon = 0;

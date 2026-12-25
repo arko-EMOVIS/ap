@@ -12,6 +12,7 @@ from .claims import (
     MISFIT,
     MISTYPED,
     NO_COMPANY,
+    NO_STATUS,
     TAKEN,
     UNKNOWN,
     UNSURE,
@@ -35,9 +36,11 @@ from .util import (
     fmt,
     is_po,
     is_pr,
+    may_be_credit,
     money,
     no_amount,
     norm_words,
+    odd_status,
     tolerance,
     total,
     unique,
@@ -201,6 +204,11 @@ def _doubt(ctx: Context, takers: list[Taker]) -> None:
     and only while there is enough other GR for the recorded one: with another split of that one,
     the answer would be another."""
     for t in takers:
+        if gap := next((x for x in t.pos if x in ctx.gaps), None):
+            t.unsure = True
+            ctx.doubts[t.row, gap] = ctx.gaps[gap]
+            t.say(UNSURE, ctx.gaps[gap])
+            continue
         po = next((x for x in t.pos if x in ctx.doubted), None)
         named = total(u.amount for u in t.got if names(u.piece.reference, t.number))
         if po in ctx.all_doubted:
@@ -480,13 +488,16 @@ def _find_monthly(ctx: Context, items: dict[int, Item], takers: list[Taker]) -> 
 
 def _not_matched(ctx: Context) -> dict[str, str]:
     """The POs of the invoices that are not looked at, but may be what a GR is for or may have used
-    it: the company cannot be read, or it is recorded since the exports with no readable amount."""
+    it: the company or the status cannot be read, or it is recorded since the exports with no
+    readable amount."""
     out = {}
     for r in ctx.tracker.rows:
         late = ctx.is_late(r)
-        if not (late or r["_status"] in WAITING):
+        odd = bool(odd_status(r))
+        if not (late or odd or r["_status"] in WAITING):
             continue
-        why = NO_COMPANY if not r["_ours"] else UNKNOWN if late and no_amount(r) else ""
+        why = UNKNOWN if late and no_amount(r) else ""
+        why = NO_STATUS if odd else why if r["_ours"] else NO_COMPANY
         if why:
             cell = r["_cell"]
             from_prs = [po for num in cell.prs if num in ctx.pr for po in ctx.pr[num]["pos"]]
@@ -530,7 +541,8 @@ def _share_out(ctx: Context, items: dict[int, Item]) -> None:
             mine,
             pieces,
             all(ctx.monthly[po] for po in pos),
-            next((unknown[po] for po in pos if po in unknown), ""),
+            # the strictest one: another vendor's invoice says the least
+            min((unknown[po] for po in pos if po in unknown), key=MISFIT.__eq__, default=""),
             lambda x, cur=cur: fmt(x, cur),
             [
                 r["_net"]
@@ -647,6 +659,18 @@ def _find_booked(ctx: Context, items: dict[int, Item], late: set[int]) -> None:
     knows."""
     for r in ctx.tracker.rows:
         day = as_date(r.get("Date Recorded"))
+        # however old: a GR it did not reverse is still open today
+        if day and r["_status"] != "N/A" and no_amount(r) and may_be_credit(r):
+            number = cell_text(r.get("Invoice #")).strip()
+            prs = [po for x in r["_cell"].prs if x in ctx.pr for po in ctx.pr[x]["pos"]]
+            for po in [*r["_cell"].pos, *prs]:
+                why = (
+                    f"{number or 'A row with no number'} (row {r['_row']}) is recorded on PO {po} "
+                    "and may be a credit memo, but AP cannot read its amount in the tracker. "
+                    "Check the PO in SAP."
+                )
+                ctx.gaps.setdefault(po, why)
+                ctx.gap_rows.append((po, r))
         if r["_net"] >= 0 or not day or r["_status"] == "N/A" or no_amount(r):
             continue
         item = items.get(r["_row"])
@@ -700,6 +724,10 @@ def match(ctx: Context) -> Match:
     ctx.owned = dict(owned)
 
     decisions = [decide(ctx, item) for item in items.values()]
+    for d in decisions:  # what a credit memo left on the PO is not known, so nothing there is sure
+        for po in [x for x in d.pos if x in ctx.gaps][:1]:
+            d.notes.append(Note("room_unsure", ctx.gaps[po], po=po))
+            d.room_unsure = d.gr_unsure = True
     sugs = {}
     for d in decisions:
         if d.is_pending and d.gr != "Yes" and d.net > 0 and not no_amount(d.item.row):

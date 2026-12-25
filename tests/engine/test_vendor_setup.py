@@ -35,7 +35,7 @@ def asked(rev):
     return [(p.person.name, r.missing, r.amount) for p in got.people for r in p.rows]
 
 
-@pytest.mark.parametrize("status", [None, "Vendor Setup", "Pending", "Ready to Record"])
+@pytest.mark.parametrize("status", [None, "vendor setup ", "Vendor Setup", "Ready to Record"])
 @pytest.mark.parametrize(
     ("prpo", "gr"), [("No", "No"), (str(PO), "No"), (str(PO), "Yes"), ("N/A", "N/A")]
 )

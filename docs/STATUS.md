@@ -13,6 +13,14 @@ Start here. The documents of the first app and the agent before it were deleted 
   Recorded, no number and the tracker says Paid, or when two invoices use it, its name differs from the
   tracker, it looks partly paid, or only its vendor folder looks odd. Two PDFs of one invoice in wrong folders are never moved. The
   independent review found eight faults, no lost PDF among them; all are fixed with tests. Open: moving without a click.
+- **Rename PDF (Arko, December 25, 2026):** File Issues gives a misnamed PDF the tracker's File Name, one at a time, only on a click, with
+  Undo in the list and in History (`src/ap/renaming.py`, hard rule 1 changed for it). The tracker is read again at the click. Refused:
+  two invoices or two PDFs that fit, an invoice twice in the tracker, a taken name, a blank File Name or one without the invoice's
+  number, a name Windows does not take (AP never cleans it), an old path
+  too long for Undo. The independent review found six faults (a File Name for another number, a loosely named second PDF, a moved PDF
+  offered back, dates typed as text among them); all are fixed with tests. Claude's readings, not confirmed: an invoice marked N/A counts as "twice";
+  a File Name that differs from its own Invoice Date or Amount, another vendor in the old name, or a SAP number the tracker does not
+  know yet shows a warning, and Rename PDF still works. Not tried on real Windows, Acrobat or OneDrive.
 - **Credit memos are written "[Vendor] Cr. [number]"** in SAP from now on (Arko, December 24, 2026). AP reads both, and a file
   name may say either.
 - **The daily run writes only the app's files** (Arko, December 24, 2026: "completely replace the AP matching spreadsheet. But keep it
@@ -24,14 +32,22 @@ Start here. The documents of the first app and the agent before it were deleted 
   the same answers as before. Claude's readings, not confirmed:
   - An invoice on a PO that AP cannot read (amount, GST or QST, company) or that has another currency or company than the PO makes the
     other invoices' GR = Yes a suggestion, unless the GR names them. One of another vendor does so only when the GR is not the exact amount.
-  - GST or QST typed as "$200.00" or "(50.00)" is the number, and "N/A" or "-" is none. Any other text ("CAD 12.00", "12,50") is not
-    read, and the invoice is not matched. An Amount typed as text is still never read.
+  - GST or QST typed as text is the number when it can mean only one: "$200.00", "(50.00)", "500.00-", "1 234,50", "1.234,56", or with the
+    code of the line's own currency. A dash, "N/A", "none" or "0%" is no tax. Any other text ("1.234", "5%") is not read, and the invoice
+    is not matched. An Amount typed as text is still never read.
   - The run stops without a column for GST, QST, Currency, Invoice Date, Date Recorded or Payment Date, and when a heading AP uses is
-    there twice. A tracker with neither GST nor QST works when all its invoices are in USD and no heading looks like one of them. Another missing heading is only a warning.
+    there twice. Notes, Tax, GL, WBS/Cost Center or Last Update twice is a warning, and AP reads the first. A tracker with neither GST nor QST works when all its invoices are in USD and no heading looks like one of them. Another missing heading is only a warning.
   - A company other than 1279, 1280, 1320 or 1391 is never guessed: "US 1391" is on Today and File Issues to correct.
+  - A Status that is none of the tracker's own is named to correct, and its row is not matched. "pending" is Pending.
+  - A row with no invoice number, vendor, date or requestor is a total or a prefilled row, not an invoice. One with a PO still keeps that PO unsure.
   - Reminders: an invoice AP cannot read, or in another currency than its PO, starts unticked; one of 0.00 is never asked a GR for.
   - Requisition to Procurement and Minor Purchasing with the same rows: neither is used, and AP keeps its last result.
-  The daily run's script needs the same rules (all but the Reminders ones). Open: an amount typed as text in an SAP export still counts as 0.
+  - An amount typed as text in an SAP export is the number when that is certain. Any other text in it, on a line AP reads, refuses the
+    export by name; a blank one is 0 as before.
+  - A row with a Date Recorded whose amount AP cannot read may be a credit memo, unless its amount is plainly above 0: nothing on its PO
+    is sure, and Today names it when an invoice waits there. Its age does not matter: a GR it did not reverse is still open.
+  - Stray, doubled and non-breaking spaces in a heading do not matter (`src/ap/headings.py`), in the tracker, the exports and Go to Cell.
+  The daily run's script needs the same rules (all but the Reminders ones).
 
 - **Vendor Setup (Arko, December 25, 2026): "another status I want to include as it's important".** No steps: "just its own little table in the
   reminder emails". An invoice that is not recorded, with that Status or a blank Vendor ID, has the stage Vendor Setup and is never ready.
@@ -46,6 +62,21 @@ Start here. The documents of the first app and the agent before it were deleted 
   The daily run's script needs the same rules.
 
 - **Next, when Arko says so:** one settings file that AP writes and the skill reads, `docs/SETTINGS.md`. Nothing of it is built.
+- **New Invoices and Accrual are agreed, not built** (Arko, December 25, 2026): `docs/NEW_INVOICES.md` and `docs/ACCRUAL.md` hold the answers. Payments
+  due and vendor statements are dropped.
+- **GST and QST on 1320 invoices in CAD** (Arko, December 25, 2026): AP and the daily run check for a tax that is missing in the tracker. At first use AP
+  reviews all vendors with 1320 invoices in CAD and reads their PDFs. Accruals for 1320 include GST and QST.
+- **Passthrough** (Arko, December 25, 2026): the client-invoice skill stays its own skill and AP only reads the file it leaves; the skill keeps saving bills in the
+  client folder. The contract is `docs/PASSTHROUGH.md`, not built. Passthrough invoices of another project are kept in another tracker of Arko's
+  (tenant improvement reimbursements), so AP does not call them a mistake.
+- **Two workbooks** (Arko, December 25, 2026): a redesigned Accounts Payable workbook that only Arko types in (AP and the daily run only read it), and
+  AP Matching as a backup made on request. **Update Cell** is wanted only if it is like typing: Excel's own Undo keeps working and the workbook
+  gets no macro. Pull request 116 writes through Excel's automation, which empties Undo, so it must not be merged as it is.
+- **A tracker or folder missing for a moment** (Excel closing, OneDrive replacing it) no longer ends in "Incorrect Folder": AP says what is
+  missing and offers Try Again. Two Orion faults are worked around in `ui/app/kit.js` (issues 58 and 59).
+- **Go to Cell clears a filter that hides the row** (Arko, December 25, 2026: "integrated into the go to the cell button"). Only that
+  table's filter, only when it hides the row, and AP says so. Not tried with real Excel. The change may reach others who have the
+  tracker open, and Excel may forget its own Undo steps.
 - **Reading invoices stays as it is** (Arko, December 25, 2026): the daily run opens a PDF only when SAP does not settle the match. No
   wider reading or OCR. The `ap-matching` skill now has a second agent check new changes against SAP before saving (on 14
   test lines it accepted none of the 7 wrong ones).
@@ -107,6 +138,19 @@ one build. Until then no long test rounds.
   an invoice first seen over 7 days after it came, days AP was not opened, days with old SAP exports, a PO to confirm or too
   small. Claude's readings, not confirmed: people are ordered by invoices with no PO now, then no GR, then the oldest; a PR
   counts as "before the invoice"; credit memos are left out of People; red is over 30 days, or under 50%.
+- **Two payments for one invoice** (Arko, December 25, 2026: "You can work on it all"): in Invoice Filing an invoice can be selected
+  for a second payment when both are for nothing else and together no more than it; else a tick moves it, as before. Both numbers go on its PDF, and it is paid on the last one's day. Two payments
+  that together equal one invoice are offered, never selected. An invoice that was filed with its first payment on another day is
+  blocked, with the reason.
+- **Updates** (Arko, December 25, 2026: "make this app auto updating even on a private repo, we can use a private key"): the portable
+  exe looks at the "beta" release 15 seconds after it opens and every 4 hours, downloads a newer one, compares its SHA-256 with
+  GitHub's, runs its self-test, and puts it in place when AP closes (*Restart to Update* does it at once). The key is a fine-grained
+  GitHub token, *Contents: Read-only* on this repo alone; Windows Credential Manager keeps it. It never goes in the exe or the repo.
+  Not proven: Arko's company network and antivirus. A version that cannot open gives its place back to the
+  one before it. One that opens but shows an empty window does not: the previous exe is then beside it, ending in `.old`. A `try-app`
+  build never updates itself.
+- **Wider scope** (Arko, December 25, 2026): "make this app all-inclusive for the whole AP process, aside from the spreadsheet". The
+  hard rules stay. What comes next is agreed with Arko first.
 - **Reminder email** (Arko, December 25, 2026): the wording stays; no overview table, and never "Days Waiting". Pending Approval lists
   each PR or PO once with its invoices; the GR section is called Goods Receipts and keeps the invoice's own columns.
 - **Reminders, a later month** (Arko, December 25, 2026): an invoice for a month that has not started is unticked by default.

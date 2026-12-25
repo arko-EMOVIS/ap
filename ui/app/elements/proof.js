@@ -49,7 +49,7 @@
     var b = e.target.closest('[data-to-row], [data-not-twins]'); if (!b) return;
     if (b.dataset.toRow) {
       AP.api.go_to_cell(b.dataset.toRow, b.dataset.toField || 'PR/PO').then(function (r) {
-        if (!AP.isError(r)) return AP.say(r.hidden ? r.message || 'A filter hides that row in Excel.' : 'Excel is at ' + r.cell + '.');
+        if (!AP.isError(r)) return AP.say(r.hidden ? r.message || 'A filter hides that row in Excel.' : 'Excel is at ' + r.cell + '.' + (r.cleared ? ' AP cleared the filter.' : ''));
         if (r.error.code === 'tracker_not_open') return AP.say('The tracker is not open.', 'Open Tracker', AP.openTracker);
         AP.say(r.error.message);
       });

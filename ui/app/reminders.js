@@ -665,13 +665,15 @@
       $('mail-view').srcdoc = r.message.html;
     });
   }
+  var saves = 0;
   function save(change) {
     Object.keys(change).forEach(function (k) { if (change[k].trim() === data.settings[k]) delete change[k]; });
     if (!Object.keys(change).length) return Promise.resolve(true);
+    var turn = ++saves;
     return ask(AP.api.set_reminder_settings(change)).then(function (r) {
       var saved = $('mail-saved');
       if (AP.isError(r)) { AP.say(r.error.message); if (saved) saved.textContent = 'Not saved'; return false; }
-      if (saved) saved.textContent = 'Saved';
+      if (saved && turn === saves && !Object.keys(typed).length) saved.textContent = 'Saved';   /* not while newer words still wait */
       return true;
     });
   }

@@ -53,7 +53,8 @@ Today, Reminders, Shared Invoices, Purchase Orders, Record in SAP, Invoice Filin
    No PO. It is never ready. Its PR, PO and GR are still checked. No steps are tracked: it is a small table in the reminder email.
 3. **File Issues** (a tab in Invoice Filing). PDFs in the wrong folder, missing, misnamed or unexplained. A wrong folder shows
    the current and the correct one, and both open with one click. *Move PDF* puts it in the folder the tracker says, and *Move N
-   PDFs* does all the certain ones (`src/ap/moving.py`), with Undo. Only a file name is there to copy; AP never renames.
+   PDFs* does all the certain ones (`src/ap/moving.py`), with Undo. *Rename PDF* gives one
+   misnamed PDF the tracker's File Name, old and new name shown first (`src/ap/renaming.py`), with Undo; never several at once.
 4. **Shared Invoices.** One invoice is one table: each person with their lines, what was billed, the GR in SAP and the GR
    to post. A person's table can be copied.
 5. **Purchase Orders.** What needs action first. One PO: what to do, one bar, its months (and how many more it
@@ -80,7 +81,8 @@ the commands. *Export to Excel* asks where, and replaces its own file only while
 
 Find the row in the tracker **that is open in Excel** by invoice number and vendor ID, not by a remembered row number:
 rows move when people sort. Match the value in the vendor column too; if it is not found exactly once, say so and
-select nothing. Never write a cell, never save, never change a filter; if a filter hides the row, say so.
+select nothing. Never write a cell, never save. If a filter hides
+the row, clear that table's filter (Arko, December 25); its sorting and every other filter stay.
 
 ## 4. The build
 

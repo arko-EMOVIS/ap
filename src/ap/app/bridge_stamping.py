@@ -62,6 +62,11 @@ class _MoveIn(_MoveLookIn):
     ids: list[RowId] = Field(min_length=1, max_length=400)
 
 
+class _RenameIn(BaseModel):
+    key: InvoiceId
+    id: RowId
+
+
 class StampingApi:
     def _need(self) -> Workspace:  # Api has it
         raise NotImplementedError
@@ -103,6 +108,19 @@ class StampingApi:
             "batch": done.acts[0].batch if done.acts else "",
             "failed": done.failed,
         }
+
+    @_api
+    def look_renames(self) -> dict[str, Any]:
+        """The old and the new name of each misnamed PDF. Changes nothing."""
+        return {"renames": [r.model_dump(mode="json") for r in self._need().look_renames()]}
+
+    @_api
+    def rename_pdf(self, key: Any = None, id: Any = None) -> dict[str, Any]:
+        """Give one PDF the tracker's File Name: the issue's key, and the id ``look_renames``
+        gave. The page refreshes after it."""
+        data = _RenameIn(key=key, id=id)
+        done = self._need().rename(data.key, data.id)
+        return {"acts": [a.id for a in done.acts], "batch": "", "failed": done.failed}
 
     @_api
     def stamp(self, ask: Any = None) -> dict[str, Any]:
