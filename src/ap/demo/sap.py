@@ -133,19 +133,20 @@ def pr_rows(w: World) -> tuple[list[list], list[list]]:
     rtp: list[list] = []
     mp: list[list] = []
 
-    def add(number, po, status, company, creator, text, value, currency, source, vendor, wbs):
+    def add(number, po, status, company, creator, text, value, currency, source, vendor, wbs,
+            cost_center="", gl="69990000"):
         minor = source == "mp"
         (mp if minor else rtp).append([
             f"{number}/10", f"{po}/10" if po else None, None, status, _plant(company), "E09",
             creator, "52999", text[:40], None, _when(w.day(-30)), 1.0, r2(value), str(company),
-            _sap_name(vendor) if minor else None, None, "69990000",
+            _sap_name(vendor) if minor else None, cost_center or None, gl,
             str(w.vid(vendor) if vendor in VENDORS else 900900) if minor else None, wbs or None,
             currency, None,
         ])
 
     for q in w.prs.values():
         add(q.number, q.po, q.status, q.company, q.created_by, q.text, q.value, q.currency,
-            q.source, q.vendor, q.wbs)
+            q.source, q.vendor, q.wbs, q.cost_center, q.gl)
     # the requisitions behind past POs: converted, so they suggest nothing
     named = {q.po for q in w.prs.values()}
     open_rows = {part.strip().split("-")[0] for r in w.rows if not r.recorded
@@ -156,7 +157,7 @@ def pr_rows(w: World) -> tuple[list[list], list[list]]:
         value = sum(ln.value for ln in p.lines)
         source = "mp" if value < 5000 else "rtp"
         add(w.number("2099"), p.number, "Approved", p.company, p.owner, p.lines[0].text, value,
-            p.currency, source, p.vendor, "")
+            p.currency, source, p.vendor, "", p.cost_center, p.gl)
     for q in w.other_prs:
         add(q["pr"], q["po"], "Approved", q["company"], "Noor Haddad", "Fournitures atelier",
             q["value"], q["currency"], "rtp", "", "")

@@ -91,7 +91,8 @@ def build_open(w: World) -> None:
         net, who = pick.amount(400, 12000), pick.person()
         source = "mp" if net < 5000 else "rtp"
         q = w.pr(c, text, net, status="Hold" if i == 4 else "Awaiting Aproval", source=source,
-                 created_by=who, currency=cur, vendor=vendor if source == "mp" else "")
+                 created_by=who, currency=cur, vendor=vendor if source == "mp" else "",
+                 cost_center="E999999002")
         add(c, cur, vendor, text, net, f"PR {q.number}", "No", ago=w.rng.randrange(2, 30),
             person=who)
     # approved PO, nothing received

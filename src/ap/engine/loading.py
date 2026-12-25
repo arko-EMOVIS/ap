@@ -101,9 +101,11 @@ _NEEDED["mp"] = _NEEDED["rtp"]
 _ALSO = {  # read when they are there
     "po": ["WBS Element", "Cost Center", "G/L Account", "Delivery Date"],
     "md": ["Short Text"],
-    "rtp": ["WBS element", "Delivery Date"],
+    "rtp": ["WBS element", "Delivery Date", "Cost Center", "G/L Account"],
 }
 _ALSO["mp"] = _ALSO["rtp"]
+_SPARE = {"rtp": ["Cost Center", "G/L Account"]}  # there twice: neither is read, nothing stops
+_SPARE["mp"] = _SPARE["rtp"]
 _AMOUNTS = {
     "po": [
         "Net Order Value", "Delivered amount", "Invoiced amount", "Amount to deliver",
@@ -226,6 +228,8 @@ def _frame(kind: str, path: Path) -> pd.DataFrame:
         raise EngineError(
             f"{path.name} could not be read. It may still be downloading or syncing."
         ) from e
+    unsure = {c for c in _SPARE.get(kind, []) if names.count(c) > 1}
+    names = [f"{c} {n}" if c in unsure else c for n, c in enumerate(names)]
     df.columns = names
     gone = [c for c in _NEEDED[kind] if c not in names]
     if gone:
@@ -405,6 +409,20 @@ def _index_pos(df: pd.DataFrame, receipts: dict[str, list[Receipt]]) -> dict[str
     return out
 
 
+def _pr_line(r: dict) -> dict:
+    """What a PR's line is coded to, like a PO's line. ``po``: the PO it became."""
+    line = cell_text(r["Purchase Requisition / Pos"]).split("/")[-1].strip()
+    return {
+        "line": int(line) if line.isdigit() else 0,
+        "text": cell_text(r["Short Text"]),
+        "N": money(r["Total value"]),
+        "po": r["_po"],
+        "wbs": cell_text(r.get("WBS element")),
+        "cost_center": cell_text(r.get("Cost Center")),
+        "gl": cell_text(r.get("G/L Account")),
+    }
+
+
 def _index_prs(frames: list[tuple[str, pd.DataFrame]]) -> dict[str, dict]:
     groups: dict[str, list[dict]] = defaultdict(list)
     for source, df in frames:
@@ -436,6 +454,7 @@ def _index_prs(frames: list[tuple[str, pd.DataFrame]]) -> dict[str, dict]:
             "created_by": cell_text(first("Created By")),
             "text": "; ".join(unique(t for r in g if (t := cell_text(r["Short Text"]))))[:120],
             "lines": len(g),
+            "coding": sorted(map(_pr_line, live), key=lambda x: x["line"]),
             "wbs": "; ".join(unique(t for r in g if (t := cell_text(r.get("WBS element"))))),
             "delivery": min(
                 filter(None, (as_date(r.get("Delivery Date")) for r in g)), default=None

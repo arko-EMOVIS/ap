@@ -47,7 +47,7 @@ class World:
     # -- SAP ------------------------------------------------------------------------------------
     def po(self, num, value, received=0.0, invoiced=0.0, *, vendor=HALDEN, cc=1391, line=10,
            status="Approved", text="Fiber parts", owner="MARCUS HALE", cur="USD",
-           wbs="1391-300001", closed=False):  # fmt: skip
+           wbs="1391-300001", closed=False, gl=None, cost_center=None):  # fmt: skip
         self.pos.append({
             "Purchase Order": f"{num} / {line}",
             "Purchasing Document": int(num),
@@ -65,6 +65,7 @@ class World:
             "Short Text": text,
             "WBS Element": wbs,
             "Delivery Date": dt.datetime(2027, 3, 31),
+            **_given({"G/L Account": gl, "Cost Center": cost_center}),
         })  # fmt: skip
 
     def gr(self, num, amount, *, day=dt.date(2026, 12, 10), ref="", cc=1391, line=1,
@@ -87,7 +88,8 @@ class World:
         return doc
 
     def pr(self, num, value, *, po=None, status="Approved", vendor=HALDEN, cc=1391, line=10,
-           by="MARCUS HALE", text="Fiber parts", wbs="1391-300001"):  # fmt: skip
+           by="MARCUS HALE", text="Fiber parts", wbs="1391-300001", gl=None,
+           cost_center=None, cur="USD"):  # fmt: skip
         self.prs.append({
             "Purchase Requisition / Pos": f"{num} / {line}",
             "Purchase Order": f"{po} / 10" if po else None,
@@ -96,18 +98,19 @@ class World:
             "Created By": by,
             "Short Text": text,
             "Total value": value,
-            "Currency": "USD",
+            "Currency": cur,
             "Supplier": vendor,
             "Vendor Name": NAMES[vendor].upper() if vendor else None,
             "WBS element": wbs,
             "Delivery Date": dt.datetime(2027, 1, 31),
+            **_given({"G/L Account": gl, "Cost Center": cost_center}),
         })  # fmt: skip
 
     # -- the tracker --------------------
     def inv(self, number, amount, prpo="No", gr="No", *, vendor=HALDEN, cc=1391, cur="USD",
             who="Marcus Hale", text="Fiber parts", date=dt.date(2026, 12, 1), recorded=None,
             paid=None, gst=None, qst=None, file=None, name=None, paid_by=None,
-            status=None) -> int:  # fmt: skip
+            status=None, gl=None, cost=None) -> int:  # fmt: skip
         self.invoices.append({
             "Company": str(cc),
             "Vendor ID": vendor,
@@ -128,6 +131,7 @@ class World:
             "Paid By": paid_by,
             "File Name": file,
             "Status": status,
+            **_given({"GL": gl, "WBS/Cost Center": cost}),
         })  # fmt: skip
         return len(self.invoices) + 1  # its row in Excel
 
@@ -160,9 +164,10 @@ class World:
         wb = openpyxl.Workbook()
         ws = wb.active
         ws.title = "AP Invoices"
-        ws.append(HEADER)
+        more = [h for h in ("GL", "WBS/Cost Center") if any(h in r for r in self.invoices)]
+        ws.append(HEADER + more)
         for r in self.invoices:
-            ws.append([r.get(h) for h in HEADER])
+            ws.append([r.get(h) for h in HEADER + more])
         wb.save(self.tmp / "tracker.xlsx")
         return str(self.tmp), str(self.tmp / "tracker.xlsx")
 
@@ -186,6 +191,11 @@ class World:
                 for who, po, a in groups
             ],
         )
+
+
+def _given(cells: dict) -> dict:
+    """Columns that only some tests have."""
+    return {k: v for k, v in cells.items() if v is not None}
 
 
 def _blank_pr() -> dict:

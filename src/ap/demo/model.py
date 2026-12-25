@@ -83,6 +83,8 @@ class Pr:
     vendor: str = ""  # Minor Purchasing only
     po: str = ""
     wbs: str = ""
+    cost_center: str = ""
+    gl: str = "69990000"
 
 
 @dataclass
