@@ -195,7 +195,8 @@ class Workspace:
         )
         self.inbox = Inbox(self.area, cache / "emails.json", emit=emit, sleep=sleep)
         self.desk = Desk(
-            self.folders, self.area, backups, self.activity, self.inbox, now=now, sleep=sleep
+            self.folders, self.area, backups, self.activity, self.inbox, self.stamper.pdfs,
+            now=now, sleep=sleep,
         )
         self.activity.undoers[saving.KIND] = self.desk.undo
         self._lock = threading.RLock()  # the fields below
@@ -311,7 +312,8 @@ class Workspace:
             return None
         marks, acts = self.current_marks(), self.activity.load()
         ref_notes = self.settings.load().notes
-        if self.stamper.settle(acts):
+        settled = [self.stamper.settle(acts), self.desk.settle(acts)]
+        if any(settled):
             acts = self.activity.load()
         notes = [*self.marks.warnings, *self.lines.warnings, *self.history.warnings,
                  *self.progress.warnings, *self.activity.warnings, *self.settings.warnings,
@@ -335,7 +337,7 @@ class Workspace:
         if any(not f.invoice_id for f in files):
             with self._lock:
                 paths = self._paths
-            files = saving.without_waiting(files, paths, self.desk.waiting())
+            files = saving.without_waiting(files, paths, self.desk.waiting(snap.invoices))
         paid = recorded.paid(acts, snap.invoices)
         return snap.model_copy(
             update={
