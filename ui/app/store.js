@@ -69,6 +69,7 @@
   AP.on('snapshot', function (p) {
     var quiet = S.quiet !== false;
     S.refreshing = false; S.quiet = true; S.step = null;
+    if (S.phase === 'first-run') return void S.start();   /* the folder or tracker was not there: look again first */
     take(p.snapshot); AP.emit('data'); AP.emit('state'); S.readActs();
     if (!quiet) AP.emit('fresh');
     if (S.again) { S.again = false; S.refresh(true); }
@@ -78,7 +79,7 @@
   AP.on('taxes', function (p) { S.taxes = p.done ? null : p; if (p.done && p.changed) S.reload(); else AP.bar.draw(); });
   AP.on('refresh_failed', function (p) {
     S.refreshing = false; S.again = false; S.step = null; S.error = p.message;
-    if (!S.snap) S.phase = 'failed';
+    if (!S.snap && S.phase !== 'first-run') S.phase = 'failed';
     AP.emit('state');
   });
 
@@ -158,7 +159,7 @@
   };
   /* what Python knows now, without reading the files again */
   var asked = 0;          /* two at once can come back in the wrong order: the older answer is dropped */
-  S.reload = function () { var mine = ++asked; return AP.api.snapshot().then(function (r) { if (mine === asked && r && r.snapshot) { take(r.snapshot); AP.emit('data'); } }); };
+  S.reload = function () { var mine = ++asked; return AP.api.snapshot().then(function (r) { if (mine === asked && r && r.snapshot && S.phase !== 'first-run') { take(r.snapshot); AP.emit('data'); } }); };
   /* ---------- what was done, and taking it back (src/ap/activity.py) ---------- */
   S.acts = [];
   S.readActs = function () { return AP.api.activity().then(function (r) { if (!AP.isError(r)) { S.acts = r.acts; AP.emit('acts'); } }); };
