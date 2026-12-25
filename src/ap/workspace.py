@@ -563,6 +563,7 @@ class Workspace:
         )
         with self._lock:
             self._snapshot = snap
+            self.copies.used(tracker, exports_copy)
             self._read_from, self._known = (tracker, exports_copy), None
             self._paths = {p.id: str(Path(p.folder) / p.rel) for p in pdfs.files}
             self._found = {}
