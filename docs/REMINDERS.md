@@ -26,7 +26,7 @@ email of every ticked person; "Open Only This One" opens one. Ticking never re-s
   for a new PO because of it.
 - **For a later month** (Arko, December 25, 2026: a GR for next month's rent would be a cost of this month): an invoice dated in a
   later month starts unticked, with the month as the reason, and is ticked by itself once that month starts. Claude's
-  reading, not confirmed: so does one dated this month whose description names only later months ("January rent"), and one that
+  reading, not confirmed: so does one dated this month whose description is clearly about one later month ("January rent"; a second date or a word like "due" holds nothing back), and one that
   still needs a PO (`src/ap/future_month.py`).
 - **The tracker first** (Arko, December 22, 2026: "there should be a pop up or reminder or something to tell me to update
   the spreadsheet"): while a sure change is open in Today for an invoice here, also one left out as pending approval, a

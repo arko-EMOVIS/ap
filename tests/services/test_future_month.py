@@ -7,9 +7,9 @@ from datetime import date
 import pytest
 
 from ap.future_month import future_month
-from ap.reminders import starts_unticked
+from ap.reminders import build_list, for_later, starts_unticked
 
-from .test_reminders import ROW, inv, listed, snap
+from .test_reminders import NOW, ROW, inv, listed, make, snap
 
 DEC = date(2026, 12, 25)
 
@@ -41,9 +41,53 @@ DEC = date(2026, 12, 25)
     (date(2026, 12, 15), "Costs that may change", ""),
     (date(2026, 12, 15), "March brochure", ""),
     (date(2026, 12, 15), "Unit 4/12, order 1/2", ""),
+    (date(2026, 12, 15), "january rent", "January 2027"),
+    (date(2026, 12, 15), "January", "January 2027"),
+    # the start is written short, so only the end has a year
+    (date(2026, 12, 15), "Hosting Dec-Nov 2027", ""),
+    (date(2026, 12, 15), "Rent Dec/Jan 2027", ""),
+    (date(2026, 12, 15), "12/15 - 1/14/2027", ""),
+    (date(2026, 12, 15), "Services 12/1-1/31/2027", ""),
+    (date(2026, 12, 15), "Services 12/15/2026 - 1/14/2027", ""),
+    (date(2026, 12, 15), "Services 1/1/2027 - 12/31/2027", ""),
+    # a day to pay, an end, a year or a day
+    (date(2026, 12, 15), "Due January 5", ""),
+    (date(2026, 12, 15), "Rent, net 30 due 1/14/2027", ""),
+    (date(2026, 12, 15), "Support through January 2027", ""),
+    (date(2026, 12, 15), "Annual subscription, expires 11/30/2027", ""),
+    (date(2026, 12, 15), "Rent Jan-26", ""),
+    (date(2026, 12, 15), "Services January 26", ""),
+    (date(2026, 12, 15), "Rent Jan", ""),
+    (date(2026, 12, 15), "Fees February", ""),
 ])  # fmt: skip
 def test_which_invoices_are_for_a_later_month(dated, text, month):
     assert future_month(inv(invoice_date=dated, description=text), DEC) == month
+
+
+@pytest.mark.parametrize("text", [
+    "Subscription Jan-Dec 2026", "Subscription 1/1-12/31/2026", "SaaS Mar - May 2026",
+    "Rent 3/1 - 4/1/2026", "April Jones training", "Fees that may apply", "Q2 April services",
+])  # fmt: skip
+def test_a_period_that_has_begun_is_never_held(text):
+    march = date(2026, 3, 10)
+    assert future_month(inv(invoice_date=march, description=text), march) == ""
+
+
+def test_clearing_everyone_does_not_leave_it_out_when_its_month_comes(rent, tmp_path):
+    (tmp_path / "AP").mkdir()
+    store = make(tmp_path / "AP" / "AP Matching Data", tmp_path / "cache")
+    s = snap(rent)
+    held, later = starts_unticked(s), for_later(s)
+    store.set_ticks([ROW], True, unticked=held, later=later)
+    saved = store.load()
+    assert build_list(s, saved, DEC, NOW).people[0].rows[0].on
+    store.set_ticks([ROW], False, unticked=held, later=later)
+    saved = store.load()
+    assert not build_list(s, saved, DEC, NOW).people[0].rows[0].on
+    s.run.today = date(2027, 1, 4)
+    assert build_list(s, saved, s.run.today, NOW).people[0].rows[0].on
+    store.set_ticks([ROW], False, unticked=starts_unticked(s), later=for_later(s))
+    assert not build_list(s, store.load(), s.run.today, NOW).people[0].rows[0].on
 
 
 def test_next_month_in_the_middle_of_the_year():

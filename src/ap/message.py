@@ -15,6 +15,8 @@ from datetime import date
 from html import escape
 from urllib.parse import quote
 
+from ap.engine.notation import parse_prpo
+from ap.engine.util import is_po, is_pr
 from ap.errors import APError
 from ap.model import (
     Attachment,
@@ -88,26 +90,17 @@ def _numbers(prpo: str) -> list[str]:
 
 
 def _named(number: str) -> str:
-    """"PO 4500…" or "PR 2000…", however it was written; words stay as they are."""
-    kind, rest = re.fullmatch(r"(?:(PO|PR)S?\b)?[\s#:]*(.*)", number, re.I).groups()
-    if not re.match(r"\d", rest):
-        return number
-    return f"{kind.upper() if kind else 'PR' if re.fullmatch(r'20\d{8}', rest) else 'PO'} {rest}"
+    return f"{'PR' if is_pr(number) else 'PO' if is_po(number) else ''} {number}".strip()
 
 
 def _pending(prpo: str) -> list[str]:
-    """The PRs and POs of a cell that wait for approval, without "Minor" and "-PA". One that is
-    approved already is left out."""
-    found, parts = [], _numbers(prpo)
-    for part in parts:
-        upper = part.upper()
-        pr = re.search(r"(?<![A-Z])PRS?(?![A-Z])", upper)
-        if pr or re.fullmatch(r"20\d{8}", part):
-            number = part[pr.end() if pr else 0 :].strip()
-            found.append(_named(f"PR {re.split('-PA', number, flags=re.I)[0].strip()}".strip()))
-        elif "-PA" in upper:
-            found.append(_named(part[: upper.index("-PA")].strip()))
-    return found or [_named(x) for x in parts] or [""]
+    """The PRs and POs of a cell that wait for approval, read as the engine reads them. A PO that
+    is approved already is left out."""
+    cell = parse_prpo(prpo)
+    pos = [po for po in cell.pos if po in cell.pa]
+    odd = [x.removesuffix("-PA") for x in cell.malformed]
+    found = [f"PR {x}" for x in cell.prs] + [f"PO {x}" for x in pos] + odd
+    return found or [_named(x) for x in _numbers(prpo)] or [""]
 
 
 # -- blocks: written once, drawn as HTML and as plain text ------------------------------------

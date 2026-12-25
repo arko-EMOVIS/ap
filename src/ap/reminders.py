@@ -315,6 +315,12 @@ def _for_later(snapshot: Snapshot) -> dict[str, str]:
     return {k: m for k, m in months.items() if m}
 
 
+def for_later(snapshot: Snapshot | None) -> set[str]:
+    """The rows of an invoice for a later month. Unticking one says nothing about that month."""
+    later = _for_later(snapshot) if snapshot else {}
+    return {row.id for _, _, row in _rows(snapshot) if row.invoice_id in later} if later else set()
+
+
 def _says(row: ReminderRow) -> str:
     return f"{row.missing}|{row.warning}"
 
@@ -699,6 +705,8 @@ class ReminderStore:
             given = raw["assigned"].get(key)
             if isinstance(given, dict) and given.get("name") and _since(given) > _at(value):
                 continue  # ticked before it was given to somebody else
+            if isinstance(value, dict) and value.get("on") is False and value.get("later") is True:
+                continue  # it was off for its month; when that comes it starts as new
             if isinstance(value, dict) and isinstance(value.get("on"), bool):
                 out.ticks[key] = value["on"]
                 if value.get("insisted") is True:
@@ -814,18 +822,20 @@ class ReminderStore:
 
     def set_ticks(
         self, ids: list[str], on: bool, finished: Iterable[str] = (), unticked: Iterable[str] = (),
-        billed: dict[str, float] | None = None,
+        billed: dict[str, float] | None = None, later: Iterable[str] = (),
     ) -> None:  # fmt: skip
         """``finished``: invoices recorded or paid; their old ticks are forgotten. ``unticked``:
         the rows that start unticked now, so a tick on one is a person who insists. ``billed``: by
-        row, for a person's part of a shared invoice."""
-        done, out, amounts = set(finished), set(unticked), billed or {}
+        row, for a person's part of a shared invoice. ``later``: the rows for a later month."""
+        done, out, amounts, ahead = set(finished), set(unticked), billed or {}, set(later)
 
         def change(raw: dict[str, Any]) -> bool:
             ticks = raw["ticks"]
             for key in ids:
                 at = self._stamp(_at(ticks.get(key)), _since(raw["assigned"].get(key)))
                 ticks[key] = {"on": on, "insisted": on and key in out, "at": at}
+                if not on and key in ahead:
+                    ticks[key]["later"] = True
                 if key in amounts:
                     ticks[key]["amount"] = amounts[key]
             for part in (ticks, raw["assigned"]):
