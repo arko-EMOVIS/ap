@@ -6,9 +6,10 @@ import datetime as dt
 
 import pytest
 
+from ap.engine.loading import make_tracker
 from ap.engine.util import EngineError, read_money
 
-from .world import HEADER, TODAY, change, invoice
+from .world import HEADER, ORCHARD, TODAY, change, invoice
 
 PO = 4500010001
 NOV, DEC = dt.date(2026, 11, 14), dt.date(2026, 12, 14)
@@ -98,13 +99,25 @@ def test_a_currency_with_a_space_is_the_same_currency(world, cur):
         (None, 0), ("", 0), (" ", 0), ("-", 0), ("N/A", 0), (12.5, 12.5), (3, 3),
         ("200", 200), ("$200.00", 200), ("1,234.56", 1234.56), (" $ 1,234.56 ", 1234.56),
         ("(50.00)", -50), ("$(50.00)", -50), ("-$50.00", -50), ("$-50.00", -50),
-        ("CAD 12.00", None), ("12,50", None), ("1.234", None), ("1,23.00", None), ("5%", None),
+        ("500.00-", -500), ("1 234,50", 1234.5), ("1\u00a0234,50", 1234.5), ("1.234,56", 1234.56),
+        ("1\u202f234.50", 1234.5), ("12,50", 12.5), ("1 234,50 $", 1234.5), ("1.234.567", 1234567),
+        ("\u2013", 0), ("\u2014", 0), ("n.a.", 0), ("none", 0), ("0%", 0), ("0.00%", 0), ("$ -", 0),
+        ("$ \u2013", 0), ("-500.00-", None), ("(500.00-)", None), ("1.234.50", None),
+        ("0,123", None), ("CAD 12.00", None), ("1.234", None), ("12 34", None), ("$5$", None),
+        ("$", None), ("1,23.00", None), ("5%", None),
         ("see invoice", None), ("#REF!", None), ("(-5.00)", None), ("(5.00", None), (True, None),
         ("nan", None), ("1e3", None), ("5.00 + 9.98", None), (float("inf"), None),
     ],
 )  # fmt: skip
 def test_money_typed_as_text(typed, want):
     assert read_money(typed) == want
+
+
+@pytest.mark.parametrize("typed", ["CAD 1,234.50", "1,234.50 CAD", "cad 1 234,50", "CAD$1,234.50"])
+def test_the_code_of_the_line_s_own_currency_may_be_there(typed):
+    assert read_money(typed, "CAD") == 1234.5
+    assert read_money(typed, "USD") is None and read_money(typed) is None
+    assert read_money(f"CAD {typed}", "CAD") is None
 
 
 def cad(world, gst, qst=None, amount=1149.75, received=1000):
@@ -123,7 +136,7 @@ def test_plain_text_is_the_number(world):
 
 
 def test_a_tax_that_cannot_be_read_makes_no_change(world):
-    cad(world, "CAD 50.00", 99.75, received=1050)  # the net would be 1050 without the GST
+    cad(world, "USD 50.00", 99.75, received=1050)  # the net would be 1050 without the GST
     rev = world.run()
     found = invoice(rev, "77120")
     assert not rev.changes
@@ -203,10 +216,28 @@ def test_every_heading_is_there(headed):
     assert not any("column" in w for w in headed(lambda head: head + more).warnings)
 
 
-@pytest.mark.parametrize("name", ["GR", "Amount", "GST", "Requestor"])
+@pytest.mark.parametrize("name", ["GR", "Amount", "GST", "Requestor", "Description", "Status"])
 def test_two_columns_with_one_heading_stop_the_run(headed, name):
     with pytest.raises(EngineError, match=f"two columns named {name} \\([A-Z]+ and U\\)"):
         headed(lambda head: [*head, name])
+
+
+@pytest.mark.parametrize("name", ["Notes", "Tax", "GL", "Last Update"])
+def test_a_repeated_heading_that_no_answer_needs_is_said(world, headed, name):
+    more = [] if name in HEADER else [name]
+    world.invoices[0][name] = "kept"
+    rev = headed(lambda head: [*head, *more, name])
+    (said,) = [w for w in rev.warnings if "two columns named" in w]
+    assert f"named {name} (" in said and change(rev, "GR").sure
+
+
+def test_the_first_of_two_notes_columns_is_read():
+    row = ["1391", 1, "Halden", "7", 5, *[None] * 8, "first", None]
+    head = ["Company", "Vendor ID", "Vendor Name", "Invoice #", "Amount", "PR/PO", "GR",
+            "Invoice Date", "Currency", "Date Recorded", "Payment Date", "GST", "QST", "Notes",
+            "Notes"]  # fmt: skip
+    tracker = make_tracker(head, [(2, tuple(row))], None)
+    assert tracker.rows[0]["Notes"] == "first" and tracker.letters["Notes"] == "N"
 
 
 def test_a_repeated_heading_that_ap_does_not_use_is_no_matter(headed):
@@ -271,7 +302,7 @@ SAP_AMOUNTS = [
 ]
 
 
-@pytest.mark.parametrize("typed", ["{:,.2f}", "${:,.2f}", " {:.2f} "])
+@pytest.mark.parametrize("typed", ["{:,.2f}", "${:,.2f}", " {:.2f} ", "{:,.2f} USD", "usd {:,.2f}"])
 def test_an_sap_amount_typed_as_text_is_the_number(world, typed):
     one_that_fits(world)
     clean = world.run()
@@ -283,7 +314,7 @@ def test_an_sap_amount_typed_as_text_is_the_number(world, typed):
 
 
 @pytest.mark.parametrize(("export", "rows", "column"), SAP_AMOUNTS)
-@pytest.mark.parametrize("typed", ["see SAP", "1.234", "1.234,50", "N/A", "#VALUE!", "12 USD"])
+@pytest.mark.parametrize("typed", ["see SAP", "1.234", "1.234.50", "N/A", "#VALUE!", "12 CAD"])
 def test_an_sap_amount_that_is_no_number_refuses_the_export(world, export, rows, column, typed):
     one_that_fits(world)
     getattr(world, rows)[0][column] = typed
@@ -291,6 +322,18 @@ def test_an_sap_amount_that_is_no_number_refuses_the_export(world, export, rows,
         world.run()
     assert f"“{export}”" in str(e.value) and f"“{typed}”" in str(e.value)
     assert column in str(e.value) and "row 2" in str(e.value)
+
+
+@pytest.mark.parametrize("typed", ["500.00-", "(500.00)", "-500,00", "500.00- USD"])
+def test_a_reversal_typed_as_text_is_negative(world, typed):
+    world.po(PO, 30000, received=3000)
+    world.gr(PO, 3000)
+    world.gr(PO, 500)
+    world.gr(PO, -500)
+    world.inv("77120", 3000, str(PO))
+    clean = world.run()
+    world.grs[-1]["Amount DC"] = typed
+    assert clean.changes and world.run() == clean
 
 
 def test_a_blank_sap_amount_and_one_of_another_company_stay_as_they_were(world):
@@ -361,3 +404,87 @@ def test_an_export_with_one_heading_twice_but_for_a_space_is_refused(world):
     world.grs[0]["Amount DC "] = 5
     with pytest.raises(EngineError, match="two columns named Amount DC"):
         world.run()
+
+
+# -- an invoice on several POs --------------------
+OTHER = PO + 1
+
+
+@pytest.mark.parametrize("cells", [{"Amount": None}, {"Company": None}, {"Status": "Disputed"}])
+@pytest.mark.parametrize("first", [PO, OTHER])
+def test_the_strictest_reason_on_any_linked_po_counts(world, first, cells):
+    second = PO + OTHER - first
+    world.po(first, 30000, received=3000)
+    world.po(second, 30000, received=3000)
+    world.gr(second, 3000)
+    world.inv("X-1", 500, str(first), vendor=ORCHARD, date=NOV)
+    world.inv("JS-1101", 3000, str(second), date=NOV)
+    world.invoices[-1] |= cells
+    newer = world.inv("JS-1201", 3000, str(second), date=DEC)
+    world.inv("L-1", 4000, f"{first}, {second}", date=DEC)
+    found = [c for c in world.run().changes if c.row == newer and c.field == "GR"]
+    assert found and not any(c.sure for c in found), [c.why for c in found]
+
+
+# -- a row that is no invoice --------------------
+@pytest.mark.parametrize("cells", [
+    {"Company": "Total", "Amount": 123456.7}, {"Amount": 123456.7},
+    {"Amount": 0, "Status": "Pending"},
+    {"Company": "1391", "Amount": 0, "PR/PO": "No", "GR": "No"},
+    {"Company": "1391", "Amount": "$ -", "Vendor Name": " "},
+])  # fmt: skip
+def test_a_total_or_prefilled_row_is_no_invoice(world, cells):
+    world.pdf("C:/1391 - US/Accounts Payable/Not Recorded In SAP", "Halden Fiber Inv. 77120.pdf")
+    two_on_one_gr(world)
+    clean = world.run()
+    world.invoices.append(cells)
+    assert world.run() == clean
+
+
+def test_a_row_with_only_a_po_still_counts_for_that_po(world):
+    newer = two_on_one_gr(world)
+    world.invoices[0] |= {"Vendor Name": None, "Vendor ID": None, "Invoice #": None}
+    world.invoices[0]["Amount"] = "see PDF"
+    rev = world.run()
+    assert not any(c.sure for c in rev.changes if c.row == newer)
+    assert not any("row 2" in w for w in rev.warnings)
+
+
+# -- the Status --------------------
+def test_a_status_ap_does_not_know_is_named(world):
+    name = "Halden Fiber Inv. 77120 12-1-2026 $1,000.00"
+    world.pdf("C:/1391 - US/Accounts Payable/Not Recorded In SAP", name + ".pdf")
+    world.po(PO, 5000, received=1000)
+    world.gr(PO, 1000)
+    world.inv("77120", 1000, str(PO), file=name)
+    world.invoices[0]["Status"] = "Disputed"
+    rev = world.run()
+    i = invoice(rev, "77120")
+    assert i.next_step == "Correct the status in the tracker" and i.waiting_on == "You"
+    assert i.flags == ["Status Not Recognized"] and "Disputed" in i.findings[0]
+    assert "Disputed" in i.unread and not rev.changes and not rev.files
+    (said,) = [w for w in rev.warnings if "77120 (row 2)" in w]
+    assert "Status" in said and "Company" not in said
+
+
+@pytest.mark.parametrize("typed", ["pending", " Pending ", "PENDING"])
+def test_a_status_in_other_letters_is_the_same_status(world, typed):
+    two_on_one_gr(world)
+    clean = world.run()
+    world.invoices[0]["Status"] = typed
+    assert world.run() == clean
+
+
+# -- an old recorded row with no amount --------------------
+@pytest.mark.parametrize(("day", "sure"), [
+    (dt.date(2025, 12, 1), True), (dt.date(2025, 12, 20), False), (dt.date(2026, 6, 1), False),
+])  # fmt: skip
+def test_only_the_last_12_months_keep_a_po_unsure(world, day, sure):
+    world.po(PO, 30000, received=3000, invoiced=1000)
+    world.gr(PO, 1000, day=NOV, ref="1")
+    world.gr(PO, 2000, ref="77120")
+    world.inv("1", None, str(PO), "Yes", date=day, recorded=day)
+    row = world.inv("77120", 2000, str(PO))
+    rev = world.run()
+    assert change(rev, "GR", row).sure is sure
+    assert any("credit memo" in w for w in rev.warnings) is not sure

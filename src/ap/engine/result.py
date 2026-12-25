@@ -45,10 +45,12 @@ from .util import (
     cell_text,
     fmt,
     fmt_date,
+    is_nameless,
     money,
     month_words,
     odd_amount,
     odd_company,
+    odd_status,
     odd_tax,
     read_money,
     tolerance,
@@ -140,7 +142,9 @@ def _warnings(ctx: Context, m: Match) -> list[str]:
             f"The tracker has no column named {', '.join(gone)}, so AP works without it. If {what} "
             "renamed, change it back."
         )
-    used = [r for r in ctx.tracker.rows if r["_status"] in WAITING or ctx.is_late(r)]
+    out += ctx.tracker.twice
+    named_rows = [r for r in ctx.tracker.rows if not is_nameless(r)]
+    used = [r for r in named_rows if r["_status"] in WAITING or ctx.is_late(r)]
     if named := _named([r for r in used if r["_ours"] and odd_amount(r)]):
         out.append(
             f"The tracker has no amount AP can read for {named}. It shows as 0.00 and is "
@@ -162,6 +166,11 @@ def _warnings(ctx: Context, m: Match) -> list[str]:
     if named := _named([r for r in used if not r["_ours"]]):
         out.append(
             f"AP cannot read the Company of {named}, so it is not matched. Correct it in the "
+            "tracker."
+        )
+    if named := _named([r for r in named_rows if r["_ours"] and odd_status(r)]):
+        out.append(
+            f"AP does not know the Status of {named}, so it is not matched. Correct it in the "
             "tracker."
         )
     return out
@@ -414,6 +423,8 @@ def _unread(r: dict, d: Decision | None) -> str:
     """What has to be corrected in the tracker before anybody is asked for a GR or a PO."""
     if not r["_ours"]:
         return odd_company(r)
+    if odd_status(r):
+        return odd_status(r)
     if odd_amount(r):
         return "The tracker has no amount that AP can read."
     if odd_tax(r):
@@ -448,6 +459,9 @@ def _invoices(run: Run, asked: Asked) -> list[Invoice]:
             stage = "paid" if paid else "to_pay"
             if not paid:
                 step, who = "Pay it in SAP", "You"
+        elif r["_ours"]:  # a status that is none of the tracker's, so it was not matched
+            stage, step, who = "waiting_gr", "Correct the status in the tracker", "You"
+            flags, findings = ["Status Not Recognized"], [odd_status(r)]
         else:  # not one of our companies, so it was not matched
             stage, step, who = "waiting_gr", "Correct the company in the tracker", "You"
             flags, findings = ["Company Not Readable"], [odd_company(r)]

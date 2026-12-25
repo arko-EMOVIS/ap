@@ -108,10 +108,11 @@
       if (!ok) { say('Not copied. Try again.'); return; }
       return go(c).then(function (a) {
         var r = a[0], c = a[1]; copied[c.key] = true; copyAt = Date.now();
-        if (!c.to) say(AP.isError(r) ? r.error.message : r.hidden ? r.message || 'A filter hides that row in Excel.' : r.cell + ' is selected in Excel.');
-        else if (!AP.isError(r)) say(r.hidden ? 'Copied. ' + (r.message || 'A filter hides that row in Excel.') : 'Copied, ' + r.cell + ' is selected in Excel.');
-        else if (r.error.code === 'tracker_not_open') { say('Copied. The tracker is not open.'); AP.say('The tracker is not open.', 'Open Tracker', AP.openTracker); }
-        else say('Copied. ' + r.error.message);
+        /* a tax AP could not read has no value to copy: only its cell */
+        var did = c.to ? 'Copied. ' : '';
+        if (!AP.isError(r)) say(r.hidden ? did + (r.message || 'A filter hides that row in Excel.') : (c.to ? 'Copied, ' : '') + r.cell + ' is selected in Excel.' + (r.cleared ? ' AP cleared the filter.' : ''));
+        else if (r.error.code === 'tracker_not_open') { say(did + 'The tracker is not open.'); AP.say('The tracker is not open.', 'Open Tracker', AP.openTracker); }
+        else say(did + r.error.message);
         var now = q.current === id && item(), next = now && !AP.isError(r) ? now.changes.findIndex(function (y) { return !copied[y.key]; }) : -1;
         if (next >= 0) { line = next; paint(); }
       });

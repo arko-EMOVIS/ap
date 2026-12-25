@@ -146,6 +146,7 @@ def audited(inp, progress) -> Review:
             key=x.key, invoice_id=rows[x.row["_row"]].id if x.row else "", severity="high",
             kind=KINDS[x.label][0], title=KINDS[x.label][1], found=x.found, correct=x.correct,
             what_to_do=x.do, file_id=x.pdf.id if x.pdf else "", correct_folder=x.correct_folder,
+            correct_name=x.correct_name,
         )
         for x in found.issues
     ]  # fmt: skip

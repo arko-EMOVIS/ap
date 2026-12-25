@@ -89,12 +89,9 @@ PO is needed, and then GR is `N/A` too. Otherwise GR is `No`. Company and curren
 **Tests:** each exception above; no byte of the email folder changes; nothing is ever replaced, also when a file appears between the check
 and the save; Undo after a stamp or move refuses; no formula column in any copied row; names equal the tracker's File Name in the made-up company; odd email text shows as text.
 
-## Questions for Arko
-1. Which folder, and one for all companies? **Pick:** one folder, chosen in Settings; the company comes from the PDF.
-2. Recorder and Passthrough on a new row: always your own name, and "No" unless you change it? **Pick:** yes.
-3. The tracker's File Name formula always writes "Inv.", also for a credit memo. Should it write "Cr." for a negative amount? **Pick:** yes, in the
-   redesigned workbook; AP uses whatever the formula gives, so the PDF and the tracker always match.
-4. Is Date Received the day of the email or the day you enter it? **Pick:** the day of the email.
-5. Should supporting PDFs join the invoice's file or be saved beside it? **Pick:** join, so one PDF per tracker row.
-6. Should likely statements, W-9s and timesheets be put aside by AP? **Pick:** no, only emails without a PDF; AP suggests, you click.
-7. May AP save one that is already in the tracker? **Pick:** yes, with the warning; you may be adding a missing PDF.
+## Answers (Arko, December 25, 2026)
+One email folder for all companies. Supporting PDFs that are ticked join the invoice's PDF. The redesigned workbook writes "Cr." for a negative amount; AP uses
+what the formula gives. Recorder is Arko, Passthrough is "No" unless it is a passthrough invoice of 1391 (`docs/PASSTHROUGH.md`).
+
+Claude's reading, not confirmed: Date Received is the day of the email; AP puts aside by itself only emails without a PDF; an invoice already in the tracker can
+be saved, with a warning.

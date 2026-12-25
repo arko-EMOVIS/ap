@@ -3,6 +3,8 @@
   var AP = window.AP, h = AP.h, S = AP.store, $ = AP.$;
   S4.theme.restore('ap-theme', { mode: 'system', seed: '#ce0057', variant: 'fidelity' }, { only: ['mode'] });
 
+  /* what AP knew and cannot find now: often back in a moment, so Try Again comes first */
+  var LOST = { folder: ['Folder Not Found', 'The folder is still not there.'], tracker: ['Tracker Not Found', 'The tracker is still not there.'], exports: ['SAP Exports Not Found', 'The SAP Exports folder is still not there.'] };
   /* first run and first load cover the window, never the title bar */
   function cover() {
     var on = S.phase !== 'ready', app = AP.app(), el = $('cover'), s = S.setup || {};
@@ -11,7 +13,7 @@
     if (!on) return;
     if (S.phase === 'first-run') {
       var bad = (s.folder || s.refused) && (s.problems || []).length;
-      if (bad && (s.missing || /not there/i.test(s.problems[0]))) return void AP.draw(el, h`<div class="am-finish"><span class="am-mark">${AP.icon('folder')}</span><h2 class="s4-headline-medium">Folder Not Found</h2><p class="am-path">${s.folder}</p>${s.problems.map(function (p) { return h`<p class="am-muted">${p}</p>`; })}
+      if (bad && s.missing) return void AP.draw(el, h`<div class="am-finish"><span class="am-mark">${AP.icon('folder')}</span><h2 class="s4-headline-medium">${LOST[s.missing][0]}</h2><p class="am-path">${s.folder}</p>${s.problems.map(function (p) { return h`<p class="am-muted">${p}</p>`; })}
         <div class="s4-row"><button class="s4-button" data-size="m" type="button" data-again>Try Again</button><button class="s4-button" data-size="m" data-variant="tonal" data-color="neutral" type="button" data-choose>Choose Folder</button></div></div>`);
       AP.draw(el, h`<div class="am-finish"><span class="am-mark">${AP.icon('folder')}</span><h2 class="s4-headline-medium">${bad ? 'Incorrect Folder' : 'Choose Your Accounts Payable Folder'}</h2>
         ${bad ? h`${s.folder ? h`<p class="am-path">${s.folder}</p>` : ''}${s.problems.map(function (p) { return h`<p class="am-muted">${p}</p>`; })}` : h`<p class="am-muted">It holds the tracker, the SAP exports and the invoice PDFs.<br>AP only reads them. Nothing in it is changed.</p>`}
@@ -92,7 +94,7 @@
     cover(); banner(); status();
     S4.commands.refresh();
   });
-  document.addEventListener('click', function (e) { if (e.target.closest('[data-again]')) S.start().then(function () { if (S.phase === 'first-run') AP.say('The folder is still not there.'); }); });
+  document.addEventListener('click', function (e) { if (e.target.closest('[data-again]')) S.start().then(function () { if (S.phase === 'first-run') AP.say(LOST[(S.setup || {}).missing || 'folder'][1]); }); });
   /* Back. The app's window has no browser keys of its own, so this one is ours */
   document.addEventListener('keydown', function (e) { if (e.altKey && e.key === 'ArrowLeft' && !e.ctrlKey && S4.pages.current(AP.app())) { e.preventDefault(); S4.pages.back(AP.app()); } });
   document.addEventListener('click', function (e) { if (e.target.closest('#banner-more')) { more = !more; banner(); $('banner-more').focus({ preventScroll: true }); } });

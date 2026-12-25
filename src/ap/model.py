@@ -502,7 +502,8 @@ class LineRule(M):
 
 # -- what was done in AP ----------------------------------------------------------------------
 ActKind = Literal[
-    "done", "wrong", "mark", "reminder", "line", "assign", "export", "stamp", "move", "recorded"
+    "done", "wrong", "mark", "reminder", "line", "assign", "export", "stamp", "move", "rename",
+    "recorded",
 ]  # fmt: skip
 
 
@@ -755,6 +756,17 @@ class MoveRow(M):
     goes: str = ""  # "1391 Recorded"
     why: list[str] = []
     folders: bool = False  # it goes to a vendor's folder: another one can be selected
+
+
+class RenameRow(M):
+    """What AP would do with one misnamed PDF."""
+
+    key: str  # the issue's
+    id: str  # what a person agrees to: another one once anything about it changed
+    state: Literal["ready", "check", "blocked"]
+    was: str = ""
+    name: str = ""  # exactly what it will be called
+    why: list[str] = []
 
 
 class PdfChoice(M):

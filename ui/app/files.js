@@ -1,5 +1,6 @@
 /* Files: PDFs that are missing, misnamed or in the wrong folder. Move PDF puts one in the folder the tracker says
-   (src/ap/moving.py), only when the person clicks. AP never renames a file: it copies the name that has to change. */
+   (src/ap/moving.py), and Rename PDF gives one the
+   name the tracker has (src/ap/renaming.py), only when the person clicks. */
 (function () {
   var AP = window.AP, h = AP.h, S = AP.store, P = AP.proof, WRONG = 'files-wrong', TWICE = 400, q, side, foot, last = null, told = '', copyClick = 0, settledAt = 0, leaving = false, undoNow = false, wanted = '', wantedAt = 0, back = null, moves = {}, into = {}, turn = 0, moving = false;
   var KIND = [['move', 'Move'], ['rename', 'Rename'], ['missing', 'Not Found'], ['other', 'Review']];
@@ -35,32 +36,33 @@
   /* two copies: the one found, then the one to keep. A PDF without a row has only the folder it is in */
   function lines(f, m) {
     var a = place(f.found), b = place(f.correct), twin = f.title === 'Two Copies', here = f.file_id ? 'file' : '', there = f.correct_folder ? 'to' : '', goes = m && m.goes || b.folder;
-    var name = f.correct_name || (f.kind === 'missing' ? b.name : ''), named = '';
+    var name = m && m.name || f.correct_name || (f.kind === 'missing' ? b.name : ''), named = '';
     var from = twin ? f.found.split('\n').map(words).join(', ') : a.folder, both = f.kind === 'move' || twin;
     if (name && f.kind === 'missing') named = h`<div class="am-copies am-long">${AP.copy('File Name', name)}</div>`;
-    else if (name) { var d = AP.diff(a.name || '', name); named = h`<div class="am-changes">${P.becomes({ label: 'File Name', was: AP.marked(d[0]), will: AP.marked(d[1]), paste: name }, true)}</div>`; }
+    else if (name) { var d = AP.diff(m && m.was || a.name || '', name); named = h`<div class="am-changes">${P.becomes({ label: 'File Name', was: AP.marked(d[0]), will: AP.marked(d[1]), paste: name }, true)}</div>`; }
     else if (a.name && f.file_id && f.invoice_id) named = h`<p class="am-place-file">${AP.icon('document')}<span>${a.name}</span></p>`;
     return h`${both ? h`<div class="am-places">${folder(twin ? 'Extra Copy' : 'Current Folder', from, here)}${AP.icon('forward')}${folder(twin ? 'Copy to Keep' : 'Correct Folder', goes, there)}</div>`
       : f.kind === 'missing' && f.correct_folder ? h`<div class="am-places">${folder('Expected Folder', b.folder, there)}</div>`
       : f.kind === 'other' && f.file_id ? h`<div class="am-places">${folder('Current Folder', a.folder, here)}</div>` : ''}${named}`;
   }
-  /* ---------- moving: Python says where each one goes, and what is in the way ---------- */
+  /* ---------- moving and renaming: Python says where each one goes or its new name, and what is in the way ---------- */
+  function filed(f) { return f.kind === 'move' || f.kind === 'rename'; }
   function look() {
-    var mine = ++turn; if (!list().some(function (f) { return f.kind === 'move'; })) { moves = {}; return Promise.resolve(); }
-    return AP.api.look_moves(into).then(function (r) {
+    var mine = ++turn; if (!list().some(filed)) { moves = {}; return Promise.resolve(); }
+    return Promise.all([AP.api.look_moves(into), AP.api.look_renames()]).then(function (all) {
       if (mine !== turn) return;
-      moves = {}; if (AP.isError(r)) moves.error = r.error.message; else r.moves.forEach(function (m) { moves[m.key] = m; });
+      moves = {}; all.forEach(function (r) { if (AP.isError(r)) moves.error = r.error.message; else (r.moves || r.renames).forEach(function (m) { moves[m.key] = m; }); });
       moves.known = true; if (q.current) open(q.current); AP.bar.draw();
     });
   }
-  function ready() { return list().map(function (f) { return moves[f.key]; }).filter(function (m) { return m && m.state === 'ready'; }); }
+  function ready() { return list().filter(function (f) { return f.kind === 'move'; }).map(function (f) { return moves[f.key]; }).filter(function (m) { return m && m.state === 'ready'; }); }
   function move(some) {
     if (moving || leaving || q.held() || !some.length) return;
-    var here = some.length === 1 && some[0].key === q.current; moving = true; paint(); AP.bar.draw();
-    S.queue(AP.api.move_pdfs(some.map(function (m) { return m.id; }), into)).then(function (r) {
+    var here = some.length === 1 && some[0].key === q.current, name = some.length === 1 && some[0].name; moving = true; paint(); AP.bar.draw();
+    S.queue(name ? AP.api.rename_pdf(some[0].key, some[0].id) : AP.api.move_pdfs(some.map(function (m) { return m.id; }), into)).then(function (r) {
       function end(text) { moving = false; told = text || ''; return Promise.all([S.readActs(), S.reload()]).then(look); }
       if (AP.isError(r)) return end(r.error.message);
-      if (r.acts.length) AP.say('Moved ' + AP.n(r.acts.length, 'PDF'), 'Undo', function () { if (r.batch) S.undoBatch(r.batch); else S.undo(r.acts[0]); });
+      if (r.acts.length) AP.say((name ? 'Renamed ' : 'Moved ') + AP.n(r.acts.length, 'PDF'), 'Undo', function () { if (r.batch) S.undoBatch(r.batch); else S.undo(r.acts[0]); });
       function after() { q.acted = true; return end().then(function () { S.recheck(); if (r.failed.length) { told = r.failed.join(' '); if (AP.$('files-told')) paint(); } }); }
       if (here && r.acts.length) q.leave(after); else after();
     });
@@ -74,9 +76,9 @@
   /* the one act: [its words, what is copied, the folders it opens]. The last one opened is in front */
   function main(f) {
     var name = f.correct_name || '';
-    var m = moves[f.key];
-    if (f.kind === 'move' && f.file_id && !moves.known) return ['Move PDF', '', null];
-    if (m && m.state !== 'blocked') return ['Move PDF', '', null];
+    var m = moves[f.key], own = f.kind === 'rename' ? 'Rename PDF' : 'Move PDF';
+    if (filed(f) && f.file_id && !moves.known) return [own, '', null];
+    if (m && m.state !== 'blocked') return [own, '', null];
     if (f.kind === 'move' && f.file_id && f.correct_folder) return ['Open Both Folders', '', ['to', 'file']];
     if (f.kind === 'missing') return f.correct_folder ? ['Open Folder', '', ['to']] : null;
     if (f.kind === 'rename' && name && f.file_id) return ['Copy Name and Show File', name, ['file']];
@@ -88,13 +90,13 @@
     var f = key && get(key), el = AP.$('files-work'); if (!f) { last = null; AP.draw(el, h``); return; }
     var i = S.inv[f.invoice_id], act = main(f), to = cell(f, i);
     if (last !== key) told = '';
-    var m = f.kind === 'move' ? moves[f.key] : null; AP.picker.keep();
+    var m = filed(f) ? moves[f.key] : null; AP.picker.keep();
     AP.drawWithNote(el, h`
       <header class="am-head"><div class="am-grow"><h2 class="s4-headline-small">${i ? i.vendor : 'Not in the Tracker'}</h2><p class="am-muted">${i ? P.under(i) : named(f)}</p></div>${P.pdfButton(f.file_id)}</header>
       <section class="s4-pane am-act" aria-label="What is wrong">
         <div class="am-line"><p class="am-say am-grow">${say(f, i)}${to && act ? h` <button class="am-link" type="button" data-to-row="${i.id}" data-to-field="${to}">Show in Tracker</button>` : ''}</p>${f.late ? AP.status('Not Resolved', 'warning') : f.severity === 'high' ? AP.status('High Priority', 'error') : ''}</div>
         ${lines(f, m)}
-        ${m && m.why.length ? m.why.map(function (w) { return h`<p class="am-warn">${AP.icon('warning')}<span>${w}</span></p>`; }) : moves.error && f.kind === 'move' ? h`<p class="am-muted">${moves.error}</p>` : ''}
+        ${m && m.why.length ? m.why.map(function (w) { return h`<p class="am-warn">${AP.icon('warning')}<span>${w}</span></p>`; }) : moves.error && filed(f) ? h`<p class="am-muted">${moves.error}</p>` : ''}
         <div class="am-buttons">${act ? h`<button class="s4-button" type="button" id="files-copy">${act[0]}${AP.kbd('Enter')}</button>` : ''}${to && !act ? h`<button class="s4-button" type="button" data-to-row="${i.id}" data-to-field="${to}">Show in Tracker</button>` : ''}${m && m.folders ? h`<button class="s4-button" data-variant="text" data-color="neutral" type="button" id="files-folder">Select Folder</button>` : ''}<span class="am-grow"></span>
           <button class="s4-button" data-variant="tonal" data-color="neutral" type="button" id="files-bad">Dismiss${AP.kbd('X')}</button><button class="s4-button" data-variant="tonal" data-color="neutral" type="button" id="files-done">${AP.icon('check')}Done${AP.kbd('D')}</button></div>
  <div data-slot="${'folder ' + f.key}"></div>
@@ -171,7 +173,7 @@
   document.addEventListener('submit', function (e) { var f = e.target.closest('#' + WRONG + ' form'); if (f) { e.preventDefault(); settle('wrong', AP.draft.take(f.dataset.wrong)); } });
   AP.filesView = { list: list };
   AP.bar('files', function () { var n = list().length, done = S.doneToday(['FILE']); return { note: n ? AP.n(n, 'issue') + (done ? ', ' + done + ' done today' : '') : '', actions: h`${ready().length > 1 ? h`<button class="s4-button" data-variant="tonal" data-color="neutral" type="button" id="files-move" ${moving ? 'disabled' : ''}>${AP.icon('folder')}Move ${ready().length} PDFs</button>` : ''}${AP.exportButton}` }; });
-  side = P.side(AP.$('files-side')); foot = AP.foot(AP.$('files-foot'), ['FILE'], 'move');
+  side = P.side(AP.$('files-side')); foot = AP.foot(AP.$('files-foot'), ['FILE'], ['move', 'rename']);
   q = AP.queue({ list: 'files-list', sections: sections, open: open, keys: { Enter: start, d: function () { settle('done'); }, x: function () { if (get(q.current)) AP.askWrong(WRONG); }, w: function () { if (get(q.current)) AP.askWrong(WRONG); }, u: undo } });
   AP.on('data', function () { render(); if (q.visible()) look(); else moves = {}; });
   AP.on('acts', function () { if (S.snap) render(); });

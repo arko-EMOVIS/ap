@@ -107,7 +107,7 @@
   AP.exportButton = h`<button class="s4-button" data-variant="text" data-color="neutral" type="button" data-cmd="export">${AP.icon('export')}Export</button>`;
 
   /* The foot of a list: what was done today and what was marked wrong before, each with a way back. AP.foot(el, fields) returns
-     the function that draws it; fields are the kinds of mark that belong to the screen, kind the acts of today that do. */
+     the function that draws it; fields are the kinds of mark that belong to the screen, kinds the acts of today that do. */
   var S = AP.store;
   function takeBack(keys) {
     AP.foot.busy = true;
@@ -120,7 +120,7 @@
     }, Promise.resolve()).then(function () { AP.foot.busy = false; }, function () { AP.foot.busy = false; });
   }
   function told(k) { var f = S.field(k); return S.isTax(f) ? (f + ' ' + S.said(k)).trim() : f === 'TAX' ? 'No GST or QST' : f === 'GR' || f === 'PR/PO' ? f + ' ' + S.said(k) : f === 'DUP' ? 'Not a duplicate' : f === 'FILE' ? '' : 'GR request'; }
-  AP.foot = function (el, fields, kind) {
+  AP.foot = function (el, fields, kinds) {
     var rows = [], old = el.id + '-old';
     el.innerHTML = '<div></div><div hidden><button class="s4-button" data-variant="text" data-color="neutral" type="button" data-expand="' + old + '"></button><div class="s4-expand" id="' + old + '" hidden><div class="s4-expand-body"></div></div></div>';
     var now = el.children[0], before = el.children[1], body = before.querySelector('.s4-expand-body');
@@ -139,7 +139,7 @@
           if (!today && m.status !== 'wrong') return;
           if (seen[id] && fields.length > 1) seen[id].keys.unshift(k); else list.push(seen[id] = { keys: [k], today: today });
         });
-      if (kind) S.acts.filter(function (a) { return a.kind === kind && a.undo && !a.undone && AP.local(a.at).slice(0, 10) === S.today; }).forEach(function (a) { list.push({ act: a, keys: [], today: true }); });
+      if (kinds) S.acts.filter(function (a) { return kinds.indexOf(a.kind) >= 0 && a.undo && !a.undone && AP.local(a.at).slice(0, 10) === S.today; }).forEach(function (a) { list.push({ act: a, keys: [], today: true }); });
       var had = buttons().indexOf(document.activeElement), a = list.filter(function (r) { return r.today; }), b = list.filter(function (r) { return !r.today; });
       rows = [];
       var drew = AP.draw(now, a.length ? h`<ul class="s4-list" data-style="segmented" aria-label="Done today"><li class="s4-list-subheader">Completed Today <span class="am-sub">${a.length}</span></li>${a.map(one)}</ul>` : h``);
