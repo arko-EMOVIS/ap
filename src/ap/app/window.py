@@ -280,5 +280,15 @@ def _open(*, framed: bool, debug: bool, demo: bool) -> int:
     widen_server_queue()
     webview.start(**start_options(debug=debug))
     api._close()
-    finish(at_work)
+
+    def end() -> None:  # nothing is being saved any more
+        one.release()
+        api._updates.finish()
+
+    def leave(code: int) -> None:
+        end()
+        os._exit(code)
+
+    finish(at_work, leave=leave)
+    end()
     return 0
