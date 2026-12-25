@@ -21,9 +21,11 @@ import ssl
 import subprocess
 import sys
 import threading
+import time
 import urllib.error
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
@@ -41,7 +43,10 @@ FIRST_LOOK, EVERY = 15.0, 4 * 3600.0  # seconds
 LARGEST = 500_000_000
 KEY = re.compile(r"(?:github_pat_|ghp_)[A-Za-z0-9_]{20,250}")
 STUCK = "AP Beta {} could not replace the AP file. Restart AP to try again."
-OLD, NEW = ".old", ".new"  # beside the exe, only while it is replaced and until the next start
+TRIES = 3  # a busy PC or Excel can fail one check
+FAILED = "failed.txt"  # in the cache: the version that did not open
+# beside the exe, only while it is replaced and until the next start
+OLD, NEW, BAD = ".old", ".new", ".bad"
 
 
 class Refused(Exception):
@@ -188,34 +193,86 @@ def _own_env() -> dict[str, str]:
     return {**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"}
 
 
-def _own_libraries() -> None:
-    """PyInstaller points Windows at this AP's own DLLs; another program must not get that."""
-    if sys.platform == "win32":  # pragma: no cover - needs Windows
-        import ctypes
+@contextmanager
+def _own_libraries() -> Iterator[None]:
+    """PyInstaller points Windows at this AP's own DLLs; a program started here must not get that,
+    and this AP needs it again right after."""
+    mine = getattr(sys, "_MEIPASS", None)
+    if sys.platform != "win32" or not mine:
+        yield
+        return
+    import ctypes  # pragma: no cover - needs Windows
 
-        ctypes.windll.kernel32.SetDllDirectoryW(None)
+    ctypes.windll.kernel32.SetDllDirectoryW(None)  # pragma: no cover
+    try:  # pragma: no cover
+        yield
+    finally:  # pragma: no cover
+        ctypes.windll.kernel32.SetDllDirectoryW(str(mine))
 
 
 def self_test(exe: Path, report: Path) -> bool:
     """Does the new exe work on this PC? It opens no window and touches nothing of the person's."""
-    _own_libraries()
     hidden = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     try:
-        done = subprocess.run(
-            [str(exe), "--self-test", "--self-test-report", str(report)],
-            env=_own_env(), creationflags=hidden, timeout=300, check=False,
-        )  # fmt: skip
+        with _own_libraries():
+            running = subprocess.Popen(
+                [str(exe), "--self-test", "--self-test-report", str(report)],
+                env=_own_env(), creationflags=hidden,
+            )  # fmt: skip
+        try:
+            code = running.wait(300)
+        except subprocess.TimeoutExpired:
+            running.kill()
+            running.wait(10)
+            raise
     except (OSError, subprocess.TimeoutExpired):
         log.warning("The new version could not be tried", exc_info=True)
         return False
-    if done.returncode:
-        log.warning("The new version's self-test ended with %s", done.returncode)
-    return done.returncode == 0
+    if code:
+        log.warning("The new version's self-test ended with %s", code)
+    return code == 0
 
 
 def start(exe: Path) -> None:
-    _own_libraries()
-    subprocess.Popen([str(exe)], env=_own_env(), close_fds=True)
+    with _own_libraries():
+        subprocess.Popen([str(exe), *sys.argv[1:]], env=_own_env(), close_fds=True)
+
+
+def _rename(a: Path, b: Path, sleep: Callable[[float], None]) -> None:
+    """Antivirus and OneDrive hold a file for a moment: try for about ten seconds."""
+    for wait in (0.1, 0.3, 0.6, 1, 2, 3, 3):
+        try:
+            os.rename(a, b)
+            return
+        except FileNotFoundError:
+            raise
+        except OSError:
+            sleep(wait)
+    os.rename(a, b)
+
+
+def go_back(folder: Path, exe: Path | None, build: str) -> bool:
+    """A version that could not open its window, on its first start: the one before it gets its
+    name again, and this one is not installed again. True when that is done."""
+    mine = build_number(build)
+    old = exe.with_name(exe.name + OLD) if exe else None
+    if mine is None or old is None or not old.is_file():
+        return False
+    bad = exe.with_name(exe.name + BAD)
+    try:
+        bad.unlink(missing_ok=True)
+        _rename(exe, bad, time.sleep)
+        try:
+            _rename(old, exe, time.sleep)
+        except OSError:
+            _rename(bad, exe, time.sleep)
+            raise
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / FAILED).write_text(str(mine))
+    except OSError:
+        log.exception("The version before this one could not be put back")
+        return False
+    return True
 
 
 # -- the updater ----------------------------------------------------------------------------------
@@ -243,17 +300,24 @@ class Updater:
         test: Callable[[Path, Path], bool] = self_test,
         start: Callable[[Path], None] = start,
         now: Callable[[], datetime] = lambda: datetime.now().astimezone(),
+        sleep: Callable[[float], None] = time.sleep,
+        opened: Callable[[], bool] = lambda: True,
     ) -> None:
         self.folder, self.mine, self.exe = folder, build_number(build), exe
         self._keys = keys or (WindowsKeys() if exe else NoKeys())
         self._tell, self._fetch, self._test, self._start = tell, fetch, test, start
-        self._now = now
+        self._now, self._sleep, self.opened = now, sleep, opened
         self._lock = threading.Lock()  # one check at a time
         self._stop = threading.Event()
         self._ready: Release | None = None
         self._restart = False
         self._note = ""  # why the last one was not put in place
-        self._failed: int | None = None  # a version that did not pass its test on this PC
+        self._again = False  # look once more: a key was saved during a look
+        self._fails: dict[int, int] = {}  # by version, how often it did not pass its check
+        try:
+            self._fails[int((folder / FAILED).read_text())] = TRIES
+        except (OSError, ValueError):
+            pass
         self._status = Status(supported=bool(exe) and self.mine is not None)
 
     # -- what the page sees --------
@@ -282,18 +346,27 @@ class Updater:
 
         def loop() -> None:
             self._note = self._last_time()
-            self._clean()
-            wait = FIRST_LOOK
+            wait, clean = FIRST_LOOK, False
             while not self._stop.wait(wait):
+                if not clean and self.opened():  # the version before stays until this one works
+                    clean = True
+                    self._clean()
                 self.check()
                 wait = EVERY
 
         threading.Thread(target=loop, name="updates", daemon=True).start()
 
+    def check_now(self) -> dict[str, Any]:
+        """Look now, on a thread that closing AP does not wait for."""
+        self._need()
+        threading.Thread(target=self.check, name="update-now", daemon=True).start()
+        return self.status()
+
     def check(self) -> dict[str, Any]:
         """Look for a newer build and make it ready. Never raises for the network."""
         self._need()
         if not self._lock.acquire(blocking=False):
+            self._again = True
             return self.status()
         try:
             self._look()
@@ -304,6 +377,9 @@ class Updater:
             self._problem("The update could not be prepared. AP will try again later.")
         finally:
             self._lock.release()
+        if self._again and not self._stop.is_set():
+            self._again = False
+            return self.check()
         return self.status()
 
     def _problem(self, text: str) -> None:
@@ -334,10 +410,9 @@ class Updater:
         if self._ready and new.number <= self._ready.number:
             self._say(state="ready", version=self._ready.number, checked_at=at)
             return
-        if new.number == self._failed:
+        if self._fails.get(new.number, 0) >= TRIES:
             raise Refused(
-                f"AP Beta {new.number} did not pass its check on this PC. "
-                "This version stays in use."
+                f"AP Beta {new.number} does not work on this computer. This version stays in use."
             )
         self._room()
         path = self._path(new.number)
@@ -348,11 +423,10 @@ class Updater:
         if not self._ready:
             self._say(state="testing", version=new.number)
         if not self._test(path, self.folder / "self-test.txt"):
-            self._failed = new.number
-            path.unlink(missing_ok=True)
+            self._fails[new.number] = self._fails.get(new.number, 0) + 1
             raise Refused(
-                f"AP Beta {new.number} did not pass its check on this PC. "
-                "This version stays in use."
+                f"AP Beta {new.number} did not pass its check on this computer. "
+                "This version stays in use, and AP will check again later."
             )
         self._ready = new
         self._say(state="ready", version=new.number, message=self._note, checked_at=at)
@@ -419,8 +493,7 @@ class Updater:
             raise APError("refused", str(exc)) from None
         self._keys.save(key)
         self._say()
-        threading.Thread(target=self.check, name="update-now", daemon=True).start()
-        return self.status()
+        return self.check_now()
 
     def remove_key(self) -> dict[str, Any]:
         self._need()
@@ -438,17 +511,29 @@ class Updater:
     def close(self) -> None:
         self._stop.set()
 
-    def finish(self) -> bool:
-        """The last thing AP does: put a ready update in place, and open it if the person asked
-        for a restart. True when it is in place. Never raises: AP is closing."""
+    def finish(
+        self,
+        release: Callable[[], None] = lambda: None,
+        warn: Callable[[str], None] = lambda text: None,
+    ) -> bool:
+        """The last thing AP does: put a ready update in place, then let another AP start
+        (``release``), and open it if the person asked for a restart. An AP that starts during
+        the exchange would read half of each. True when it is in place. Never raises."""
         done = False
         try:
             if self._ready and self.exe:
                 done = self._replace(self._ready)
                 if not done:
                     (self.folder / "stuck.txt").write_text(str(self._ready.number))
+                if not self.exe.is_file():
+                    there = self.exe.with_name(self.exe.name + OLD).name
+                    warn(
+                        f"Windows did not let AP finish its update. In {self.exe.parent}, rename "
+                        f"{there} to {self.exe.name}, then open it."
+                    )
         except Exception:
             log.exception("The update was not put in place")
+        release()
         if self._restart and self.exe:
             try:
                 self._start(self.exe)
@@ -465,17 +550,26 @@ class Updater:
                 log.warning("The update changed after it was downloaded, so it was not used")
                 return False
             old.unlink(missing_ok=True)
-            os.rename(exe, old)
+            _rename(exe, old, self._sleep)
             try:
-                os.rename(fresh, exe)
+                _rename(fresh, exe, self._sleep)
             except OSError:
-                os.rename(old, exe)
-                raise
+                log.warning("The new version did not get its name", exc_info=True)
+                try:
+                    _rename(old, exe, self._sleep)
+                except OSError:  # any working AP is better than none
+                    _rename(fresh, exe, self._sleep)
+                    return True
+                return False
         except OSError:
             log.warning("The update was not put in place", exc_info=True)
             return False
         finally:
-            fresh.unlink(missing_ok=True)
+            if exe.is_file():
+                try:
+                    fresh.unlink(missing_ok=True)
+                except OSError:
+                    log.info("%s is cleaned up at the next start", fresh.name)
         return True
 
     def _last_time(self) -> str:
@@ -498,7 +592,8 @@ class Updater:
                 before = self.folder / "AP-Beta-previous.exe"
                 before.unlink(missing_ok=True)
                 shutil.move(old, before)
-            self.exe.with_name(self.exe.name + NEW).unlink(missing_ok=True)
+            for end in (NEW, BAD):
+                self.exe.with_name(self.exe.name + end).unlink(missing_ok=True)
             for f in self.folder.glob("AP-Beta-*"):
                 m = re.fullmatch(r"AP-Beta-(\d+)\.(exe|part)", f.name)
                 if m and (m[2] == "part" or int(m[1]) <= self.mine):

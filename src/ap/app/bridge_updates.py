@@ -29,7 +29,7 @@ class UpdatesApi:
 
     @_api
     def check_updates(self) -> dict[str, Any]:
-        return self._updates.check()
+        return self._updates.check_now()
 
     @_api
     def save_update_key(self, key: Any = None) -> dict[str, Any]:

@@ -36,6 +36,7 @@ NO_WEBVIEW2 = (
     "AP needs Microsoft Edge WebView2 to draw its window, and it is not on this computer.\n\n"
     'Install "WebView2 Runtime" from Microsoft (or ask IT to), then open AP again.'
 )
+WENT_BACK = "The new version of AP could not start, so the previous one is back. Open AP again."
 FAILED = "AP could not start."
 
 
@@ -236,6 +237,18 @@ def finish(
         sleep(0.1)
 
 
+def _went_back() -> bool:
+    """A new version that cannot start gives its place back to the one before it."""
+    from ap.app.bridge import _build_info
+    from ap.updates import go_back, portable_exe
+
+    try:
+        return go_back(crashlog.local_dir() / "updates", portable_exe(), _build_info()["build"])
+    except Exception:
+        log.exception("Going back failed")
+        return False
+
+
 def open_window(*, framed: bool = False, debug: bool = False, demo: bool = False) -> int:
     """Open the window and block until it closes."""
     log_file = crashlog.setup()
@@ -243,6 +256,9 @@ def open_window(*, framed: bool = False, debug: bool = False, demo: bool = False
         return _open(framed=framed, debug=debug, demo=demo)
     except Exception:
         log.critical("AP could not start", exc_info=True)
+        if _went_back():
+            tell(WENT_BACK)
+            return 1
         tell(f"{FAILED}\n\nThe details are in {log_file}." if log_file else FAILED)
         return 1
 
@@ -282,8 +298,7 @@ def _open(*, framed: bool, debug: bool, demo: bool) -> int:
     api._close()
 
     def end() -> None:  # nothing is being saved any more
-        one.release()
-        api._updates.finish()
+        api._updates.finish(one.release, tell)
 
     def leave(code: int) -> None:
         end()

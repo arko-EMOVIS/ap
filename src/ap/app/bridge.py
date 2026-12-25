@@ -215,6 +215,7 @@ class Api(ActivityApi, ExportApi, MetricsApi, RemindersApi, StampingApi, Updates
         self._updates = updates or Updater(
             self._local / "updates", _build_info()["build"], exe=portable_exe()
         )
+        self._updates.opened = self._page_is_alive
         self._updates._tell = lambda status: self._window and events.emit(
             self._window, "update", status
         )

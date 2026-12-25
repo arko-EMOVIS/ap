@@ -73,7 +73,7 @@ def make(place, github, *, keys=None, test=lambda exe, report: True, build="beta
     up = Updater(
         place.parents[1] / "cache" / "updates", build, exe=place, keys=keys or Keys(),
         tell=told.append, fetch=github, test=test, start=opened.append,
-        now=lambda: datetime(2026, 12, 28, 9, tzinfo=UTC),
+        now=lambda: datetime(2026, 12, 28, 9, tzinfo=UTC), sleep=lambda s: None,
     )  # fmt: skip
     up.told, up.opened = told, opened
     return up
@@ -141,8 +141,12 @@ def test_a_version_that_does_not_work_here_is_not_used(place):
     up = make(place, github, test=lambda *a: False)
     assert "did not pass its check" in up.check()["message"]
     assert not up.finish() and place.read_bytes() == b"the old exe"
-    up.check()
+    up._test = lambda *a: tried.append(1) or False
+    tried = []
+    for _ in range(5):
+        up.check()
     assert github.asked.count(f"{API}/assets/7") == 1  # not downloaded every four hours
+    assert len(tried) == 2 and "does not work" in up.status()["message"]
     github.data = release(201)
     up._test = lambda *a: True
     assert up.check()["version"] == 201
@@ -174,6 +178,68 @@ def test_the_old_exe_comes_back_when_the_swap_fails(place, monkeypatch):
     assert not up.finish()
     assert place.read_bytes() == b"the old exe"
     assert [f.name for f in place.parent.iterdir()] == [place.name]
+
+
+def test_a_file_that_is_held_for_a_moment_is_tried_again(place, monkeypatch):
+    up, real, held = make(place, GitHub()), os.rename, []
+    up.check()
+
+    def rename(a, b):
+        held.append(a)
+        if len(held) % 3:
+            raise PermissionError("antivirus")
+        real(a, b)
+
+    monkeypatch.setattr(updates.os, "rename", rename)
+    assert up.finish() and place.read_bytes() == BODY
+
+
+def test_when_neither_gets_its_name_both_stay_and_it_is_said(place, monkeypatch):
+    up, real, said, order = make(place, GitHub()), os.rename, [], []
+    up.check()
+
+    def rename(a, b):
+        if str(b) == str(place):
+            raise PermissionError("held")
+        real(a, b)
+
+    monkeypatch.setattr(updates.os, "rename", rename)
+    assert not up.finish(lambda: order.append(1), said.append)
+    assert {f.name for f in place.parent.iterdir()} == {place.name + ".old", place.name + ".new"}
+    assert "rename" in said[0] and order == [1]
+
+
+def test_another_ap_can_start_only_after_the_exchange(place):
+    up, seen = make(place, GitHub()), []
+    up.check()
+    up.ask_restart()
+    up.finish(lambda: seen.append((place.read_bytes(), list(up.opened))))
+    assert seen == [(BODY, [])] and up.opened == [place]
+
+
+def test_a_version_that_cannot_open_gives_its_place_back(place):
+    up = make(place, GitHub())
+    assert not updates.go_back(up.folder, place, "beta 191")  # nothing was replaced
+    up.check()
+    up.finish()
+    assert updates.go_back(up.folder, place, "beta 200")
+    assert place.read_bytes() == b"the old exe"
+    again = make(place, GitHub())
+    assert "does not work" in again.check()["message"]
+    again._clean()
+    assert [f.name for f in place.parent.iterdir()] == [place.name]
+    assert make(place, GitHub(release(201))).check()["state"] == "ready"
+
+
+def test_the_button_does_not_make_closing_wait(place):
+    go, up = threading.Event(), None
+    up = make(place, GitHub(), test=lambda *a: go.wait(10))
+    assert up.check_now()["supported"]
+    (mine,) = [t for t in threading.enumerate() if t.name == "update-now"]
+    assert mine.daemon
+    go.set()
+    mine.join(10)
+    assert up.status()["state"] == "ready"
 
 
 def test_a_problem_later_keeps_what_is_ready(place):
