@@ -48,7 +48,7 @@ from ap.model import (
 )
 from ap.po_months import by_month
 from ap.progress import Progress, posted_days
-from ap.reminders import ReminderStore, build_list, name_key, said_now, starts_unticked
+from ap.reminders import ReminderStore, build_list, for_later, name_key, said_now, starts_unticked
 from ap.stamping import PREFIX, Ask, Done, Stamper
 
 log = logging.getLogger(__name__)
@@ -736,7 +736,9 @@ class Workspace:
     def set_ticks(self, ids: list[str], on: bool) -> None:
         snap = self.snapshot()
         done = [i.id for i in snap.invoices if i.stage in ("to_pay", "paid")] if snap else []
-        self.reminder_store.set_ticks(ids, on, done, starts_unticked(snap), self._billed())
+        self.reminder_store.set_ticks(
+            ids, on, done, starts_unticked(snap), self._billed(), for_later(snap)
+        )
 
     def assign_reminder(self, row_id: str, name: str) -> Act | None:
         """A person says who is asked about an invoice; no name: the tracker's requestor again."""

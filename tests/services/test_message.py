@@ -219,7 +219,7 @@ def test_two_parts_on_one_invoice_share_a_po_and_are_one_invoice():
     rows = [ask(i, "GR", id=s.key, amount=s.to_post, currency="CAD", pos=s.pos) for s in (a, b)]
     m = send(rows, snapshot([i], [shared], [order(MAIN, 100)]))
     main, part = tables(m.html)
-    assert len(main) == 2 and main[1][4] == "CAD$130.00" and "Missing GR (1)" in m.text
+    assert len(main) == 2 and main[1][4] == "CAD$130.00" and "Goods Receipts (1)" in m.text
     part = {r[0]: r[-1] for r in part}
     assert part[f"Post on PO {MAIN}"] == "CAD$100.00" and part["Needs a new PO"] == "CAD$30.00"
     assert len(m.attachments) == 1
@@ -271,20 +271,65 @@ def test_a_po_that_is_not_in_the_exports_is_not_called_a_new_po():
 def test_pending_approval_of_a_part_names_its_own_po():
     i = invoice("7006", prpo=f"{MAIN}, {SECOND}-PA, 4599000003-PA")
     row = ask(i, "PA", id=f"{i.id}|GRREQ|WEB", pos=[SECOND])
-    assert tables(send([row], snapshot([i])).html)[0][1][-2] == SECOND
+    assert tables(send([row], snapshot([i])).html)[0][1][0] == f"PO {SECOND}"
 
 
 @pytest.mark.parametrize(
     ("prpo", "shown"),
     [
-        ("PRs 2099000001, 2099000002", "PR 2099000001\nPR 2099000002"),
-        ("Minor PR#2099000001", "PR #2099000001"),
-        (f"{MAIN}-PA", MAIN),
+        ("PRs 2099000001, 2099000002", ["PR 2099000001", "PR 2099000002"]),
+        ("Minor PR#2099000001", ["PR 2099000001"]),
+        ("PR 2099000001-PA", ["PR 2099000001"]),
+        ("PRs 2099000001 & 2099000002", ["PR 2099000001", "PR 2099000002"]),
+        (f"{MAIN} - PA", [f"PO {MAIN}"]),
+        (f"{MAIN}-PA {SECOND}- PA", [f"PO {MAIN}", f"PO {SECOND}"]),
+        (f"{MAIN} & {SECOND}-PA", [f"PO {SECOND}"]),
+        (f"PR 2099000001 & {MAIN}", ["PR 2099000001"]),
+        ("PR/PO 2099000001", ["PR 2099000001"]),
+        ("2099000001 Minor", ["PR 2099000001"]),
+        ("2099000001 (PR)", ["PR 2099000001"]),
+        (f"PO {MAIN} (PR 2099000001)", ["PR 2099000001"]),
+        ("PR-2099000001", ["PR 2099000001"]),
+        (f"Minor {MAIN}-PA", [f"PO {MAIN}"]),
+        ("PR 123456", ["PR 123456"]),
+        ("1234567-PA", ["1234567"]),
+        (f"{MAIN}-PA", [f"PO {MAIN}"]),
+        (f"PO {MAIN}-PA", [f"PO {MAIN}"]),
+        (f"{MAIN}, {SECOND}-PA", [f"PO {SECOND}"]),  # the first one is approved
+        (f"{MAIN}/PR 2099000001", ["PR 2099000001"]),
     ],
 )
 def test_the_numbers_of_a_pending_approval(prpo, shown):
     i = invoice("7007", prpo=prpo)
-    assert tables(send([ask(i, "PA")], snapshot([i])).html)[0][1][-2] == shown
+    rows = tables(send([ask(i, "PA")], snapshot([i])).html)[0][1:]
+    assert [r[0] for r in rows] == shown
+
+
+def test_a_pr_or_po_is_listed_once_with_the_invoices_that_depend_on_it():
+    one, two = invoice("8001", prpo=f"{MAIN}-PA"), invoice("8002", prpo=f"{MAIN}-PA")
+    other = invoice("8003", prpo="PR 2099000001")
+    both = invoice("8004", prpo=f"PR 2099000001, {MAIN}-PA", vendor="Halden Fiber Canada")
+    days = {"8001": 40, "8002": 12, "8003": 30, "8004": 5}
+    m = send([ask(i, "PA", days=days[i.number]) for i in (two, other, both, one)],
+             snapshot([one, two, other, both]))  # fmt: skip
+    rows = [x.split("\t") for x in m.text.splitlines() if x.startswith(("PO 4", "PR 2"))]
+    assert [(r[0], r[3]) for r in rows] == [
+        (f"PO {MAIN}", "8001"), (f"PO {MAIN}", "8002"), (f"PO {MAIN}", "8004"),
+        ("PR 2099000001", "8003"), ("PR 2099000001", "8004"),
+    ]  # fmt: skip
+    assert "Pending Approval (4)" in m.text  # the invoice under both counts once
+    drawn = tables(m.html)[0][1:]
+    # another vendor's name on it is said on each line, never hidden under the first
+    assert [len(r) for r in drawn] == [7, 5, 5, 7, 5]
+    assert m.html.count(f">PO {MAIN}</td>") == 1 and 'rowspan="3"' in m.html
+
+
+def test_two_parts_of_an_invoice_show_their_own_amount_under_their_own_po():
+    i = invoice("8005", prpo=f"{MAIN}-PA, {SECOND}-PA", amount=100)
+    parts = [ask(i, "PA", id=f"{i.id}|GRREQ|{k}", pos=[po], amount=x)
+             for k, po, x in (("WEB", MAIN, 60), ("APP", SECOND, 40))]  # fmt: skip
+    rows = tables(send(parts, snapshot([i])).html)[0][1:]
+    assert [(r[0], r[5]) for r in rows] == [(f"PO {MAIN}", "$60.00"), (f"PO {SECOND}", "$40.00")]
 
 
 @pytest.mark.parametrize("name", ["Priya Nair", "Nair, Priya", "Nair,  Priya M.", "Priya,"])
@@ -339,10 +384,11 @@ Pending Approval (1)
 The PRs and POs for the invoices below are pending approval. Please follow up with the approvers \
 so they are approved as soon as possible.
 
-Company\tVendor Name\tInvoice #\tInvoice Date\tAmount\tPR / PO\tDays Since Received
-1391\tHalden Fiber\tC-3\t12/1/2026\tMXN 1.00\tPR 2099000001, {SECOND}, {MAIN}\t10
+PR / PO\tCompany\tVendor Name\tInvoice #\tInvoice Date\tAmount\tDays Since Received
+PR 2099000001\t1391\tHalden Fiber\tC-3\t12/1/2026\tMXN 1.00\t10
+PO {SECOND}\t1391\tHalden Fiber\tC-3\t12/1/2026\tMXN 1.00\t10
 
-Missing GR (1)
+Goods Receipts (1)
 
 Please submit a goods receipt (GR) for the invoices below as soon as possible. If a GR has \
 already been submitted, please provide the goods receipt.
@@ -361,7 +407,6 @@ Accounts Payable
 Made Up Company
 invoices@example.com
 """
-    assert f'<span style="color:#A6A6A6;">{MAIN}</span>' in m.html
     assert re.search(r"font-weight:bold;\">Please note that goods", m.html)
     assert re.search(r"color:#C00000;[^>]*>\u20ac\(2,002\.00\)", m.html)
     for days, color in ((30, "#FBD5DC"), (10, "#FFF1BF"), (9, "#DFF2E3")):
