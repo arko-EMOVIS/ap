@@ -31,7 +31,7 @@ jobs:
   build:
     if: github.event_name != 'pull_request' || contains(fromJSON('["windows", "try-app"]'), github.event.label.name)
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 45  # a full run takes 25 to 30
     # Write access only for the last step (the rolling pre-release), which runs on push to main only.
     # It is in this job so the 100 MB exe needs no artifact hand-over. Every PR here is from this repo.
     permissions:
@@ -170,9 +170,10 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-      # The one thing here other people see: it deletes and remakes the "beta" tag and release, which
-      # is what the download link points at. A wrong tag or condition is a visible mistake; keep it
-      # on push to main only, and only after every step above passed.
+      # The one thing here other people see: the "beta" tag and release, which the download link and
+      # AP's own update point at. Keep it on push to main only, after every step above passed. The new
+      # release is a draft until the exe is in it, and only then takes the place of the old one: run
+      # 231 was stopped between deleting and making, and there was no download at all.
       - name: Replace the rolling "beta" pre-release
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         shell: bash
@@ -184,7 +185,15 @@ jobs:
           short="$(git rev-parse --short=7 HEAD)"
           subject="$(git log -1 --format=%s)"
           built="$(date -u +%F)"
-          gh release delete beta --yes --cleanup-tag || echo "No previous beta release to delete."
-          gh release create beta dist/AP-Beta.exe --prerelease --target "$GITHUB_SHA" \
+          releases="repos/$GITHUB_REPOSITORY/releases"
+          old="$(gh api "$releases?per_page=100" --jq '.[] | select(.tag_name == "beta") | .id')"
+          gh release create beta dist/AP-Beta.exe --draft --prerelease --target "$GITHUB_SHA" \
             --title "AP Beta $RUN_NUMBER" \
             --notes "$subject, built $built from $short. Portable: download and double-click; nothing is installed."
+          new="$(gh api "$releases?per_page=100" --jq ".[] | select(.draft and .name == \"AP Beta $RUN_NUMBER\" and (.assets | length) == 1) | .id")"
+          for id in $old; do new="$(echo "$new" | grep -vx "$id" || true)"; done
+          [[ "$new" =~ ^[0-9]+$ ]] || { echo "The new release was not made; the old one stays."; exit 1; }
+          trap '' INT TERM  # a stopped run still finishes these few seconds
+          for id in $old; do gh api -X DELETE "$releases/$id"; done
+          gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/beta" || echo "There was no beta tag."
+          gh api -X PATCH "$releases/$new" -F draft=false -F prerelease=true --jq '.name + " is out"'
