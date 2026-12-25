@@ -35,6 +35,21 @@ Start here. The documents of the first app and the agent before it were deleted 
   workbook. Two ways to a spreadsheet: *Export to Excel*, *All Screens* in AP (`AP Review.xlsx`), or asking Claude for the AP Matching
   spreadsheet. Marks belong in the app: Claude no longer reads those typed in the workbook.
 
+- **The settings file, AP's side is built** (Arko, December 25, 2026): Settings, Matching writes `ap-settings.json`, `docs/SETTINGS.md`
+  (`src/ap/match_settings.py`, `ui/app/matching.js`). With the file AP makes itself, the engine's whole result is the same as before on the
+  made-up company. The independent review found faults in notes, broken or missing files and slow answers on the page; all fixed with tests.
+  **A note about a PO or PR also stops the suggestion** (confirmed by Arko, December 25, 2026). Still to do: the skill (`--settings`) and the daily task's text. Until then a change counts in AP,
+  not in Claude's run. Not tried: real data, Windows. Arko has not seen the screen or how a note looks on an invoice.
+  A second review found faults too, all fixed with tests: an invoice whose PO has a note is never ready without a valid number, and only a person
+  writes the settings file. An older or differing file is a question for the person (*Restore This Copy*, *Use the File*); Arko has not seen it.
+  Claude's readings, not confirmed:
+  - The note stops the number also when it is printed on the invoice or a person confirmed it before, and nothing takes its place. It
+    changes nothing on an invoice that has the number in the tracker, or for the PO of a cloud account.
+  - The PO age limit does not change the 180 days of invoices that tell a vendor's usual PO.
+  - The limits: tolerance 0 to 5% and at most 500, PO age 30 to 1,095 days, a note up to 300 characters.
+  - A closed project may not cover a replacement project, and an account has one owner.
+  - "Claude's last run used other settings" is said only for what can change an answer.
+  - Notes are not in emails or Excel exports, nor on File Issues, Invoice Filing and Metrics.
 - **Badly typed tracker cells (December 25, 2026):** what AP cannot read makes no sure change, and AP says so. The made-up company gives
   the same answers as before. Claude's readings, not confirmed:
   - An invoice on a PO that AP cannot read (amount, GST or QST, company) or that has another currency or company than the PO makes the
@@ -74,7 +89,6 @@ Start here. The documents of the first app and the agent before it were deleted 
   - An invoice for a later month, or one whose amount AP cannot read, starts unticked here too.
   Arko approved the email's Vendor Setup table and its sentence (December 25, 2026). The daily run's script has the same rules.
 
-- **Next, when Arko says so:** one settings file that AP writes and the skill reads, `docs/SETTINGS.md`. Nothing of it is built.
 - **New Invoices and Accrual are agreed, not built** (Arko, December 25, 2026): `docs/NEW_INVOICES.md` and `docs/ACCRUAL.md` hold the answers. Payments
   due and vendor statements are dropped.
 - **GST and QST on 1320 invoices in CAD** (Arko, December 25, 2026): AP and the daily run check for a tax that is missing in the tracker. At first use AP
@@ -133,7 +147,7 @@ one build. Until then no long test rounds.
   more (a recorded line for another company's PDF; a PDF somebody changed meanwhile blocked Undo), fixed with tests. With
   amounts made to collide on purpose, the second review still found about 1 in 200 ticked payments wrong: the preview stays the check. Left as it is: a stamp that is filled in is not checked for clear space. Claude's readings, not confirmed: a doubt (other vendor or date, number not on the PDF, partly
   paid, a guessed vendor folder, a payment date a few days off, another amount, a digital signature) starts without a tick; a PDF AP filed is not listed as
-  misplaced for 7 days, so the tracker can catch up; other names of a vendor's folder go in `ap-setup.json` (`vendor_folders`).
+  misplaced for 7 days, so the tracker can catch up; other names of a vendor's folder go in Settings, Matching.
 - **Scheduled run:** Arko asked for task instructions that use the test version of the skill. That one run writes both
   `AP Matching.xlsx` and the app's `ap-results.json`, so the older task is paused while it runs.
 - **The zip did not open on Arko's computer (December 23, 2026):** Windows marks a downloaded zip's files and .NET then refuses
@@ -236,11 +250,11 @@ one build. Until then no long test rounds.
      adjustments. Lines with the same coding are shown once; a note says when the tracker's GL, WBS or cost center is not on the PO.
      The tracker's own boxes stay "just in case". A number with a dash is a WBS, any other a cost center.
   3. CAD invoices of 1320 with GST or QST in the tracker, with or without a PO: each with its GL and amount to copy. The GLs are
-     `tax_gl` in `ap-setup.json`, not in git.
+     in Settings, Matching, not in git.
   4. Without a PO the second box is the Vendor ID; Record in SAP warns when the tracker has none.
   5. The list: vendor and amount, then the invoice number as easy to read, with the date small beside it. No days.
   6. SAP Numbers: a 1280 payment 10% less than the invoice (withheld) is matched, always without a tick ("yes indeed").
-  7. SAP Numbers: the skill's vendor folder names are `vendor_folders` in `ap-setup.json`, not in git.
+  7. SAP Numbers: the skill's vendor folder names are in Settings, Matching, not in git.
   8. SAP Numbers: a person can pick the stamp's spot on page 1 and make it white. AP now says before Stamp is pressed when it finds no
      clear space. Claude's readings, not confirmed: white goes with a spot the person picked; a stamp that is filled in later keeps
      its place and color; a stamp nobody could see (white on white) is refused; AP does not stop a spot that covers text.
