@@ -21,10 +21,15 @@ Start here. The documents of the first app and the agent before it were deleted 
   spreadsheet. Marks belong in the app: Claude no longer reads those typed in the workbook.
 
 - **Next, when Arko says so:** one settings file that AP writes and the skill reads, `docs/SETTINGS.md`. Nothing of it is built.
-- **New Invoices and Accrual are drafted, not built** (December 25, 2026): `docs/NEW_INVOICES.md` and `docs/ACCRUAL.md`, with pictures sent to Arko. Their
-  questions wait for an answer. Payments due and vendor statements are dropped (Arko).
+- **New Invoices and Accrual are agreed, not built** (Arko, December 25, 2026): `docs/NEW_INVOICES.md` and `docs/ACCRUAL.md` hold the answers. Payments
+  due and vendor statements are dropped.
+- **GST and QST on 1320 invoices in CAD** (Arko, December 25, 2026): AP and the daily run check for a tax that is missing in the tracker. At first use AP
+  reviews all vendors with 1320 invoices in CAD and reads their PDFs. Accruals for 1320 include GST and QST.
+- **Passthrough** (Arko, December 25, 2026): only the FTE project has it, on some 1391 invoices. The monthly FTE invoice skill is to be
+  integrated; how far is being asked.
 - **Two workbooks** (Arko, December 25, 2026): a redesigned Accounts Payable workbook that only Arko types in (AP and the daily run only read it), and
-  AP Matching as a backup made on request. Update Cell therefore no longer fits.
+  AP Matching as a backup made on request. **Update Cell** is wanted only if it is like typing: Excel's own Undo keeps working and the workbook
+  gets no macro. Pull request 116 writes through Excel's automation, which empties Undo, so it must not be merged as it is.
 - **Reading invoices stays as it is** (Arko, December 25, 2026): the daily run opens a PDF only when SAP does not settle the match. No
   wider reading or OCR. The `ap-matching` skill now has a second agent check new changes against SAP before saving (on 14
   test lines it accepted none of the 7 wrong ones).
