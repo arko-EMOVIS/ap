@@ -18,6 +18,7 @@ PYWIN32 = [
     "pywintypes",
     "win32api",
     "win32con",
+    "win32cred",  # keeps the key for updates
     "win32gui",
     "win32process",
     "win32timezone",  # imported from C as soon as a cell holds a date
