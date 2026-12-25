@@ -378,6 +378,56 @@ def test_parts_that_do_not_add_up_are_a_doubt(place, ready, root):
     assert row.why.count(row.why[0]) == 1 and "the payments are 900.00" in row.why[0]
 
 
+def test_only_parts_share_an_invoice(place, ready, root):
+    """A wrong tick is moved or dropped: a sum over several payments never hides it."""
+    freight = (None, "Orla Freight", OURS, "USD")
+    orla(root, ("A-1", 1000, *freight), ("B-1", 500, *freight))
+    a, b, ws = "A-1|900050", "B-1|900050", ready()
+    lines = [paid_line(77, "1,000.00"), paid_line(78, "500.00")]
+    for text in (lines, lines[::-1]):
+        for mine, theirs in (([a, b], [b]), ([a, b], [a]), ([a], [a])):
+            plan = pay(ws, "\n".join(text), picks={"1599000077": mine, "1599000078": theirs})
+            for row in plan.rows:
+                assert len(row.given) == 1
+            # both match only when the wrong tick is gone
+            if {p.state for p in plan.payments} == {"match"}:
+                assert got(plan) in ([["A-1"], ["B-1"]], [["B-1"], ["A-1"]])
+    bigger = [paid_line(77, "1,200.00"), paid_line(78, "400.00")]
+    for text in (bigger, bigger[::-1]):
+        plan = pay(ws, "\n".join(text), picks={"1599000077": [a], "1599000078": [a]})
+        assert len(only(plan).given) == 1
+
+
+def test_the_pdf_selected_for_one_part_is_for_all(place, ready, root):
+    freight = (None, "Orla Freight", OURS, "USD")
+    orla(root, ("A-1", 1000, *freight))
+    other = root / AWAITING / "Orla Freight Inv. A-1B 12-1-2026 $1,000.00.pdf"
+    third = root / AWAITING / "Orla Freight Inv. A-1C 12-1-2026 $1,000.00.pdf"
+    for pdf in (other, third):
+        invoice_pdf(pdf, pdf.stem, stamp=("5599000901", ""))
+    ws, one = ready(), "A-1|900050"
+    ids = {p.name: p.id for p in ws.stamp_pdfs()}
+    text = f"{paid_line(77, '600.00')}\n{paid_line(78, '400.00')}"
+    both = {"1599000077": [one], "1599000078": [one]}
+    pdfs = {f"1599000078|{one}": ids[other.stem]}
+    row = only(pay(ws, text, picks=both, pdfs=pdfs))
+    assert row.state == "check" and row.lines[0] == "SAP 5599000901" and len(row.given) == 2
+    pdfs[f"1599000077|{one}"] = ids[third.stem]
+    row = only(pay(ws, text, picks=both, pdfs=pdfs))
+    assert row.state == "blocked" and "different PDFs" in row.why[0]
+
+
+def test_a_part_that_is_on_the_pdf_already_in_any_order(place, ready, root):
+    orla(root, ("A-1", 1000, None, "Orla Freight", OURS, "USD"))
+    pdf = next((root / AWAITING).glob("Orla*A-1*"))
+    invoice_pdf(pdf, "A-1", stamp=("5599000900", "1599000077"))
+    lines, one = [paid_line(77, "600.00"), paid_line(78, "400.00")], "A-1|900050"
+    for text in (lines, lines[::-1]):
+        plan = pay(ready(), "\n".join(text), picks={"1599000077": [one], "1599000078": [one]})
+        assert only(plan).state == "ready" and only(plan).lines[1:] == [
+            "SAP 1599000077", "SAP 1599000078"]  # fmt: skip
+
+
 def test_parts_that_could_go_two_ways_are_not_offered(place, ready, root):
     freight = (None, "Orla Freight", OURS, "USD")
     orla(root, ("A-1", 1000, *freight), ("A-2", 1000, *freight))

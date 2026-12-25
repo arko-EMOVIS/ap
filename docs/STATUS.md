@@ -83,7 +83,7 @@ one build. Until then no long test rounds.
   small. Claude's readings, not confirmed: people are ordered by invoices with no PO now, then no GR, then the oldest; a PR
   counts as "before the invoice"; credit memos are left out of People; red is over 30 days, or under 50%.
 - **Two payments for one invoice** (Arko, December 25, 2026: "You can work on it all"): in Invoice Filing an invoice can be selected
-  for a second payment when the first is less than it. Both numbers go on its PDF, and it is paid on the last one's day. Two payments
+  for a second payment when both are for nothing else and together no more than it; else a tick moves it, as before. Both numbers go on its PDF, and it is paid on the last one's day. Two payments
   that together equal one invoice are offered, never selected. An invoice that was filed with its first payment on another day is
   blocked, with the reason.
 - **Reminder email** (Arko, December 25, 2026): the wording stays; no overview table, and never "Days Waiting". Pending Approval lists

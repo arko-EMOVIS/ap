@@ -248,12 +248,14 @@
 
   /* ---------- what the person does ---------- */
   function setPicks(p, ids) {
-    /* an invoice has one payment: selected here, it leaves the other one for good. Unless that one is too small
-       for what is selected for it: then this is another part of the same invoice */
-    T.plan.payments.forEach(function (x) {
-      if (x === p || !x.picked.some(function (id) { return ids.indexOf(id) >= 0; })) return;
-      var before = ids.every(function (id) { return p.picked.indexOf(id) >= 0 || x.picked.indexOf(id) < 0; });
-      if (before || excess(x) > 0 && x.state !== 'withheld') { T.picks[x.number] = x.picked.slice(); return; }
+    /* an invoice has one payment: selected here, it leaves the other one for good. Unless they are parts of it: for
+       nothing else, and together no more than it (_paid_once in src/ap/sap_numbers.py) */
+    var others = T.plan.payments.filter(function (x) { return x !== p && x.picked.some(function (id) { return ids.indexOf(id) >= 0; }); });
+    var it = p.choices.concat.apply([], others.map(function (x) { return x.choices; })).filter(function (c) { return c.id === ids[0]; })[0];
+    var parts = ids.length === 1 && it && others.every(function (x) { return x.picked.length === 1 && x.state !== 'withheld'; }) &&
+      others.reduce(function (n, x) { return n + cents(x.amount); }, cents(p.amount)) <= cents(it.amount);
+    others.forEach(function (x) {
+      if (parts) { T.picks[x.number] = x.picked.slice(); return; }
       x.picked = x.picked.filter(function (id) { return ids.indexOf(id) < 0; });
       if (T.picks[x.number]) T.picks[x.number] = x.picked.slice();
     });
