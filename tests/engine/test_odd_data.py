@@ -475,16 +475,44 @@ def test_a_status_in_other_letters_is_the_same_status(world, typed):
     assert world.run() == clean
 
 
-# -- an old recorded row with no amount --------------------
-@pytest.mark.parametrize(("day", "sure"), [
-    (dt.date(2025, 12, 1), True), (dt.date(2025, 12, 20), False), (dt.date(2026, 6, 1), False),
-])  # fmt: skip
-def test_only_the_last_12_months_keep_a_po_unsure(world, day, sure):
+# -- an old recorded row --------------------
+@pytest.mark.parametrize("day", [dt.date(2025, 11, 5), dt.date(2026, 6, 1)])
+def test_an_old_row_with_no_amount_keeps_its_po_unsure(world, day):
     world.po(PO, 30000, received=3000, invoiced=1000)
     world.gr(PO, 1000, day=NOV, ref="1")
     world.gr(PO, 2000, ref="77120")
     world.inv("1", None, str(PO), "Yes", date=day, recorded=day)
     row = world.inv("77120", 2000, str(PO))
     rev = world.run()
-    assert change(rev, "GR", row).sure is sure
-    assert any("credit memo" in w for w in rev.warnings) is not sure
+    assert not change(rev, "GR", row).sure
+    assert any("credit memo" in w for w in rev.warnings)
+
+
+def test_an_old_credit_memo_may_still_have_its_gr_open(world):
+    old = dt.date(2025, 11, 5)
+    world.po(PO, 30000, received=3000, invoiced=2500)
+    world.gr(PO, 3000, day=old, ref="1")
+    world.inv("1", 3000, str(PO), "Yes", date=old, recorded=old)
+    world.inv("1-CR", "minus 500", str(PO), "Yes", date=old, recorded=dt.date(2025, 12, 1))
+    row = world.inv("3", 500, str(PO))
+    assert not any(c.sure for c in world.run().changes if c.row == row)
+
+
+def test_a_status_ap_does_not_know_with_an_old_date(world):
+    newer = two_on_one_gr(world)
+    world.invoices[0] |= {"Status": "On hold", "Date Recorded": dt.date(2025, 11, 28)}
+    assert not any(c.sure for c in world.run().changes if c.row == newer)
+
+
+@pytest.mark.parametrize("cells", [
+    {"Vendor ID": None, "Vendor Name": "#N/A", "Invoice #": "#4471"},
+    {"Vendor ID": None, "Vendor Name": None, "Invoice #": None, "Requestor": "Dana Reyes"},
+])  # fmt: skip
+def test_an_invoice_with_few_names_is_still_shown(world, cells):
+    world.inv("4471", 3000, "No")
+    world.invoices[0] |= cells
+    assert [i.amount for i in world.run().invoices] == [3000]
+
+
+def test_two_amounts_in_one_cell_are_not_one():
+    assert read_money("50\n100") is None and read_money("100\n") == 100

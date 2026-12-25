@@ -494,7 +494,7 @@ def _not_matched(ctx: Context) -> dict[str, str]:
     out = {}
     for r in ctx.tracker.rows:
         late = ctx.is_late(r)
-        odd = bool(odd_status(r)) and not ctx.is_old(r)
+        odd = bool(odd_status(r))
         if not (late or odd or r["_status"] in WAITING):
             continue
         why = UNKNOWN if late and no_amount(r) else ""
@@ -660,8 +660,8 @@ def _find_booked(ctx: Context, items: dict[int, Item], late: set[int]) -> None:
     knows."""
     for r in ctx.tracker.rows:
         day = as_date(r.get("Date Recorded"))
-        old = r["_status"] == "Recorded" and ctx.is_old(r)
-        if day and not old and r["_status"] != "N/A" and no_amount(r) and may_be_credit(r):
+        # however old: a GR it did not reverse is still open today
+        if day and r["_status"] != "N/A" and no_amount(r) and may_be_credit(r):
             number = cell_text(r.get("Invoice #")).strip()
             prs = [po for x in r["_cell"].prs if x in ctx.pr for po in ctx.pr[x]["pos"]]
             for po in [*r["_cell"].pos, *prs]:

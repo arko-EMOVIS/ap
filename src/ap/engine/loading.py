@@ -561,7 +561,8 @@ def make_tracker(header: list, rows: list[tuple[int, tuple]], cloud: dict | None
         if all(r.get(c) in (None, "") for c in ("Vendor Name", "Invoice #", "Amount")):
             continue
         r["_cell"] = parse_prpo(r.get("PR/PO"))
-        used = r["_cell"].pos or r["_cell"].prs or r.get("File Name") or r.get("Date Recorded")
+        kept = ("File Name", "Date Recorded", "Invoice Date", "Requestor")
+        used = r["_cell"].pos or r["_cell"].prs or any(r.get(c) for c in kept)
         if is_nameless(r) and not used:
             continue
         cached = r.get("Status")  # what the workbook worked out, when it is there

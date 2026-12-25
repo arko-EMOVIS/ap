@@ -79,6 +79,8 @@ def typed_amount(text: str, cur: str = "") -> float | None:
     """Text that can only be one amount, as a number: "1,234.50", "1.234,50", "1 234,50",
     "500.00-", "(500.00)", and "1,234.50 USD" when ``cur`` is USD. None for any other text, also
     for one that can be read two ways ("1.234")."""
+    if re.search(r"\d\s*[\r\n]\s*\d", text):  # two amounts in one cell
+        return None
     found = _AROUND.fullmatch(re.sub(r"\s+", " ", text).strip().replace("\u2212", "-").upper())
     if not found or not _NUMBER.fullmatch(found[2]):
         return None
@@ -190,10 +192,15 @@ def odd_status(r: dict) -> str:
     return "" if typed in STATUSES else f"The tracker's Status says {typed}, which AP cannot use."
 
 
+_NO_ANSWER = {  # what Excel shows for a formula that failed
+    "#N/A", "#REF!", "#VALUE!", "#NAME?", "#DIV/0!", "#NUM!", "#NULL!", "#SPILL!", "#CALC!",
+}  # fmt: skip
+
+
 def is_nameless(r: dict) -> bool:
     """A total or a prefilled row: with no number and no vendor it is no invoice."""
     names = (cell_text(r.get(c)).strip() for c in ("Invoice #", "Vendor ID", "Vendor Name"))
-    return not any(n and not n.startswith("#") for n in names)  # "#N/A" is a formula with no answer
+    return not any(n and n not in _NO_ANSWER for n in names)
 
 
 def dup_key_parts(key: str) -> tuple[str, str, int] | None:
