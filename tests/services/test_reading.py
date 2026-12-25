@@ -331,6 +331,27 @@ def test_an_export_under_half_of_the_last_one(root, tmp_path, name):
         assert Counts(area, path).check(new, files_in(new), True) == [note]
 
 
+def test_one_export_saved_under_two_names_is_refused(root, tmp_path):
+    folder = root / "SAP Exports" / "12 22 2026"
+    files = files_in(folder)
+    one, two = files["Requisition to Procurement"], files["Minor Purchasing"]
+    save_export(one, rows=5)
+    save_export(two, rows=6)
+    area, path = WriteArea(tmp_path / "L"), tmp_path / "L" / "c.json"
+    counts = Counts(area, path)
+    assert counts.check(folder, files, True) == []
+    counts.keep()
+    # downloaded a second time: another file, the same rows
+    save_export(tmp_path / one.name, rows=5)
+    two.write_bytes((tmp_path / one.name).read_bytes())
+    for strict in (True, False):
+        with pytest.raises(APError) as e:  # also when only one of the two is new
+            Counts(area, path).check(folder, files, strict)
+        said = e.value.message
+        assert "“Requisition to Procurement” and “Minor Purchasing” have the same rows" in said
+        assert "were not used" in said and "Download again" in said
+
+
 # -- Claude's run ---------------------------------------------------------------------------------
 
 STATE = {"run_date": "2026-12-21", "keywords": {"77120": "matter 12"}, "rows": []}
