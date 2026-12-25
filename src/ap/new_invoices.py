@@ -32,6 +32,7 @@ from ap.engine.util import (
 )
 from ap.export import ILLEGAL_NAME
 from ap.io.invoice_pdfs import LONGEST
+from ap.model import Setup
 from ap.new_invoice_model import (
     Box,
     Choice,
@@ -128,11 +129,12 @@ class Known:
         *,
         billed_as: Mapping[str, str] | None = None,
         folders: Mapping[str, Path] | None = None,
+        setup: Setup | None = None,
     ) -> None:
         """``billed_as``: a name our invoices are made out to -> its company code. ``folders``:
         company code -> where its new invoices are saved, for the length of the path."""
         self.rows = [r for r in rows if cell_text(r.get("Vendor Name")).strip()]
-        self.po, self.pr = po, pr
+        self.po, self.pr, self.setup = po, pr, setup or Setup()
         self.folders = dict(folders or {})
         self.billed_as = {name_words(n): str(c) for n, c in (billed_as or {}).items()}
         self.companies = {
@@ -196,6 +198,16 @@ class Known:
         """A SAP name as the tracker writes it."""
         clean = person(name)
         return next((n for n in self.people if clean and same_owner(n, clean)), clean)
+
+    def held(self, ref: str) -> str:
+        """Why AP does not suggest this PO or PR: a person's note on it, or a closed project."""
+        kind, row = ("PR", self.pr[ref]) if ref in self.pr else ("PO", self.po.get(ref, {}))
+        for n in self.setup.notes:
+            if n.about == kind and n.ref == ref:
+                return f"There is a note on {kind} {ref}: {n.text}"
+        if any(str(row.get("wbs") or "").startswith(w) for w in self.setup.closed_wbs if w):
+            return f"{kind} {ref} is on a closed project."
+        return ""
 
     def facts(self, ref: str) -> Facts | None:
         """Of a PR that became one PO, the PO's."""
@@ -400,6 +412,11 @@ class _Item:
             found = [_choice(h.values[0] if str(h.values[0])[0] == "4" else f"PR {h.values[0]}",
                              _on_page(h.box), h.box) for h in rest]  # fmt: skip
         value = _of(found)
+        refs = unique(r for h in known for r in (n := str(h.values[0]), self.known.facts(n).ref))
+        held = [why for r in refs if (why := self.known.held(r))]
+        if held:  # printed or not, one that AP does not suggest is for the person to select
+            value = Field(options=list({c.value: c for c in found}.values()),
+                          warnings=held)  # fmt: skip
         if len(value.options) > 1:
             both = ", ".join(str(c.value) for c in value.options)
             value.options.append(_choice(both, "All of them"))
@@ -414,6 +431,8 @@ class _Item:
                         _choice(self._written(self.known.facts(str(h.values[0]))),
                                 "Suggested from the goods receipt form")
                         for h in self._refs(other)[0]
+                        if not self.known.held(str(h.values[0]))
+                        and not self.known.held(self.known.facts(str(h.values[0])).ref)
                     ]  # fmt: skip
             value.options = _of([*value.options, _choice("", "")]).options[:-1]
         if "prpo" in self.typed:
@@ -642,6 +661,7 @@ class _Item:
                 ref for ref, p in self.known.po.items()
                 if str(p["supplier"]) == vid and str(p["company"]) == self.code() and p["usable"]
                 and p["currency"] == currency and p["left"] >= net - tolerance(net)
+                and not self.known.held(ref)
             ]  # fmt: skip
             if len(fits) == 1 and fits[0] not in [c.value for c in out.options]:
                 out.options.append(_choice(fits[0], "The only PO of this vendor that fits"))

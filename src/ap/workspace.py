@@ -26,6 +26,7 @@ from ap import claude_run, excel, folders, listing, metrics, recorded, saving, s
 from ap.activity import Activity
 from ap.blank_id import Rows, name_key
 from ap.duplicates import find_duplicates, not_dismissed
+from ap.engine.util import using
 from ap.errors import APError
 from ap.export_check import Counts
 from ap.folders import Folders
@@ -34,6 +35,7 @@ from ap.inbox import Inbox
 from ap.io.safe import WriteArea, read_steady
 from ap.lines import LineStore, check
 from ap.marks import LONG_AGO, MarkStore, Typed
+from ap.match_settings import WHOLE, Refused, SettingsStore, other_settings
 from ap.model import (
     Act,
     EngineInput,
@@ -168,6 +170,14 @@ class Workspace:
         self.progress = Progress(self.area, self.folders.data, backups, now=now)
         self.activity = Activity(self.area, self.folders.data, backups, now=now)
         self.activity.undoers.update(mark=self._undo_mark, line=self._undo_line)
+        self.settings = SettingsStore(
+            self.area, self.folders.data, backups, now=now,
+            setup=lambda: claude_run.load_setup(self.folders, self.sleep),
+            used=lambda: claude_run.last_settings(self.folders, self.sleep),
+            acts=self._sure_acts,
+        )  # fmt: skip
+        self.activity.undoers["setting"] = self.settings.undo
+        self.activity.undoers[WHOLE] = self.settings.undo_choice
         self.stamper = Stamper(self.folders, self.activity, cache / "stamps", sleep=sleep)
         self.activity.undoers.update(stamp=self._undo_stamps, move=self._undo_stamps)
         self.activity.undoers["rename"] = self._undo_stamps
@@ -300,10 +310,12 @@ class Workspace:
         if snap is None:
             return None
         marks, acts = self.current_marks(), self.activity.load()
+        ref_notes = self.settings.load().notes
         if self.stamper.settle(acts):
             acts = self.activity.load()
         notes = [*self.marks.warnings, *self.lines.warnings, *self.history.warnings,
-                 *self.progress.warnings, *self.activity.warnings, *self.desk.warnings]
+                 *self.progress.warnings, *self.activity.warnings, *self.settings.warnings,
+                 *self.desk.warnings]
         taxes, tax = self.taxes.review(snap.invoices, marks)
         notes += self.taxes.warnings(snap.invoices)
         warnings = list(dict.fromkeys([*notes, *snap.run.warnings]))
@@ -336,6 +348,7 @@ class Workspace:
                 "duplicates": not_dismissed(snap.duplicates, marks),
                 "recorded": recorded.waiting(acts, snap.invoices),
                 "paid": paid,
+                "notes": ref_notes,
             }
         )
 
@@ -421,6 +434,7 @@ class Workspace:
     def refresh_now(self) -> Snapshot:
         """The whole refresh, on this thread."""
         today = self.today()
+        self.settings.prepare()
         signature = self.signature()
         with self._lock:
             self._tried = signature
@@ -444,7 +458,7 @@ class Workspace:
 
         self._step(3)
         run = claude_run.load_run(self.folders, self.sleep, today, self.area, self.cache)
-        setup, setup_notes = claude_run.load_setup(self.folders, self.sleep)
+        setup = self.settings.load()
         self.marks.absorb()
         self.lines.absorb()
         self.reminder_store.absorb()
@@ -503,7 +517,7 @@ class Workspace:
             *exports.warnings,
             *self.copies.older_tracker(self.folders.root, source, today),
             *run.warnings,
-            *setup_notes,
+            other_settings(run.settings, setup),
             *pdfs.warnings,
             *review.warnings,
         ]
@@ -514,6 +528,11 @@ class Workspace:
         days = self.history.save_day(metrics.day_entry(invoices, review.held, today))
         posted = posted_days(review.pos, review.shared)
         seen = self.progress.save(invoices, posted, today, fresh=exports.fresh)
+        with using(setup):
+            pos = [
+                p.model_copy(update={"by_month": by_month(p, invoices, today, review.prs)})
+                for p in review.pos
+            ]
         snap = Snapshot(
             run=RunInfo(
                 today=today,
@@ -535,10 +554,7 @@ class Workspace:
                 ),
             ],
             invoices=invoices,
-            pos=[
-                p.model_copy(update={"by_month": by_month(p, invoices, today, review.prs)})
-                for p in review.pos
-            ],
+            pos=pos,
             duplicates=find_duplicates(invoices),
             metrics=metrics.make_metrics(
                 invoices, today, days, seen, posted, review.shared, review.pos
@@ -583,7 +599,7 @@ class Workspace:
         except (APError, OSError):
             exports = []
         others = [seen(p) for p in (self.folders.results, self.folders.workbook)]
-        others.append(seen(self.lines.doc.path))
+        others += [seen(self.lines.doc.path), seen(self.folders.settings)]
         return [today.isoformat(), tracker, exports, *others, seen(self.folders.setup)]
 
     def tick(self) -> bool:
@@ -699,6 +715,43 @@ class Workspace:
                 return c.label
         return ""
 
+    # -- the settings for the matching -------------------------------------------------------------
+    def change_setting(self, kind: str, key: str, value: Any) -> Act | None:
+        """One item of the settings, as typed; None as the value removes it. The act, or None when
+        nothing changed."""
+        if kind == "note" and isinstance(value, dict):
+            with self._lock:
+                snap = self._snapshot
+            known = {i.vendor_id or i.vendor: i.vendor for i in (snap.invoices if snap else ())}
+            value = {**value, "vendors": {k: v for k, v in known.items() if k}}
+        if kind == "folder" and isinstance(value, dict):
+            value = self._existing_folder(key, value)
+        done = self.settings.change(kind, key, value)
+        return self.activity.add("setting", done.text, done.undo) if done else None
+
+    def choose_settings(self, what: str) -> Act | None:
+        """This computer's copy of the settings, or the file. None: it is no question any more."""
+        done = self.settings.choose(what)
+        return self.activity.add("setting", *done) if done else None
+
+    def _sure_acts(self) -> list[Act]:
+        """The history. Raises when it is not all there."""
+        acts = self.activity.load()
+        if self.activity.doc.problem:
+            raise APError("not_readable", self.activity.doc.problem)
+        return acts
+
+    def _existing_folder(self, key: str, value: dict[str, Any]) -> dict[str, Any]:
+        """The vendor's folder as it is named. Refused when the company has none like it."""
+        company, name = key[:4] or value.get("company"), value.get("folder")
+        if company not in folders.COMPANIES or not isinstance(name, str) or not name.strip():
+            return value  # ``change`` says what is wrong
+        names = self.stamper.vendor_folders(company, self.settings.load())
+        same = [n for n in names if n.casefold() == " ".join(name.split()).casefold()]
+        if names and not same:
+            raise Refused(f"{company} has no vendor folder with that name.", "folder")
+        return {**value, "folder": same[0]} if same else value
+
     # -- Record in SAP -------------------------------------------------------------------------
     def set_recorded(self, invoice_id: str, yes: bool = True) -> Act | None:
         """A person recorded the invoice in SAP, or says it is not recorded after all. AP writes
@@ -731,7 +784,7 @@ class Workspace:
         if listing.VENDOR_FILES in path.name.lower():  # the vendor's own folder, when it is sure
             inv = next((i for i in snap.invoices if i.id == issue.invoice_id), None)
             if inv is not None:
-                known = claude_run.load_setup(self.folders, self.sleep)[0].vendor_folders
+                known = self.settings.load().vendor_folders
                 own = path / known.get(inv.company, {}).get(inv.vendor, inv.vendor)
                 if own.parent == path and own.is_dir():
                     return own
@@ -743,7 +796,7 @@ class Workspace:
             snap = self._snapshot
         if snap is None:
             raise APError("not_ready", "AP is still reading the tracker. Try again in a moment.")
-        return snap.invoices, claude_run.load_setup(self.folders, self.sleep)[0]
+        return snap.invoices, self.settings.load()
 
     def stamp_look(self, ask: Ask) -> Stamping:
         return self.stamper.look(ask, *self._for_stamping())
@@ -828,8 +881,10 @@ class Workspace:
         """The list as it is now, against the tracker and the exports of the last refresh."""
         with self._lock:
             read_from, known = self._read_from, self._known
-        if known is not None:
-            return self.desk.review(known)
+        setup = self.settings.load()
+        if known is not None and known.setup == setup:
+            with using(setup):
+                return self.desk.review(known)
         if read_from is None:
             raise APError("not_ready", "AP did not read the tracker yet. Refresh first.")
         from ap.engine.loading import load_exports, load_tracker  # pandas comes with it
@@ -839,11 +894,12 @@ class Workspace:
             tracker, exports = load_tracker(read_from[0]), load_exports(read_from[1])
         except Exception as exc:
             raise APError("not_ready", self._reason(exc) or REFRESH_FAILED) from exc
-        known = Known.of(tracker, exports, folders=self.desk.folders_to_save())
+        known = Known.of(tracker, exports, folders=self.desk.folders_to_save(), setup=setup)
         with self._lock:
             if self._read_from is read_from:
                 self._known = known
-        return self.desk.review(known)
+        with using(setup):
+            return self.desk.review(known)
 
     def save_new(self, item_id: str, agreed: str) -> SavedCopy:
         """Saves the PDF of one new invoice under the name the person saw."""
@@ -856,7 +912,8 @@ class Workspace:
     def reminders(self) -> ReminderList:
         """The list as it is now: made fresh, so a tick or a send shows at once."""
         saved = self.reminder_store.load(self._rows_now())
-        out = build_list(self.snapshot(), saved, self.today(), self.now())
+        with using(self.settings.load()):
+            out = build_list(self.snapshot(), saved, self.today(), self.now())
         return out.model_copy(update={"warnings": self.reminder_store.warnings})
 
     def set_ticks(self, ids: list[str], on: bool) -> None:

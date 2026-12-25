@@ -1,8 +1,10 @@
 """Suggestions: PRs, POs and GRs that may belong to an invoice.
 
 A suggestion needs evidence, never just "the same vendor with money left": the amount matches, the
-number is printed on the invoice, or the invoice's words match the PO's text. POs idle for six
-months are left out unless the amount matches, and anything marked wrong is never offered again.
+number is printed on the invoice, or the invoice's words match the PO's text. POs idle for longer
+than the settings say are left out unless the amount matches. Anything marked wrong is never
+offered again. A number with a note counts here like any other: ``noted.py`` takes it
+away at the end.
 """
 
 from __future__ import annotations
@@ -32,7 +34,7 @@ from .util import (
     tolerance,
 )
 
-OLD_PO_DAYS = 180
+USUAL_DAYS = 180  # the vendor's invoices that tell what its usual PO is
 RECENT_GR_DAYS = 45
 PRINTED = 99  # the score of a PO printed on the invoice itself
 
@@ -118,6 +120,11 @@ def replacements(ctx: Context, p: dict) -> list[dict]:
     return out[:2]
 
 
+def noted_replacement(ctx: Context, rep: dict, r: dict | None = None) -> str:
+    """The PR, or the PO it became, when a note keeps it from being suggested for this row."""
+    return next((x for x in (rep["pr"], *rep["pos"][:1]) if ctx.stops(x, r)), "")
+
+
 def _belongs_elsewhere(ctx: Context, inv: str, ref: str, amount: float) -> bool:
     """Another invoice's cell names this number, and it was raised for that invoice's amount."""
     return any(k != inv and abs(amount - n) <= tolerance(n) for k, n in ctx.owned.get(ref, []))
@@ -154,7 +161,8 @@ def _po_candidates(ctx: Context, r: dict, net: float, exclude: set[str]) -> list
         pdf_common = desc_overlap(keywords, p["texts"])
         if not (fit or common or said):
             continue
-        if not fit and not said and p["last_date"] and (day - p["last_date"]).days > OLD_PO_DAYS:
+        idle = (day - p["last_date"]).days if p["last_date"] else 0
+        if not fit and not said and idle > ctx.setup.po_age_days:
             continue
         used_up = left <= CENT and open_gr <= CENT
         if not used_up and left + tol < net and not fit and not said and not pdf_common:
@@ -363,7 +371,7 @@ def usual_po(ctx: Context, r: dict) -> list[Candidate]:
         if x["_net"] <= CENT or x["_cc"] != r["_cc"] or ctx.vendor_key(x) != key:
             continue
         when = as_date(x.get("Invoice Date")) or as_date(x.get("Date Received")) or day
-        if (day - when).days > OLD_PO_DAYS or x["_cell"].kind in ("none", "other"):
+        if (day - when).days > USUAL_DAYS or x["_cell"].kind in ("none", "other"):
             continue
         cell = x["_cell"]
         recent.append(x)
@@ -377,7 +385,7 @@ def usual_po(ctx: Context, r: dict) -> list[Candidate]:
         return []
     if ctx.feedback.get((number, po)) is False:
         return []
-    if p["last_date"] and (day - p["last_date"]).days > OLD_PO_DAYS:
+    if p["last_date"] and (day - p["last_date"]).days > ctx.setup.po_age_days:
         return []
     recorded = ctx.tracker.recorded_on.get(po, [])
     if not (ctx.monthly.get(po) or is_monthly(p["texts"], recent, recorded)):
@@ -458,7 +466,7 @@ def gr_suggestions(
             continue
         if p["open_gr"] <= CENT or ctx.feedback.get((inv, po)) is False:
             continue
-        if p["last_date"] and (ctx.today - p["last_date"]).days > OLD_PO_DAYS:
+        if p["last_date"] and (ctx.today - p["last_date"]).days > ctx.setup.po_age_days:
             continue
         spare = ctx.free_gr(po, r)
         if spare <= CENT:
@@ -505,7 +513,9 @@ def describe_ref(ctx: Context, ref: str, r: dict) -> tuple[Note, str | None]:
             return Note("pdf", f"{says}, which is not in today's PO list.", po=ref), None
         if ctx.closed(p["wbs"]):  # never offered, even when it is printed on the invoice
             reps = replacements(ctx, p)
-            if reps and reps[0]["pos"]:
+            if reps and (kept := noted_replacement(ctx, reps[0], r)):
+                then = ctx.why_noted(kept)
+            elif reps and reps[0]["pos"]:
                 then = f"Its replacement is PO {reps[0]['pos'][0]}."
             elif reps:
                 then = f"Its replacement is PR {reps[0]['pr']}."

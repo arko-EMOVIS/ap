@@ -61,6 +61,7 @@ ODD_TAX = "Tax not readable"
 NAMES_NONE = "Credit memo names no invoice"
 BOOKED = "GR not Yes but recorded"
 NEEDS_MEMO = "Needs a credit memo"
+NOTED_REPLACEMENT = "Replacement has a note"
 LEFT_OVER = "GR may be from a credit memo"
 
 
@@ -91,6 +92,7 @@ class Decision:
     gr_changed: bool = False
     room_unsure: bool = False  # nobody knows whether the PO has the room
     gr_unsure: bool = False  # the GR may be another invoice's: a person has to say
+    noted: bool = False  # a number with a note was in the answer, so it is not ready
     guess: bool = False  # the answer rests on a suggestion that a person has to confirm
     gr_people: list[str] = field(default_factory=list)
     gr_short: list[str] = field(default_factory=list)  # those whose own PO cannot take their GR
@@ -895,7 +897,7 @@ def _not_in_list(w: _Working, po: str, results: list[str]) -> None:
     Documents prove it. Recent ones make the GR Partial, never No."""
     ctx, r = w.ctx, w.row
     got = [x for x in ctx.ex.receipts.get(po, []) if x.date]
-    near = ctx.near_po_numbers(po, r)
+    near = [x for x in ctx.near_po_numbers(po, r) if not ctx.stops(x, r)]
     text = f"PO {po} is not in today's PO list"
     if got:
         text += (
@@ -936,7 +938,8 @@ def _replace_closed(w: _Working, po: str, replaced: dict[str, str]) -> None:
     reps = replacements(ctx, ctx.po[po])
     says = f"PO {po} is on a closed WBS"
     if not reps:
-        w.say("closed", f"{says} and must be replaced. No replacement PR was found yet.", po=po)
+        text = f"{says} and must be replaced. No replacement PR was found yet."
+        w.say("closed", text, po=po)
         w.flags.append("Replacement PR needed")
     elif reps[0]["pos"]:
         new = ctx.po[reps[0]["pos"][0]]
@@ -946,6 +949,7 @@ def _replace_closed(w: _Working, po: str, replaced: dict[str, str]) -> None:
             f"{says}. PR {reps[0]['pr']} replaced it and is now PO {new['po']}"
             f"{'' if new['usable'] else ', waiting for approval'}.",
             po=po,
+            ref=reps[0]["pr"],
         )
         ready = "Replacement PO ready" if new["usable"] else "Replacement PO pending approval"
         w.flags.append(ready)
@@ -957,6 +961,7 @@ def _replace_closed(w: _Working, po: str, replaced: dict[str, str]) -> None:
             f"{says}. PR {reps[0]['pr']} ({fmt(q['total'], q['currency'] or w.cur)}) "
             "replaces it and is not a PO yet.",
             po=po,
+            ref=reps[0]["pr"],
         )
         w.flags.append("Replacement PR pending")
 
@@ -1164,6 +1169,8 @@ def next_step(d: Decision) -> Step:
         return Step(
             f"Record it with invoice {note.ref}" if note else "Record it with its invoice", "ok"
         )
+    if NOTED_REPLACEMENT in f:
+        return Step("Check the note on the replacement of this PO", "check", "You")
     if "Replacement PR needed" in f:
         return Step("Raise a replacement PR, the PO is on a closed WBS", "chase", asked)
     if "Replacement PR pending" in f:

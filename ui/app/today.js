@@ -63,6 +63,7 @@
     if (last !== id) { line = 0; copied = {}; told = ''; }
     AP.drawWithNote(AP.$('today-work'), h`
       <header class="am-head"><div class="am-grow"><h2 class="s4-headline-small">${i.vendor}</h2><p class="am-muted">${P.under(i)}</p></div>${P.pdfButton(i.file_id)}</header>
+      ${P.notes([i.prpo].concat(i.po_numbers, c.po_numbers, x.changes.map(function (y) { return y.to; })), i.vendor_id, i.vendor)}
       <section class="s4-pane am-act" aria-label="The change">
         <div class="am-line"><p class="am-say am-grow">${why(x)}</p><span class="am-tags">${c.late ? AP.status('Tracker Not Updated', 'warning') : c.sure ? '' : AP.status('Suggestion, ' + c.confidence, 'info')}${low ? AP.status('PO Running Low', 'warning') : ''}</span></div>
         ${c.to ? P.changes(x.changes, i) : ''}

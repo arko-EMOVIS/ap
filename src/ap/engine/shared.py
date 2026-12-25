@@ -178,7 +178,7 @@ def split_cloud_invoices(ctx: Context, items: dict[int, Item]) -> None:
                     "cloud_unknown",
                     f"No PO is known for the cloud account "
                     f"{', '.join(unknown)} ({fmt(no_po)}). Find its PO and owner, "
-                    "then add it to the setup.",
+                    "then add it in Settings, Matching.",
                 )
             )
         if credits:

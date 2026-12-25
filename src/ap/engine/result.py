@@ -27,11 +27,11 @@ from ap.model import (
 )
 
 from .audit import KINDS, Audit, Pdf, audit_pdfs
-from .candidates import _cancelled, replacements
+from .candidates import _cancelled, noted_replacement, replacements
 from .changes import Asked, ChangeMaker
 from .claims import LEANS, SUGGESTED
 from .context import Context
-from .decisions import NO_AMOUNT, ODD_TAX, Decision, Step, next_step
+from .decisions import NO_AMOUNT, NOTED_REPLACEMENT, ODD_TAX, Decision, Step, next_step
 from .evidence import Evidence, status_words
 from .history import check_done, news, previous_run
 from .loading import (
@@ -45,6 +45,7 @@ from .loading import (
 )
 from .matching import Match, match
 from .notation import gr_request_key, parse_prpo, update_key
+from .noted import CHECK, stop_noted
 from .posting import where_to_post
 from .shared import Ledger, shared_ledgers
 from .util import (
@@ -64,6 +65,7 @@ from .util import (
     tolerance,
     total,
     unique,
+    using,
 )
 
 
@@ -199,7 +201,8 @@ def review(inp: EngineInput, progress: Callable[[str], None] | None = None) -> R
     exports = load_exports(inp.exports)
     say("Reading the tracker")
     tracker = load_tracker(inp.tracker)
-    return build(inp, analyse(inp, exports, tracker, say), say)
+    with using(inp.setup):
+        return build(inp, analyse(inp, exports, tracker, say), say)
 
 
 def build(inp: EngineInput, run: Run, say: Callable[[str], None] = lambda _: None) -> Review:
@@ -210,11 +213,17 @@ def build(inp: EngineInput, run: Run, say: Callable[[str], None] = lambda _: Non
     if offered is not None:
         offered = list(ctx.rows_now.read(dict.fromkeys(offered)))
     maker = ChangeMaker(ctx, ev, ctx.tracker.letters, run.ids, offered)
+    for d in m.decisions:
+        stop_noted(ctx, d, m.gr_sugs)
     asked = maker.all(m.decisions, m.gr_sugs)
     for d in m.decisions:
         _hide_held(d, asked)
         _respect_wrong(ctx, d)
         _not_yet_ready(d)
+    by_row = {d.row: d for d in m.decisions}
+    for d in m.decisions:  # last, over every other step: see ``_stage``
+        if d.noted and _stage_of(d, by_row) == "ready" and d.step.kind != "update":
+            d.step = CHECK
     _say_held(m.decisions, asked)
     invoices = _invoices(run, asked)
     pos = _purchase_orders(run, ev, asked, invoices)
@@ -334,15 +343,21 @@ _NO_PO = {
     "PR cancelled",
     "PR not in exports",
     "Replacement PR needed",
+    NOTED_REPLACEMENT,
 }
 
 
-def _stage(d: Decision, by_row: dict[int, Decision], deep: int = 0) -> str:
+def _stage(d: Decision, by_row: dict[int, Decision]) -> str:
+    stage = _stage_of(d, by_row)
+    return "no_po" if d.noted and stage == "ready" else stage
+
+
+def _stage_of(d: Decision, by_row: dict[int, Decision], deep: int = 0) -> str:
     if d.no_vendor:
         return "vendor_setup"
     mate = None if d.item.guessed else d.item.netted_with
     if mate and mate["_row"] in by_row and deep < 2:  # a credit memo waits with its invoice
-        return _stage(by_row[mate["_row"]], by_row, deep + 1)
+        return _stage_of(by_row[mate["_row"]], by_row, deep + 1)
     if d.step.kind == "ok":
         return "ready"
     if NO_AMOUNT in d.flags or ODD_TAX in d.flags:
@@ -663,6 +678,8 @@ def _closed_note(ctx: Context, p: dict) -> str:
     reps = replacements(ctx, p)
     if not reps:
         return "It is on a closed WBS and needs a new PR."
+    if kept := noted_replacement(ctx, reps[0]):
+        return f"It is on a closed WBS. {ctx.why_noted(kept)}"
     new = f"PO {reps[0]['pos'][0]}" if reps[0]["pos"] else f"PR {reps[0]['pr']}"
     return f"It is on a closed WBS. {new} replaces it."
 

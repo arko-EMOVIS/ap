@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from ap.invoice_text import read_pdf
+from ap.model import RefNote, Setup
 from ap.new_invoice_model import KeptEmail, KeptPdf
 from ap.new_invoices import Known, build, pdf_name, tracker_name
 
@@ -410,3 +411,24 @@ def test_hostile_text_stays_text():
             "Total 5.00", mails=[mail(("p0", "<b>.pdf"), subject=evil)])  # fmt: skip
     assert i.vendor.value is None or i.vendor.origin == "suggested"
     assert i.emails[0].subject == evil and i.pdf_name == "<b>.pdf"
+
+
+def test_a_printed_po_with_a_note_or_on_a_closed_project_is_for_the_person_to_select():
+    noted = Setup(notes=[RefNote(about="PO", ref="4599000001", text="Kept for the new site")])
+    pos = {"4599000001": {**PO["4599000001"], "wbs": "1391-9-3"}}
+    for setup, why in ((noted, "Kept for the new site"), (Setup(closed_wbs=["1391-9"]), "closed")):
+        i = one(BASE, k=known(pos=pos, setup=setup))
+        assert i.prpo.value is None and [c.value for c in i.prpo.options] == ["4599000001"]
+        assert any(why in w for w in i.prpo.warnings)
+        assert i.vendor_id.value == "900101"
+        i = one(BASE.replace("PO: 4599000001", ""), k=known(pos=pos, setup=setup))
+        assert i.prpo.value == "No" and not i.prpo.options
+        i = one(BASE, k=known(pos=pos, setup=setup), typed={"p0": {"prpo": "4599000001"}})
+        assert i.prpo.value == "4599000001" and any(why in w for w in i.prpo.warnings)
+    assert one(BASE, k=known(pos=pos)).prpo.value == "4599000001"
+
+
+def test_a_note_on_the_pr_counts_for_the_po_it_became():
+    setup = Setup(notes=[RefNote(about="PR", ref="2099000002", text="Wait for Legal")])
+    i = one(BASE.replace("PO: 4599000001", "PR: 2099000002"), k=known(setup=setup))
+    assert i.prpo.value is None and [c.value for c in i.prpo.options] == ["4599000001"]
