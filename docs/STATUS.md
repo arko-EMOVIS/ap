@@ -29,10 +29,16 @@ Start here. The documents of the first app and the agent before it were deleted 
   spreadsheet. Marks belong in the app: Claude no longer reads those typed in the workbook.
 
 - **Next, when Arko says so:** one settings file that AP writes and the skill reads, `docs/SETTINGS.md`. Nothing of it is built.
-- **New Invoices and Accrual are drafted, not built** (December 25, 2026): `docs/NEW_INVOICES.md` and `docs/ACCRUAL.md`, with pictures sent to Arko. Their
-  questions wait for an answer. Payments due and vendor statements are dropped (Arko).
+- **New Invoices and Accrual are agreed, not built** (Arko, December 25, 2026): `docs/NEW_INVOICES.md` and `docs/ACCRUAL.md` hold the answers. Payments
+  due and vendor statements are dropped.
+- **GST and QST on 1320 invoices in CAD** (Arko, December 25, 2026): AP and the daily run check for a tax that is missing in the tracker. At first use AP
+  reviews all vendors with 1320 invoices in CAD and reads their PDFs. Accruals for 1320 include GST and QST.
+- **Passthrough** (Arko, December 25, 2026): the client-invoice skill stays its own skill and AP only reads the file it leaves; the skill keeps saving bills in the
+  client folder. The contract is `docs/PASSTHROUGH.md`, not built. Passthrough invoices of another project are kept in another tracker of Arko's
+  (tenant improvement reimbursements), so AP does not call them a mistake.
 - **Two workbooks** (Arko, December 25, 2026): a redesigned Accounts Payable workbook that only Arko types in (AP and the daily run only read it), and
-  AP Matching as a backup made on request. Update Cell therefore no longer fits.
+  AP Matching as a backup made on request. **Update Cell** is wanted only if it is like typing: Excel's own Undo keeps working and the workbook
+  gets no macro. Pull request 116 writes through Excel's automation, which empties Undo, so it must not be merged as it is.
 - **A tracker or folder missing for a moment** (Excel closing, OneDrive replacing it) no longer ends in "Incorrect Folder": AP says what is
   missing and offers Try Again. Two Orion faults are worked around in `ui/app/kit.js` (issues 58 and 59).
 - **Go to Cell clears a filter that hides the row** (Arko, December 25, 2026: "integrated into the go to the cell button"). Only that
