@@ -26,3 +26,37 @@ def test_history_filters_stay_below_the_title_bar_when_they_wrap(app, page):
     expect(first).to_be_visible()
     bar = page.locator(".s4-titlebar").bounding_box()
     assert first.bounding_box()["y"] >= bar["y"] + bar["height"]
+
+
+# Arko's screens, December 2026, less the taskbar: a 14-inch laptop of 1920 x 1200 at 150% and at
+# 125%, a 1080p and a 1440p monitor
+SCREENS = [(1280, 752), (1536, 912), (1920, 1032), (2560, 1392)]
+VIEWS = ("today", "reminders", "files", "shared", "orders", "record", "sap", "metrics", "history",
+         "settings")  # fmt: skip
+CUT = """() => [...document.querySelectorAll('button, a[href], input, textarea')].filter(e => {
+  const r = e.getBoundingClientRect();
+  return r.width && r.height && e.checkVisibility({visibilityProperty: true}) &&
+    (r.left < -1 || r.right > innerWidth + 1);
+}).map(e => e.id || e.textContent.trim() || e.className)"""
+
+
+@pytest.mark.parametrize("size", SCREENS)
+def test_every_view_fits_the_screens_in_use(app, page, size):
+    page.set_viewport_size({"width": size[0], "height": size[1]})
+    ready(app, page)
+    for view in VIEWS:
+        page.evaluate("v => AP.go(v)", view)
+        page.wait_for_timeout(400)
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), view
+        assert page.evaluate(CUT) == [], view
+
+
+@pytest.mark.parametrize("size", SCREENS)
+def test_each_summary_in_reminders_stays_on_one_line(app, page, size):
+    page.set_viewport_size({"width": size[0], "height": size[1]})
+    ready(app, page)
+    page.evaluate("AP.go('reminders')")
+    expect(page.locator(".am-per-top").first).to_be_visible()
+    owes = page.locator('.am-per-top > [data-part="owes"], .am-per-notes.am-muted')
+    heights = owes.evaluate_all("a => a.map(e => e.offsetHeight)")
+    assert len(heights) > 4 and len(set(heights)) == 1
