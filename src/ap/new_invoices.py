@@ -412,7 +412,8 @@ class _Item:
             found = [_choice(h.values[0] if str(h.values[0])[0] == "4" else f"PR {h.values[0]}",
                              _on_page(h.box), h.box) for h in rest]  # fmt: skip
         value = _of(found)
-        refs = unique(r for h in known for r in (n := str(h.values[0]), self.known.facts(n).ref))
+        on_it = [str(h.values[0]) for h in known]
+        refs = unique([*on_it, *(self.known.facts(n).ref for n in on_it)])
         held = [why for r in refs if (why := self.known.held(r))]
         if held:  # printed or not, one that AP does not suggest is for the person to select
             value = Field(options=list({c.value: c for c in found}.values()),
