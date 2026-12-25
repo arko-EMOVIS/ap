@@ -361,7 +361,7 @@ class Stamper:
         if job.target is None:
             return
         try:
-            self.pdfs.move(path, job.target / path.name)
+            self.pdfs.move(path, job.target / path.name, digest(new))
         except (APError, OSError):
             if job.stamps:  # both or neither
                 self.pdfs.take_off(path, digest(new), len(job.data), digest(job.data))
@@ -374,6 +374,8 @@ class Stamper:
             old, new = self._place(f["from"]), self._place(f["to"])
             if not stamped and f["before"] != f["after"]:
                 return f["after"] not in (_digest_of(old), _digest_of(new))
+            if f["before"] == f["after"]:  # only a move: another copy may hold the taken name
+                return old.is_file()
             return _digest_of(old) == f["before"] and (
                 new == old or _digest_of(new) not in (f["before"], f["after"])
             )

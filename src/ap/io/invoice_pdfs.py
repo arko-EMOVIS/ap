@@ -97,8 +97,9 @@ class InvoicePdfs:
             raise APError("changed", f"{path.name} changed since. Its stamp stays.")
         self._replace(path, sha, data[:size])
 
-    def move(self, source: Path, target: Path) -> None:
-        """Move the PDF under the same name. Never onto a file that is there."""
+    def move(self, source: Path, target: Path, sha: str = "") -> None:
+        """Move the PDF under the same name, never onto a file that is there. ``sha``: only while
+        it is still these bytes."""
         self.check(source)
         self.check(target)
         if source.name != target.name:
@@ -110,6 +111,8 @@ class InvoicePdfs:
         def go() -> None:
             if os.path.lexists(target):
                 raise APError("taken", f"There is a file with this name already: {target.name}")
+            if sha:
+                self._same(source, sha)
             if sys.platform == "win32":
                 os.rename(source, target)  # refuses a taken name by itself
             else:

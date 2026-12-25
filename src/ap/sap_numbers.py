@@ -33,10 +33,14 @@ from ap.listing import STAGE_NAMES, VENDOR_FILES, _walk, alnum, find_paid_pdf
 from ap.model import Invoice, Setup
 from ap.sap_lines import PaidLine, RecordedLine, number_only, read_lines
 
-HOUSE = re.compile(
-    r"^(?P<vendor>.+?)\s+(?:Inv(?:\.|oice)?|Cr\.)(?:\s+no\.)?\s+(?P<number>.+)\s+"
-    r"(?P<m>\d{1,2})-(?P<d>\d{1,2})-(?P<y>\d{4})(?:\s+(?P<rest>.*))?$",
-    re.I,
+# "Inv." is looked for first, and the last "Cr." counts: a vendor's own name may hold "Cr."
+HOUSE, HOUSE_CREDIT = (
+    re.compile(
+        rf"^(?P<vendor>{vendor})\s+{word}(?:\s+no\.)?\s+(?P<number>.+)\s+"
+        r"(?P<m>\d{1,2})-(?P<d>\d{1,2})-(?P<y>\d{4})(?:\s+(?P<rest>.*))?$",
+        re.I,
+    )
+    for vendor, word in ((".+?", r"Inv(?:\.|oice)?"), (".+", r"Cr\."))
 )
 MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split()
 FR_MONTHS = ["janvier", "f[ée]vrier", "mars", "avril", "mai", "juin", "juillet", "ao[ûu]t",
@@ -64,7 +68,8 @@ class Named:
 
 
 def named(name: str) -> Named | None:
-    m = HOUSE.match(re.sub(r"\.pdf$", "", name.strip(), flags=re.I))
+    plain = re.sub(r"\.pdf$", "", name.strip(), flags=re.I)
+    m = HOUSE.match(plain) or HOUSE_CREDIT.match(plain)
     if not m:
         return None
     try:

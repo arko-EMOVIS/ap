@@ -10,7 +10,9 @@ Start here. The documents of the first app and the agent before it were deleted 
 - **Move PDF (Arko, December 24, 2026), replaces 7B:** File Issues moves a misplaced PDF to the folder the tracker says, one or all
   the certain ones, with Undo in the list and in History (`src/ap/moving.py`, hard rule 1 changed for it). Claude's readings, not
   confirmed: a PDF is not in "all" when it carries a SAP number and the tracker says Pending, a payment number and the tracker says
-  Recorded, no number and the tracker says Paid, or when two invoices use it. Open: moving without a click.
+  Recorded, no number and the tracker says Paid, or when two invoices use it, its name differs from the
+  tracker, it looks partly paid, or only its vendor folder looks odd. Two PDFs of one invoice in wrong folders are never moved. The
+  independent review found eight faults, no lost PDF among them; all are fixed with tests. Open: moving without a click.
 - **Credit memos are written "[Vendor] Cr. [number]"** in SAP from now on (Arko, December 24, 2026). AP reads both, and a file
   name may say either.
 - **The daily run writes only the app's files** (Arko, December 24, 2026: "completely replace the AP matching spreadsheet. But keep it

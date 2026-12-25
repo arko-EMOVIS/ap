@@ -15,9 +15,21 @@ from pathlib import Path
 from ap.errors import APError
 from ap.io.invoice_pdfs import LONGEST, digest
 from ap.io.safe import read_steady
-from ap.listing import STAGE_NAMES, VENDOR_FILES
+from ap.listing import STAGE_NAMES, VENDOR_FILES, alnum, stem
 from ap.model import FileIssue, Invoice, MoveRow
-from ap.sap_numbers import PAID, PENDING, RECORDED, Found, Job, Planner, _list, _look, named
+from ap.sap_numbers import (
+    PAID,
+    PENDING,
+    RECORDED,
+    Found,
+    Job,
+    Planner,
+    _list,
+    _look,
+    equal_vendor,
+    named,
+    same_vendor,
+)
 
 WORDS = {PENDING: "Pending", RECORDED: "Recorded", PAID: "Paid"}
 
@@ -73,11 +85,27 @@ def plan(
         if i.file_id:
             users[i.file_id].append(i)
     out = []
+    issues = list(issues)
+    same_key: dict[str, list[str]] = defaultdict(list)
+    for i in issues:
+        if i.kind == "move":
+            same_key[i.key].append(i.file_id)
+    misnamed = {i.file_id for i in issues if i.kind == "rename"}
     for issue in issues:
         row, path = rows.get(issue.invoice_id), paths.get(issue.file_id)
         if issue.kind != "move" or row is None or path is None:
             continue
         move = _one(planner, issue, row, Path(path), into.get(issue.key))
+        if len(pdfs := same_key[issue.key]) > 1:  # the page knows an issue only by its key
+            many = len(set(pdfs))
+            move.job.stop = (
+                f"{many} PDFs of this invoice are in the wrong folder. Compare them and move the "
+                "right one manually."
+                if many > 1
+                else "This invoice is in the tracker more than once, so its folder is not certain."
+            )
+        if issue.file_id in misnamed and not any("PDF’s name" in c for c in move.checks):
+            move.checks.append("The PDF’s name differs from the tracker.")
         for other in users[issue.file_id]:
             if other.id != row.id:
                 move.checks.append(f"{other.vendor} {other.number} uses this PDF too.")
@@ -124,6 +152,9 @@ def _one(planner: Planner, issue: FileIssue, row: Invoice, path: Path, into: str
     except APError as exc:
         job.stop = exc.message
         return move
+    move.checks += _differs(row, path, strict=stage == PAID)
+    if issue.title == "Check the Vendor Folder":
+        move.checks.append("Only the vendor folder’s name looks different. It may be right.")
     number, paid = (*job.had, "")[0], [n for n in job.had[1:] if n]
     if stage == PENDING and number:
         move.checks.append(f"SAP number {number} is on it, so it may be recorded already.")
@@ -132,7 +163,31 @@ def _one(planner: Planner, issue: FileIssue, row: Invoice, path: Path, into: str
     if stage == PAID and not (number and paid):
         what = "payment number" if number else "invoice number"
         move.checks.append(f"It has no SAP {what} on it yet. To add it, use Invoices first.")
+    elif stage == PAID and "" in job.had:
+        move.checks.append("A SAP line on it is blank, so it looks partly paid.")
     return move
+
+
+def _differs(row: Invoice, path: Path, strict: bool) -> list[str]:
+    """What the PDF's name says otherwise than the tracker: it may be another invoice's PDF.
+    ``strict``: its name also chooses the vendor's folder."""
+    says = named(path.name)
+    if row.file_name and alnum(stem(path.name)) == alnum(stem(row.file_name)):
+        if not strict or says is None or equal_vendor(says.vendor, row.vendor):
+            return []
+    if says is None:
+        return ["The PDF’s name cannot be compared with the tracker."]
+    off = []
+    if not (equal_vendor if strict else same_vendor)(says.vendor, row.vendor):
+        off.append(f"vendor {says.vendor}")
+    if alnum(says.number) != alnum(row.number):
+        off.append(f"invoice {says.number}")
+    if row.invoice_date and says.day != row.invoice_date:
+        off.append(f"date {says.day:%m/%d/%Y}")
+    if says.amount is not None and row.amount is not None:
+        if abs(says.amount - abs(row.amount)) > 0.005:
+            off.append(f"amount {says.amount:,.2f}")
+    return [f"The PDF’s name differs from the tracker: {', '.join(off)}."] if off else []
 
 
 def said(move: Move) -> str:
@@ -147,5 +202,3 @@ def chosen(moves: list[Move], ids: Iterable[str]) -> tuple[list[Move], int]:
     for m in found:
         once.setdefault(m.job.found.path, m)
     return list(once.values()), len(want) - len(found)
-
-
