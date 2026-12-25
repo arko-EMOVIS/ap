@@ -25,6 +25,11 @@
    then the search and the room get smaller, and the window's own buttons always stay */
 .s4-titlebar > .s4-titlebar-spacer { min-inline-size: var(--s4-space-16); }
 .s4-titlebar > .s4-window-controls { flex: none; }
+/* what a refresh is reading can be long: the search gives way first, then that text is cut, never the window's buttons */
+.s4-titlebar > .am-search { flex-shrink: 1000; }
+.s4-titlebar > .am-fresh { flex: 0 1 auto; min-inline-size: 0; }
+.am-fresh > :is(.am-busy, .am-dot) { flex: none; }
+.am-fresh > span:last-child { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; }
 .s4-app > .s4-titlebar { display: flex; }   /* Orion hides it under 600: this window has no other */
 @media (width < 1000px) { .s4-titlebar > .s4-titlebar-spacer { min-inline-size: var(--s4-space-6); } .s4-titlebar > .am-search { min-inline-size: var(--s4-space-16); } #made-up { display: none; } }
 @media (width < 710px) { .s4-titlebar > .s4-titlebar-spacer { min-inline-size: var(--s4-space-3); } }

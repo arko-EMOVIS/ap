@@ -60,3 +60,19 @@ def test_each_summary_in_reminders_stays_on_one_line(app, page, size):
     owes = page.locator('.am-per-top > [data-part="owes"], .am-per-notes.am-muted')
     heights = owes.evaluate_all("a => a.map(e => e.offsetHeight)")
     assert len(heights) > 4 and len(set(heights)) == 1
+
+
+@pytest.mark.parametrize("width", [1200, 1240, 1280])
+def test_a_long_refresh_text_keeps_the_window_buttons_in_the_window(app, page, width):
+    page.set_viewport_size({"width": width, "height": 752})
+    ready(app, page)
+    fits = page.evaluate("""() => {
+      document.getElementById('made-up').hidden = false;
+      const fresh = document.getElementById('fresh');
+      const busy = '<span class="am-busy"></span><span role="status"></span>';
+      fresh.innerHTML = busy;
+      fresh.lastChild.textContent = 'Reading Requisition to Procurement and Minor Purchasing';
+      const last = document.querySelector('#window-controls').lastElementChild;
+      return last.getBoundingClientRect().right <= innerWidth + 1;
+    }""")
+    assert fits
