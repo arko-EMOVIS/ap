@@ -89,6 +89,8 @@ Start here. The documents of the first app and the agent before it were deleted 
   - An invoice for a later month, or one whose amount AP cannot read, starts unticked here too.
   Arko approved the email's Vendor Setup table and its sentence (December 25, 2026). The daily run's script has the same rules.
 
+- **A 14-inch laptop at 1920 x 1200 must work** (Arko, December 25, 2026). Windows normally sets 150% there (1280 x 752 for AP above the taskbar), some
+  laptops 125% (1536 x 912): `tests/e2e/test_scaling.py` checks every screen at both.
 - **New Invoices and Accrual are agreed, not built** (Arko, December 25, 2026): `docs/NEW_INVOICES.md` and `docs/ACCRUAL.md` hold the answers. Payments
   due and vendor statements are dropped.
 - **GST and QST on 1320 invoices in CAD** (Arko, December 25, 2026): AP and the daily run check for a tax that is missing in the tracker. At first use AP
