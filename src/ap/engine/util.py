@@ -5,6 +5,7 @@ from __future__ import annotations
 import calendar
 import datetime as dt
 import difflib
+import math
 import re
 from functools import lru_cache
 
@@ -49,10 +50,78 @@ def money(x) -> float:
         return 0.0
 
 
-def no_amount(r: dict) -> bool:
-    """The Amount cell is blank or holds text: not zero, but not known."""
+_NUMBER = re.compile(  # digits, with thousands in one style and at most two decimals
+    r"[0-9]+([.,][0-9]{1,2})?"
+    r"|[1-9][0-9]{0,2}((,[0-9]{3})+(\.[0-9]{1,2})?|(\.[0-9]{3})+,[0-9]{1,2}|(\.[0-9]{3}){2,}"
+    r"|( [0-9]{3})+([.,][0-9]{1,2})?)"
+)
+_AROUND = re.compile(r"([^0-9.,]*)([0-9](?:.*[0-9])?)([^0-9.,]*)")
+_NO_TAX = re.compile(r"|\$? ?[-\u2013\u2014]|N/A|NA|N\.A\.?|NONE|0+([.,]0+)? ?%")  # with the dashes
+
+
+def read_money(v, cur: str = "") -> float | None:
+    """A GST or QST cell: a number, or text that can only be one amount ("$1,234.56", "(50.00)").
+    Blank, a dash, N/A and 0% are 0. None: it cannot be read for certain."""
+    if blank(v):
+        return 0.0
+    if isinstance(v, bool):
+        return None
+    if not isinstance(v, str):
+        try:
+            return round(float(v), 2) if math.isfinite(v) else None
+        except (TypeError, ValueError):
+            return None
+    text = re.sub(r"\s+", " ", v).strip().upper()
+    return 0.0 if _NO_TAX.fullmatch(text) else typed_amount(v, cur)
+
+
+def typed_amount(text: str, cur: str = "") -> float | None:
+    """Text that can only be one amount, as a number: "1,234.50", "1.234,50", "1 234,50",
+    "500.00-", "(500.00)", and "1,234.50 USD" when ``cur`` is USD. None for any other text, also
+    for one that can be read two ways ("1.234")."""
+    if re.search(r"\d\s*[\r\n]\s*\d", text):  # two amounts in one cell
+        return None
+    found = _AROUND.fullmatch(re.sub(r"\s+", " ", text).strip().replace("\u2212", "-").upper())
+    if not found or not _NUMBER.fullmatch(found[2]):
+        return None
+    before, number, after = found.groups()
+    if re.fullmatch("[A-Z]{3}", cur):  # the code of the line's own currency, once
+        both = f"{before}|{after}".replace(cur, "", 1)
+        before, after = both.split("|") if both.count("|") == 1 else ("?", "?")
+    before, after = before.replace(" ", ""), after.replace(" ", "")
+    signs = sorted((before + after).replace("$", "", 1))
+    if signs not in ([], ["-"], ["(", ")"]) or ")" in before or "(" in after:
+        return None
+    decimals = re.search(r"[.,]([0-9]{1,2})$", number)
+    whole = number[: decimals.start()] if decimals else number
+    amount = float(f"{re.sub('[^0-9]', '', whole)}.{decimals[1] if decimals else 0}")
+    return round(-amount if signs else amount, 2)
+
+
+def odd_tax(r: dict) -> bool:
+    """The GST or QST cell cannot be read, so the amount before tax is not known."""
+    return any(read_money(r.get(t), currency(r.get("Currency"))) is None for t in ("GST", "QST"))
+
+
+def odd_amount(r: dict) -> bool:
+    """The Amount cell is blank or holds text."""
     v = r.get("Amount")
     return isinstance(v, bool | str) or blank(v)
+
+
+def no_amount(r: dict) -> bool:
+    """What the GR has to cover is not zero, but not known."""
+    return odd_amount(r) or odd_tax(r)
+
+
+def may_be_credit(r: dict) -> bool:
+    """A row whose amount is not known may be a credit memo, unless its amount says otherwise."""
+    v = r.get("Amount")
+    if isinstance(v, str):
+        amount = typed_amount(v, currency(r.get("Currency")))
+    else:
+        amount = None if odd_amount(r) else v
+    return amount is None or amount < 0
 
 
 def total(values) -> float:
@@ -97,9 +166,41 @@ def as_date(v) -> dt.date | None:
         return None
 
 
+def currency(v) -> str:
+    """A currency code: "usd " is USD. Read once, where the tracker and the exports are loaded."""
+    return cell_text(v).strip().upper()
+
+
 def company_code(val) -> int | None:
     m = re.match(r"\s*(\d{4})", cell_text(val))
     return int(m.group(1)) if m else None
+
+
+def odd_company(r: dict) -> str:
+    """What is wrong with the Company cell of a row that is none of our companies'."""
+    typed = cell_text(r.get("Company")).strip()
+    says = f"says {typed}, which AP cannot use" if typed else "is blank"
+    return f"The tracker's Company {says}."
+
+
+STATUSES = ("Pending", "Ready to Record", "Recorded", "N/A")
+
+
+def odd_status(r: dict) -> str:
+    """What is wrong with the Status cell, when it is none that the tracker's formula gives."""
+    typed = r["_status"]
+    return "" if typed in STATUSES else f"The tracker's Status says {typed}, which AP cannot use."
+
+
+_NO_ANSWER = {  # what Excel shows for a formula that failed
+    "#N/A", "#REF!", "#VALUE!", "#NAME?", "#DIV/0!", "#NUM!", "#NULL!", "#SPILL!", "#CALC!",
+}  # fmt: skip
+
+
+def is_nameless(r: dict) -> bool:
+    """A total or a prefilled row: with no number and no vendor it is no invoice."""
+    names = (cell_text(r.get(c)).strip() for c in ("Invoice #", "Vendor ID", "Vendor Name"))
+    return not any(n and n not in _NO_ANSWER for n in names)
 
 
 def dup_key_parts(key: str) -> tuple[str, str, int] | None:

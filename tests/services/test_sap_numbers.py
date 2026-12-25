@@ -119,8 +119,8 @@ def test_the_lines_are_read_as_sap_gives_them():
     found, unread = read_lines(
         "DocumentNo\tType\tDoc. Date\tText\n"
         "5599000412\tRE\t12/21/2026\tHarbor Telecom Inv. HT-90150\n"
-        "12/22/2026\t3099000001\tFF\t12/21/2026\tBlue Inv Partners Inv. SOF-IMO 26-008"
-        "\t9,887.85- USD\n"
+        "12/22/2026\t3099000001\tFF\t12/21/2026\tBlue Inv Partners Inv. BLU-CON 26-031"
+        "\t4,310.25- USD\n"
         "\n"
         "1599000077\t12/18/2026\t899.00-\tPayment to Harbor Telecom\n"
         "1599000078\tRE\t12/18/2026\tHarbor Telecom Inv. HT-1\n"
@@ -133,17 +133,17 @@ def test_the_lines_are_read_as_sap_gives_them():
         "HT-90150",
     )
     assert (two.number, two.vendor, two.invoice, two.amount) == (
-        "3099000001", "Blue Inv Partners", "SOF-IMO 26-008", 9887.85,
+        "3099000001", "Blue Inv Partners", "BLU-CON 26-031", 4310.25,
     )  # fmt: skip
     assert paid == PaidLine("1599000077", paid.day, "Harbor Telecom", 899.0)
     assert len(unread) == 3 and unread[-1] == "call me about these"
 
 
 def test_what_is_printed_on_the_pdf():
-    assert on_the_pdf("SOF-IMO 26-008", "No. SOF-IMO-26-008") and not on_the_pdf("5674", "15674")
+    assert on_the_pdf("BLU-CON 26-031", "No. BLU-CON-26-031") and not on_the_pdf("5674", "15674")
     assert on_the_pdf("RENT-12-2026", "Rent for December 2026")
     assert not on_the_pdf("RENT-11-2026", "Rent for December 2026")
-    assert amount_on(9887.85, "Total 9 887,85 $") and amount_on(6500, "Total $6,500")
+    assert amount_on(4310.25, "Total 4 310,25 $") and amount_on(6500, "Total $6,500")
     assert not amount_on(6500, "Total $6,500.25") and not amount_on(300, "$1,300.00")
 
 

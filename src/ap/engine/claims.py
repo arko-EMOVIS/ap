@@ -693,8 +693,11 @@ def unreversed(receipts: list, memos: list[Memo]) -> list[Memo]:
 
 
 # why another invoice on the PO is not in line for its GR
-UNKNOWN = "has no amount in the tracker"
+UNKNOWN = "has no amount that AP can read"
 MISFIT = "is from another vendor, company or currency"
+MISTYPED = "has another company or currency than the PO"  # but the PO's vendor
+NO_COMPANY = "has no company that AP can read"
+NO_STATUS = "has a status that AP does not know"
 SUGGESTED = "it is suggested for"
 
 
@@ -1035,12 +1038,26 @@ def _share(
         else:
             _one_delivery_each([t for t in takers if not t.twin], pieces, unknown, money_text)
             _one_delivery_each([t for t in takers if t.twin], pieces, unknown, money_text)
+    if unknown:
+        _may_be_for_the_unknown(takers, by_month, paid, unknown)
     for t in takers:
         named = [p for p in pieces if p.left > CENT and names(p.reference, t.number)]
         if named and not t.twin:
             t.over = round(t.over + sum(p.left for p in named if p.po in t.pos), 2)
         _say_what_is_knownotherwise(t, pieces, money_text)
         _say_what_is_not_sure(t, money_text)
+
+
+def _may_be_for_the_unknown(takers, by_month: bool, paid: list[float], unknown: str) -> None:
+    """Another invoice on the PO is in no line, because AP cannot read it or it does not fit. A GR
+    that names no invoice may be that one's, unless that one is another vendor's and the GR equals
+    this one. On a monthly PO with the same amount every month, a GR that names a newer invoice
+    may be the older one's too (as in ``_older_before_named``)."""
+    clear = ("reference", "month", "amount") if unknown == MISFIT else ("reference", "month")
+    for t in takers:
+        same = by_month and unknown != MISFIT and paid and _alike([_full(t), *paid])
+        if t.got and (same or any(u.how not in clear for u in t.got)):
+            t.doubt(f"Another invoice on the PO {unknown}. Check that the GR is not for it.")
 
 
 def _named(takers: list[Taker], pieces: list[Piece], by_month: bool) -> None:

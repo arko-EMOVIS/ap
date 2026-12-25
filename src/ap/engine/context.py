@@ -144,6 +144,8 @@ class Context:
         self.may_late: dict[str, list[tuple[str, float]]] = {}  # how much more it may have used
         self.doubted: dict[str, str] = {}  # PO: the invoice that may have used its GR, or not
         self.all_doubted: set[str] = set()  # also a GR there that names an invoice
+        self.gaps: dict[str, str] = {}  # PO: a recorded credit memo there is not read, in words
+        self.gap_rows: list[tuple[str, dict]] = []  # those, by PO and row
         self.doubts: dict[tuple[int, str], str] = {}  # (row, PO): that, in words
         self.late_rows: set[int] = set()
         self.takers: list[Taker] = []
@@ -213,6 +215,11 @@ class Context:
         # PO -> room of the ones recorded on the day of the exports: SAP's list may have it already
         self.maybe_room: dict[str, float] = {}
         self._replacements: dict[str, list[dict]] = {}
+
+    def is_late(self, r: dict) -> bool:
+        """Recorded on the day of the exports or since: SAP's list may not have it."""
+        day = as_date(r.get("Date Recorded"))
+        return r["_status"] == "Recorded" and day is not None and day >= self.exports_day
 
     def names_invoice(self, r: dict) -> bool:
         """The credit memo's number names an invoice, whether or not the tracker has it."""
@@ -398,6 +405,9 @@ class Context:
     def fits(self, po: str, r: dict) -> bool:
         """The PO can be this invoice's: the same company, vendor and currency."""
         return not self.po_checks(po, r)[0]
+
+    def same_vendor_as(self, po: str, r: dict) -> bool:
+        return all(x.kind != "wrong_supplier" for x in self.po_checks(po, r)[0])
 
     def closed(self, wbs: str) -> bool:
         return any(str(wbs or "").startswith(p) for p in self.setup.closed_wbs if p)

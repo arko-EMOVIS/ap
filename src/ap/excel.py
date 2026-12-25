@@ -30,6 +30,7 @@ from typing import Any, Protocol
 from urllib.parse import unquote
 
 from ap.errors import APError
+from ap.headings import headings
 from ap.model import Invoice
 
 log = logging.getLogger(__name__)
@@ -48,6 +49,7 @@ FIELDS = {
     "Date Recorded": "Date Recorded",
     "Payment Date": "Payment Date",
 }
+HEADINGS = (*KEYS, *FIELDS.values(), "Amount", "Invoice Date", "Date Received")
 HEADER_ROWS = 20
 HEADER_COLS = 100
 
@@ -235,7 +237,7 @@ def find_spot(ws: Any, invoice: Invoice, field: str, twins: Sequence[Invoice] = 
     top = ws.Range(f"A1:{column_letter(max(last_col, 2))}{HEADER_ROWS}").Value
     header_row, names = 0, []
     for n, row in enumerate(top, start=1):
-        texts = [" ".join(cell_text(v).split()) for v in row]
+        texts = headings(map(cell_text, row), HEADINGS)
         if "Invoice #" in texts and "PR/PO" in texts:
             header_row, names = n, texts
             break
