@@ -476,8 +476,7 @@ class TaxWatch:
             self._thread = threading.Thread(
                 target=self._run, args=(todo,), name="taxes", daemon=True
             )
-            thread = self._thread
-        thread.start()
+            self._thread.start()  # in the lock: wait() may not see one that has not started
         return True
 
     def wait(self, timeout: float | None = None) -> bool:
