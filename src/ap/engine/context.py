@@ -137,6 +137,7 @@ class Context:
         self.undone_rules = undone_rules or []
         self.noted = {n.ref: n.text for n in self.setup.notes if n.about in ("PO", "PR")}
         self.given_pos: set[str] = set()  # the PRs and POs that a line was given to
+        self.given_on: dict[int, set[str]] = {}  # the same by row: whose line it was
         self.po = {k: dict(v) for k, v in exports.po.items()}  # a run changes a few amounts
         self.pr = exports.pr
         for p in self.po.values():
@@ -243,13 +244,14 @@ class Context:
     # -- what a person noted --------------------
     def stops(self, ref: str, r: dict | None = None) -> bool:
         """The number has a note, so it is not suggested for this row. One that the row has already,
-        in its cell, on a line a person gave or as the PO of a cloud account, is no suggestion."""
+        in its cell, on a line of it that a person gave or as the PO of a cloud account, is no
+        suggestion."""
         if ref not in self.noted:
             return False
         if r is None:
             return True
         cell = r["_cell"]
-        own = {*cell.pos, *cell.prs, *self.given_pos}
+        own = {*cell.pos, *cell.prs, *self.given_on.get(r["_row"], ())}
         own |= {po for x in cell.prs if x in self.pr for po in self.pr[x]["pos"]}
         if self.is_cloud(r):
             own |= {g.po for g in self.setup.cloud_groups}

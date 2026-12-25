@@ -338,7 +338,7 @@ def _stage(d: Decision, by_row: dict[int, Decision], deep: int = 0) -> str:
         return "ready"
     if NO_AMOUNT in d.flags or ODD_TAX in d.flags:
         return "waiting_gr"
-    if d.status == "Ready to Record" and not d.gr_changed and not d.prpo_changed:
+    if d.status == "Ready to Record" and not d.noted and not d.gr_changed and not d.prpo_changed:
         return "ready"  # the tracker is the record, and SAP does not say otherwise
     f = set(d.flags)
     if "New PO Needed" not in f and f & _APPROVAL:

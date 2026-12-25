@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import shutil
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
@@ -13,11 +13,11 @@ from ap import claude_run
 from ap.app.bridge import Api
 from ap.demo import build_world
 from ap.engine.util import tolerance
-from ap.errors import APError, NotSaved
+from ap.errors import APError, FileBusy, NotSaved
 from ap.folders import Folders
 from ap.io.safe import WriteArea
 from ap.match_settings import SettingsStore, other_settings
-from ap.model import EngineInput, Mark, Setup
+from ap.model import Act, EngineInput, Mark, Setup
 
 from .conftest import KEY, NOW
 
@@ -179,9 +179,13 @@ def test_a_broken_file_is_kept_and_the_last_good_one_used(store, make, folder, b
     (folder / "ap-settings.json").write_text(bad)
     if again:  # AP was started again meanwhile
         store = make()
-    assert store.load().tolerance_percent == 1.5 and "cannot be read" in store.warnings[0]
-    assert (folder / "ap-settings.json").read_text() == bad  # reading changes nothing
-    store.prepare()
+    for _ in range(2):  # a refresh leaves the file: OneDrive may still be bringing a newer one
+        store.prepare()
+        assert store.load().tolerance_percent == 1.5 and "own last copy" in store.warnings[0]
+        assert (folder / "ap-settings.json").read_text() == bad
+        assert not list(folder.glob("ap-settings unreadable*.json"))
+    store.change("number", "po_age_days", "90")
+    good["settings"]["po_age_days"] = 90
     assert raw(folder) == good
     (kept,) = folder.glob("ap-settings unreadable*.json")
     assert kept.read_text() == bad
@@ -189,45 +193,165 @@ def test_a_broken_file_is_kept_and_the_last_good_one_used(store, make, folder, b
     assert len(store.warnings) == 1 and kept.name in store.warnings[0]
 
 
-def test_a_broken_file_and_no_copy_starts_from_the_setup(make, folder):
+@pytest.mark.parametrize("setup", [True, False])
+def test_a_broken_file_and_no_copy(make, folder, setup):
     (folder / "ap-settings.json").write_text("{half")
+    if not setup:
+        (folder / "ap-setup.json").unlink()
+    store = make()
+    store.prepare()
+    assert store.load() == (old_way(folder) if setup else Setup())
+    assert ("ap-setup.json" if setup else "standard values") in store.warnings[0]
+    assert (folder / "ap-settings.json").read_text() == "{half"
+
+
+def test_a_locked_file_and_no_copy_says_what_is_true(store, make, folder, monkeypatch):
+    shutil.rmtree(store.backups)
+
+    def locked(*a, **kw):
+        raise FileBusy("The settings file is in use.")
+
+    monkeypatch.setattr("ap.io.jsondoc.read_steady", locked)
     store = make()
     store.prepare()
     assert store.load() == old_way(folder)
-    assert len(list(folder.glob("ap-settings unreadable*.json"))) == 1
-    assert "ap-setup.json" in store.warnings[0]
+    (said,) = store.warnings
+    assert "is in use" in said and "free again" in said and "beside" not in said
+    with pytest.raises(FileBusy):
+        store.change("number", "po_age_days", "90")
+    assert raw(folder)["settings"]["po_age_days"] == 180
 
 
-def test_a_broken_file_with_nothing_to_go_on_stays_where_it_is(make, folder):
-    (folder / "ap-settings.json").write_text("{half")
-    (folder / "ap-setup.json").unlink()
-    store = make()
-    store.prepare()  # a refresh makes no empty file: ap-setup.json may come back
-    assert (folder / "ap-settings.json").read_text() == "{half"
-    assert store.load() == Setup() and "standard values" in store.warnings[0]
+# -- two computers ---------------------------------------------------------------------------------
+@pytest.fixture
+def other(root, folder, tmp_path):
+    """AP on another computer: the same folder, a cache of its own."""
+    def start(name="other", **more):
+        cache = tmp_path / name
+        return SettingsStore(
+            WriteArea(cache, folder, sleep=lambda s: None), folder, cache / "backups",
+            now=lambda: NOW, setup=lambda: claude_run.load_setup(Folders(root), lambda s: None),
+            **more,
+        )  # fmt: skip
+
+    return start
+
+
+def test_half_a_file_on_one_computer_loses_nothing_of_the_other(store, other, folder):
+    b = other()
+    b.load()
+    store.change("note", "", {"ref": PO, "text": "For March"})
+    whole = (folder / "ap-settings.json").read_bytes()
+    (folder / "ap-settings.json").write_bytes(whole[: len(whole) // 2])
+    b.prepare()
+    assert b.load().notes == [] and b.warnings
+    (folder / "ap-settings.json").write_bytes(whole)
+    b.prepare()
+    assert [n.text for n in b.load().notes] == ["For March"] and b.warnings == []
+    assert (folder / "ap-settings.json").read_bytes() == whole
+
+
+def busy():
+    raise FileBusy("Claude's results file is in use.")
+
+
+def setting_act(change, undone=None):
+    return Act(id=change.item, at=NOW, kind="setting", text="x", undo=change.undo, undone=undone)
+
+
+def test_no_first_file_when_some_computer_had_one(store, other, folder):
+    note = store.change("note", "", {"ref": PO, "text": "For March"})
+    used = raw(folder)["settings"]
+    (folder / "ap-settings.json").unlink()
+    knows = [
+        {"used": lambda: used}, {"used": lambda: {"tolerance_percent": 1}}, {"used": busy},
+        {"acts": lambda: [setting_act(note)]},
+    ]  # fmt: skip
+    for n, more in enumerate(knows):
+        b = other(f"pc{n}", **more)
+        b.prepare()
+        assert not (folder / "ap-settings.json").exists()
+        assert [x.text for x in b.load().notes] == (["For March"] if n == 0 else [])
+        assert "not found" in b.warnings[0]
+        assert ("Claude's last run" if n == 0 else "ap-setup.json") in b.warnings[0]
+    b = other("pc0", used=lambda: used)
+    b.change("number", "po_age_days", "90")  # a person did it
+    assert raw(folder)["settings"] == {**used, "po_age_days": 90}
+
+
+def older(store, folder):
+    """The file as it was before a note, an owner's PO and the tolerance were changed."""
+    before = (folder / "ap-settings.json").read_bytes()
+    done = [
+        store.change("note", "", {"ref": PO, "text": "For March"}),
+        store.change("owner", "A", OWNER),
+        store.change("number", "tolerance_percent", "1.5"),
+    ]
+    now = raw(folder)
+    now["settings"]["cloud_groups"][0]["later"] = 1
+    now["settings"]["notes"][0]["later"] = 2
+    (folder / "ap-settings.json").write_text(json.dumps(now))
+    store.load()
+    (folder / "ap-settings.json").write_bytes(before)
+    return now["settings"], done
 
 
 @pytest.mark.parametrize("again", [False, True])
-def test_set_aside_but_not_written_loses_nothing(store, make, folder, monkeypatch, again):
-    store.change("number", "po_age_days", "90")
-    (folder / "ap-settings.json").write_text("{half")
-    real = WriteArea.write_bytes
-
-    def locked(self, path, *a, **kw):
-        if path.name == "ap-settings.json":
-            raise NotSaved("in use")
-        return real(self, path, *a, **kw)
-
-    with monkeypatch.context() as m:
-        m.setattr(WriteArea, "write_bytes", locked)
-        store.prepare()
-    assert not (folder / "ap-settings.json").exists() and store.load().po_age_days == 90
+def test_what_the_file_lost_is_said_and_can_be_put_back(store, make, folder, again):
+    had, _ = older(store, folder)
+    store.load()
     if again:
         store = make()
-    store.prepare()
-    assert store.load().po_age_days == 90 and store.warnings
-    store.change("number", "tolerance_cap", "30")
-    assert raw(folder)["settings"]["po_age_days"] == 90
+        store.load()
+    assert set(store.lost) == {
+        f"the note about PO {PO}", f"cloud account owner Dana Whitlock, PO {PO}",
+        "the tolerance of 1.5%",
+    }  # fmt: skip
+    assert "no longer has" in store.warnings[0]
+    done = store.put_back()
+    assert raw(folder)["settings"] == had and len(done) == 3
+    store.load()
+    assert store.lost == store.warnings == []
+
+
+def test_what_the_file_lost_can_be_left(store, folder):
+    older(store, folder)
+    store.load()
+    store.change("number", "tolerance_percent", "2")  # settled by the person's own change
+    store.load()
+    assert len(store.lost) == 2
+    store.leave_lost()
+    store.load()
+    assert store.lost == store.warnings == [] and store.put_back() == []
+
+
+def test_what_history_explains_is_not_lost(store, other, folder):
+    added = store.change("note", "", {"ref": PO, "text": "For March"})
+    acts = [setting_act(added)]
+    b = other(acts=lambda: acts)
+    b.load()
+    gone = store.change("note", f"PO|{PO}", None)
+    b.load()
+    assert b.lost  # the history has not arrived yet
+    later = setting_act(gone).model_copy(update={"at": NOW + timedelta(minutes=1)})
+    acts.insert(0, later)
+    b.load()
+    assert b.lost == []
+    acts[:] = [setting_act(added, undone=NOW)]  # or it was taken back with Undo
+    b.load()
+    assert b.lost == []
+
+
+@pytest.mark.parametrize("kind", ["owner", "note"])
+def test_undo_of_a_removal_keeps_what_a_newer_ap_wrote(store, folder, kind):
+    store.change("note", "", {"ref": PO, "text": "For March"})
+    now = raw(folder)
+    for name in ("cloud_groups", "notes"):
+        now["settings"][name][0]["later"] = 1
+    (folder / "ap-settings.json").write_text(json.dumps(now))
+    done = store.change(kind, "A" if kind == "owner" else f"PO|{PO}", None)
+    store.undo(json.loads(json.dumps(done.undo)))
+    assert raw(folder) == now
 
 
 @pytest.mark.parametrize("again", [False, True])
@@ -436,6 +560,18 @@ def test_a_refresh_follows_a_change_and_uses_it(ws, folder):
     assert seen[0].tolerance_cap == 100 and seen[0].closed_wbs == ["1320-900001"]
     assert tolerance(1_000_000) == 25  # nothing is left behind on this thread
     assert ws.change_setting("number", "tolerance_cap", "100.00") is None
+
+
+def test_putting_back_is_in_history(ws, folder):
+    before = (folder / "ap-settings.json").read_bytes()
+    ws.settings.change("note", "", {"ref": PO, "text": "For March"})  # another AP: no history here
+    (folder / "ap-settings.json").write_bytes(before)
+    assert any("no longer has the note" in w for w in ws.snapshot().run.warnings)
+    (act,) = ws.settle_lost(True)
+    assert act.text == f"Put back the note about PO {PO} in Settings"
+    assert len(ws.snapshot().notes) == 1
+    ws.activity.undo(act.id)
+    assert ws.snapshot().notes == [] and ws.settings.lost == []
 
 
 def test_only_a_folder_that_is_there(ws):

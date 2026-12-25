@@ -2,19 +2,19 @@
 
 ``{"version": 1, "settings": Setup}``. AP is its only writer; Claude's run reads it.
 
-- The first time AP makes it from ``ap-setup.json`` and the numbers in ``Setup``, so no answer
-  changes. ``ap-setup.json`` is only read. Without a readable one no file is made: an empty one
-  would hide it for good.
-- After that a missing file is never made again from ``ap-setup.json``: AP goes on from its own
-  last good copy.
-- A file that is not exactly right (a field missing or misspelt, text or true for a number) is
-  kept beside a new one, made from that copy.
+- At the very first start, when no computer ever had one, AP makes it from ``ap-setup.json`` and the
+  numbers in ``Setup``, so no answer changes. ``ap-setup.json`` is only read.
+- After that only a person's change writes it. While it is missing or not exactly right (a field
+  missing or misspelt, text or true for a number), AP works with its last good copy and says so:
+  OneDrive may still be bringing it, with what another computer changed.
+- What it no longer has, without History saying who changed it, is said and can be put back.
 - A person changes one item at a time (``Item``), and Undo puts that item back only while it still
   has the value it was given.
 """
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 from collections.abc import Callable
@@ -25,11 +25,11 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from ap.errors import APError, NotSaved
+from ap.errors import APError, FileBusy, NotSaved
 from ap.folders import COMPANIES, SETTINGS, SETUP
 from ap.io.jsondoc import JsonDoc
 from ap.io.safe import WriteArea
-from ap.model import RefNote, Setup, SharedGroup, UsedSettings
+from ap.model import Act, RefNote, Setup, SharedGroup, UsedSettings
 
 log = logging.getLogger(__name__)
 
@@ -72,6 +72,10 @@ def _known(raw: Any, model: type) -> Any:
     return {k: v for k, v in raw.items() if k in model.model_fields}
 
 
+def _unknown(raw: dict[str, Any], model: type) -> dict[str, Any]:
+    return {k: v for k, v in raw.items() if k not in model.model_fields}
+
+
 def content(setup: Setup) -> dict[str, Any]:
     return {"version": 1, "settings": setup.model_dump(mode="json", exclude={"version"})}
 
@@ -80,12 +84,14 @@ def content(setup: Setup) -> dict[str, Any]:
 class _Doc(JsonDoc):
     """A ``JsonDoc`` that starts from ``ap-setup.json``, never from nothing."""
 
-    def __init__(self, *args: Any, setup: LoadSetup, **kw: Any) -> None:
+    def __init__(
+        self, *args: Any, setup: LoadSetup, used: Callable[[], Any], acts: Callable[[], list[Act]],
+        **kw: Any,
+    ) -> None:  # fmt: skip
         super().__init__(*args, section="settings", kind=dict, what=WHAT, **kw)
-        self._load_setup = setup
+        self._load_setup, self._used, self._acts = setup, used, acts
         self.setup_notes: list[str] = []  # why ap-setup.json could not be used, when it was needed
-        self.set_aside = False  # and nothing has taken its place yet
-        self.saving = False  # a person's change, not a refresh
+        self.busy = False  # at the last read
 
     def _parse(self, data: bytes) -> dict[str, Any] | None:
         raw = super()._parse(data)
@@ -95,11 +101,97 @@ class _Doc(JsonDoc):
             return raw
         return None
 
-    def _remember(self, data: bytes) -> None:
+    def _load(self) -> tuple[dict[str, Any], tuple[int, int] | None]:
+        self.busy = False
+        try:
+            return super()._load()
+        except FileBusy:
+            self.busy = True
+            raise
+
+    def _remember(self, data: bytes, own: bool = False) -> None:
         """Not one from a newer AP that this one cannot use: the copy before it still helps."""
         raw = self._parse(data)
-        if raw is not None and understood(raw["settings"]) is not None:
-            super()._remember(data)
+        if raw is None or understood(raw["settings"]) is None or data == self._last_good:
+            return
+        before = self._from_backup()
+        if before is not None and understood(before["settings"]) is not None:
+            self._compare(before["settings"], raw["settings"], own)
+        super()._remember(data, own)
+
+    # -- what the file no longer has --------------------
+    @property
+    def _lost_file(self) -> Path:
+        return self.backups / f"{self.path.stem} lost{self.path.suffix}"
+
+    def lost(self) -> list[dict[str, Any]]:
+        try:
+            return json.loads(self._lost_file.read_text(encoding="utf-8"))["lost"]
+        except (OSError, ValueError, KeyError, TypeError):
+            return []
+
+    def keep_lost(self, lost: list[dict[str, Any]]) -> None:
+        text = json.dumps({"lost": lost}, ensure_ascii=False)
+        try:
+            self.area.write_bytes(self._lost_file, text.encode("utf-8"))
+        except (OSError, APError):
+            log.warning("could not write down what the settings file lost", exc_info=True)
+
+    def _compare(self, old: dict[str, Any], new: dict[str, Any], own: bool) -> None:
+        """Another computer, or a person by hand, wrote the file: what is not in it any more as it
+        was in AP's copy. What a person changes here (``own``) is settled."""
+        was, now = _entries(old), _entries(new)
+        have = self.lost()
+        lost = [x for x in have if now.get((x["kind"], x["item"])) != x["value"]]
+        if own:
+            lost = [
+                x for x in lost
+                if was.get((x["kind"], x["item"])) == now.get((x["kind"], x["item"]))
+            ]  # fmt: skip
+        else:
+            named = {(x["kind"], x["item"]) for x in lost}
+            for (kind, key), value in was.items():
+                if now.get((kind, key)) != value and (kind, key) not in named:
+                    item = ITEMS[kind](key)
+                    lost.append({
+                        "kind": kind, "item": key, "value": value, "at": item.get(old)[1],
+                        "more": item.more(old),
+                    })  # fmt: skip
+        if lost != have:
+            self.keep_lost(lost)
+
+    def explained(self, kind: str, key: str, value: Any) -> bool:
+        """History has it that a person gave the item this value."""
+        acts = [
+            a for a in self._acts()
+            if a.undo and (a.undo.get("kind"), a.undo.get("item")) == (kind, key)
+            and a.undo.get("do") == "setting"
+        ]  # fmt: skip
+        if not acts:
+            return False
+        stand = [a for a in acts if a.undone is None]
+        if stand:
+            return max(stand, key=lambda a: a.at).undo.get("after") == value
+        return min(acts, key=lambda a: a.at).undo.get("before") == value
+
+    # -- when there is no file, or no copy of one --------------------
+    def used(self) -> dict[str, Any] | None:
+        """The settings Claude's last run had, copied from the file as it was then."""
+        try:
+            found = self._used()
+        except APError:
+            return None
+        return {"version": 1, "settings": found} if understood(found) is not None else None
+
+    def ever(self) -> bool:
+        """Some computer had a settings file already, or that cannot be told now."""
+        try:
+            if self._used() is not None:
+                return True
+        except APError:
+            return True
+        aside = any(self.path.parent.glob(f"{self.path.stem} unreadable *{self.path.suffix}"))
+        return aside or any((a.undo or {}).get("do") == "setting" for a in self._acts())
 
     def made(self) -> dict[str, Any] | None:
         """What the first file holds; None when ``ap-setup.json`` is not there or not readable."""
@@ -109,24 +201,24 @@ class _Doc(JsonDoc):
         return content(Setup(**{k: getattr(setup, k) for k in FROM_SETUP}))
 
     def _empty(self) -> dict[str, Any]:
-        return self.made() or content(Setup())
+        return self.used() or self.made() or content(Setup())
 
     def _start_again(self) -> dict[str, Any]:
+        """Only for a person's change: a refresh leaves the file alone."""
         good = self._from_backup()
-        start = good or self.made()
-        if start is None and not self.saving:  # a new file would hide ap-setup.json for good
-            raise NotSaved(f"{WHAT} cannot be read, and AP has no copy of it.")
+        start = good or self._empty()
         kept = self.area.set_aside(self.path, f"{self.now():%Y-%m-%d %H%M%S}")
-        self.set_aside = True
         log.error("%s could not be read; kept as %s", self.path.name, kept.name)
-        since = "its own last copy." if good else self.without_copy()
+        since = "its own last copy: check the settings." if good else self.without_copy()
         self.kept.append(
             f"{WHAT} could not be read. It is kept as “{kept.name}”, and AP went on from {since}"
         )
         self.problem = ""
-        return start or content(Setup())
+        return start
 
     def without_copy(self) -> str:
+        if self.used() is not None:
+            return "the settings of Claude's last run: check them, as later changes are not there."
         if self.made() is not None:
             return f"{SETUP}, without the changes made in Settings: check them."
         return "its standard values, with no cloud accounts or closed projects: enter them again."
@@ -140,11 +232,18 @@ class SettingsStore:
         backups: Path,
         *,
         setup: LoadSetup,
+        used: Callable[[], Any] = lambda: None,
+        acts: Callable[[], list[Act]] = list,
         now: Callable[[], datetime] = lambda: datetime.now().astimezone(),
     ) -> None:
+        """``used``: the settings in Claude's last results, None when it wrote none; raises an
+        ``APError`` when the results cannot be read. ``acts``: AP's history."""
         self.area, self.folder, self.backups, self.now = area, folder, backups, now
-        self.doc = _Doc(area, folder / SETTINGS, backups, setup=setup, now=now)
+        self.doc = _Doc(
+            area, folder / SETTINGS, backups, setup=setup, used=used, acts=acts, now=now
+        )
         self._copies: list[str] = []
+        self.lost: list[str] = []  # what the file no longer has, as of the last ``load``
 
     # -- reading ---------------------------------------------------------------------------------
     def load(self) -> Setup:
@@ -158,20 +257,57 @@ class SettingsStore:
                 f"{WHAT} is from a newer version of AP. This one cannot read it and uses the last "
                 "settings it knows: update AP."
             )
-        elif self.doc.problem and self.doc._from_backup() is None and self.doc.path.exists():
-            self.doc.problem = (
-                f"{WHAT} cannot be read, and AP has no copy of it. For now AP uses "
-                f"{self.doc.without_copy()} The next change in Settings keeps the old file beside "
-                "a new one."
-            )
+        else:
+            self._explain()
+        self.lost = [_named(x["kind"], x["item"], x["value"]) for x in self._lost(raw["settings"])]
         self._copies = sorted(p.name for p in self.folder.glob("ap-settings-*.json"))
         return found or Setup()
+
+    def _explain(self) -> None:
+        """What is true of a file that could not be used, and what the next change does."""
+        doc = self.doc
+        there, copy = doc.path.exists(), doc._from_backup() is not None
+        if not there and not copy and doc.ever():
+            doc.problem = (
+                f"{WHAT} was not found, and this computer has no copy of it. For now AP uses "
+                f"{doc.without_copy()} The next change in Settings makes the file again."
+            )
+        if not doc.problem or not there:
+            return
+        if doc.busy and not copy:
+            doc.problem = (
+                f"{WHAT} is in use, and this computer has no copy of it. For now AP uses "
+                f"{doc.without_copy()} Settings can be changed when the file is free again."
+            )
+        elif not doc.busy and "cannot be read" in doc.problem:
+            now = "its own last copy." if copy else doc.without_copy()
+            doc.problem = (
+                f"{WHAT} cannot be read. For now AP uses {now} OneDrive may still be bringing the "
+                "file. If this stays, the next change in Settings keeps it beside a new one."
+            )
+
+    def _lost(self, settings: dict[str, Any]) -> list[dict[str, Any]]:
+        lost = self.doc.lost()
+        if not lost or understood(settings) is None:
+            return []
+        now = _entries(settings)
+        return [
+            x for x in lost
+            if x["kind"] in ITEMS and now.get((x["kind"], x["item"])) != x["value"]
+            and not self.doc.explained(x["kind"], x["item"], now.get((x["kind"], x["item"])))
+        ]  # fmt: skip
 
     @property
     def warnings(self) -> list[str]:
         """As of the last ``load``."""
         out = [*self.doc.kept, *([self.doc.problem] if self.doc.problem else [])]
         out += self.doc.setup_notes
+        if self.lost:
+            out.append(
+                f"{WHAT} no longer has {', '.join(self.lost)}. AP had it on this computer, and "
+                "History does not say who changed it. Put it back, or leave it, in Settings, "
+                "Matching."
+            )
         for name in self._copies:
             out.append(
                 f"OneDrive kept a second settings file, “{name}”. AP uses {SETTINGS}. Check "
@@ -179,20 +315,46 @@ class SettingsStore:
             )
         return out
 
-    # -- making and mending the file ---------------------------------------------------------------
+    # -- the first file ----------------------------------------------------------------------------
     def prepare(self) -> None:
-        """At every refresh: make the first file, and mend one that cannot be read. One that is
-        missing is left alone, as OneDrive may still bring it: ``load`` has AP's copy, and the next
-        change writes it. What does not work now is tried again next time."""
+        """At every refresh: makes the first file, when no computer ever had one. Any other file is
+        left alone, also one that is missing or cannot be read."""
         doc = self.doc
         try:
-            if doc.path.exists() or doc.set_aside:
-                doc.update(lambda raw: doc.set_aside)
-                doc.set_aside = False
-            elif doc._from_backup() is None and doc.made() is not None:
+            if doc.path.exists() or doc._from_backup() is not None or doc.ever():
+                return
+            if doc.made() is not None:
                 doc.update(lambda raw: not doc.path.exists())
         except (APError, OSError):
-            log.warning("the settings file could not be made or mended", exc_info=True)
+            log.warning("the settings file could not be made", exc_info=True)
+
+    # -- what the file lost ------------------------------------------------------------------------
+    def put_back(self) -> list[Changed]:
+        """Gives the file again what it had in AP's copy, all of it or nothing."""
+        out: list[Changed] = []
+
+        def edit(raw: dict[str, Any]) -> bool:
+            out.clear()
+            settings = raw["settings"]
+            for x in self._lost(settings):
+                item = ITEMS[x["kind"]](x["item"])
+                before, at = item.get(settings)
+                item.check(understood(settings) or Setup(), x["value"])
+                more = item.more(settings)
+                item.put(settings, _with(x["value"], x["more"]), x["at"])
+                name = _named(x["kind"], x["item"], x["value"])
+                text = f"Put back {name} in Settings"
+                out.append(Changed(x["kind"], x["item"], before, x["value"], at, text, more))
+            _sound(settings)
+            return bool(out)
+
+        self._update(edit)
+        self.doc.keep_lost([])
+        return out
+
+    def leave_lost(self) -> None:
+        """A person says the file is right as it is."""
+        self.doc.keep_lost([])
 
     # -- changing --------------------------------------------------------------------------------
     def change(self, kind: str, key: str, value: Any) -> Changed | None:
@@ -205,6 +367,7 @@ class SettingsStore:
             now = understood(settings) or Setup()
             item, new = ITEMS[kind].read(now, key, value)
             before, at = item.get(settings)
+            more = item.more(settings)
             if key and before is None and not isinstance(item, _Value):
                 raise APError("not_found", "That is no longer in the settings.")
             if not key and before is not None:
@@ -214,7 +377,7 @@ class SettingsStore:
                 return False
             item.put(settings, new, at)
             _sound(settings)
-            out[0] = Changed(kind, item.key, before, new, at, item.said(before, new))
+            out[0] = Changed(kind, item.key, before, new, at, item.said(before, new), more)
             return True
 
         self._update(edit)
@@ -234,7 +397,7 @@ class SettingsStore:
                 raise APError("changed", "It was changed again since, so AP left it as it is now.")
             if before is not None:  # what was added meanwhile may not go together with it
                 item.check(understood(settings) or Setup(), before)
-            item.put(settings, before, saved.get("at"))
+            item.put(settings, _with(before, saved.get("more")), saved.get("at"))
             _sound(settings)
             return True
 
@@ -243,17 +406,37 @@ class SettingsStore:
     def _update(self, edit: Callable[[dict[str, Any]], bool]) -> None:
         doc = self.doc
         self.prepare()
-        if not doc.path.exists() and doc._from_backup() is None and doc.made() is None:
-            if not any(self.folder.glob("ap-settings unreadable *.json")):
+        if not doc.path.exists() and doc._from_backup() is None:
+            aside = any(self.folder.glob("ap-settings unreadable *.json"))
+            if doc.used() is None and doc.made() is None and not aside:
                 raise NotSaved(
                     " ".join(["Nothing was saved: there is no settings file.", *doc.setup_notes])
                 )
-        doc.saving = True
-        try:
-            doc.update(edit)
-        finally:
-            doc.saving = False
-        doc.set_aside = False
+        doc.update(edit)
+
+
+def _entries(settings: dict[str, Any]) -> dict[tuple[str, str], Any]:
+    """Every item of a sound file and its value."""
+    keys = [("number", k) for k in _Number.WORDS]
+    keys += [("tax_gl", k) for k in ("GST", "QST")]
+    for kind, name in (
+        ("cloud_vendor", "cloud_vendor_ids"), ("closed", "closed_wbs"), ("current", "current_wbs"),
+    ):  # fmt: skip
+        keys += [(kind, x) for x in settings[name]]
+    keys += [("owner", x["key"]) for x in settings["cloud_groups"]]
+    folders = settings["vendor_folders"]
+    keys += [("folder", f"{company}|{x}") for company in folders for x in folders[company]]
+    keys += [("note", f"{x['about']}|{x['ref']}") for x in settings["notes"]]
+    return {(kind, key): ITEMS[kind](key).get(settings)[0] for kind, key in keys}
+
+
+def _named(kind: str, key: str, value: Any) -> str:
+    return ITEMS[kind](key).name(value)
+
+
+def _with(value: Any, more: Any) -> Any:
+    """An owner or a note with the fields a newer AP gave it."""
+    return {**more, **value} if isinstance(value, dict) and isinstance(more, dict) else value
 
 
 def _sound(settings: dict[str, Any]) -> None:
@@ -269,13 +452,15 @@ class Changed:
     after: Any
     at: int | None  # its place in the list
     text: str  # for History
+    more: dict[str, Any]  # fields of it that AP does not know
 
     @property
     def undo(self) -> dict[str, Any]:
-        return {
+        out = {
             "do": "setting", "key": f"setting|{self.kind}|{self.item}", "kind": self.kind,
             "item": self.item, "before": self.before, "after": self.after, "at": self.at,
         }  # fmt: skip
+        return {**out, "more": self.more} if self.more else out
 
 
 # -- what is typed ---------------------------------------------------------------------------------
@@ -321,6 +506,10 @@ class Item:
     def get(self, settings: dict[str, Any]) -> tuple[Any, int | None]:
         raise NotImplementedError
 
+    def more(self, settings: dict[str, Any]) -> dict[str, Any]:
+        """The fields of it in the file that AP does not know."""
+        return {}
+
     def put(self, settings: dict[str, Any], value: Any, at: int | None) -> None:
         raise NotImplementedError
 
@@ -365,6 +554,10 @@ class _Number(_Value):
     def put(self, settings, value, at):
         settings[self.key] = value
 
+    def name(self, value):
+        name, unit = self.WORDS[self.key][:2]
+        return f"{name} of {value:g}{unit}"
+
     def said(self, before, after):
         name, unit = self.WORDS[self.key][:2]
         return f"Changed {name} from {before:g}{unit} to {after:g}{unit}"
@@ -387,6 +580,9 @@ class _TaxGl(_Value):
         settings["tax_gl"][self.key] = value
         if not value:
             del settings["tax_gl"][self.key]
+
+    def name(self, value):
+        return f"the {self.key} GL {value or 'left empty'}"
 
     def said(self, before, after):
         return f"Changed the {self.key} GL from {before or 'none'} to {after or 'none'}"
@@ -518,6 +714,10 @@ class _Owner(Item):
         raw = _known(settings["cloud_groups"][at], SharedGroup)
         return SharedGroup.model_validate(raw).model_dump(mode="json"), at
 
+    def more(self, settings):
+        at = self._at(settings)
+        return {} if at is None else _unknown(settings["cloud_groups"][at], SharedGroup)
+
     def put(self, settings, value, at):
         found, now = settings["cloud_groups"], self._at(settings)
         old = found.pop(now) if now is not None else {}
@@ -626,6 +826,10 @@ class _Note(Item):
             return None, None
         raw = _known(settings["notes"][at], RefNote)
         return RefNote.model_validate(raw).model_dump(mode="json"), at
+
+    def more(self, settings):
+        at = self._at(settings)
+        return {} if at is None else _unknown(settings["notes"][at], RefNote)
 
     def put(self, settings, value, at):
         found, now = settings["notes"], self._at(settings)

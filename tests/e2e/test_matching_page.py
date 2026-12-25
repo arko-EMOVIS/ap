@@ -106,3 +106,20 @@ def test_a_slow_answer_leaves_the_other_fields_alone(app, page):
     expect(page.get_by_text("Enter a number from 0 to 500")).to_have_count(0)
     now = app.api.match_settings()["settings"]
     assert (now["tolerance_percent"], now["tolerance_cap"], now["po_age_days"]) == (2, 40, 90)
+
+
+def test_what_the_file_lost_is_put_back(app, page):
+    refresh_once(app.api)
+    file = app.api._current().folders.data / "ap-settings.json"
+    before = file.read_bytes()
+    app.api._need().settings.change("closed", "", "1391-900005")  # another AP: no history here
+    file.write_bytes(before)
+    page.goto(app.url)
+    page.wait_for_function("window.AP && AP.store.phase === 'ready'", timeout=30_000)
+    page.evaluate("AP.settings.show('matching')")
+    warn = page.locator("#match-warn")
+    expect(warn).to_contain_text("no longer has closed project 1391-900005")
+    warn.get_by_role("button", name="Put Back").click()
+    expect(warn).to_be_empty()
+    expect(page.locator('[data-list="closed"]')).to_contain_text("1391-900005")
+    assert "1391-900005" in json.loads(file.read_text(encoding="utf-8"))["settings"]["closed_wbs"]

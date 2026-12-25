@@ -268,6 +268,12 @@ def load_run(folders: Folders, sleep, today: date, area: WriteArea, home: Path) 
     return run
 
 
+def last_settings(folders: Folders, sleep) -> Any:
+    """The ``settings`` in the results of Claude's last run, as they are; None when there are none.
+    Raises an ``APError`` when the results are there and cannot be read."""
+    return read_results(folders.results, sleep).settings if folders.results.exists() else None
+
+
 def load_setup(folders: Folders, sleep) -> tuple[Setup, list[str]]:
     """``ap-setup.json``, from which AP makes its settings (``match_settings``). Without either
     it cannot split shared invoices or tell closed projects."""

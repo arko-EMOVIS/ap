@@ -87,8 +87,9 @@ class JsonDoc:
         except OSError:
             return None
 
-    def _remember(self, data: bytes) -> None:
-        """Keep the last good content in the cache. A full disk there must not stop the work."""
+    def _remember(self, data: bytes, own: bool = False) -> None:
+        """Keep the last good content in the cache. A full disk there must not stop the work.
+        ``own``: AP wrote it just now."""
         if data == self._last_good:
             return
         try:
@@ -190,7 +191,7 @@ class JsonDoc:
                 )
             except FileChanged:
                 continue  # another PC's version arrived just now: start from that one
-            self._remember(data.encode("utf-8"))
+            self._remember(data.encode("utf-8"), own=True)
             return raw
         raise FileBusy(f"{self.what} keeps changing, so nothing was saved. Try again.")
 

@@ -12,6 +12,7 @@ from .decisions import NOTED_REPLACEMENT, Decision, Step, next_step
 from .notation import parse_prpo
 from .util import cell_text, unique
 
+CHECK = Step("Check the PR/PO in the tracker", "check", "You")
 _OFFERS = ("possible", "possible_gr", "lead", "pr_swap")
 _FOUND = {"Possible PR/PO found", "PO on invoice", "New PO Needed"}
 
@@ -58,8 +59,11 @@ def stop_noted(ctx: Context, d: Decision, gr_sugs: dict[int, list[Candidate]]) -
 
 
 def _take_away(ctx: Context, d: Decision, taken: set[str]) -> None:
-    """The answer stands on a number with a note: the tracker's cells stay as they are."""
-    d.prpo, d.prpo_changed = d.now_prpo, False
+    """The answer stands on a number with a note: that part of the cell stays as the tracker has it,
+    and nothing is ready to record."""
+    d.noted = True
+    d.prpo = _cell(ctx, d, taken)
+    d.prpo_changed = d.prpo != d.now_prpo
     closed = [
         n for n in d.notes
         if n.kind == "closed" and n.ref and taken & {n.ref, *ctx.pr[n.ref]["pos"]}
@@ -71,19 +75,68 @@ def _take_away(ctx: Context, d: Decision, taken: set[str]) -> None:
         d.step = next_step(d)
         return
     d.pos = [x for x in d.pos if x not in taken]
-    d.gr, d.gr_changed = d.now_gr.strip() or "No", False
-    d.guess = d.gr_unsure = d.room_unsure = False
+    # that there is no GR for a Yes in the tracker stays true without the number
+    if not (d.gr == "No" and d.gr_changed and not d.guess and not d.gr_unsure):
+        d.gr, d.gr_changed = d.now_gr.strip() or "No", False
+    d.guess, d.gr_unsure, d.room_unsure = d.guess and d.prpo_changed, False, False
     if d.item.row["_cell"].kind in ("none", "other"):
         d.flags = unique("No PO" if f in _FOUND else f for f in d.flags)
         d.notes = [n for n in d.notes if n.kind != "possible" and n.kind != "possible_gr"]
         d.chase = [cell_text(d.item.row.get("Requestor"))]
         d.step = next_step(d)
+        if d.step.kind == "ok":
+            d.step = CHECK
         return
     d.notes = [n for n in d.notes if n.kind in ("typo", "pdf") or n.po not in taken]
-    d.flags = [f for f in d.flags if f not in ("Ready to Record", "PR number may be wrong")]
+    gone = {"Ready to Record", "PR number may be wrong"}
+    if not d.note("closed"):  # it was the noted number that is on a closed WBS
+        gone |= {"PO on closed WBS"} | {f for f in d.flags if f.startswith("Replacement ")}
+    d.flags = [f for f in d.flags if f not in gone]
     d.step = next_step(d)
     if d.step.kind == "ok" or not (d.pos or d.item.prs or "PO number looks wrong" in d.flags):
-        d.step = Step("Check the PR/PO in the tracker", "check", "You")
+        d.step = CHECK
+
+
+def _cell(ctx: Context, d: Decision, taken: set[str]) -> str:
+    """The PR/PO cell as it should read, with the tracker's own number again wherever the new one
+    stands on a noted one. The tracker's whole cell when that leaves nothing else to change, or
+    when a number has no place in the tracker."""
+    was, new = parse_prpo(d.now_prpo), parse_prpo(d.prpo)
+    old_of: dict[str, list[str]] = {}  # a replacement: the closed POs it takes the place of
+    came_by: dict[str, str] = {}  # and the PR that says so
+    for n in d.notes:
+        if n.kind == "closed" and n.ref:
+            for x in (*ctx.pr[n.ref]["pos"][:1], n.ref):
+                old_of.setdefault(x, []).append(n.po)
+                came_by[x] = n.ref
+
+    def own(ref: str) -> list[str]:
+        """What the tracker has for it."""
+        if ref in was.pos:
+            return [ref + ("-PA" if ref in was.pa else "")]
+        if ref in was.prs:
+            return [f"PR {ref}"]
+        bad = [x for x, fixes in d.item.typos.items() if fixes[:1] == [ref]]
+        return bad or [f"PR {x}" for x in was.prs if x in ctx.pr and ref in ctx.pr[x]["pos"]]
+
+    pos, prs = [], []
+    for ref in (*new.pos, *new.prs):
+        olds = [] if ref in (*was.pos, *was.prs) else old_of.get(ref, [])
+        text = f"PR {ref}" if ref in new.prs else ref + ("-PA" if ref in new.pa else "")
+        parts = [text]
+        if taken & {ref, *olds, *([came_by[ref]] if olds else [])}:
+            parts = [x for o in olds or [ref] for x in own(o)]
+            if not parts:
+                return d.now_prpo
+        for x in parts:
+            (prs if x.startswith("PR") else pos).append(x)
+    pos += [x for x in new.malformed if x not in pos]
+    out = (", " if len(pos) > 2 else "/").join(unique(pos + prs)) + ("/ " if was.needs_more else "")
+    now = parse_prpo(out)
+    same = all(
+        set(getattr(now, k)) == set(getattr(was, k)) for k in ("pos", "prs", "pa", "malformed")
+    )
+    return d.now_prpo if same else out
 
 
 def _typo(ctx: Context, d: Decision, n: Note) -> str:

@@ -167,6 +167,8 @@ class Workspace:
         self.settings = SettingsStore(
             self.area, self.folders.data, backups, now=now,
             setup=lambda: claude_run.load_setup(self.folders, self.sleep),
+            used=lambda: claude_run.last_settings(self.folders, self.sleep),
+            acts=self.activity.load,
         )  # fmt: skip
         self.activity.undoers["setting"] = self.settings.undo
         self.stamper = Stamper(self.folders, self.activity, cache / "stamps", sleep=sleep)
@@ -660,6 +662,14 @@ class Workspace:
             value = self._existing_folder(key, value)
         done = self.settings.change(kind, key, value)
         return self.activity.add("setting", done.text, done.undo) if done else None
+
+    def settle_lost(self, put_back: bool) -> list[Act]:
+        """What the settings file lost, as far as History knows by nobody: back again, or left."""
+        if not put_back:
+            self.settings.leave_lost()
+            return []
+        done = self.settings.put_back()
+        return self.activity.add_all("setting", [(x.text, x.undo) for x in done]) if done else []
 
     def _existing_folder(self, key: str, value: dict[str, Any]) -> dict[str, Any]:
         """The vendor's folder as it is named. Refused when the company has none like it."""

@@ -45,7 +45,7 @@ PUBLIC = {
     "mark_sent", "import_reminders", "set_zoom", "activity", "undo_act",
     "stamp_look", "stamp", "look_moves", "move_pdfs", "look_renames", "rename_pdf",
     "stamp_pdfs", "stamp_folders", "assign_reminder",
-    "set_recorded", "undo_batch", "match_settings", "change_setting",
+    "set_recorded", "undo_batch", "match_settings", "change_setting", "settle_lost",
     "update_status", "check_updates", "save_update_key", "remove_update_key", "restart_to_update",
 }  # fmt: skip
 

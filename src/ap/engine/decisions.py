@@ -91,6 +91,7 @@ class Decision:
     gr_changed: bool = False
     room_unsure: bool = False  # nobody knows whether the PO has the room
     gr_unsure: bool = False  # the GR may be another invoice's: a person has to say
+    noted: bool = False  # the answer stood on a number with a note, so it is never ready
     guess: bool = False  # the answer rests on a suggestion that a person has to confirm
     gr_people: list[str] = field(default_factory=list)
     gr_short: list[str] = field(default_factory=list)  # those whose own PO cannot take their GR

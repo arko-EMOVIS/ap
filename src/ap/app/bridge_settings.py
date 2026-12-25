@@ -32,7 +32,14 @@ class SettingsApi:
         return {
             "settings": settings.model_dump(mode="json", exclude={"version"}),
             "warnings": store.warnings,
+            "lost": store.lost,
         }
+
+    @_api
+    def settle_lost(self, put_back: Any = False) -> dict[str, Any]:
+        """The settings that are not in the file any more: put them back, or leave it as it is."""
+        acts = self._need().settle_lost(put_back is True)
+        return {**self.match_settings(), "acts": [a.id for a in acts]}
 
     @_api
     def change_setting(self, kind: Any = None, key: Any = "", value: Any = None) -> dict[str, Any]:

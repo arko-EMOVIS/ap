@@ -242,3 +242,69 @@ def test_a_note_about_a_vendor_stops_nothing(world):
     before = world.run()
     world.setup.notes = [note(500101, about="vendor"), note(TESSERA, about="vendor")]
     assert world.run() == before
+
+
+@pytest.mark.parametrize("cell", ["No", None, "450011122"])
+@pytest.mark.parametrize("received", [3960, 0])
+def test_yes_in_the_tracker_is_not_ready_without_a_valid_number(world, cell, received):
+    world.po(PO, 3960, received=received, text="Splice trailer")
+    if received:
+        world.gr(PO, received)
+    world.inv("77120", 3960, cell, "Yes", text="Splice trailer rental")
+    before = world.run()
+    world.setup.notes = [note(PO)]
+    rev = world.run()
+    inv = invoice(rev, "77120")
+    assert inv.stage in ("no_po", "waiting_gr") and "PR/PO" in inv.next_step
+    assert "ready" not in inv.next_step.lower() and WHY in says(rev)
+    # that a sure Yes has no GR in SAP stays
+    sure = [(c.field, c.to) for c in before.changes if c.sure and c.field == "GR"]
+    assert [(c.field, c.to) for c in rev.changes] == sure == (
+        [("GR", "No")] if cell == "450011122" and not received else []
+    )
+
+
+def test_a_line_given_on_one_invoice_lifts_the_note_only_there(world):
+    from .test_lines import DANA, NIMBUS, C, cloud, rule
+
+    cloud(world)
+    world.rules = [rule("mail", DANA, C)]
+    world.inv("77120", 199.95, str(C)[:-1], "No", vendor=NIMBUS)
+    before = world.run()
+    assert [c.to for c in before.changes if c.row == 3 and c.field == "PR/PO"] == [str(C)]
+    world.setup.notes = [note(C)]
+    rev = world.run()
+    assert [c for c in rev.changes if c.row == 3] == [] and WHY in says(rev)
+    assert invoice(rev, "C-9001") == invoice(before, "C-9001") and WHY not in says(rev, "C-9001")
+
+
+@pytest.mark.parametrize(
+    ("cell", "now", "title"),
+    [
+        (f"4500222666-PA/ {PO}", f"4500222666/{PO}", "PO Approved"),
+        (f"450022266/{PO}", f"{PO}/4500222666", "Mistyped PO Number"),
+        (f"PR 2000999888/{PO}", f"{PO}/4500222666", "PR Became a PO"),
+        (f"4500222666/{PO}", "", ""),
+        ("4500222666-PA/ 450011122", "4500222666/450011122", "PO Approved"),
+        (f"450022266/{PO}/ ", f"{PO}/4500222666/ ", "Mistyped PO Number"),
+    ],
+)
+def test_only_the_part_on_a_noted_number_stays_as_it_was(world, cell, now, title):
+    closed_world(world)
+    world.po(4500222666, 5000)
+    world.pr(2000999888, 5000, po=4500222666)
+    world.inv("77120", 3960, cell)
+    world.setup.notes = [note(PO2)]
+    rev = world.run()
+    found = [(c.to, c.title, c.sure) for c in rev.changes if c.field == "PR/PO"]
+    assert found == ([(now, title, True)] if now else [])
+    assert "note" in invoice(rev, "77120").next_step and WHY in says(rev)
+
+
+def test_a_mistyped_closed_po_with_a_note_names_no_replacement(world):
+    closed_world(world)
+    world.inv("77120", 3960, "450011122")
+    world.setup.notes = [note(PO)]
+    rev = world.run()
+    assert rev.changes == [] and str(PO2) not in says(rev)
+    assert invoice(rev, "77120").next_step == "Correct the PR/PO number in the tracker"

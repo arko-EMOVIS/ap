@@ -55,10 +55,13 @@ all the others, comes from a newer AP and is left as it is.
 **What a note does.** A PO or PR with a note is never *suggested* for an invoice: not as the match, the replacement of a
 closed project, the right number behind a typo, or the PO whose GR fits, also when it is printed on the invoice. **A note only takes
 away.** The matching runs as if there were no notes; then an answer that stands on a noted number goes, with its GR = Yes, and the
-tracker's cells stay. Nothing moves up: other possible POs stay the unsure suggestions they were, a closed project's PO gets no
+tracker's cells stay. In a cell with several numbers only the part on the noted number stays as the tracker has it: "-PA" still comes off
+the others, and their typos are corrected. A sure *GR to No* stays. **Such an invoice is never ready to record**, also when the
+tracker says GR = Yes: the next step is to check or correct the PR/PO. A closed PO behind a typo that has a note is not named a
+replacement. Nothing moves up: other possible POs stay the unsure suggestions they were, a closed project's PO gets no
 second-best replacement, and no other invoice gets the GR. The findings say *AP does not suggest PO … because of the note on it: …*. A note
 on a PR also stops the PO it became when that PR is what the invoice shows or what replaces the PO. An invoice that has the
-number in the tracker, on a line somebody gave, or as a cloud account's PO is as without the note. A note about a vendor is only shown.
+number in the tracker, on a line of its own that somebody gave, or as a cloud account's PO is as without the note. A note about a vendor is only shown.
 
 ## `settings` in `ap-results.json`
 
@@ -69,13 +72,18 @@ notes, `vendor_folders` and `tax_gl` do not count. Without `settings` (an older 
 
 ## What AP does with the file
 
+**Only a person's change writes the file**, apart from the very first one. A refresh never does.
+
 - **There never was one:** AP makes it from `ap-setup.json` and today's numbers, so no answer changes. `ap-setup.json` is only read. When
-  that one is missing or unreadable, no file is made and AP says so.
-- **It cannot be read:** AP goes on from the last good copy in its cache, keeps the bad file as `ap-settings unreadable (date).json`, and
-  says so. With no copy on this computer it starts from `ap-setup.json` and says to check the settings; with neither it uses the standard
-  values, says so, and keeps the bad file beside a new one at the next change.
-- **It is missing:** AP goes on from its copy, also after a restart, and says so. The next change writes the file again. `ap-setup.json`
-  counts only while there was never a settings file.
+  that one is missing or unreadable, no file is made and AP says so. That there was one, on any computer, AP sees from its own copy,
+  `settings` in `ap-results.json`, a change of a setting in History, or an unreadable file kept beside it. Then no first file is made.
+- **It is missing or cannot be read:** AP works with the last good copy in its cache, says so, and leaves the folder as it is, as OneDrive
+  may still be bringing the file. With no copy on this computer it uses the `settings` of the last `ap-results.json`, else `ap-setup.json`,
+  else the standard values, and says which. The next change in Settings writes the file from there; an unreadable one is kept beside it as
+  `ap-settings unreadable (date).json`.
+- **It is in use:** the same copy is used, and a change is refused until the file is free.
+- **It lost something:** an entry or a number is not as in this computer's copy, and History does not say that a person changed
+  it. AP says what, and offers *Put Back* (only what was lost, in History with Undo) or *Leave It*.
 - **A change** is checked at its field, saved at once, and is in History. Undo puts that one value back, unless it was
   changed again since.
 
