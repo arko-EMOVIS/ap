@@ -41,12 +41,14 @@ def order(app, page, tmp_path):
         world = World(folder)
         fill(world)
         review = world.run().model_dump(mode="json")
-        page.evaluate("""r => { const s = JSON.parse(JSON.stringify(AP.store.snap));
+        # in one step: the app's own refresh could put its snapshot back between showing and reading
+        got = page.evaluate("""([r, no]) => { const s = JSON.parse(JSON.stringify(AP.store.snap));
             for (const k of ['pos', 'prs', 'invoices', 'changes', 'shared']) s[k] = r[k];
             Object.assign(s, { duplicates: [], files: [], checked: [], marks: {} });
-            AP.emit('snapshot', { snapshot: s }); }""", review)
+            AP.emit('snapshot', { snapshot: s });
+            return (""" + READ + """)(no); }""", [review, str(no)])
         engine = next(p for p in review["pos"] if p["number"] == str(no))
-        return engine, page.evaluate(READ, str(no))
+        return engine, got
 
     return show
 
