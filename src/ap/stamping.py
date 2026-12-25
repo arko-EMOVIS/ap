@@ -95,14 +95,18 @@ class Stamper:
         for act in sorted(self.activity.load(), key=lambda a: a.at):
             if act.kind != "stamp" or act.undone is not None or not act.undo:
                 continue
-            for f in act.undo.get("files", ()):
+            files = act.undo.get("files")
+            for f in files if isinstance(files, list) else ():
                 try:
                     old, new = self._place(f["from"]), self._place(f["to"])
-                except (APError, KeyError, TypeError):
+                    has = f["has"] if isinstance(f.get("has"), list) else []
+                except (APError, KeyError, TypeError, ValueError, AttributeError):
                     continue
                 ids, numbers = went.pop(old, (set(), set()))
                 ids |= {Found(p, "", "", None).id for p in (old, new)}
-                numbers |= {n for n in (f.get("sap"), f.get("paid")) if n}
+                numbers |= {
+                    n for n in (f.get("sap"), f.get("paid"), *has) if n and isinstance(n, str)
+                }
                 went[new] = ids, numbers
         for path, (ids, numbers) in went.items():
             for n in numbers:
@@ -331,6 +335,7 @@ class Stamper:
             "facts": recorded.facts(job.row) if job.row else None,
             # only a number that is new on it: a payment does not record the invoice
             "sap": "" if job.numbers[:1] == job.had[:1] else "".join(job.numbers[:1]),
+            "has": [n for n in job.numbers if n],  # all that is on it now, whoever put it there
             "paid": job.payment.number if job.payment else "",
             "day": job.payment.day.isoformat() if job.payment else "",
             "open": True,  # until the PDF is done
@@ -409,6 +414,7 @@ def _row(job: Job) -> StampRow:
         id=job.id,
         state=job.state,
         given=job.given,
+        doubt=job.doubt,
         lines=[] if job.stop and not can_place else fillsign.lines_of(job.numbers),
         vendor=job.vendor,
         invoice=job.invoice,

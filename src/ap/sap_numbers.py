@@ -180,6 +180,7 @@ class Job:
     row: Invoice | None = None  # the invoice a number is for: never only by the PDF's name
     payment: PaidLine | None = None  # what is stamped now
     line: str = ""  # what a person selects another PDF for
+    doubt: bool = False  # never ticked from the start, not even when selected by hand
     to_vendor: bool = False  # it goes to a vendor's folder, which a person can select
 
     @property
@@ -365,6 +366,8 @@ class Planner:
 
     def _job(self, found: Found, use: bool = True) -> Job:
         """The one job of a PDF, with what is on it now. ``use``: it is in the plan."""
+        # one in Pending or Recorded is read as that, also when only its stamp is asked for
+        found = next((f for f in self.files if f.path == found.path), found)
         job = self.jobs.get(found.path) or self._read(found)
         if use and not any(j is job for j in self.order):
             self.order.append(job)
@@ -417,18 +420,27 @@ class Planner:
             return None
         if found := next((f for f in self.files if f.path == path), None):
             return found
+        return self._in_a_vendors(path)
+
+    def _in_a_vendors(self, path: Path) -> Found | None:
         company = next((c for c, ap in self.companies.items() if path.is_relative_to(ap)), "")
         return Found(path, company, PAID, named(path.name)) if company else None
 
-    def _elsewhere(self, number: str, found: Found) -> str:
-        """The name of another PDF that has this number from AP; one number is one invoice."""
-        for path in self.used.get(number, {}).values():
-            if path == found.path or not path.is_file():
+    def _only_here(self, job: Job, number: str) -> None:
+        """One SAP number is one invoice: said when AP put it on another PDF before."""
+        if number in job.had:
+            return
+        for path in dict.fromkeys(self.used.get(number, {}).values()):
+            if path == job.found.path:
                 continue
-            other = Found(path, "", PAID, named(path.name))
-            if number in self._job(other, use=False).had:
-                return path.stem
-        return ""
+            other = self._in_a_vendors(path) if path.is_file() else None
+            there = self._job(other, use=False) if other else None
+            if there and number in there.had:
+                job.stop = f"This SAP number is already on {path.stem}. Remove that stamp first."
+                return
+            if there is None or not there.data:  # renamed, deleted or locked: it cannot be told
+                job.doubt = True
+                job.checks.append(f"AP put this number on {path.stem} before. Check that PDF.")
 
     def _row_of(self, found: Found) -> Invoice | None:
         """The tracker row that names this PDF, when there is exactly one."""
@@ -491,8 +503,8 @@ class Planner:
         if job.had[:1] and job.had[0] not in ("", line.number):
             job.stop = f"It is stamped with another SAP number already: {job.had[0]}."
             return None
-        if by_hand and (other := self._elsewhere(line.number, found)):
-            job.stop = f"This SAP number is already on {other}. Remove that stamp first."
+        self._only_here(job, line.number)
+        if job.stop:
             return None
         job.numbers = (line.number, *job.numbers[1:]) if job.numbers else (line.number, "")
         if line.raw:  # there is nothing else to compare
@@ -797,7 +809,8 @@ class Planner:
         if job.stop:
             return job
         job.payment = line
-        if line.number in job.numbers[1:]:  # put on in Acrobat: it still has to move
+        on_it = line.number in job.numbers[1:]  # put on in Acrobat: it still has to move
+        if on_it and not by_hand:
             return job
         says = job.found.says
         if by_hand and (says is None or alnum(says.number) != alnum(row.number)):
@@ -810,6 +823,8 @@ class Planner:
             )
         if says and says.amount is not None and abs(abs(row.amount) - says.amount) > 0.005:
             job.checks.append(f"The tracker has {row.amount:,.2f}, its name {says.amount:,.2f}.")
+        if on_it:
+            return job
         paid = [n for n in job.numbers[1:] if n]
         if paid and "" not in job.numbers[1:]:
             job.stop = f"It has a payment number already: {', '.join(paid)}."

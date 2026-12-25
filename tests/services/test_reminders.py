@@ -856,6 +856,29 @@ def test_what_needs_review_can_be_assigned(why):
         assert not listed(s, **given).people[0].rows[0].on
 
 
+def test_a_tick_after_assigning_outlives_the_next_assignments_undo(make_ws):
+    ws = make_ws()
+    ws.refresh_now()
+    row = ws.reminders().people[0].rows[0].id
+    ws.assign_reminder(row, "Marcus Hale")
+    ws.set_ticks([row], False)
+    assert not ws.reminders().people[0].rows[0].on
+    act = ws.assign_reminder(row, "Elena Voss")
+    assert ws.reminders().people[0].rows[0].on
+    ws.activity.undo(act.id)
+    (person,) = ws.reminders().people
+    assert person.person.name == "Marcus Hale" and not person.rows[0].on
+
+
+def test_a_tick_counts_when_another_pcs_clock_runs_ahead(make_ws):
+    ws = make_ws()
+    ws.refresh_now()
+    row = ws.reminders().people[0].rows[0].id
+    ws.reminder_store.assign(row, "Marcus Hale", since=(NOW + timedelta(minutes=5)).isoformat())
+    ws.set_ticks([row], False)
+    assert not ws.reminders().people[0].rows[0].on
+
+
 def test_assigning_leaves_the_tick_as_it_was(make_ws):
     ws = make_ws()
     ws.refresh_now()

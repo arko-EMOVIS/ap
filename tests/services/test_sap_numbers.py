@@ -1113,3 +1113,70 @@ def test_a_payments_pdf_of_another_vendor_is_said(place, ready, root):
     row = only(ws.stamp_look(ask))
     assert "The tracker says Orla Freight." in row.why, row
     assert row.state == "check"
+
+
+SECOND = "Halden Fiber Inv. 9 12-1-2026 $5.00"
+
+
+def test_the_lines_own_pdf_is_refused_when_its_number_is_on_another(place, ready, root):
+    ws, own = ready(), root / NOT_RECORDED / f"{HALDEN}.pdf"
+    keep = own.read_bytes()
+    own.unlink()
+    invoice_pdf(root / NOT_RECORDED / f"{SECOND}.pdf", "9")
+    ask = Ask(HALDEN_LINE, pdfs={"5599000412": pdf_id(ws, "Halden Fiber Inv. 9")})
+    ws.stamp(ask, [only(ws.stamp_look(ask)).id])
+    own.write_bytes(keep)  # it arrives after all
+    row = only(look(ws, HALDEN_LINE))
+    assert row.state == "blocked" and "already on Halden Fiber Inv. 9" in row.why[0]
+
+
+@pytest.mark.parametrize("how", ["renamed", "stamped before AP moved it"])
+def test_a_number_ap_used_before_is_never_simply_ready(place, ready, root, how):
+    if how != "renamed":
+        invoice_pdf(root / NOT_RECORDED / f"{HALDEN}.pdf", "77120", stamp=("5599000412", ""))
+    ws, line = ready(), "5599000412 other text"
+    ask = Ask(line, pdfs={"5599000412": pdf_id(ws, "Halden Fiber")})
+    ws.stamp(ask, [only(ws.stamp_look(ask)).id])
+    filed = root / AWAITING / f"{HALDEN}.pdf"
+    if how == "renamed":
+        filed.rename(filed.with_name("another name.pdf"))
+    invoice_pdf(root / NOT_RECORDED / f"{SECOND}.pdf", "9")
+    row = only(
+        ws.stamp_look(Ask(line, pdfs={"5599000412": pdf_id(ws, "Halden Fiber Inv. 9")}))
+    )
+    if how == "renamed":  # it cannot be told: the person looks, and it starts without a tick
+        assert row.state == "check" and row.doubt and "put this number on" in row.why[0]
+    else:
+        assert row.state == "blocked" and "already on" in row.why[0]
+
+
+def test_a_file_name_copied_down_does_not_leave_the_pdf_behind(place, ready, root):
+    rows = [list(r) for r in ROWS]
+    other = list(rows[0])
+    other[4], other[7] = 77121, 555
+    save_tracker(root / "2026 Accounts Payable.xlsx", [*rows, other])
+    ws = ready()
+    first = "5599000413\tRE\t12/01/2026\tHalden Fiber Inv. 77121\t555.00-"
+    rows = ws.stamp_look(Ask(f"{first}\n{HALDEN_LINE}")).rows
+    (row,) = [r for r in rows if r.given == ["5599000412"]]
+    assert row.moves and row.goes == "1391 Recorded"
+
+
+def test_a_payment_number_on_another_invoices_pdf_is_said(place, ready, root):
+    who = ("Orla Freight", OURS, "USD")
+    orla(root, ("A-1", 899, None, *who), ("A-2", 899, None, *who), pdfs=())
+    name = "Zed Realty Inv. A-1 12-1-2026 $899.00.pdf"
+    invoice_pdf(root / AWAITING / name, "A-1", stamp=("5599000900", "1599000077"))
+    (root / VENDOR_FILES / "Zed Realty").mkdir(parents=True)
+    ws = ready()
+    ask = Ask(paid_line(77, "899.00"), company="1391", picks={"1599000077": ["A-2|900050"]},
+              pdfs={"1599000077|A-2|900050": pdf_id(ws, "Zed")})  # fmt: skip
+    row = only(ws.stamp_look(ask))
+    assert row.state == "check" and "The tracker says invoice A-2." in row.why
+
+
+@pytest.mark.parametrize("bad", [5, [5], [{"from": "a", "to": "b", "sap": ["x"]}]])
+def test_a_damaged_history_does_not_stop_filing(place, ready, bad):
+    ws = ready()
+    ws.activity.add("stamp", "Filed something", {"do": "stamp", "files": bad})
+    assert only(ws.stamper.look(Ask(HALDEN_LINE), *ws._for_stamping())).state == "ready"

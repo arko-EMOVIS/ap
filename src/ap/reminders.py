@@ -587,6 +587,11 @@ def _at(value: Any) -> datetime:
     return _when(value.get("at")) if isinstance(value, dict) else LONG_AGO
 
 
+def _since(given: Any) -> datetime:
+    """When an invoice was given to its person. Undo goes back to an earlier one, saved later."""
+    return _when(given.get("since") or given.get("at")) if isinstance(given, dict) else LONG_AGO
+
+
 def _set_at(settings: dict[str, Any], name: str) -> datetime:
     """When a setting was changed. A file from before each had its own time has one for all."""
     if name not in settings:
@@ -678,7 +683,7 @@ class ReminderStore:
                 self._odd += 1
         for key, value in raw["ticks"].items():
             given = raw["assigned"].get(key)
-            if isinstance(given, dict) and given.get("name") and _at(given) > _at(value):
+            if isinstance(given, dict) and given.get("name") and _since(given) > _at(value):
                 continue  # ticked before it was given to somebody else
             if isinstance(value, dict) and isinstance(value.get("on"), bool):
                 out.ticks[key] = value["on"]
@@ -805,7 +810,7 @@ class ReminderStore:
         def change(raw: dict[str, Any]) -> bool:
             ticks = raw["ticks"]
             for key in ids:
-                at = self._stamp(_at(ticks.get(key)))
+                at = self._stamp(_at(ticks.get(key)), _since(raw["assigned"].get(key)))
                 ticks[key] = {"on": on, "insisted": on and key in out, "at": at}
                 if key in amounts:
                     ticks[key]["amount"] = amounts[key]
@@ -817,23 +822,26 @@ class ReminderStore:
 
         self._update(change)
 
-    def assign(self, row_id: str, name: str, says: str = "") -> tuple[str, str]:
+    def assign(
+        self, row_id: str, name: str, says: str = "", since: str = ""
+    ) -> dict[str, str]:
         """Whom to ask about an invoice, instead of the tracker's requestor. ``says``: what the
-        row said then (``said_now``). Gives both as they were."""
-        name, before = clean_line(name, "The name"), ["", ""]
+        row said then (``said_now``). ``since``: for Undo. Gives all three as they were."""
+        name, before = clean_line(name, "The name"), {"name": "", "says": "", "since": ""}
 
         def change(raw: dict[str, Any]) -> bool:
             had = raw["assigned"].get(row_id)
             if isinstance(had, dict):
-                before[:] = [str(had.get("name") or ""), str(had.get("says") or "")]
-            if before[0] == name:
+                before.update({k: str(had.get(k) or "") for k in before})
+                before["since"] = before["since"] or str(had.get("at") or "")
+            if before["name"] == name:
                 return False
-            at = max(_at(had), _at(raw["ticks"].get(row_id)))
-            raw["assigned"][row_id] = {"name": name, "says": says, "at": self._stamp(at)}
+            at = self._stamp(_at(had), _at(raw["ticks"].get(row_id)))
+            raw["assigned"][row_id] = {"name": name, "says": says, "since": since or at, "at": at}
             return True
 
         self._update(change)
-        return before[0], before[1]
+        return before
 
     @staticmethod
     def _put_setting(raw: dict[str, Any], name: str, value: Any, at: str) -> None:

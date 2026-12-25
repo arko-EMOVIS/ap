@@ -163,7 +163,7 @@ class Workspace:
         self.activity.undoers.update(stamp=self._undo_stamps)
         # the history itself says what was recorded: marking the act undone is all of it
         self.activity.undoers["assign"] = lambda saved: self.reminder_store.assign(
-            str(saved["key"]), str(saved["name"]), str(saved["says"])
+            str(saved["key"]), str(saved["name"]), str(saved["says"]), str(saved["since"])
         )
         self.activity.undoers[recorded.KIND] = lambda saved: None
         self.reminder_store = ReminderStore(self.area, self.folders.data, backups, now=now)
@@ -728,14 +728,14 @@ class Workspace:
         if row is None:
             raise APError("not_found", "This invoice is no longer in Reminders.")
         says = said_now(self.snapshot()).get(row_id, "") if name else ""
-        before, said = self.reminder_store.assign(row_id, name, says)
-        if name_key(before) == name_key(name):
+        before = self.reminder_store.assign(row_id, name, says)
+        if name_key(before["name"]) == name_key(name):
             return None
         inv = self.invoice(row.invoice_id)
         text = f"Assigned {inv.vendor} {inv.number} to {name}" if name else (
             f"Removed the assignment of {inv.vendor} {inv.number}"
         )  # fmt: skip
-        undo = {"do": "assign", "key": row_id, "name": before, "says": said}
+        undo = {"do": "assign", "key": row_id, **before}
         return self.activity.add("assign", text, undo)
 
     # -- files -----------------------------------------------------------------------------------

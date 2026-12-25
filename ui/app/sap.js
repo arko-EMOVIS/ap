@@ -17,7 +17,7 @@
   }
 
   function can(r) { return r.state === 'ready' || r.state === 'check'; }
-  function on(r) { return can(r) && (tick(r) in T.ticks ? T.ticks[tick(r)] : r.state === 'ready' || !!T.pdfs[r.line] || !!T.into[r.vendor_key]); }
+  function on(r) { return can(r) && (tick(r) in T.ticks ? T.ticks[tick(r)] : r.state === 'ready' || !r.doubt && (!!T.pdfs[r.line] || !!T.into[r.vendor_key])); }
   function rowOf(id) { return T.plan && T.plan.rows.filter(function (r) { return r.id === id; })[0]; }
   /* a person's tick stays with the PDF for as long as AP says the same about it, wherever its stamp goes */
   function tick(r) { return r.key ? [r.key, r.state].concat(r.given, r.lines, r.why, r.goes).join('\n') : r.id; }
@@ -245,6 +245,7 @@
     /* an invoice has one payment: selected here, it leaves the other one for good */
     Object.keys(T.picks).forEach(function (n) { if (n !== p.number) T.picks[n] = T.picks[n].filter(function (id) { return ids.indexOf(id) < 0; }); });
     T.plan.payments.forEach(function (x) { x.choices.forEach(function (c) { if (x !== p && ids.indexOf(c.id) >= 0) x.picked = x.picked.filter(function (id) { return id !== c.id; }); }); });
+    T.turn += 1;        /* a look that is still on its way knows nothing of this */
     T.looking = true; render(); clearTimeout(T.timer); T.timer = setTimeout(look, 120);
   }
   /* ---------- what AP did not suggest can still be selected ---------- */

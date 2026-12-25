@@ -689,6 +689,7 @@ class StampRow(M):
     id: str
     state: Literal["ready", "check", "blocked", "done"]  # check: only once a person ticks it
     given: list[str]  # the pasted SAP numbers
+    doubt: bool = False  # never ticked from the start, not even when selected by hand
     lines: list[str] = []  # the stamp as it will read
     vendor: str
     invoice: str

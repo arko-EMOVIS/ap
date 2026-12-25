@@ -118,6 +118,9 @@ one build. Until then no long test rounds.
   An independent review (December 24, 2026) found six faults, no lost PDF among them; all fixed with tests: a selected PDF whose name the tracker has
   on another invoice is said; a selected PDF is still known after it is filed, and its number goes on no second PDF; an invoice moved to another
   payment stays there; assigning a person never overrides a warning that comes later, and Undo leaves the ticks as they were.
+  A second review, of those fixes, found nine more, all fixed: a SAP number AP put on one PDF is refused on another also when AP picks the PDF;
+  when the first PDF was renamed, deleted or cannot be read, that is said and the row starts without a tick. Only numbers AP itself put on
+  are compared: one added in Acrobat on another PDF is not noticed.
   Claude's reading, not confirmed: the description copied for a credit memo is still "Vendor Inv. Number".
 - **Arko's notes from trying Record in SAP and SAP Numbers, built (December 24, 2026):**
   1. Record in SAP has plain copy boxes: "no need, just having the copy boxes there is enough". Claude's reading, not confirmed: the
