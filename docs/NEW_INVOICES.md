@@ -25,7 +25,7 @@ A place in the sidebar, **New Invoices**, under Today, with the layout of Record
 - `$` alone is not proof of USD: it is a suggestion from the company and the vendor's earlier invoices.
 - **Already in the tracker:** same vendor (ID, or name when the ID is blank) and same number without spaces, dashes and leading zeros. One number
   that ends with the other is a possible duplicate. A warning, never a stop: saving stays possible.
-- **File name:** the tracker's File Name formula, with `\ / : * ? " < > |` as a dash, plus `.pdf`. Vendor, number, date and amount are needed.
+- **File name:** the tracker's File Name formula, with `\ / : * ? " < > |` as a dash, plus `.pdf`. Vendor, number, date, currency and amount are needed.
 - **One click saves one copy** in the company's `Vendors' Invoices Not Recorded In SAP`. Undo moves that copy to `Removed Copies` in the
   data folder, only while it is still the file AP made: not after a stamp, a move or an edit.
 - While a saved invoice waits for its row, File Issues does not report its PDF. After 3 days New Invoices says it is still not in the tracker.
@@ -68,9 +68,10 @@ PO is needed, and then GR is `N/A` too. Otherwise GR is `No`. Company and curren
 ## Files and hard rules
 - **Reads:** the email folder (chosen in Settings), the tracker's copy, the PO and PR lists, the Pending folders. **Writes:** the PDF copy, and
   `ap-new-invoices.json` in the data folder (typed values, saved copies, what was put aside). What was read from emails is cached on the PC only.
-- **Rule 1 needs a third exception:** on a click, AP saves a copy of an invoice PDF from the email folder in the company's Not
-  Recorded folder under the tracker's File Name, never replacing a file, and Undo moves that copy into the data folder.
-- **Rule 2** gains `ap-new-invoices.json`. Rules 3, 4 and 5 stay as they are.
+- **Rule 1 has a third exception** (Arko approved it on December 25, 2026): on a click, AP saves a copy of an invoice PDF from the email folder in the company's Not
+  Recorded folder under the tracker's File Name, never replacing a file, and Undo moves that copy into the data folder
+  (`Removed Copies`) instead of deleting it. The email stays as it is.
+- **Rule 2** gains `ap-new-invoices.json`, written by the app only (approved the same day). Rules 3, 4 and 5 stay as they are.
 
 ## Learned from the old code (`c43a566`)
 - **Keep:** the file name rule, number comparison, amounts and dates read strictly, attachments two levels deep, Outlook's *hidden* flag to
@@ -89,9 +90,10 @@ PO is needed, and then GR is `N/A` too. Otherwise GR is `No`. Company and curren
 **Tests:** each exception above; no byte of the email folder changes; nothing is ever replaced, also when a file appears between the check
 and the save; Undo after a stamp or move refuses; no formula column in any copied row; names equal the tracker's File Name in the made-up company; odd email text shows as text.
 
-**State (December 25, 2026):** pieces 2 and 3 are built and tested with made-up emails and PDFs only, never on real ones. No screen shows them yet.
+**State (December 25, 2026):** pieces 2, 3 and 4 are built and tested with made-up emails and PDFs only, never on real ones. No screen shows them yet.
 `src/ap/msg.py` reads an email (with `olefile`, BSD license), `src/ap/invoice_text.py` what a PDF prints, `src/ap/new_invoices.py` makes the
-fields, marks and file name, and `src/ap/inbox.py` reads the folder in the background and keeps what it read on the PC.
+fields, marks and file name, and `src/ap/inbox.py` reads the folder in the background and keeps what it read on the PC. `src/ap/saving.py` holds Save, Undo, what was typed
+or put aside, and `ap-new-invoices.json`. Piece 4 still needs its independent file-safety review. Nothing sets the email folder yet (Settings, piece 5).
 
 **How it reads, not confirmed by Arko:**
 - `12/1/2026` can be December 1 or January 12. Unless another date on the PDF shows the order, both are offered. With dots the day comes first.
@@ -104,6 +106,9 @@ fields, marks and file name, and `src/ap/inbox.py` reads the folder in the backg
 - A statement, quote, packing slip or the like is an item only when the email has no better PDF. A scan beside an invoice is an Other PDF, unless its
   file name says invoice.
 - "Similar number" means that the shorter one has 4 characters or more. A credit memo and its invoice with one number are no duplicate.
+- One saved copy per PDF: with another name or company after the save, Undo comes first. A copy found already there has no Undo: AP did not make it.
+- File Issues reports a saved PDF again when its email is no longer in the folder, because New Invoices does not list it then.
+- An invoice typed or put aside is known by the content of its PDF, so the same PDF in a later email stays put aside.
 - "Inv." or "Cr." in the file name follows the newest credit memo in the tracker.
 
 ## Answers (Arko, December 25, 2026)

@@ -75,8 +75,12 @@ Start here. The documents of the first app and the agent before it were deleted 
   Arko approved the email's Vendor Setup table and its sentence (December 25, 2026). The daily run's script has the same rules.
 
 - **Next, when Arko says so:** one settings file that AP writes and the skill reads, `docs/SETTINGS.md`. Nothing of it is built.
-- **New Invoices and Accrual are agreed, not built** (Arko, December 25, 2026): `docs/NEW_INVOICES.md` and `docs/ACCRUAL.md` hold the answers. Payments
-  due and vendor statements are dropped.
+- **New Invoices and Accrual are agreed** (Arko, December 25, 2026): `docs/NEW_INVOICES.md` and `docs/ACCRUAL.md` hold the answers. Payments
+  due and vendor statements are dropped. Accrual is not built. New Invoices: reading emails and PDFs, matching, Save and Undo are built
+  (`src/ap/msg.py`, `inbox.py`, `new_invoices.py`, `saving.py`), not the screen, and never used on real emails.
+- **Third exception to hard rule 1** (Arko approved it on December 25, 2026): on a person's click, AP saves a copy of an invoice PDF from the email folder in
+  that company's Not Recorded folder, under the tracker's File Name. It never replaces a file, the email stays as it is, and Undo moves the copy into AP's data
+  folder (`Removed Copies`) instead of deleting it. Also approved: AP writes `ap-new-invoices.json` in the data folder.
 - **GST and QST on 1320 invoices in CAD** (Arko, December 25, 2026): AP and the daily run check for a tax that is missing in the tracker. At first use AP
   reviews all vendors with 1320 invoices in CAD and reads their PDFs. Accruals for 1320 include GST and QST.
 - **Passthrough** (Arko, December 25, 2026): the client-invoice skill stays its own skill and AP only reads the file it leaves; the skill keeps saving bills in the
