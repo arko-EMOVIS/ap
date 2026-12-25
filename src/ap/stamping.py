@@ -383,6 +383,8 @@ class Stamper:
                 elif at_old == f["after"] != f["before"]:
                     f |= {"sap": "", "paid": ""}
                     text = f"Not finished: {text}"
+                elif at_old is at_new is None and f["before"] == f["after"]:
+                    text = f"Not finished: {text}"  # moved by hand since: it may have been done
                 else:
                     text, undo = f"Not done: {text}", None
                 out.append(act.model_copy(update={"text": text, "undo": undo}))
@@ -449,11 +451,35 @@ class Stamper:
         if not self._one.acquire(blocking=False):
             raise APError("busy", BUSY)
         try:
-            steps = [self._back(f) for f in saved["files"]]
+            try:
+                steps = [self._back(f) for f in saved["files"]]
+            except APError as exc:
+                later = self._later(saved) if exc.code == "changed" else None
+                if later is None:
+                    raise
+                raise APError(
+                    "changed", "AP changed this PDF again since, so nothing was undone. Undo this "
+                    f"first: {later.text}.",
+                ) from exc
             for step in steps:
                 step()
         finally:
             self._one.release()
+
+    def _later(self, saved: dict[str, Any]) -> Act | None:
+        """The newest act that stands on this one: it changed the PDF where this one, or one
+        after it, had left it."""
+        acts = self.activity.load()
+        at = next((n for n, a in enumerate(acts) if a.undo == saved and a.undone is None), 0)
+        places, last = {f["to"] for f in saved["files"]}, None
+        for act in reversed(acts[:at]):  # oldest first
+            if act.kind not in FILING or act.undone is not None or not act.undo:
+                continue
+            for f in act.undo.get("files", ()):
+                if f["from"] in places:
+                    places = places - {f["from"]} | {f["to"]}
+                    last = act
+        return last
 
     def _back(self, f: dict[str, Any]) -> Callable[[], None]:
         old, new = self._place(f["from"]), self._place(f["to"])

@@ -11,6 +11,7 @@ import openpyxl
 import pytest
 
 from ap.engine import loading
+from ap.engine.util import as_date
 from ap.model import Change, EngineInput, Invoice, Recording, Review
 from ap.workspace import Workspace
 
@@ -151,7 +152,7 @@ def fake_engine(inp: EngineInput, progress) -> Review:
     for n, r in enumerate(rows, start=3):
         v = dict(zip(HEADERS, r, strict=True))
         day = {
-            c: v[c].date() if v[c] else None
+            c: as_date(v[c])
             for c in ("Invoice Date", "Date Received", "Date Recorded", "Payment Date")
         }
         stage = (

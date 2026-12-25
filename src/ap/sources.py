@@ -256,8 +256,11 @@ class Copies:
 
 def _read_rows(tracker: bytes) -> list[dict]:
     """The few tracker columns that finding and naming a PDF needs."""
-    dates = ("Payment Date", "Date Recorded", "Last Update")
+    from ap.engine.util import as_date, money  # pandas comes with it, so only when needed
+
+    dates = ("Payment Date", "Date Recorded", "Last Update", "Invoice Date")
     texts = ("Company", "Vendor Name", "Vendor ID", "Invoice #", "Paid By", "File Name")
+    at = (*dates, *texts, "Amount")
     wb = openpyxl.load_workbook(io.BytesIO(tracker), read_only=True, data_only=True)
     try:
         if SHEET not in wb.sheetnames:
@@ -268,17 +271,19 @@ def _read_rows(tracker: bytes) -> list[dict]:
             if cols is None:
                 names = [str(v).strip() if v is not None else "" for v in row]
                 if "Invoice #" in names and "PR/PO" in names:
-                    cols = {n: names.index(n) for n in (*dates, *texts) if n in names}
+                    cols = {n: names.index(n) for n in at if n in names}
                 continue
             r: dict = {}
             for n in dates:
                 v = row[cols[n]] if n in cols and cols[n] < len(row) else None
-                r[n] = v.date() if isinstance(v, datetime) else v if isinstance(v, date) else None
+                r[n] = as_date(v)  # one typed as text counts, as it does for the engine
             for n in texts:
                 v = row[cols[n]] if n in cols and cols[n] < len(row) else None
                 if isinstance(v, float) and v.is_integer():
                     v = int(v)
                 r[n] = str(v).strip() if v is not None else ""
+            v = cols.get("Amount", len(row))
+            r["Amount"] = money(row[v] if v < len(row) else None)
             r["Company"] = r["Company"][:4]  # "1391 - US"
             if r["Vendor Name"]:
                 out.append(r)

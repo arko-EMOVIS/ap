@@ -13,6 +13,7 @@ import unicodedata
 from collections import Counter
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 
 from ap.errors import APError
@@ -41,18 +42,21 @@ class Row:
     number: str
     file_name: str
     stage: str
+    day: date | None  # its Invoice Date
+    amount: float
 
     @classmethod
     def of(cls, i: Invoice) -> Row:
         stage = _stage(i.date_recorded, i.payment_date)
-        return cls(i.company, i.vendor, i.vendor_id.strip(), i.number, i.file_name, stage)
+        return cls(i.company, i.vendor, i.vendor_id.strip(), i.number, i.file_name, stage,
+                   i.invoice_date, i.amount)  # fmt: skip
 
     @classmethod
     def read(cls, r: dict) -> Row:
         """A row as ``Copies.rows_now`` gives it."""
         return cls(
             r["Company"], r["Vendor Name"], r["Vendor ID"], r["Invoice #"], r["File Name"],
-            _stage(r["Date Recorded"], r["Payment Date"]),
+            _stage(r["Date Recorded"], r["Payment Date"]), r["Invoice Date"], r["Amount"],
         )  # fmt: skip
 
 
@@ -143,7 +147,7 @@ def plan(
             job.rename_to = new_name(row.file_name)
             job.found = Found(InvoicePdfs(folders).check(path), row.company, row.stage,
                               named(path.name))  # fmt: skip
-            _only_one(row, path, rows, pdfs)
+            _only_one(row, path, rows, pdfs, folders.companies().get(row.company))
             if listing.warnings:  # a PDF that was not seen could fit too
                 raise APError("folder", f"{listing.warnings[0]} Is OneDrive running?")
             _free(path, job.rename_to)
@@ -205,7 +209,40 @@ def _fits(path: Path, row: Row) -> bool:
     )
 
 
-def _only_one(row: Row, path: Path, rows: list[Row], pdfs: list[Path]) -> None:
+def _loose(number: str) -> re.Pattern:
+    """The number as a word of its own. Its dashes and spaces are loose when it has a letter;
+    88 alone is not the 88 of HF-88, HF-88 can stand after a word and a dash."""
+    parts = [re.escape(t) for t in re.split(r"[\W_]+", number) if t]
+    letters = re.search(r"[^\W\d_]", number)
+    joint = r"[\W_]*" if letters else r"[\W_]+"
+    before = r"\d" if letters else r"[^\W_]"
+    return re.compile(
+        rf"(?<![^\W_])(?<!{before}[-–.,/#]){joint.join(parts)}(?![^\W_])(?![-–.,/#]\d)", re.I
+    )
+
+
+# what stands in a name and is no invoice number: a date, an amount, "(1)" of a second copy
+NO_NUMBER = re.compile(
+    r"(?<![^\W_])(?<![^\W_][-./])\d{1,2}([-./_])\d{1,2}\1\d{2,4}(?!\d)"
+    r"|[$€£]\s?\(?\d[\d,]*(?:\.\d+)?|(?<![\w.,-])\d[\d,]*\.\d{2}(?![\w-])|\(\d\)\s*$"
+)
+
+
+def _may_fit(path: Path, row: Row, rows: list[Row]) -> bool:
+    """The number stands in its name in some other way, and no other vendor or invoice does."""
+    if any(n == alnum(row.number) for _, n in _says(path)):
+        return False  # a full name: ``_fits`` knows, by its vendor
+    text = NO_NUMBER.sub(" | ", path.stem)
+    pattern = _loose(row.number)
+    if not pattern.search(text) or any(_fits(path, r) for r in rows if r is not row):
+        return False
+    rest = words(pattern.sub(" ", text).replace("_", " "))
+    return bool(rest & words(row.vendor)) or not any(rest & words(r.vendor) for r in rows)
+
+
+def _only_one(
+    row: Row, path: Path, rows: list[Row], pdfs: list[Path], company: Path | None
+) -> None:
     """One invoice, one PDF and one name, or none of it is certain."""
     for other in rows:
         if other is row:
@@ -215,14 +252,18 @@ def _only_one(row: Row, path: Path, rows: list[Row], pdfs: list[Path]) -> None:
         if other.file_name and stem(other.file_name) == stem(row.file_name):
             raise APError("unsure", f"{other.vendor} {other.number} has the same File Name in the "
                           "tracker.")  # fmt: skip
-    if any(p != path and _fits(p, row) for p in pdfs):
+    if any(
+        p != path
+        and (_fits(p, row) or company and p.is_relative_to(company) and _may_fit(p, row, rows))
+        for p in pdfs
+    ):
         raise APError(
             "unsure", "Another PDF fits this invoice too. Compare them and rename the right one "
             "manually.",
         )  # fmt: skip
-    if alnum(row.number) not in alnum(stem(row.file_name)):
+    if alnum(row.number) not in {n for _, n in _says(Path(new_name(row.file_name)))}:
         raise APError(
-            "unsure", f"The tracker’s File Name does not have the invoice number {row.number}. "
+            "unsure", f"The tracker’s File Name does not show the invoice number {row.number}. "
             "Check the tracker first.",
         )  # fmt: skip
 
@@ -232,6 +273,9 @@ def _free(path: Path, name: str) -> None:
         raise APError("done", "The PDF has this name already.")
     if len(str(path.with_name(name))) > invoice_pdfs.LONGEST or len(name) > 255:
         raise APError("too_long", "The path would be too long for Windows. Rename it manually.")
+    if len(str(path)) > invoice_pdfs.LONGEST:
+        raise APError("too_long", "The current path is too long for Windows, so Undo could not "
+                      "restore it. Rename it manually.")  # fmt: skip
     if path.is_file() and invoice_pdfs.taken(path, name):
         raise APError("taken", "A file with this name is in the folder already.")
 
@@ -241,13 +285,12 @@ def _checks(row: Row, job: Job) -> list[str]:
     says = _says(job.found.path)
     if says and not any(words(v) & words(row.vendor) for v, _ in says):
         out.append(f"The PDF’s name says vendor {says[-1][0]}. Check that it is this invoice.")
-    name, row_day, amount = named(job.rename_to), job.row.invoice_date, job.row.amount
+    name, row_day, amount = named(job.rename_to), row.day, row.amount
     off = []
     if name and row_day and name.day != row_day:
         off.append("Invoice Date")
-    if name and name.amount is not None and amount is not None:
-        if abs(name.amount - abs(amount)) > 0.005:
-            off.append("Amount")
+    if name and name.amount is not None and abs(name.amount - abs(amount)) > 0.005:
+        off.append("Amount")
     if off:
         out.append(f"The tracker’s File Name differs from its {' and '.join(off)}. Check them "
                    "first.")  # fmt: skip

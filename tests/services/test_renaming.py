@@ -14,7 +14,7 @@ from ap.renaming import new_name
 
 from .conftest import AWAITING, NOT_RECORDED, VENDOR_FILES, d, save_tracker, tree
 from .test_moving import BOTH, real, row  # noqa: F401
-from .test_sap_numbers import invoice_pdf, place  # noqa: F401
+from .test_sap_numbers import invoice_pdf, look, place, stamp  # noqa: F401
 
 NAME = "Halden Fiber Inv. HF-88 12-1-2026 $55.00"
 WRONG = "Halden Fiber Inv. HF-88 12-13-2026 $55.00"
@@ -412,3 +412,147 @@ def test_renamed_then_moved_and_both_taken_back(folder, real, root):  # noqa: F8
     ws.activity.undo(second.id)
     ws.activity.undo(first.id)
     assert set(tree(root)) == set(before) | {k for k in tree(root) if "Matching" in k}
+
+
+# -- what the independent review found -------------------------------------------------------------
+@pytest.mark.parametrize(("number", "name"), [
+    ("HF-8", NAME),
+    (12, "Halden Fiber Inv. 345 12-1-2026 $55.00"),  # only its date has a 12
+    ("HF-88", "Halden Fiber HF-88"),  # not a name AP can read
+])  # fmt: skip
+def test_the_file_name_has_exactly_this_number(world, folder, number, name):
+    says = f"Halden Fiber Inv. {number} 12-13-2026 $55.00.pdf"
+    (folder / f"{WRONG}.pdf").rename(folder / says)
+    refused(world(row(number, name)), folder, f"invoice number {number}")
+
+
+@pytest.mark.parametrize("kind", ["stamp", "move"])
+def test_filed_then_renamed_is_not_offered_back(folder, real, kind):  # noqa: F811
+    invoice_pdf(folder / f"{WRONG}.pdf", "Halden Fiber", "HF-88", "$55.00")
+    line = "5599000412\tRE\t12/01/2026\tHalden Fiber Inv. HF-88\t55.00-"
+    ws = real(row("HF-88", NAME, recorded=d(12, 15) if kind == "move" else None))
+    if kind == "stamp":
+        first = stamp(ws, line, [look(ws, line).rows[0].id]).acts[0]
+        ws.refresh_now()
+    else:
+        first = ws.move([ws.look_moves({})[0].id], {}).acts[0]
+    second = renamed(ws)
+    assert not ws.look_moves({}) and not [f for f in ws.snapshot().files if f.kind == "move"]
+    if kind == "stamp":
+        ws.refresh_now()
+        assert not [f for f in ws.snapshot().files if f.kind == "move"]
+    with pytest.raises(APError) as why:
+        ws.activity.undo(first.id)
+    assert "first" in why.value.message and second.text in why.value.message
+    ws.activity.undo(second.id)
+    ws.activity.undo(first.id)
+    assert (folder / f"{WRONG}.pdf").exists()
+
+
+@pytest.mark.parametrize("name", [
+    "HF-88", "hf 88", "Halden Fiber HF-88 corrected", "Halden Fiber Inv. HF-88",
+    "Halden Fiber Inv HF-88 (1)", "Halden Fiber Inv. HF-88 rev 12-1-2026 $55.00",
+    "Halden_HF-88_new", "scan HF-88-corrected",
+])  # fmt: skip
+def test_a_second_pdf_with_a_looser_name(world, folder, name):
+    ws = world()
+    invoice_pdf(folder / f"{name}.pdf", "another")
+    refused(ws, folder, "Another PDF fits this invoice")
+
+
+@pytest.mark.parametrize(("number", "name"), [
+    ("HF-88", "Halden Fiber HF-881"),
+    ("HF-88", "Halden Fiber HF-88-2"),
+    ("HF-88", "Zeta Power HF-88"),
+    (12, "Halden Fiber Inv. 77 12-1-2026 $12.00"),
+    (12, "Halden Fiber 77 1-12-2026 $1,012.00"),
+    (12, "Halden Fiber HF-12"),
+    (1, "Halden Fiber 77 (1)"),
+])  # fmt: skip
+def test_a_pdf_of_something_else_is_no_second_one(world, folder, number, name):
+    (folder / f"{WRONG}.pdf").rename(
+        folder / f"Halden Fiber Inv. {number} 12-13-2026 $55.00.pdf")  # fmt: skip
+    zeta = row("ZP-4", "Zeta Power Inv. ZP-4 12-1-2026 $5.00", vendor="Zeta Power", amount=5)
+    zeta[2] = 900002
+    ws = world(row(number, f"Halden Fiber Inv. {number} 12-1-2026 $55.00"), zeta)
+    invoice_pdf(folder / f"{name}.pdf", "another")
+    assert only(ws).state == "ready", only(ws)
+
+
+def test_a_looser_name_in_another_company(world, folder, place):  # noqa: F811
+    ws = world()
+    invoice_pdf(place["tech"] / NOT_RECORDED / "HF-88.pdf", "another")
+    assert only(ws).state == "ready"
+
+
+def test_the_pdf_of_another_invoice_with_a_longer_number(world, folder):
+    other = "Halden Fiber Inv. HF-88-A 12-1-2026 $5.00"
+    invoice_pdf(folder / f"{other}.pdf", "another")
+    ws = world(row("HF-88", NAME), row("HF-88-A", other, amount=5))
+    assert only(ws).state == "ready"
+
+
+def test_dates_typed_as_text(world, folder, root):
+    (folder / f"{WRONG}.pdf").unlink()
+    invoice_pdf(root / AWAITING / f"{WRONG}.pdf", "x", stamp=("5599000412", ""))
+    line = row("HF-88", NAME, recorded="12/15/2026", day="12/01/2026")
+    line[13] = None
+    ws = world(line)
+    one = only(ws)
+    assert one.state == "ready", one
+    assert not ws.rename(one.key, one.id).failed
+
+
+@pytest.mark.parametrize("change", [{"day": d(12, 2)}, {"amount": 56}])
+def test_the_date_and_amount_are_the_trackers_now(world, folder, root, change):
+    ws = world()
+    one = only(ws)
+    tracker(root, row("HF-88", NAME, **change))
+    before = tree(folder)
+    with pytest.raises(APError) as why:
+        ws.rename(one.key, one.id)
+    assert "changed since you looked" in why.value.message and tree(folder) == before
+
+
+def test_undo_names_the_newest_act_first(folder, real, root):  # noqa: F811
+    ws = real(row("HF-88", NAME, recorded=d(12, 15)))
+    first = renamed(ws)
+    second = ws.move([ws.look_moves({})[0].id], {}).acts[0]
+    tracker(root, row("HF-88", NAME.replace("12-1-", "12-2-"), recorded=d(12, 15)))
+    ws.refresh_now()
+    third = renamed(ws)
+    for act, newest in ((first, third), (second, third)):
+        with pytest.raises(APError) as why:
+            ws.activity.undo(act.id)
+        assert newest.text in why.value.message
+    for act in (third, second, first):
+        ws.activity.undo(act.id)
+    assert (folder / f"{WRONG}.pdf").exists()
+
+
+def test_an_old_path_undo_could_not_restore(world, folder, monkeypatch):
+    ws = world()
+    monkeypatch.setattr(invoice_pdfs, "LONGEST", len(str(folder / f"{NAME}.pdf")))
+    refused(ws, folder, "Undo could not")
+
+
+def test_stopped_then_moved_by_hand_keeps_undo(world, folder, root, monkeypatch):
+    ws, new = world(), folder / f"{NAME}.pdf"
+    one, rename = only(ws), ws.stamper.pdfs.rename
+
+    def stop(*a):
+        rename(*a)
+        raise Stopped
+
+    monkeypatch.setattr(ws.stamper.pdfs, "rename", stop)
+    with pytest.raises(Stopped):
+        ws.rename(one.key, one.id)
+    monkeypatch.setattr(ws.stamper.pdfs, "rename", rename)
+    away = root / AWAITING / new.name
+    new.rename(away)
+    ws.snapshot()
+    (act,) = ws.activity.load()
+    assert act.text.startswith("Not finished: ") and act.undo
+    away.rename(new)
+    ws.activity.undo(act.id)
+    assert (folder / f"{WRONG}.pdf").exists()

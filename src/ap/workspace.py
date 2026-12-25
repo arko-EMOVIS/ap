@@ -740,16 +740,19 @@ class Workspace:
 
     def _just_filed(self, acts: list[Act], read_at: datetime) -> set[str]:
         """PDFs AP filed lately: the tracker does not say so yet, which is no reason to list them
-        as misplaced. And misplaced ones AP moved since the folders were read."""
+        as misplaced. And misplaced ones AP moved since the folders were read. Each is where AP's
+        later moves and renames put it."""
         base, since = self.folders.root.parent.parent, self.now() - FILED
-        return {
-            str(base / f["to"])
-            for act in acts
-            if act.undone is None and act.undo
-            if act.kind == "stamp" and act.at > since or act.kind == "move" and act.at >= read_at
-            for f in act.undo.get("files", ())
-            if f["to"] != f["from"]
-        }
+        filed: set[str] = set()
+        for act in reversed(acts):  # oldest first
+            if act.undone is not None or not act.undo:
+                continue
+            new = act.kind == "stamp" and act.at > since or act.kind == "move" and act.at >= read_at
+            for f in act.undo.get("files", ()):
+                if f["to"] != f["from"] and (new or f["from"] in filed):
+                    filed.discard(f["from"])
+                    filed.add(f["to"])
+        return {str(base / f) for f in filed}
 
     # -- reminders -----------------------------------------------------------------------------
     def reminders(self) -> ReminderList:
