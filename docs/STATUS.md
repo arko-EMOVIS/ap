@@ -25,6 +25,8 @@ Start here. The documents of the first app and the agent before it were deleted 
   questions wait for an answer. Payments due and vendor statements are dropped (Arko).
 - **Two workbooks** (Arko, December 25, 2026): a redesigned Accounts Payable workbook that only Arko types in (AP and the daily run only read it), and
   AP Matching as a backup made on request. Update Cell therefore no longer fits.
+- **A tracker or folder missing for a moment** (Excel closing, OneDrive replacing it) no longer ends in "Incorrect Folder": AP says what is
+  missing and offers Try Again. Two Orion faults are worked around in `ui/app/kit.js` (issues 58 and 59).
 - **Reading invoices stays as it is** (Arko, December 25, 2026): the daily run opens a PDF only when SAP does not settle the match. No
   wider reading or OCR. The `ap-matching` skill now has a second agent check new changes against SAP before saving (on 14
   test lines it accepted none of the 7 wrong ones).
