@@ -13,6 +13,14 @@ Start here. The documents of the first app and the agent before it were deleted 
   Recorded, no number and the tracker says Paid, or when two invoices use it, its name differs from the
   tracker, it looks partly paid, or only its vendor folder looks odd. Two PDFs of one invoice in wrong folders are never moved. The
   independent review found eight faults, no lost PDF among them; all are fixed with tests. Open: moving without a click.
+- **Rename PDF (Arko, December 25, 2026):** File Issues gives a misnamed PDF the tracker's File Name, one at a time, only on a click, with
+  Undo in the list and in History (`src/ap/renaming.py`, hard rule 1 changed for it). The tracker is read again at the click. Refused:
+  two invoices or two PDFs that fit, an invoice twice in the tracker, a taken name, a blank File Name or one without the invoice's
+  number, a name Windows does not take (AP never cleans it), an old path
+  too long for Undo. The independent review found six faults (a File Name for another number, a loosely named second PDF, a moved PDF
+  offered back, dates typed as text among them); all are fixed with tests. Claude's readings, not confirmed: an invoice marked N/A counts as "twice";
+  a File Name that differs from its own Invoice Date or Amount, another vendor in the old name, or a SAP number the tracker does not
+  know yet shows a warning, and Rename PDF still works. Not tried on real Windows, Acrobat or OneDrive.
 - **Credit memos are written "[Vendor] Cr. [number]"** in SAP from now on (Arko, December 24, 2026). AP reads both, and a file
   name may say either.
 - **The daily run writes only the app's files** (Arko, December 24, 2026: "completely replace the AP matching spreadsheet. But keep it
@@ -31,6 +39,11 @@ Start here. The documents of the first app and the agent before it were deleted 
 - **Two workbooks** (Arko, December 25, 2026): a redesigned Accounts Payable workbook that only Arko types in (AP and the daily run only read it), and
   AP Matching as a backup made on request. **Update Cell** is wanted only if it is like typing: Excel's own Undo keeps working and the workbook
   gets no macro. Pull request 116 writes through Excel's automation, which empties Undo, so it must not be merged as it is.
+- **A tracker or folder missing for a moment** (Excel closing, OneDrive replacing it) no longer ends in "Incorrect Folder": AP says what is
+  missing and offers Try Again. Two Orion faults are worked around in `ui/app/kit.js` (issues 58 and 59).
+- **Go to Cell clears a filter that hides the row** (Arko, December 25, 2026: "integrated into the go to the cell button"). Only that
+  table's filter, only when it hides the row, and AP says so. Not tried with real Excel. The change may reach others who have the
+  tracker open, and Excel may forget its own Undo steps.
 - **Reading invoices stays as it is** (Arko, December 25, 2026): the daily run opens a PDF only when SAP does not settle the match. No
   wider reading or OCR. The `ap-matching` skill now has a second agent check new changes against SAP before saving (on 14
   test lines it accepted none of the 7 wrong ones).

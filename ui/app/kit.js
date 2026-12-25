@@ -78,13 +78,21 @@
   /* ---------- small pieces ---------- */
   AP.icon = function (name) { return h`<span class="s4-icon" data-icon="${name}"></span>`; };
   /* a value people paste: value is shown, paste is what goes to the clipboard when it differs */
+  /* Orion issue #58: its line breaks spoil "&" and the like, and it leaves a value alone that has a span of its own */
+  AP.copyValue = function (v) { return /[&<>"'`]/.test(v) ? h`<span>${v}</span>` : v; };
   AP.copy = function (label, value, paste, tip) {
-    return h`<button class="s4-copy" type="button" ${tip ? h`data-tooltip="${tip}" ` : ''}data-copy-value="${paste == null ? value : paste}"><span class="s4-copy-label">${label}</span><span class="s4-copy-value">${value}</span></button>`;
+    return h`<button class="s4-copy" type="button" ${tip ? h`data-tooltip="${tip}" ` : ''}data-copy-value="${paste == null ? value : paste}"><span class="s4-copy-label">${label}</span><span class="s4-copy-value">${AP.copyValue(value)}</span></button>`;
   };
   AP.status = function (text, tone) { return h`<span class="s4-status" data-tone="${tone || ''}">${text}</span>`; };
   AP.kbd = function (k) { return h`<kbd class="s4-kbd" aria-hidden="true">${k}</kbd>`; };
   /* links between things: the page opens over the screen you are on, and Back returns to it */
   AP.link = function (page, id, text) { return h`<button class="am-link" type="button" data-page-open="${page}" data-page-id="${id}">${text}</button>`; };
+  /* Orion issue #59: another item on the page that is open takes its place, so it is no new step for Back */
+  var push = history.pushState;
+  history.pushState = function (state) {
+    var now = history.state, same = state && state.s4page && now && now.s4page === state.s4page;
+    return (same ? history.replaceState : push).apply(history, arguments);
+  };
   AP.open = function (page, id, from) { return S4.pages.open(AP.app(), page, { id: id, from: from }); };
   AP.go = function (view) {
     if (view === 'files' || view === 'sap') { AP.filing.tab(view); view = 'sap'; }
