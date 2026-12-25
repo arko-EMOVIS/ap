@@ -51,7 +51,8 @@ Today, Reminders, Shared Invoices, Purchase Orders, Record in SAP, Invoice Filin
 2. **Reminders.** `docs/REMINDERS.md`.
 3. **File Issues** (a tab in Invoice Filing). PDFs in the wrong folder, missing, misnamed or unexplained. A wrong folder shows
    the current and the correct one, and both open with one click. *Move PDF* puts it in the folder the tracker says, and *Move N
-   PDFs* does all the certain ones (`src/ap/moving.py`), with Undo. Only a file name is there to copy; AP never renames.
+   PDFs* does all the certain ones (`src/ap/moving.py`), with Undo. *Rename PDF* gives one
+   misnamed PDF the tracker's File Name, old and new name shown first (`src/ap/renaming.py`), with Undo; never several at once.
 4. **Shared Invoices.** One invoice is one table: each person with their lines, what was billed, the GR in SAP and the GR
    to post. A person's table can be copied.
 5. **Purchase Orders.** What needs action first. One PO: what to do, one bar, its months (and how many more it
