@@ -82,6 +82,10 @@ one build. Until then no long test rounds.
   an invoice first seen over 7 days after it came, days AP was not opened, days with old SAP exports, a PO to confirm or too
   small. Claude's readings, not confirmed: people are ordered by invoices with no PO now, then no GR, then the oldest; a PR
   counts as "before the invoice"; credit memos are left out of People; red is over 30 days, or under 50%.
+- **Two payments for one invoice** (Arko, December 25, 2026: "You can work on it all"): in Invoice Filing an invoice can be selected
+  for a second payment when the first is less than it. Both numbers go on its PDF, and it is paid on the last one's day. Two payments
+  that together equal one invoice are offered, never selected. An invoice that was filed with its first payment on another day is
+  blocked, with the reason.
 - **Reminder email** (Arko, December 25, 2026): the wording stays; no overview table, and never "Days Waiting". Pending Approval lists
   each PR or PO once with its invoices; the GR section is called Goods Receipts and keeps the invoice's own columns.
 - **Reminders, a later month** (Arko, December 25, 2026): an invoice for a month that has not started is unticked by default.

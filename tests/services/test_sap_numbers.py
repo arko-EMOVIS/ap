@@ -337,6 +337,65 @@ def test_the_person_decides(place, ready, root):
     assert got(pay(ws, line, picks={"1599000077": ["OS-9|999999"]})) == [[]]
 
 
+def test_two_payments_of_one_invoice(place, ready, root):
+    freight = (None, "Orla Freight", OURS, "USD")
+    orla(root, ("A-1", 1000, *freight), ("A-2", 75, *freight))
+    lines = f"{paid_line(77, '600.00', day=11)}\n{paid_line(78, '400.00')}"
+    ws, one = ready(), "A-1|900050"
+    plan = pay(ws, lines)
+    assert got(plan) == [[], []] and plan.rows == []  # offered, never ticked
+    assert [p.hint for p in plan.payments] == [[one], [one]]
+    assert [p.shares for p in plan.payments] == [["1599000078"], ["1599000077"]]
+    assert "Together with payment 1599000078" in plan.payments[0].note
+
+    picks = {"1599000077": [one], "1599000078": [one]}
+    plan = pay(ws, lines, picks=picks)
+    assert [p.state for p in plan.payments] == ["match", "match"]
+    row = only(plan)
+    assert row.state == "ready" and row.given == ["1599000077", "1599000078"]
+    assert row.lines == ["SAP 5599000900", "SAP 1599000077", "SAP 1599000078"]
+    done = do_pay(ws, lines, picks=picks)
+    assert len(done.acts) == 1 and done.failed == []
+    pdf = next((root / VENDOR_FILES).rglob("Orla*A-1*.pdf"))
+    assert numbers(pdf) == ("5599000900", "1599000077", "1599000078")
+    assert next(iter(ws.snapshot().paid.values())).day == d(12, 18).date()  # the last one's
+
+    # pasted again, both are done; undone, it is back without either number
+    plan = pay(ready(), lines)
+    assert only(plan).state == "done" and [p.state for p in plan.payments] == ["match", "match"]
+    ws.activity.undo(done.acts[0].id)
+    assert numbers(next((root / AWAITING).glob("Orla*A-1*"))) == ("5599000900", "")
+
+
+def test_parts_that_do_not_add_up_are_a_doubt(place, ready, root):
+    freight = (None, "Orla Freight", OURS, "USD")
+    orla(root, ("A-1", 1000, *freight))
+    lines = f"{paid_line(77, '600.00')}\n{paid_line(78, '300.00')}"
+    both = {"1599000077": ["A-1|900050"], "1599000078": ["A-1|900050"]}
+    plan = pay(ready(), lines, picks=both)
+    row = only(plan)
+    assert [p.state for p in plan.payments] == ["off", "off"] and row.state == "check"
+    assert row.why.count(row.why[0]) == 1 and "the payments are 900.00" in row.why[0]
+
+
+def test_parts_that_could_go_two_ways_are_not_offered(place, ready, root):
+    freight = (None, "Orla Freight", OURS, "USD")
+    orla(root, ("A-1", 1000, *freight), ("A-2", 1000, *freight))
+    lines = [paid_line(77, "600.00"), paid_line(78, "400.00"), paid_line(79, "400.00")]
+    for some in (lines[:2], lines):
+        assert all(not p.hint and not p.shares for p in pay(ready(), "\n".join(some)).payments)
+
+
+def test_the_rest_of_an_invoice_filed_with_its_first_payment_is_said(place, ready, root):
+    orla(root, ("A-1", 1000, None, "Orla Freight", OURS, "USD"))
+    ws, one = ready(), "A-1|900050"
+    ask = Ask(paid_line(77, "600.00"), company="1391", picks={"1599000077": [one]})
+    ws.stamp(ask, [r.id for r in ws.stamp_look(ask).rows])
+    lines = f"{paid_line(77, '600.00')}\n{paid_line(78, '400.00')}"
+    row = only(pay(ready(), lines, picks={"1599000077": [one], "1599000078": [one]}))
+    assert row.state == "blocked" and "without 1599000078" in row.why[0]
+
+
 def test_a_payment_that_is_stamped_is_not_offered_again(place, ready, root):
     """The same amount each month: the tracker does not have the first one's date yet."""
     freight = (None, "Orla Freight", OURS, "USD")

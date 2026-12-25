@@ -234,25 +234,45 @@ class Payment:
     touched: bool = False  # the person chose
     note: str = ""
     problem: str = ""
+    # with an invoice in common: this one and the others, so together they pay what they selected
+    together: list[Payment] = field(default_factory=list)
+    shares: list[str] = field(default_factory=list)  # numbers of the others, also when only offered
+
+    @property
+    def _all(self) -> list[Payment]:
+        return self.together or [self]
+
+    @property
+    def _selected(self) -> list[Invoice]:
+        return list({r.id: r for one in self._all for r in one.picked}.values())
+
+    @property
+    def paid(self) -> float:
+        return sum(_c(one.line.amount) for one in self._all) / 100
 
     @property
     def total(self) -> float:
-        return sum(_c(r.amount) for r in self.picked) / 100
+        return sum(_c(r.amount) for r in self._selected) / 100
 
     @property
     def rest(self) -> int:
         """In cents: what the ticked invoices leave."""
-        return _c(self.line.amount) - _c(self.total)
+        return _c(self.paid) - _c(self.total)
+
+    @property
+    def is_part(self) -> bool:
+        """It is less than what is selected for it, and not by a withheld tax."""
+        return self.state == "off" and self.rest < 0
 
     @property
     def state(self) -> str:
         if not self.picked:
             return "none"
-        if len({(r.currency or "").upper() for r in self.picked}) > 1:
+        if len({(r.currency or "").upper() for r in self._selected}) > 1:
             return "mixed"
         if self.rest == 0:
             return "match"
-        return "withheld" if withheld(self.picked, self.line.amount) else "off"
+        return "withheld" if withheld(self._selected, self.paid) else "off"
 
     def stage(self, row_id: str) -> str:
         """Which folder its PDF is in, for a ticked one."""
@@ -263,7 +283,8 @@ class Payment:
     def says(self) -> str:
         if self.state == "mixed":
             return "The selected invoices are in two currencies."
-        paid = f"the payment is {self.line.amount:,.2f}"
+        many = len(self._all) > 1
+        paid = f"the {'payments are' if many else 'payment is'} {self.paid:,.2f}"
         return f"The selected invoices total {self.total:,.2f}, {paid}."
 
 
@@ -608,19 +629,24 @@ class Planner:
         for one in live:
             one.rows = self._open(one.line, company)
         taken: dict[str, str] = {}
-        for one in live:  # what the person ticked comes first, and an invoice is paid once
+        has: dict[str, Payment] = {}
+        for one in live:  # what the person ticked comes first
             number = one.line.number
             if number in picks:
                 one.touched = True
                 ids = {r.id for r in one.rows}
                 extra = [r for r in self.invoices if r.id in set(picks[number]) - ids]
                 one.rows += extra
-                one.picked = [r for r in one.rows if r.id in picks[number] and r.id not in taken]
-            else:  # stamped with this payment already
+                # an invoice is paid once, or in parts: by one that its first payment leaves short
                 one.picked = [
-                    r for r in one.rows if r.id not in taken and number in self._stamp_of(r)
-                ]
-            taken.update({r.id: number for r in one.picked})
+                    r for r in one.rows
+                    if r.id in picks[number] and (r.id not in has or has[r.id].is_part)
+                ]  # fmt: skip
+            else:  # stamped with this payment already
+                one.picked = [r for r in one.rows if number in self._stamp_of(r)]
+            for row in one.picked:
+                has.setdefault(row.id, one)
+                taken.setdefault(row.id, number)
         self._suggest([one for one in live if not one.touched], taken)
         for one in live:
             doubt = (doubts or {}).get(one.line.number)
@@ -630,16 +656,25 @@ class Planner:
                 for row in one.hint:  # what is only offered is free for another payment
                     if row.id not in doubt.done:
                         taken.pop(row.id, None)
+        _join(live)
+        by_row: dict[str, Job] = {}
         for one in live:
             one.recorded = {r.id for r in one.rows if self._is_recorded(r)}
-            one.taken = {r.id: taken[r.id] for r in one.rows if r.id in taken}
+            own = {r.id for r in one.picked}
+            one.taken = {r.id: taken[r.id] for r in one.rows if r.id in taken and r.id not in own}
             for row in one.picked:
-                job = self._pay(one.line, row)
-                one.jobs[row.id] = job
+                first = by_row.get(row.id)
+                job = self._pay_more(first, one.line) if first else self._pay(one.line, row)
+                by_row[row.id] = one.jobs[row.id] = job
+        for one in live:  # after all numbers are on: only then is it known what is done
+            for row in one.picked:
+                job = one.jobs[row.id]
+                why = []
                 if not job.stop and job.state != "done":
-                    job.checks += self._unusual(one.line, row, company)
+                    why += self._unusual(one.line, row, company)
                 if one.state in ("off", "mixed") and not job.stop:
-                    job.checks.append(one.says)
+                    why.append(one.says)
+                job.checks += [w for w in why if w not in job.checks]
         self._finish_all()
         return Plan(self.order, unread, len(lines) - len(paid), out)
 
@@ -779,6 +814,31 @@ class Planner:
             less = [way for way in less if self._one_pdf_each(way)]
             if len(less) == 1:
                 one.hint = less[0]
+        self._parts([one for one in left if not (one.note or one.picked or one.hint)], taken)
+
+    def _parts(self, left: list[Payment], taken: dict[str, str]) -> None:
+        """Two payments that together come to one invoice: offered, never ticked. What could go
+        two ways is not offered."""
+        found = []
+        for n, one in enumerate(left):
+            for other in left[n + 1 :]:
+                amount = _c(one.line.amount) + _c(other.line.amount)
+                theirs = {r.id for r in other.rows if self._alike(other, r)}
+                found += [
+                    (one, other, r) for r in one.rows
+                    if r.id not in taken and r.id in theirs and _c(r.amount) == amount
+                    and self._alike(one, r)
+                ]  # fmt: skip
+        for one, other, row in found:
+            rivals = [
+                x for x in found
+                if x[2].id == row.id or one in x[:2] or other in x[:2]
+            ]  # fmt: skip
+            if len(rivals) > 1:
+                continue
+            for x, y in ((one, other), (other, one)):
+                x.hint, x.shares = [row], [y.line.number]
+                x.note = f"Together with payment {y.line.number}, this equals one invoice."
 
     @staticmethod
     def _alike(one: Payment, row: Invoice) -> bool:
@@ -841,6 +901,29 @@ class Planner:
         else:
             lines[blank] = line.number
         job.numbers = tuple(lines)
+        return job
+
+    @staticmethod
+    def _pay_more(job: Job, line: PaidLine) -> Job:
+        """Another payment of an invoice that a payment in these lines has already."""
+        job.given.append(line.number)
+        if job.stop:
+            return job
+        if job.found.stage == PAID:
+            if line.number not in job.had:
+                job.stop = f"Its PDF is in Paid already, without {line.number}."
+            return job
+        if job.payment is None or line.day >= job.payment.day:
+            job.payment = line  # it is paid on the day of the last one
+        if line.number not in job.numbers[1:]:
+            lines = list(job.numbers)
+            blank = next((k for k in range(1, len(lines)) if not lines[k]), None)
+            if blank is None:
+                lines.append(line.number)
+            else:
+                lines[blank] = line.number
+            job.numbers = tuple(lines)
+        job.notes[:] = [f"Paid by {len(job.given)} payments."]
         return job
 
     def _filed(self, number: str, row: Invoice) -> Job | str:
@@ -965,6 +1048,21 @@ class Planner:
         if short and not full or (company in SHORT_MONTHS and not full):
             return vendor / f"{day.year}" / f"{day:%m}"
         return vendor / f"{day.year}" / long
+
+
+def _join(payments: list[Payment]) -> None:
+    """Payments with an invoice in common are looked at together."""
+    groups: list[list[Payment]] = []
+    for one in payments:
+        ids = {r.id for r in one.picked}
+        near = [g for g in groups if any(ids & {r.id for r in x.picked} for x in g)]
+        groups = [g for g in groups if not any(g is x for x in near)]
+        groups.append([x for g in near for x in g] + [one])
+    for group in groups:
+        if len(group) > 1:
+            for one in group:
+                one.together = group
+                one.shares = [x.line.number for x in group if x is not one]
 
 
 def _c(amount: float) -> int:
