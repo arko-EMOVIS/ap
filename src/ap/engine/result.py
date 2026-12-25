@@ -50,6 +50,7 @@ from .util import (
     tolerance,
     total,
     unique,
+    using,
 )
 
 WAITING = ("Pending", "Ready to Record")
@@ -154,7 +155,8 @@ def review(inp: EngineInput, progress: Callable[[str], None] | None = None) -> R
     exports = load_exports(inp.exports)
     say("Reading the tracker")
     tracker = load_tracker(inp.tracker)
-    return build(inp, analyse(inp, exports, tracker, say), say)
+    with using(inp.setup):
+        return build(inp, analyse(inp, exports, tracker, say), say)
 
 
 def build(inp: EngineInput, run: Run, say: Callable[[str], None] = lambda _: None) -> Review:
@@ -572,6 +574,8 @@ def _room_note(left: float, one: float) -> str:
 
 def _closed_note(ctx: Context, p: dict) -> str:
     reps = replacements(ctx, p)
+    if not reps and (kept := ctx.noted_replacement.get(p["po"])):
+        return f"It is on a closed WBS. {ctx.why_left_out(kept)}"
     if not reps:
         return "It is on a closed WBS and needs a new PR."
     new = f"PO {reps[0]['pos'][0]}" if reps[0]["pos"] else f"PR {reps[0]['pr']}"

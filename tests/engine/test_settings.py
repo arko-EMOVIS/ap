@@ -1,0 +1,149 @@
+"""What a person can set: the tolerance, the age of a PO, and notes about one number."""
+
+import datetime as dt
+
+import pytest
+
+from ap.engine.util import tolerance, using
+from ap.model import RefNote, Setup
+
+from .world import TESSERA, change, invoice, order
+
+PO, PO2, PR = 4500111222, 4500111333, 2000111222
+WHY = "Kept for the March invoice"
+
+
+def note(ref, text=WHY, about="PO"):
+    return RefNote(about=about, ref=str(ref), text=text)
+
+
+def says(rev, number="77120"):
+    return " ".join(invoice(rev, number).findings)
+
+
+def test_the_tolerance_is_the_same_number_as_before():
+    for cents in [*range(0, 700_000, 37), 499_999, 500_000, 500_001, 123_456_789]:
+        net = cents / 100
+        before = round(min(abs(net) * 0.005, 25.00), 2)
+        assert tolerance(net) == tolerance(-net) == before
+        with using(Setup()):
+            assert tolerance(net) == before
+
+
+def test_another_tolerance_holds_only_inside():
+    with using(Setup(tolerance_percent=1, tolerance_cap=100)):
+        assert (tolerance(1000), tolerance(1_000_000)) == (10, 100)
+        with using(Setup(tolerance_percent=0)):
+            assert tolerance(1000) == 0
+        assert tolerance(1000) == 10
+    assert tolerance(1000) == 5
+
+
+@pytest.mark.parametrize(
+    ("percent", "cap", "gr"), [(0.5, 25, "Partial"), (1, 100, "Yes"), (1, 50, "Partial")]
+)
+def test_the_tolerance_decides_what_covers(world, percent, cap, gr):
+    world.po(PO, 10000, received=9940)
+    world.gr(PO, 9940)
+    world.inv("77120", 10000, str(PO))
+    world.setup.tolerance_percent, world.setup.tolerance_cap = percent, cap
+    assert change(world.run(), "GR").to == gr
+
+
+@pytest.mark.parametrize(("days", "offered"), [(180, False), (400, True)])
+def test_the_age_of_a_po(world, days, offered):
+    world.po(PO, 9000, received=100, invoiced=100, text="Splice trailer")
+    world.pos[-1]["Delivery Date"] = dt.datetime(2026, 2, 1)
+    world.gr(PO, 100, day=dt.date(2026, 2, 1))
+    world.inv("77120", 3960, "No", text="Splice trailer rental")
+    world.setup.po_age_days = days
+    assert (str(PO) in says(world.run())) is offered
+
+
+def test_a_note_keeps_a_po_from_being_suggested_and_says_why(world):
+    world.po(PO, 3960, received=3960, text="Fiber splice trailer")
+    world.gr(PO, 3960)
+    world.inv("77120", 3960, "No", text="Splice trailer rental")
+    assert change(world.run(), "PR/PO").to == str(PO)
+    world.setup.notes = [note(PO)]
+    rev = world.run()
+    assert rev.changes == [] and rev.held == []
+    assert f"does not suggest PO {PO} because of the note on it: {WHY}" in says(rev)
+    assert invoice(rev, "77120").stage == "no_po"
+
+
+def test_the_next_best_takes_its_place(world):
+    world.po(PO, 3960, text="Fiber splice trailer")
+    world.po(PO2, 3960, text="Fiber splice")
+    world.inv("77120", 3960, "No", text="Splice trailer rental")
+    world.setup.notes = [note(PO)]
+    assert change(world.run(), "PR/PO").to == str(PO2)
+
+
+def test_a_note_on_a_pr(world):
+    world.pr(PR, 3960, text="Splice trailer")
+    world.inv("77120", 3960, "No", text="Splice trailer rental")
+    assert change(world.run(), "PR/PO").to == f"PR {PR}"
+    world.setup.notes = [note(PR, about="PR")]
+    rev = world.run()
+    assert rev.changes == [] and f"does not suggest PR {PR}" in says(rev)
+
+
+def test_a_number_printed_on_the_invoice_is_not_suggested_either(world):
+    world.po(PO, 5000)
+    world.inv("77120", 3960, "No")
+    world.state = {"invoice_refs": {"77120": [[str(PO), None, "500101"]]}}
+    world.setup.notes = [note(PO)]
+    rev = world.run()
+    assert rev.changes == [] and says(rev).count(WHY) == 1
+
+
+def test_a_gr_on_a_noted_po(world):
+    world.po(PO, 9000)
+    world.po(PO2, 3960, received=3960)
+    world.gr(PO2, 3960)
+    world.inv("77120", 3960, str(PO))
+    assert change(world.run(), "PR/PO").to == str(PO2)
+    world.setup.notes = [note(PO2)]
+    rev = world.run()
+    assert not [c for c in rev.changes if str(PO2) in c.key] and WHY in says(rev)
+
+
+def test_a_mistyped_number_is_not_read_as_a_noted_one(world):
+    world.po(PO, 9000)
+    world.inv("77120", 3960, "450011122")
+    assert str(PO) in change(world.run(), "PR/PO").to
+    world.setup.notes = [note(PO)]
+    rev = world.run()
+    assert not [c for c in rev.changes if str(PO) in c.to] and WHY in says(rev)
+
+
+def test_a_noted_replacement_of_a_closed_project(world):
+    world.po(PO, 5000, wbs="1391-100001")
+    world.po(PO2, 5000)
+    world.pr(PR, 5000, po=PO2)
+    world.inv("77120", 3960, str(PO))
+    world.setup.closed_wbs, world.setup.current_wbs = ["1391-100"], ["1391-300"]
+    assert change(world.run(), "PR/PO").to == str(PO2)
+    world.setup.notes = [note(PO2)]
+    rev = world.run()
+    assert not [c for c in rev.changes if str(PO2) in c.to]
+    assert WHY in says(rev) and "No replacement" not in says(rev)
+    assert WHY in order(rev, PO).note
+
+
+def test_a_note_changes_nothing_on_the_invoice_that_has_the_number(world):
+    world.po(PO, 5000, received=3960)
+    world.gr(PO, 3960)
+    world.inv("77120", 3960, str(PO))
+    before = world.run()
+    world.setup.notes = [note(PO)]
+    assert world.run() == before
+
+
+def test_a_note_about_a_vendor_stops_nothing(world):
+    world.po(PO, 3960, text="Splice trailer")
+    world.inv("77120", 3960, "No", text="Splice trailer rental")
+    before = world.run()
+    world.setup.notes = [note(500101, about="vendor"), note(TESSERA, about="vendor")]
+    assert world.run() == before

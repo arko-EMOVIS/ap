@@ -1,8 +1,9 @@
 """Suggestions: PRs, POs and GRs that may belong to an invoice.
 
 A suggestion needs evidence, never just "the same vendor with money left": the amount matches, the
-number is printed on the invoice, or the invoice's words match the PO's text. POs idle for six
-months are left out unless the amount matches, and anything marked wrong is never offered again.
+number is printed on the invoice, or the invoice's words match the PO's text. POs idle for longer
+than the settings say are left out unless the amount matches. Anything marked wrong is never
+offered again, and nor is a number with a note.
 """
 
 from __future__ import annotations
@@ -32,7 +33,7 @@ from .util import (
     tolerance,
 )
 
-OLD_PO_DAYS = 180
+USUAL_DAYS = 180  # the vendor's invoices that tell what its usual PO is
 RECENT_GR_DAYS = 45
 PRINTED = 99  # the score of a PO printed on the invoice itself
 
@@ -114,8 +115,15 @@ def replacements(ctx: Context, p: dict) -> list[dict]:
         pos = [x for x in q["pos"] if x in ctx.po and not ctx.closed(ctx.po[x]["wbs"])]
         out.append({"pr": num, "q": q, "score": score, "pos": pos})
     out.sort(key=lambda d: -d["score"])
-    ctx._replacements[p["po"]] = out[:2]
-    return out[:2]
+
+    def noted(d: dict) -> str:
+        return next((x for x in (d["pr"], *d["pos"][:1]) if x in ctx.noted), "")
+
+    if out and (ref := noted(out[0])):
+        ctx.noted_replacement[p["po"]] = ref
+    out = [d for d in out if not noted(d)][:2]
+    ctx._replacements[p["po"]] = out
+    return out
 
 
 def _belongs_elsewhere(ctx: Context, inv: str, ref: str, amount: float) -> bool:
@@ -154,7 +162,8 @@ def _po_candidates(ctx: Context, r: dict, net: float, exclude: set[str]) -> list
         pdf_common = desc_overlap(keywords, p["texts"])
         if not (fit or common or said):
             continue
-        if not fit and not said and p["last_date"] and (day - p["last_date"]).days > OLD_PO_DAYS:
+        idle = (day - p["last_date"]).days if p["last_date"] else 0
+        if not fit and not said and idle > ctx.setup.po_age_days:
             continue
         used_up = left <= CENT and open_gr <= CENT
         if not used_up and left + tol < net and not fit and not said and not pdf_common:
@@ -209,6 +218,7 @@ def _po_candidates(ctx: Context, r: dict, net: float, exclude: set[str]) -> list
         if ctx.closed(p["wbs"]):  # a closed WBS takes no invoices: point at the replacement
             reps = replacements(ctx, p)
             if not reps:
+                ctx.leaves_out(ctx.noted_replacement.get(num, ""), r)
                 continue
             _swap_for(ctx, c, reps[0])
             why.append(f"it replaces PO {num}, which is on a closed WBS")
@@ -331,6 +341,10 @@ def candidate_search(ctx: Context, r: dict, net: float, exclude=()) -> list[Cand
             c.confidence = "High"
         elif c.amount_fit or len(c.words) >= 2 or c.pdf_words:
             c.confidence = "Medium"
+    out = [
+        c for c in out
+        if c.ref not in ctx.noted or (c.confidence != "Low" and not ctx.leaves_out(c.ref, r))
+    ]  # fmt: skip
     out.sort(key=lambda c: -c.score)
     return out[:3]
 
@@ -362,7 +376,7 @@ def usual_po(ctx: Context, r: dict) -> list[Candidate]:
         if x["_net"] <= CENT or x["_cc"] != r["_cc"] or ctx.vendor_key(x) != key:
             continue
         when = as_date(x.get("Invoice Date")) or as_date(x.get("Date Received")) or day
-        if (day - when).days > OLD_PO_DAYS or x["_cell"].kind in ("none", "other"):
+        if (day - when).days > USUAL_DAYS or x["_cell"].kind in ("none", "other"):
             continue
         cell = x["_cell"]
         recent.append(x)
@@ -376,10 +390,12 @@ def usual_po(ctx: Context, r: dict) -> list[Candidate]:
         return []
     if ctx.feedback.get((number, po)) is False:
         return []
-    if p["last_date"] and (day - p["last_date"]).days > OLD_PO_DAYS:
+    if p["last_date"] and (day - p["last_date"]).days > ctx.setup.po_age_days:
         return []
     recorded = ctx.tracker.recorded_on.get(po, [])
     if not (ctx.monthly.get(po) or is_monthly(p["texts"], recent, recorded)):
+        return []
+    if ctx.leaves_out(po, r):
         return []
     return [
         Candidate(
@@ -457,14 +473,14 @@ def gr_suggestions(
             continue
         if p["open_gr"] <= CENT or ctx.feedback.get((inv, po)) is False:
             continue
-        if p["last_date"] and (ctx.today - p["last_date"]).days > OLD_PO_DAYS:
+        if p["last_date"] and (ctx.today - p["last_date"]).days > ctx.setup.po_age_days:
             continue
         spare = ctx.free_gr(po, r)
         if spare <= CENT:
             continue
         fit = abs(spare - net) <= tol
         words = desc_overlap(cell_text(r.get("Description")), p["texts"])
-        if not fit and not words:
+        if (not fit and not words) or ctx.leaves_out(po, r):
             continue
         when = max(x.date for x in got)
         why = [
@@ -498,6 +514,9 @@ def describe_ref(ctx: Context, ref: str, r: dict) -> tuple[Note, str | None]:
     """What SAP says about a number printed on the invoice, and the PO to use, if there is one."""
     cur = cell_text(r.get("Currency")).upper() or "USD"
     says = f"The invoice PDF shows PO {ref}"
+    if ref in ctx.noted:
+        says = f"The invoice PDF shows {'PO' if is_po(ref) else 'PR'} {ref}"
+        return Note("pdf", f"{says}. {ctx.why_left_out(ref)}", po=ref), None
     if is_po(ref):
         p = ctx.po.get(ref)
         if not p:

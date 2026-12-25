@@ -23,6 +23,7 @@ from .util import (
     dup_key_parts,
     fmt,
     fmt_date,
+    is_po,
     money,
     norm_ref,
     person,
@@ -134,6 +135,9 @@ class Context:
         self.marks = marks or {}
         self.line_rules = line_rules or []
         self.undone_rules = undone_rules or []
+        self.noted = {n.ref: n.text for n in self.setup.notes if n.about in ("PO", "PR")}
+        self.left_out: dict[int, list[str]] = defaultdict(list)  # row -> noted numbers that fit it
+        self.noted_replacement: dict[str, str] = {}  # PO on a closed WBS -> the noted one for it
         self.given_pos: set[str] = set()  # the PRs and POs that a line was given to
         self.po = {k: dict(v) for k, v in exports.po.items()}  # a run changes a few amounts
         self.pr = exports.pr
@@ -230,6 +234,19 @@ class Context:
         if mine and other:
             return mine == other
         return same_vendor_name(a.get("Vendor Name"), str(b.get("Vendor Name") or ""))
+
+    # -- what a person noted --------------------
+    def leaves_out(self, ref: str, r: dict) -> bool:
+        """The number has a note, so it is not suggested for this row; the row then says why."""
+        if ref not in self.noted:
+            return False
+        if ref not in self.left_out[r["_row"]]:
+            self.left_out[r["_row"]].append(ref)
+        return True
+
+    def why_left_out(self, ref: str) -> str:
+        what = "PO" if is_po(ref) else "PR"
+        return f"AP does not suggest {what} {ref} because of the note on it: {self.noted[ref]}"
 
     # -- vendors and people --------------------
     @staticmethod
@@ -472,6 +489,7 @@ class Context:
             n
             for n, p in self.po.items()
             if (not r["_cc"] or p["company"] == r["_cc"]) and one_digit_away(digits, n)
+            and not self.leaves_out(n, r)
         ]
         out.sort(
             key=lambda n: (

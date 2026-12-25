@@ -668,4 +668,7 @@ def match(ctx: Context) -> Match:
     for d in decisions:
         if d.status == "Pending" and d.gr != "Yes" and d.net > 0 and not no_amount(d.item.row):
             sugs[d.row] = gr_suggestions(ctx, d.item.row, d.pos, d.net, d.flags)
+        for ref in ctx.left_out.get(d.row, []):
+            if not any(ctx.why_left_out(ref) in n.text for n in d.notes):
+                d.notes.append(Note("noted", ctx.why_left_out(ref), po=ref))
     return Match(ctx, items, decisions, sugs)

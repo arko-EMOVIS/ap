@@ -6,12 +6,15 @@ import calendar
 import datetime as dt
 import difflib
 import re
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from functools import lru_cache
 
 import pandas as pd
 
-TOL_PCT = 0.005  # a shortfall up to 0.5% of the net amount still counts as covered ...
-TOL_CAP = 25.00  # ... but never more than 25.00, in the invoice's currency
+from ap.model import Setup
+
 CENT = 0.005
 
 _NAME_STOP = {
@@ -69,8 +72,25 @@ def fmt_date(d: dt.date | None) -> str:
     return f"{d:%m/%d/%Y}" if d else ""
 
 
+_TOLERANCE: ContextVar[tuple[float, float]] = ContextVar(
+    "tolerance", default=(Setup().tolerance_percent / 100, Setup().tolerance_cap)
+)
+
+
+@contextmanager
+def using(setup: Setup) -> Iterator[None]:
+    """``tolerance`` is the one of these settings inside, on this thread."""
+    token = _TOLERANCE.set((setup.tolerance_percent / 100, setup.tolerance_cap))
+    try:
+        yield
+    finally:
+        _TOLERANCE.reset(token)
+
+
 def tolerance(net: float) -> float:
-    return round(min(abs(net) * TOL_PCT, TOL_CAP), 2)
+    """How much an amount may miss ``net`` and still count as the same."""
+    part, cap = _TOLERANCE.get()
+    return round(min(abs(net) * part, cap), 2)
 
 
 def cell_text(v) -> str:

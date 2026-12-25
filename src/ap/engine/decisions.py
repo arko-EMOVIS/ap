@@ -863,6 +863,8 @@ def _exact_pr(w: _Working, num: str, q: dict) -> None:
             or (x["vendor"] and q["vendor"] and same_vendor_name(x["vendor"], q["vendor"]))
             or desc_overlap(x["text"], q["text"])
         ):
+            if w.ctx.leaves_out(other, w.row):
+                continue
             w.say(
                 "pr_swap",
                 f"PR {other} equals the invoice to the cent, PR {num} does not. "
@@ -921,7 +923,9 @@ def _replace_closed(w: _Working, po: str, replaced: dict[str, str]) -> None:
     reps = replacements(ctx, ctx.po[po])
     says = f"PO {po} is on a closed WBS"
     if not reps:
-        w.say("closed", f"{says} and must be replaced. No replacement PR was found yet.", po=po)
+        noted = ctx.leaves_out(ctx.noted_replacement.get(po, ""), w.row)
+        found = "" if noted else " No replacement PR was found yet."
+        w.say("closed", f"{says} and must be replaced.{found}", po=po)
         w.flags.append("Replacement PR needed")
     elif reps[0]["pos"]:
         new = ctx.po[reps[0]["pos"][0]]
