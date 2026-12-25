@@ -194,10 +194,12 @@ def paid(n, amount, vendor):
 
 
 def folder(app, number):
-    """The folder an invoice's PDF is in now."""
-    snap = app.api.snapshot()["snapshot"]
-    i = next(i for i in snap["invoices"] if i["number"] == number)
-    return app.api._need().pdf_path(i["file_id"])  # the page can show it wherever it is now
+    """The folder an invoice's PDF is in now. AP refreshes by itself after filing and gives the
+    PDFs new ids, so the id and its place are read with no refresh in between."""
+    ws = app.api._need()
+    with ws._lock:
+        i = next(i for i in ws.snapshot_json()["invoices"] if i["number"] == number)
+        return ws.pdf_path(i["file_id"])  # the page can show it wherever it is now
 
 
 def test_payments_pick_tick_stamp_and_put_one_back(app, page):
