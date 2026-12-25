@@ -13,6 +13,14 @@ Start here. The documents of the first app and the agent before it were deleted 
   Recorded, no number and the tracker says Paid, or when two invoices use it, its name differs from the
   tracker, it looks partly paid, or only its vendor folder looks odd. Two PDFs of one invoice in wrong folders are never moved. The
   independent review found eight faults, no lost PDF among them; all are fixed with tests. Open: moving without a click.
+- **Rename PDF (Arko, December 25, 2026):** File Issues gives a misnamed PDF the tracker's File Name, one at a time, only on a click, with
+  Undo in the list and in History (`src/ap/renaming.py`, hard rule 1 changed for it). The tracker is read again at the click. Refused:
+  two invoices or two PDFs that fit, an invoice twice in the tracker, a taken name, a blank File Name or one without the invoice's
+  number, a name Windows does not take (AP never cleans it), an old path
+  too long for Undo. The independent review found six faults (a File Name for another number, a loosely named second PDF, a moved PDF
+  offered back, dates typed as text among them); all are fixed with tests. Claude's readings, not confirmed: an invoice marked N/A counts as "twice";
+  a File Name that differs from its own Invoice Date or Amount, another vendor in the old name, or a SAP number the tracker does not
+  know yet shows a warning, and Rename PDF still works. Not tried on real Windows, Acrobat or OneDrive.
 - **Credit memos are written "[Vendor] Cr. [number]"** in SAP from now on (Arko, December 24, 2026). AP reads both, and a file
   name may say either.
 - **The daily run writes only the app's files** (Arko, December 24, 2026: "completely replace the AP matching spreadsheet. But keep it

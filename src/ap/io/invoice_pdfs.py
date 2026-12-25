@@ -1,10 +1,11 @@
 """The one place where AP changes something in the AP folders, and only when a person clicks:
-an invoice's PDF gets the SAP number they gave, and moves to its next folder (CLAUDE.md, rule 1).
+an invoice's PDF gets the SAP number they gave, moves to its next folder, or gets the name the
+tracker has for it (CLAUDE.md, rule 1).
 
 What it can do is kept small on purpose. A PDF may only get longer (its old bytes stay, in place),
-or get back to the length AP found it at. A move never lands on another file. Nothing is deleted.
-Only PDFs in the invoice folders of the four companies: never the tracker, the exports or AP's own
-data folder.
+or get back to the length AP found it at. A move or a new name never lands on another file.
+Nothing is deleted. Only PDFs in the invoice folders of the four companies: never the tracker,
+the exports or AP's own data folder.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ import os
 import secrets
 import sys
 import time
+import unicodedata
 from collections.abc import Callable
 from pathlib import Path
 
@@ -28,6 +30,16 @@ LONGEST = 259  # characters in a path that every Windows program can open
 
 def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+def _plain(name: str) -> str:
+    return unicodedata.normalize("NFC", name).casefold()
+
+
+def taken(path: Path, name: str) -> bool:
+    """Another file beside ``path`` has this name, or one that Windows and OneDrive take for the
+    same: they do not tell upper from lower case."""
+    return any(_plain(n) == _plain(name) for n in os.listdir(path.parent) if n != path.name)
 
 
 class InvoicePdfs:
@@ -104,12 +116,26 @@ class InvoicePdfs:
         self.check(target)
         if source.name != target.name:
             raise ValueError("a move keeps the name")
+        self._go(source, target, sha)
+
+    def rename(self, path: Path, name: str, sha: str) -> None:
+        """Give the PDF another name in the same folder, never one that is taken, and only while
+        it is still these bytes."""
+        target = path.with_name(name)
+        self.check(path)
+        self.check(target)
+        if target.parent != path.parent or not sha:
+            raise ValueError("a rename stays in the folder")
+        self._go(path, target, sha)
+
+    def _go(self, source: Path, target: Path, sha: str) -> None:
         if len(str(target)) > LONGEST:
             raise APError("too_long", f"The path is too long for Windows: {target.name}")
         target.parent.mkdir(parents=True, exist_ok=True)
 
         def go() -> None:
-            if os.path.lexists(target):
+            beside = source.parent == target.parent and taken(source, target.name)
+            if beside or os.path.lexists(target):
                 raise APError("taken", f"There is a file with this name already: {target.name}")
             if sha:
                 self._same(source, sha)
