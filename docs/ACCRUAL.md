@@ -65,7 +65,7 @@ The first that answers is selected; the others stay as choices.
 ## Exceptions
 | Case | What happens |
 |---|---|
-| No GL exports | Everything works; step 4 uses only AP's own months. One line says that earlier accruals in SAP were not searched |
+| No GL exports | Everything works; step 4 uses only AP's own months. |
 | PO with several codings | The line with that amount, else that text, else Check with all lines to choose from. Never divided by a guess |
 | Several POs in one cell | One line per PO when the PDF gave the amounts, else Check |
 | PO or PR not in SAP's lists | Said; the next source is used, as Likely at best |

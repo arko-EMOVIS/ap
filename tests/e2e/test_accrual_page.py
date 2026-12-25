@@ -260,6 +260,34 @@ def test_the_keys(app, screen):
     at(2)
 
 
+@pytest.mark.parametrize("size", [(1280, 752), (1536, 912), (1920, 1032), (2560, 1392)])
+def test_an_open_invoice_leaves_the_table_whole(app, screen, size):
+    screen.set_viewport_size({"width": size[0], "height": size[1]})
+    row(screen, "HF34544").click()
+    expect(screen.locator("#acc-detail")).to_be_visible()
+    table = "document.querySelector('#acc-table')"
+    screen.wait_for_function(f"{table}.scrollWidth <= {table}.clientWidth")
+    assert screen.locator(".am-acc-vendor > span[data-tooltip]").count() == 0  # none is cut
+    cut = screen.locator(".am-acc-w1.am-acc-text > span[data-tooltip]").all_inner_texts()
+    assert all("," in text for text in cut)  # only several PO numbers together
+
+
+def test_the_headings_line_up_with_their_amounts(app, screen):
+    for name in ("am-acc-amount", "am-acc-to"):
+        ends = screen.evaluate("""c => ['thead th.', 'tbody .am-acc-row td.'].map(s => {
+            const x = document.querySelector('#acc-table ' + s + c);
+            return x.getBoundingClientRect().right - parseFloat(getComputedStyle(x).paddingRight);
+        })""", name)
+        assert abs(ends[0] - ends[1]) < 1
+
+
+def test_what_is_cut_has_a_tooltip(app, screen):
+    screen.set_viewport_size({"width": 1280, "height": 752})
+    row(screen, "HF34544").click()
+    cost = row(screen, "HF-30560").locator(".am-acc-cost > span")
+    expect(cost).to_have_attribute("data-tooltip", cost.inner_text())
+
+
 def test_a_small_window_shows_one_at_a_time(app, screen):
     screen.set_viewport_size({"width": 1000, "height": 700})
     row(screen, "HF34544").click()

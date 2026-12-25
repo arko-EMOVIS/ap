@@ -43,7 +43,7 @@
   }
 
   /* ---------- the table ---------- */
-  function codes(x) { return h`<td class="am-acc-code">${x.coding ? x.coding.gl || '–' : '–'}</td><td class="am-acc-code">${cost(x.coding) || '–'}</td><td class="am-acc-match">${match(x.match)}</td>`; }
+  function codes(x) { return h`<td class="am-acc-code">${x.coding ? x.coding.gl || '–' : '–'}</td><td class="am-acc-code am-acc-cost"><span>${cost(x.coding) || '–'}</span></td><td class="am-acc-match">${match(x.match)}</td>`; }
   function one(r) {
     var some = lines(r), parts = some.length > 1, out = show === 'out';
     return h`<tr class="am-acc-row" id="${'acc-row-' + r.id}" data-id="${r.id}" tabindex="${r.id === at ? '0' : '-1'}" aria-selected="${String(opened && r.id === at)}" data-off="${String(!r.on)}">
@@ -63,7 +63,7 @@
     var rows = shown();
     if (!A) return failed ? AP.empty('warning', 'Accrual Not Available', failed) : AP.empty('calendar', 'Loading', 'Matching the invoices with SAP.');
     if (!rows.length) return find.value.trim() ? AP.empty('search', 'No Results', 'Try a different search.') : show === 'check' ? AP.empty('check', 'Nothing to Check', 'Every ticked invoice has its coding.') : show === 'out' ? AP.empty('check', 'Nothing Left Out', 'Every invoice of the month is ticked.') : AP.empty('calendar', 'Nothing to Accrue', 'No invoice of ' + monthName(month) + ' is waiting to be recorded.');
-    return h`<table class="s4-table" aria-label="${'Accrual, ' + monthName(month)}"><thead><tr><th data-check><span class="s4-visually-hidden">Accrue</span></th><th scope="col">Vendor</th><th scope="col">Invoice #</th><th scope="col" class="am-acc-w1">Date</th><th scope="col" class="am-acc-w2">Description</th><th scope="col" class="am-acc-w1">PR/PO</th><th scope="col" class="s4-num am-acc-amount">Amount</th><th scope="col" class="s4-num">To Accrue</th>${show === 'out' ? h`<th scope="col" colspan="3">Reason</th>` : h`<th scope="col">GL</th><th scope="col">WBS/Cost Center</th><th scope="col">Match</th>`}</tr></thead>${groups(rows).map(group)}</table>`;
+    return h`<table class="s4-table" aria-label="${'Accrual, ' + monthName(month)}"><thead><tr><th data-check><span class="s4-visually-hidden">Accrue</span></th><th scope="col">Vendor</th><th scope="col">Invoice #</th><th scope="col" class="am-acc-w1">Date</th><th scope="col" class="am-acc-w2">Description</th><th scope="col" class="am-acc-w1">PR/PO</th><th scope="col" class="s4-num am-acc-amount">Amount</th><th scope="col" class="s4-num am-acc-to">To Accrue</th>${show === 'out' ? h`<th scope="col" colspan="3">Reason</th>` : h`<th scope="col">GL</th><th scope="col">WBS/Cost Center</th><th scope="col">Match</th>`}</tr></thead>${groups(rows).map(group)}</table>`;
   }
 
   /* ---------- the open invoice ---------- */
@@ -126,6 +126,11 @@
     b.focus({ preventScroll: true });
     if (from != null && b.setSelectionRange && b.type === 'text') b.setSelectionRange(from, to);
   }
+  /* what is cut has its whole text as a tooltip */
+  function tips() {
+    $('acc-table').querySelectorAll('td > span:not(.am-muted, .s4-status, .am-acc-none)').forEach(function (s) { var cut = s.scrollWidth > s.clientWidth + 1; if (cut !== s.hasAttribute('data-tooltip')) { if (cut) s.dataset.tooltip = s.textContent; else delete s.dataset.tooltip; } });
+  }
+  new ResizeObserver(tips).observe($('acc-table'));
   function render() {
     var view = AP.view(); if (!S.snap || view !== 'accrual') return;
     var rows = shown(), r = row(at);
@@ -136,7 +141,7 @@
     AP.draw($('acc-months'), h`${months.map(function (m) { return h`<button class="s4-menu-item" type="button" role="menuitemradio" aria-checked="${String(m === month)}" data-month="${m}">${monthName(m)}</button>`; })}`);
     [['on', 'Accrue'], ['check', 'To Check'], ['out', 'Left Out']].forEach(function (x) { var b = $('acc-show').querySelector('[value="' + x[0] + '"]'); AP.draw(b, h`${x[1]}<span class="am-acc-count">${A ? count(x[0]) : ''}</span>`); b.setAttribute('aria-pressed', String(show === x[0])); });
     AP.draw($('acc-notes'), h`${(A ? A.warnings.concat(failed ? [failed] : []) : []).map(function (w) { return h`<p class="am-warn">${AP.icon('warning')}<span>${w}</span></p>`; })}`);
-    paint($('acc-table'), table()); $('acc-foot').hidden = !A || !A.rows.length;
+    paint($('acc-table'), table()); tips();
     if (open) { paint($('acc-work'), detail(r)); AP.picker.put($('acc-work')); side(h``, fileOf(r)); }
     AP.picker.put($('acc-add')); AP.bar.draw();
   }
