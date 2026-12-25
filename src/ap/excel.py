@@ -40,6 +40,8 @@ FIELDS = {
     "PR/PO": "PR/PO",
     "GR": "GR",
     "GRREQ": "GR",
+    "GST": "GST",
+    "QST": "QST",
     "FILE": "File Name",
     "File Name": "File Name",
     "Invoice #": "Invoice #",
