@@ -343,9 +343,12 @@
 
   P.road = function (i) {
     var at = { no_po: 0, approval: 1, waiting_gr: 2, ready: 3, to_pay: 4, paid: 5 }[i.stage];
+    /* first the vendor, only where it is not in SAP. Its PO and GR do not wait for that: a GR in the tracker is there */
+    var first = i.stage === 'vendor_setup', there = first && /^yes$/i.test(i.gr.trim());
+    if (first) at = 0;
     if (at == null) return '';
-    return h`<ol class="am-road" aria-label="Status">${['PO Found', 'PO Approved', 'GR Posted', 'Recorded', 'Paid'].map(function (s, n) {
-      return h`<li data-state="${n < at ? 'done' : n === at ? 'here' : ''}" aria-current="${n === at ? 'step' : 'false'}"><i></i><span>${s}</span></li>`;
+    return h`<ol class="am-road" aria-label="Status">${(first ? ['Vendor Set Up'] : []).concat('PO Found', 'PO Approved', 'GR Posted', 'Recorded', 'Paid').map(function (s, n) {
+      return h`<li data-state="${n < at || (there && n > 0 && n < 4) ? 'done' : n === at ? 'here' : ''}" aria-current="${n === at ? 'step' : 'false'}"><i></i><span>${s}</span></li>`;
     })}</ol>`;
   };
 })();

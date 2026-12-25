@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import logging
 import re
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
@@ -19,6 +19,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal, NamedTuple
 
+from ap.blank_id import name_key
 from ap.errors import APError
 from ap.io.jsondoc import JsonDoc
 from ap.io.safe import WriteArea, open_shared
@@ -31,7 +32,13 @@ KEEP = timedelta(days=400)
 LATE = timedelta(days=7)  # seen longer after it came, the first look proves nothing either way
 GAP = timedelta(days=3)  # a weekend: with a longer one before it, a first day is not known
 DATES = ("seen", "po", "gr", "posted", "recorded")
-OPEN = ("no_po", "approval", "waiting_gr", "ready", "to_pay")
+OPEN = ("vendor_setup", "no_po", "approval", "waiting_gr", "ready", "to_pay")
+
+# what the engine's stage "no_po" rests on, for one whose stage is its vendor
+NO_PO = {
+    "no po", "new po needed", "part has no po yet", "possible pr/po found", "po on invoice",
+    "pr cancelled", "pr not in exports", "replacement pr needed",
+}  # fmt: skip
 
 Had = Literal["yes", "no", "unsure"]
 
@@ -57,11 +64,15 @@ class Watched:
 
     def about(self, invoices: list[Invoice]) -> Watched:
         """Only what is surely about these invoices."""
-        sure = {}
+        sure, named = {}, {i.id for i in invoices if i.vendor_id.strip()}
+        before: dict[str, list[Seen]] = defaultdict(list)
+        for key, x in self.invoices.items():
+            if key not in named:  # another Vendor ID, or none, than any row has now
+                before[key.split("|")[0]].append(x)
         for i in single(invoices):
             x = self.invoices.get(i.id)
-            if x and (x.received, x.vendor) == (i.received, _vendor(i)):
-                sure[i.id] = x
+            if x and (x.received, x.vendor) == (i.received, name_key(i.vendor)):
+                sure[i.id] = _with_before(x, before[i.number.strip()]) if i.id in named else x
         return replace(self, invoices=sure)
 
     def known(self, day: date | None) -> date | None:
@@ -81,6 +92,16 @@ class Watched:
         """AP saw it without a PR or PO: also true of one from before AP began to watch."""
         x = self.invoices.get(i.id)
         return x is not None and x.had == "no"
+
+
+def _with_before(x: Seen, others: list[Seen]) -> Seen:
+    """With what AP saw of the number before its Vendor ID was typed or corrected. One that came
+    without a PO never becomes one that came with it."""
+    same = [o for o in others if (o.received, o.vendor) == (x.received, x.vendor)]
+    if any(o.had == "no" for o in same):
+        return replace(x, had="no", seen=min(o.seen for o in [x, *same]))
+    doubt = x.had == "yes" and any(o.had != "yes" for o in others)
+    return replace(x, had="unsure") if doubt else x
 
 
 def _day(value: Any) -> date | None:
@@ -116,15 +137,17 @@ def needs_po(i: Invoice) -> bool:
     return i.stage != "na" and i.amount >= 0 and i.prpo.strip().upper() != "N/A"
 
 
-def _vendor(i: Invoice) -> str:
-    return " ".join(i.vendor.split()).casefold()
-
-
 def single(invoices: list[Invoice]) -> list[Invoice]:
     """The ones whose id is theirs alone: with a number that no other row of the vendor has. The
     id of the others can be another invoice's tomorrow."""
     rows = Counter((i.number.strip(), i.vendor_id) for i in invoices)
     return [i for i in invoices if i.number.strip() and rows[i.number.strip(), i.vendor_id] == 1]
+
+
+def lacks_po(i: Invoice) -> bool:
+    """No PR or PO that is enough, whether or not its vendor is in SAP."""
+    waits = i.stage == "vendor_setup" and any(f.casefold() in NO_PO for f in i.flags)
+    return i.stage == "no_po" or waits
 
 
 def to_check(i: Invoice) -> str:
@@ -133,7 +156,7 @@ def to_check(i: Invoice) -> str:
     flags = {f.casefold() for f in i.flags}
     if "po number looks wrong" in flags:
         return "PO Number Looks Wrong"
-    if i.stage == "no_po":
+    if lacks_po(i):
         if flags & {"po on invoice", "possible pr/po found"}:
             return "PO to Confirm"
         if flags & {"new po needed", "part has no po yet"}:
@@ -146,7 +169,7 @@ def to_check(i: Invoice) -> str:
 def had_order(i: Invoice) -> Had:
     """Whether it has a PR or PO. A number that is only suggested, cancelled, mistyped or not
     enough is neither a yes nor a no."""
-    if i.stage == "no_po":
+    if lacks_po(i):
         return "unsure" if to_check(i) else "no"
     known = re.search(r"\d{6}", i.prpo) or i.po_numbers
     return "yes" if known and to_check(i) in ("", "GR to Check") else "unsure"
@@ -158,7 +181,10 @@ def _has_po(i: Invoice) -> bool:
 
 
 def _has_gr(i: Invoice) -> bool:
-    return i.stage in ("ready", "to_pay", "paid") and i.gr.strip().upper() != "N/A"
+    gr = i.gr.strip().upper()
+    if i.stage == "vendor_setup":  # the GR does not wait for the vendor
+        return gr == "YES"
+    return i.stage in ("ready", "to_pay", "paid") and gr != "N/A"
 
 
 class Posted(NamedTuple):
@@ -249,15 +275,16 @@ def note_down(
             recent = i.received is not None and i.received >= max(start, today - KEEP)
             if i.stage not in OPEN and not recent:
                 continue
-        same = ours is not None and (ours.received, ours.vendor) == (i.received, _vendor(i))
+        same = ours is not None and (ours.received, ours.vendor) == (i.received, name_key(i.vendor))
         if not same:
-            # new, or not the invoice the record was about: then its first day is not known
-            first_day = ours is None or ours.seen == today
+            # new, or not the invoice the record was about: then its first day is not known,
+            # nor when the first look of the same day said something else
+            first_day = ours is None or ours.seen == today and ours.had == had_order(i)
             x = have[i.id] = {
                 "seen": today.isoformat(),
                 "had": had_order(i) if first_day else "unsure",
                 "received": i.received.isoformat() if i.received else "",
-                "vendor": _vendor(i),
+                "vendor": name_key(i.vendor),
             }
         _look(x, i, posted.get(i.id), today)
 

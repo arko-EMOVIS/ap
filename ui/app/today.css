@@ -115,7 +115,7 @@
 .am-story .am-short { font-weight: var(--md-sys-typescale-emphasized-body-medium-weight); }
 
 /* 5. how far an invoice is */
-.am-road { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--s4-space-1); font-size: var(--md-sys-typescale-label-medium-size); line-height: var(--md-sys-typescale-label-medium-line-height); color: var(--md-sys-color-on-surface-variant); }
+.am-road { list-style: none; margin: 0; padding: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--s4-space-1); font-size: var(--md-sys-typescale-label-medium-size); line-height: var(--md-sys-typescale-label-medium-line-height); color: var(--md-sys-color-on-surface-variant); }
 .am-road i { display: block; block-size: var(--s4-space-2); margin-block-end: var(--s4-space-2); border-radius: var(--md-sys-shape-corner-full); background: var(--md-sys-color-surface-container-highest); }
 .am-road > [data-state="done"] > i { background: var(--md-sys-color-inverse-surface); }
 .am-road > [data-state="here"] > i { background: linear-gradient(to right, var(--md-sys-color-primary) 50%, var(--md-sys-color-surface-container-highest) 50%); }

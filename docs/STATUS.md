@@ -71,6 +71,24 @@ Start here. The documents of the first app and the agent before it were deleted 
   - Stray, doubled and non-breaking spaces in a heading do not matter (`src/ap/headings.py`), in the tracker, the exports and Go to Cell.
   The daily run's script needs the same rules (all but the Reminders ones).
 
+- **Vendor Setup (Arko, December 25, 2026): "another status I want to include as it's important".** No steps: "just its own little table in the
+  reminder emails". An invoice that is not recorded, with that Status or a blank Vendor ID, has the stage Vendor Setup and is never ready.
+  Claude's readings, not confirmed:
+  - The Requestor is asked, once for the whole invoice, also on a shared one. Its PO and GR are asked for once the vendor is set up.
+  - A blank Vendor ID always counts, also on an employee expense and with PR/PO N/A.
+  - With a Date Recorded it is never Vendor Setup, also a credit memo. That Status with a Date Recorded counts as Recorded; a blank
+    Vendor ID with one keeps its Status. Paid without a Date Recorded is not recorded. A credit memo is not asked about.
+  - One that would be Ready to Record but for its vendor (a PR or PO and GR = Yes, or PR/PO N/A) keeps its GR and its place as a Ready to
+    Record one does. It is never shown as ready.
+  - Marks and reminder choices made while the ID was blank count for the invoice once it has an ID, when one row has that invoice number and
+    the vendor name kept with them is the row's. The newer one counts. Nothing stored is moved: this is only when it is read, and Undo
+    changes only its own entry (`src/ap/blank_id.py`). Metrics: one that came without a PO stays so, or is not known.
+  - Known: two vendors without an ID that use the same invoice number share their marks until one has an ID.
+  - A missing GST or QST still shows in Today for one of these.
+  - Its GR = Yes can still be a sure change when the PO number and the vendor name agree. It then stays in Vendor Setup.
+  - An invoice for a later month, or one whose amount AP cannot read, starts unticked here too.
+  Arko approved the email's Vendor Setup table and its sentence (December 25, 2026). The daily run's script has the same rules.
+
 - **New Invoices and Accrual are agreed, not built** (Arko, December 25, 2026): `docs/NEW_INVOICES.md` and `docs/ACCRUAL.md` hold the answers. Payments
   due and vendor statements are dropped.
 - **GST and QST on 1320 invoices in CAD** (Arko, December 25, 2026): AP and the daily run check for a tax that is missing in the tracker. At first use AP

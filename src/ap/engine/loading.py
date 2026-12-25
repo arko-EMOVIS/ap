@@ -45,6 +45,8 @@ from .util import (
 OUR_COMPANIES = {1279, 1280, 1320, 1391}
 PLANT_TO_COMPANY = {2791: 1279, 2801: 1280, 3201: 1320, 3911: 1391}
 USABLE_PO_STATUS = {"approved", "without release strategy"}
+VENDOR_SETUP = "Vendor Setup"  # the vendor is not in SAP yet, so the invoice cannot be recorded
+WAITING = ("Pending", "Ready to Record", VENDOR_SETUP)  # the statuses of what is not recorded
 
 EXPORTS = {
     "po": "Purchase Order list",
@@ -483,7 +485,8 @@ _TRACKER_USED = [
 
 @dataclass
 class Tracker:
-    rows: list[dict]  # header -> value, plus _row, _status, _cell, _cc, _ours, _net
+    # header -> value, plus _row, _status, _says, _matched, _cell, _cc, _ours, _net
+    rows: list[dict]
     letters: dict[str, str]  # header -> column letter
     cloud: dict | None = None
     no_column: list[str] = field(default_factory=list)  # headings AP uses that are not there
@@ -511,6 +514,23 @@ def tracker_status(r: dict) -> str:
     if prpo == "N/A" or (ok and named):
         return "Ready to Record"
     return "Pending"
+
+
+def _status(r: dict, says: str) -> str:
+    """The status AP works with. Vendor Setup is for what is not recorded, whatever the tracker
+    calls it: with a Date Recorded it never is."""
+    if as_date(r.get("Date Recorded")):
+        return "Recorded" if says == VENDOR_SETUP else says
+    blank = not cell_text(r.get("Vendor ID")).strip()
+    return VENDOR_SETUP if says in WAITING and blank else says
+
+
+def _is_matched(r: dict) -> bool:
+    """Ready to Record, or that but for its vendor: a person matched it already."""
+    cell = r["_cell"]
+    done = cell_text(r.get("GR")).strip().upper() == "YES" and (cell.pos or cell.prs)
+    waits = r["_status"] == VENDOR_SETUP and (cell.kind == "na" or bool(done))
+    return "Ready to Record" in (r["_status"], r["_says"]) or waits
 
 
 def net_amount(r: dict) -> float:
@@ -587,7 +607,9 @@ def make_tracker(header: list, rows: list[tuple[int, tuple]], cloud: dict | None
                 typed := read_money(r[tax], r["Currency"] or "")
             ) is not None:
                 r[tax] = typed
-        r["_status"] = _known_status(cached) if good else tracker_status(r)
+        r["_says"] = _known_status(cached) if good else tracker_status(r)
+        r["_status"] = _status(r, r["_says"])
+        r["_matched"] = _is_matched(r)
         r["_cc"] = company_code(r.get("Company"))
         r["_ours"] = r["_cc"] in OUR_COMPANIES
         r["_net"] = net_amount(r)

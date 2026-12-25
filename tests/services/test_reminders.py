@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from ap.blank_id import Rows
 from ap.duplicates import find_duplicates
 from ap.errors import APError
 from ap.io.safe import WriteArea
@@ -937,3 +938,161 @@ def test_the_same_po_written_another_way_is_not_another_po(cell, to, other):
     (person,) = listed(s).people
     assert ("Today has another PO" in person.rows[0].warning) == other
     assert person.rows[0].on
+
+
+# -- the vendor is not in SAP yet -----------------------------------------------------------------
+@pytest.mark.parametrize(("prpo", "gr"), [("No", "No"), ("4599000001", "Partial"), ("N/A", "N/A")])
+def test_a_vendor_to_set_up_is_one_row_first(prpo, gr):
+    new = inv("Z", vendor_id="", id="Z|", prpo=prpo, gr=gr, stage="vendor_setup", days=1)
+    (priya,) = listed(snap(inv("A", days=9), new, inv("B", prpo="No", stage="no_po"))).people
+    assert [(r.missing, r.id) for r in priya.rows] == [
+        ("VENDOR", "Z|"), ("PO", "B|900001"), ("GR", "A|900001"),
+    ]  # fmt: skip
+    assert all(r.on and not r.warning for r in priya.rows)
+
+
+@pytest.mark.parametrize("kw", [{"unread": "No amount."}, {"amount": 0}])
+def test_a_vendor_to_set_up_without_an_amount_starts_off(kw):
+    (p,) = listed(snap(inv(vendor_id="", stage="vendor_setup", **kw))).people
+    assert [(r.on, bool(r.warning)) for r in p.rows] == [(False, True)]
+
+
+def test_a_vendor_to_set_up_with_nobody_to_ask_or_a_credit_memo():
+    got = listed(
+        snap(
+            inv("A", vendor_id="", stage="vendor_setup", requestor=""),
+            inv("B", vendor_id="", stage="vendor_setup", amount=-5),
+        )
+    )
+    assert not got.people and [r.on for r in got.check] == [False, False]
+
+
+def test_settings_from_before_the_vendor_text_still_load():
+    old = ReminderSettings().model_dump(exclude={"vendor_heading", "vendor_request"})
+    assert ReminderSettings.model_validate(old) == ReminderSettings()
+
+
+# -- the Vendor ID is typed later -----------------------------------------------------------------
+def rows_of(*rows) -> Rows:
+    return Rows(("A-1", vendor_id, vendor) for vendor_id, vendor in rows)
+
+
+HALDEN, WITH_ID = ("", "Halden Fiber"), ("7", "Halden Fiber")
+YONDER = ("", "Yonder Tiles")
+
+
+def shown(store, *rows):
+    got = store.load(rows_of(*rows))
+    return got.assigned, got.ticks
+
+
+def ticking(folder, tmp_path):
+    clock = iter(NOW + timedelta(minutes=n) for n in range(99))
+    return make(folder, tmp_path / "cache", now=lambda: next(clock))
+
+
+def test_choices_count_for_the_invoice_once_it_has_an_id(folder, tmp_path):
+    store = ticking(folder, tmp_path)
+    store.assign("A-1|", "Marcus Hale", vendor="halden fiber")
+    store.set_ticks(["A-1|"], False, rows=rows_of(HALDEN))
+    before = raw(folder)
+    assert shown(store, WITH_ID) == ({"A-1|7": "Marcus Hale"}, {"A-1|7": False})
+    store.set_ticks(["A-1|7"], True, rows=rows_of(WITH_ID))
+    assert shown(store, WITH_ID) == ({"A-1|7": "Marcus Hale"}, {"A-1|7": True})
+    for later in (("8", "Halden Fiber"), HALDEN):  # corrected, or cleared
+        assert shown(store, later)[0] == {f"A-1|{later[0]}": "Marcus Hale"}
+    assert all(raw(folder)[k]["A-1|"] == before[k]["A-1|"] for k in ("ticks", "assigned"))
+
+
+def test_the_newer_of_the_two_counts_and_nothing_is_deleted(folder, tmp_path):
+    store = ticking(folder, tmp_path)
+    store.assign("A-1|7", "Marcus Hale")
+    store.assign("A-1|", "Elena Voss", vendor="halden fiber")
+    assert shown(store, WITH_ID)[0] == {"A-1|7": "Elena Voss"}
+    store.assign("A-1|7", "")
+    assert shown(store, WITH_ID)[0] == {}
+    assert set(raw(folder)["assigned"]) == {"A-1|", "A-1|7"}
+
+
+@pytest.mark.parametrize("vendor", ["halden fiber", ""])
+def test_a_second_vendor_with_that_number_gets_nothing(store, vendor):
+    store.assign("A-1|", "Marcus Hale", vendor=vendor)
+    assert shown(store, HALDEN, YONDER)[0] == {"A-1|": "Marcus Hale"}
+    assert shown(store, WITH_ID, YONDER)[0] == {}
+    if vendor:  # the row of the first is gone; then the second gets its ID
+        assert shown(store, YONDER)[0] == shown(store, ("9", "Yonder Tiles"))[0] == {}
+
+
+def set_id(ws, vendor_id):
+    invoices = [
+        i.model_copy(update={"vendor_id": vendor_id, "id": f"77120|{vendor_id}"})
+        if i.number == "77120" else i
+        for i in ws._snapshot.invoices
+    ]  # fmt: skip
+    ws._snapshot = ws._snapshot.model_copy(update={"invoices": invoices})
+
+
+def later(make_ws):
+    clock = iter(NOW + timedelta(minutes=n) for n in range(999))
+    ws = make_ws(now=lambda: next(clock))
+    ws.refresh_now()
+    set_id(ws, "")
+    return ws
+
+
+def asked(ws):
+    saved = ws.reminder_store.load(ws._rows_now())
+    return next((v for k, v in saved.assigned.items() if k.startswith("77120|")), "")
+
+
+@pytest.mark.parametrize("newer_first", [True, False])
+def test_undo_of_an_assignment_only_touches_its_own_key(make_ws, newer_first):
+    ws = later(make_ws)
+    a = ws.assign_reminder("77120|", "Marcus Hale")
+    set_id(ws, "900001")
+    b = ws.assign_reminder("77120|900001", "Elena Voss")
+    assert asked(ws) == "Elena Voss"
+    ws.activity.undo((b if newer_first else a).id)
+    assert asked(ws) == ("Marcus Hale" if newer_first else "Elena Voss")
+    ws.activity.undo((a if newer_first else b).id)
+    assert asked(ws) == ""
+
+
+def test_an_undo_does_not_make_an_older_choice_the_newest(make_ws):
+    ws = later(make_ws)
+    ws.assign_reminder("77120|", "Marcus Hale")
+    c = ws.assign_reminder("77120|", "Theo Lindqvist")
+    set_id(ws, "900001")
+    b = ws.assign_reminder("77120|900001", "Elena Voss")
+    ws.activity.undo(c.id)
+    assert asked(ws) == "Elena Voss"
+    ws.activity.undo(b.id)
+    assert asked(ws) == "Marcus Hale"
+    assert ws.assign_reminder("77120|900001", "") and asked(ws) == ""
+
+
+@pytest.mark.parametrize("newer_first", [True, False])
+def test_undo_of_a_mark_only_touches_its_own_key(make_ws, newer_first):
+    def said():
+        return {k: m.status for k, m in ws.current_marks().items()}
+
+    ws, new = later(make_ws), "77120|900001|GR|YES"
+    a = ws.mark("77120||GR|YES", "wrong", "")[1]
+    set_id(ws, "900001")
+    assert said() == {new: "wrong"}
+    b = ws.mark(new, "done", "")[1]
+    assert said() == {new: "done"}
+    ws.activity.undo((b if newer_first else a).id)
+    assert said() == {new: "wrong" if newer_first else "done"}
+    ws.activity.undo((a if newer_first else b).id)
+    assert said() == {}
+
+
+def test_a_mark_of_before_the_id_can_be_put_back(make_ws):
+    ws, new = later(make_ws), "77120|900001|GR|YES"
+    ws.mark("77120||GR|YES", "wrong", "")
+    set_id(ws, "900001")
+    ws.clear_mark(new)
+    assert not ws.current_marks() and "77120||GR|YES" in ws.marks.load()
+    ws.refresh_now()
+    assert not ws.current_marks()

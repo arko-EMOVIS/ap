@@ -62,7 +62,7 @@ def test_the_snapshot(make_ws, root):
     assert by_id["77120|900001"].file_id in ws._paths  # listed
     assert by_id["5501|900003"].file_id in ws._paths  # paid lately: its vendor folder was listed
     assert by_id["88|900004"].file_id.startswith(LATER)
-    assert [s.count for s in snap.metrics.stages] == [0, 0, 1, 0, 1]
+    assert [s.count for s in snap.metrics.stages] == [0, 0, 0, 1, 0, 1]
     assert [h.open for h in snap.metrics.history] == [2]
     history = json.loads((root / "AP Matching Data" / "ap-history.json").read_text())
     assert history["days"][0]["held"] == ["1|2|PR/PO|4599000009"]

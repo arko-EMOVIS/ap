@@ -14,7 +14,9 @@ from typing import Annotated, Any, Literal
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 
 Money = Annotated[float, AfterValidator(lambda v: round(v, 2) + 0.0)]
-Stage = Literal["no_po", "approval", "waiting_gr", "ready", "to_pay", "paid", "na"]
+Stage = Literal[
+    "vendor_setup", "no_po", "approval", "waiting_gr", "ready", "to_pay", "paid", "na"
+]  # fmt: skip
 MarkStatus = Literal["done", "wrong", "emailed"]
 
 
@@ -34,6 +36,8 @@ class Mark(M):
     at: datetime
     label: str = ""  # the item in words, so the file can be read by a person and by Claude
     amount: Money | None = None  # what was billed, for a person's part of a shared invoice
+    vendor: str = ""  # when the invoice had no Vendor ID
+    since: datetime | None = None  # when it was first said, for one that an Undo brought back
 
     def is_about(self, billed: float, moved: bool) -> bool:
         """The mark is on this part as it is now. One that was made when another amount was billed
@@ -364,7 +368,7 @@ class Duplicate(M):
 
 
 # -- reminders: who is asked for what (docs/REMINDERS.md) --------------------------------------
-Missing = Literal["PO", "PA", "GR"]  # no PO, pending approval, no GR
+Missing = Literal["VENDOR", "PO", "PA", "GR"]  # no vendor in SAP, no PO, pending approval, no GR
 
 
 class Person(M):
@@ -427,6 +431,11 @@ class ReminderSettings(M):
         "the missing {Missing} is in place."
     )
     attached: str = "Please see the attached invoices for reference."
+    vendor_heading: str = "Vendor Setup ({VendorCount})"
+    vendor_request: str = (
+        "Please complete the vendor setup for the invoices below as soon as possible, so they can "
+        "be recorded in SAP."
+    )
     po_heading: str = "Missing PO ({POCount})"
     po_request: str = (
         "Please submit a PO for the invoices below as soon as possible. If a PR or PO has already "
@@ -581,7 +590,7 @@ class Waiting(M):
 
     invoice_id: str
     # check: it cannot be said yet that a PO or a GR is missing; ``why`` says what to look at
-    missing: Literal["PO", "PA", "GR", "check"]
+    missing: Literal["VENDOR", "PO", "PA", "GR", "check"]
     why: str = ""
     amount: Money  # their part, of a shared invoice
     currency: str
@@ -883,6 +892,7 @@ class EngineInput(M):
     claude_suggestions: list[str] | None = None
     setup: Setup = Field(default_factory=Setup)
     marks: dict[str, Mark] = {}
+    put_back: dict[str, datetime] = {}  # marks that a person took back, and when
     line_rules: list[LineRule] = []
     undone_rules: list[LineRule] = []  # only for what a recorded invoice may have used
     pdfs: list[PdfFile] = []

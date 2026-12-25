@@ -114,7 +114,8 @@ class Taker:
     open_credit: bool = False  # a credit memo on its POs names no invoice: only a Yes can be sure
     date: dt.date | None = None  # None: not known, or its PO is only a guess
     refused: bool = False  # a person marked its GR = Yes as Wrong
-    ready: bool = False
+    ready: bool = False  # a person already matched it
+    no_vendor: bool = False  # and only its vendor is missing
     shared: bool = False  # one share of an invoice that several POs carry
     month: int | None = None
     twin: int | None = None  # the row of the same invoice, entered before this one
@@ -1202,10 +1203,11 @@ def _older_before_named(takers: list[Taker], paid: list[float], same: bool, mone
             f"{n.number}."
         )
         what = "it counts for" if t.ready else SUGGESTED
+        said = " and Ready to Record" if t.ready and not t.no_vendor else ""
         n.say(
             GIVEN,
             f"The GR of {amount} on PO {n.pos[0]} names this invoice, but {what} {t.number}, "
-            f"which is older{' and Ready to Record' if t.ready else ''}: the amount is the same "
+            f"which is older{said}: the amount is the same "
             "every month. This invoice waits for the next GR.",
         )
 

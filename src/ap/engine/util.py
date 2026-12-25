@@ -203,7 +203,7 @@ def odd_company(r: dict) -> str:
     return f"The tracker's Company {says}."
 
 
-STATUSES = ("Pending", "Ready to Record", "Recorded", "N/A")
+STATUSES = ("Vendor Setup", "Pending", "Ready to Record", "Recorded", "N/A")
 
 
 def odd_status(r: dict) -> str:

@@ -435,3 +435,20 @@ def test_done_leaves_when_the_tracker_has_the_value(ws):
 def test_reminders_do_not_take_a_missing_tax_for_a_gr(ws):
     (person,) = ws.reminders().people
     assert not any(r.update or r.warning for r in person.rows)
+
+
+def test_a_missing_tax_shows_for_an_invoice_that_waits_for_its_vendor(ws):
+    """Its marks count once the vendor has an ID; what a person is asked for stays the vendor."""
+    ws.rows[0] = inv(stage="vendor_setup", vendor="")
+    ws.refresh()
+    assert ws.wait(20) and ws.taxes.wait(20)
+    snap = ws.snapshot()
+    assert [(c.key.rpartition("(")[0], c.field, c.to, c.sure) for c in snap.changes] == [
+        ("A-1||GST|50.00", "GST", "50.00", True), ("A-1||QST|99.75", "QST", "99.75", True),
+    ]  # fmt: skip
+    (row,) = [r for p in ws.reminders().people for r in p.rows if r.invoice_id == "A-1|"]
+    assert (row.missing, row.update, row.warning) == ("VENDOR", False, "")
+    ws.mark(snap.changes[0].key, "wrong", "")
+    ws.rows[0] = inv().model_copy(update={"vendor": ws.rows[0].vendor})
+    ws.refresh_now()
+    assert {k[:14]: m.status for k, m in ws.current_marks().items()} == {"A-1|900004|GST": "wrong"}

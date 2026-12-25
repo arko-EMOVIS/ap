@@ -4,7 +4,7 @@
 (function () {
   var AP = window.AP, h = AP.h, S = AP.store, $ = AP.$;
   var FEW = 3, OLD = 30;                      /* an invoice that waits longer than this is red */
-  var WHAT = { PO: 'No PO', PA: 'In Approval', GR: 'No GR' };
+  var WHAT = { VENDOR: 'Vendor Setup', PO: 'No PO', PA: 'In Approval', GR: 'No GR' };
   var FIRST = 'A PR or PO was there when AP first saw the invoice, within 7 days of the day it came. SAP does not say when a PO was made.';
   var period = '12';
 
@@ -31,12 +31,12 @@
   function max(list) { return Math.max.apply(null, list.concat(1)); }
 
   function waitingFor() {
-    var kinds = ['PO', 'PA', 'GR'], rows = P().people.map(function (p) {
+    var kinds = ['VENDOR', 'PO', 'PA', 'GR'], rows = P().people.map(function (p) {
       var n = kinds.map(function (k) { return p.waiting.filter(function (w) { return w.missing === k; }).length; });
-      return { p: p, n: n, all: n[0] + n[1] + n[2] };
+      return { p: p, n: n, all: n.reduce(function (a, b) { return a + b; }, 0) };
     }).filter(function (r) { return r.all; }).sort(function (a, b) { return b.all - a.all || (b.p.oldest_days || 0) - (a.p.oldest_days || 0); });
     if (!rows.length) return none('Nothing waits for a PO or a GR.');
-    return h`<ul class="am-legend am-dash-key">${kinds.map(function (k) { return h`<li data-kind="${k}">${WHAT[k]}</li>`; })}</ul>${bars(rows.map(function (r) {
+    return h`<ul class="am-legend am-dash-key">${kinds.filter(function (k, i) { return k !== 'VENDOR' || rows.some(function (r) { return r.n[i]; }); }).map(function (k) { return h`<li data-kind="${k}">${WHAT[k]}</li>`; })}</ul>${bars(rows.map(function (r) {
       return { name: r.p.name, person: true, parts: kinds.map(function (k, i) { return [k, r.n[i]]; }), value: r.all, note: r.p.oldest_days == null ? '' : h`<span class="${r.p.oldest_days > OLD ? 'am-old' : ''}">oldest ${days(r.p.oldest_days)}</span>` };
     }), max(rows.map(function (r) { return r.all; })))}`;
   }
@@ -111,7 +111,9 @@
     var now = [];
     if (p.no_po) now.push(AP.n(p.no_po, 'invoice') + (p.no_po === 1 ? ' has' : ' have') + ' no PO');
     if (p.no_gr) now.push((now.length ? p.no_gr : AP.n(p.no_gr, 'invoice')) + (p.no_gr === 1 ? ' waits' : ' wait') + ' for a GR');
-    return now.length ? now.join(' and ') + '.' : 'Nothing waits for a PO or a GR now.';
+    var setup = p.waiting.filter(function (w) { return w.missing === 'VENDOR'; }).length;
+    if (setup) now.push((now.length ? setup : AP.n(setup, 'invoice')) + (setup === 1 ? ' needs' : ' need') + ' vendor setup');
+    return now.length ? now.join(', ').replace(/, ([^,]*)$/, ' and $1') + '.' : 'Nothing waits for a PO or a GR now.';
   }
   /* in words, to paste in an email */
   function summary(p) {

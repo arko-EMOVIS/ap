@@ -5,7 +5,7 @@
   var AP = window.AP, h = AP.h, S = AP.store, $ = AP.$;
   var data = null, error = '', edit = null, drafts = {}, saving = {}, cc = {}, told = {}, failed = [], opened = {}, peek = {}, busy = null, last = null;
   var find = $('rem-find'), scroll = $('rem-scroll'), people = $('rem-people');
-  var NEEDS = { PO: 'PO', PA: 'Approval', GR: 'GR' };
+  var NEEDS = { VENDOR: 'Vendor Setup', PO: 'PO', PA: 'Approval', GR: 'GR' };
 
   /* ---------- loading: with every snapshot, and after everything saved ---------- */
   var asked = 0, taken = 0;
@@ -45,8 +45,8 @@
     var x = share(r); return 'Share: ' + (!x ? r.id.split('|').pop().toLowerCase() : x.p.lines.length === 1 ? x.p.lines[0].item : x.p.group);
   }
   function owes(list) {
-    var n = { GR: 0, PO: 0, PA: 0 }; list.forEach(function (r) { n[r.missing]++; });
-    return [n.GR && AP.n(n.GR, 'missing GR', 'missing GRs'), n.PO && n.PO + ' no PO', n.PA && n.PA + ' pending approval'].filter(Boolean).join(', ') || 'None selected';
+    var n = { GR: 0, PO: 0, PA: 0, VENDOR: 0 }; list.forEach(function (r) { n[r.missing]++; });
+    return [n.GR && AP.n(n.GR, 'missing GR', 'missing GRs'), n.PO && n.PO + ' no PO', n.PA && n.PA + ' pending approval', n.VENDOR && n.VENDOR + ' vendor setup'].filter(Boolean).join(', ') || 'None selected';
   }
   function total(list) {
     var by = {}; list.forEach(function (r) { by[r.currency] = (by[r.currency] || 0) + Math.round(r.amount * 100); });
@@ -584,13 +584,14 @@
   /* ---------- Settings: the reminders' own switches, and the email's words ---------- */
   var FIELDS = [
     ['Opening', [['subject', 'Subject', 1], ['greeting', 'Greeting', 1], ['intro', 'Intro'], ['attached', 'Added When Invoices Are Attached']]],
+    ['Vendor Setup', [['vendor_heading', 'Heading', 1], ['vendor_request', 'Request']]],
     ['Missing PO', [['po_heading', 'Heading', 1], ['po_request', 'Request'], ['po_partly', 'Added When a PO Covers Only Part'], ['po_more', 'Insufficient PO']]],
     ['Pending Approval', [['pa_heading', 'Heading', 1], ['pa_request', 'Request']]],
     ['Goods Receipts', [['gr_heading', 'Heading', 1], ['gr_request', 'Request'], ['gr_deadline', 'GR Deadline Line']]],
     ['Closing', [['contact', 'Contact Line'], ['contact_people', 'Contact People Line'], ['closing', 'Closing'], ['signature', 'Signature']]]
   ];
   var NAMES = [].concat.apply([], FIELDS.map(function (g) { return g[1].map(function (f) { return f[0]; }); }));
-  var HOLES = { FirstName: 'First Name', Name: 'Name', Missing: 'Missing', Summary: 'Summary', InvoiceCount: 'Invoice Count', POCount: 'PO Count', PACount: 'Approval Count', GRCount: 'GR Count', GRDeadline: 'GR Deadline', Contacts: 'Contacts' };
+  var HOLES = { FirstName: 'First Name', Name: 'Name', Missing: 'Missing', Summary: 'Summary', InvoiceCount: 'Invoice Count', VendorCount: 'Vendor Setup Count', POCount: 'PO Count', PACount: 'Approval Count', GRCount: 'GR Count', GRDeadline: 'GR Deadline', Contacts: 'Contacts' };
   var typed = {}, lastBox = null, later = 0, shownName = null;
   var grow = window.ResizeObserver ? new ResizeObserver(function (list) {
     /* a box drawn while it is out of sight has no height to take: it takes it once it shows */

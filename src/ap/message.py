@@ -309,6 +309,23 @@ def _approval_table(asked: list[Asked]) -> Table:
     return Table(heads, rows, most)
 
 
+def _vendor_table(asked: list[Asked]) -> Table:
+    """The invoices of vendors that are not in SAP yet: what is on the invoice, nothing else."""
+    described = any(_clean(a.invoice.description) for a in asked)
+    heads = ["Vendor Name", "Invoice #", "Invoice Date", "Amount"] + ["Description"] * described
+    rows = [
+        [
+            Cell([_clean(i.vendor)], wrap=True),
+            Cell([_clean(i.number)], "right"),
+            Cell([_day(i.invoice_date)], "right"),
+            _amount(i.amount, i.currency),
+            *[Cell([_clean(i.description)], wrap=True)] * described,
+        ]
+        for i in (a.invoice for a in asked)
+    ]
+    return Table(heads, rows, {"Vendor Name": VENDOR_MAX, "Description": DESCRIPTION_MAX})
+
+
 def _invoice_table(asked: list[Asked], missing: str) -> Table:
     partly = any(r.partly for a in asked for r in a.rows)
     po_head = {"PO": "Current PO" if partly else "", "GR": "PO"}[missing]
@@ -572,7 +589,7 @@ def compose(
         for r in ticked
         if r.invoice_id not in invoices
     ]
-    po, pa, gr = (_asked(rows, invoices, m) for m in ("PO", "PA", "GR"))
+    vendor, po, pa, gr = (_asked(rows, invoices, m) for m in ("VENDOR", "PO", "PA", "GR"))
     split = split_by_po(snapshot)
     ids = {r.id for r in rows if r.missing == "GR"}
     parts = [p for key, p in split.items() if key in ids]  # oldest first
@@ -601,8 +618,13 @@ def compose(
         warnings.append("The manager's email address is not valid, so they are not copied.")
 
     asks_po = bool(po or pa or any(p.new or p.approval for p in parts))
-    missing = " / ".join(["PO"] * asks_po + ["GR"] * bool(gr))
-    counts = [(len(po), "missing PO"), (len(pa), "pending approval"), (len(gr), "missing GR")]
+    missing = " / ".join(
+        ["Vendor Setup"] * bool(vendor) + ["PO"] * asks_po + ["GR"] * bool(gr)
+    )
+    counts = [
+        (len(vendor), "missing vendor setup"), (len(po), "missing PO"),
+        (len(pa), "pending approval"), (len(gr), "missing GR"),
+    ]  # fmt: skip
     summary = ", ".join(f"{n} {words}" for n, words in counts if n)
 
     name = _clean(person.person.name)
@@ -611,6 +633,7 @@ def compose(
     words = {
         "FirstName": _first(name),
         "Name": name,
+        "VendorCount": str(len(vendor)),
         "POCount": str(len(po)),
         "PACount": str(len(pa)),
         "GRCount": str(len(gr)),
@@ -625,6 +648,10 @@ def compose(
         *_paras(words, t.greeting),
         *_paras(words, t.intro, t.attached if files else ""),
     ]
+    if vendor:  # first: without a vendor nothing else on it can go on
+        blocks += _heading(words, t.vendor_heading)
+        blocks += _paras(words, t.vendor_request, margin="0 0 6pt 0")
+        blocks.append(_vendor_table(vendor))
     if po:
         partly = any(r.partly for a in po for r in a.rows)
         request = (t.po_request, t.po_partly, t.po_more) if partly else (t.po_request,)

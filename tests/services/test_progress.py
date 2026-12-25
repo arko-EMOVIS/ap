@@ -421,3 +421,74 @@ def test_old_sap_exports_say_nothing_about_a_person(progress):
     assert list(seen.invoices) == [bare(1, 0).id]
     seen = progress.save([bare(1, 0), bare(2, 0)], {}, TODAY, fresh=False)
     assert list(seen.invoices) == [bare(1, 0).id]
+
+
+# -- the vendor is not in SAP yet -----------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("flags", "cell", "want"),
+    [(["No PO"], "No", "no"), (["New PO Needed"], PO, "unsure"), ([], PO, "yes")],
+)
+def test_whether_it_came_with_a_po_does_not_wait_for_its_vendor(flags, cell, want):
+    raw = empty()
+    look(raw, [inv(1, "vendor_setup", prpo=cell, gr="No", received=TODAY, flags=flags)])
+    assert raw["invoices"]["1|1"]["had"] == want
+
+
+def test_its_gr_counts_from_the_tracker():
+    raw = empty()
+    x = inv(1, "vendor_setup", prpo=PO, gr="No", received=TODAY)
+    look(raw, [x])
+    assert "gr" not in raw["invoices"]["1|1"]
+    look(raw, [x.model_copy(update={"gr": "Yes"})], day(-1))
+    assert raw["invoices"]["1|1"]["gr"] == day(-1).isoformat()
+
+
+def test_a_person_waits_with_it():
+    m = make_metrics([inv(1, "vendor_setup", requestor="Priya Nair", received=TODAY)], TODAY)
+    (p,) = m.periods[0].people
+    assert [(w.missing, w.why) for w in p.waiting] == [("VENDOR", "")]
+    assert (p.no_po, p.no_gr) == (0, 0)
+    assert next(s for s in m.stages if s.stage == "vendor_setup").count == 1
+
+
+def _at(vendor_id, x, **kw):
+    return x.model_copy(update={"id": f"A-1|{vendor_id}", "vendor_id": vendor_id, **kw})
+
+
+@pytest.mark.parametrize("ids", [["7"], ["7", ""], ["7", "8"]])
+@pytest.mark.parametrize("name", ["Halden Fiber", "Halden Fiber Inc."])
+@pytest.mark.parametrize("wait", [0, 1])
+def test_what_came_without_a_po_never_came_with_one(ids, name, wait):
+    """Its Vendor ID is typed, corrected or cleared later. What was written stays as it was."""
+    raw = empty()
+    x = inv(1, "vendor_setup", prpo="No", gr="No", received=TODAY, flags=["No PO"])
+    x = _at("", x, number="A-1", vendor="Halden Fiber")
+    look(raw, [x])
+    first = dict(raw["invoices"]["A-1|"])
+    for n, vendor_id in enumerate(ids, start=1):
+        y = _at(vendor_id, x, stage="waiting_gr", prpo=PO, flags=[], vendor=name)
+        look(raw, [y], day(-n * wait))
+        assert watched(raw).about([y]).po_first(y) in (False, None)
+        if name == x.vendor and wait:
+            assert watched(raw).about([y]).po_first(y) is False
+    assert "A-1|" in raw["invoices"] and (ids[-1] == "" or raw["invoices"]["A-1|"] == first)
+
+
+def test_another_vendors_invoice_of_that_number_changes_nothing():
+    raw = empty()
+    x = _at("5", inv(1, "no_po", prpo="No", gr="No", received=TODAY), number="A-1")
+    y = _at("6", x, vendor="Yonder", stage="waiting_gr", prpo=PO)
+    look(raw, [x, y])
+    seen = watched(raw).about([x, y])
+    assert (seen.po_first(x), seen.po_first(y)) == (False, True)
+
+
+def test_with_two_of_a_number_the_one_with_an_id_is_not_known_to_have_had_a_po():
+    raw = empty()
+    x = inv(1, "vendor_setup", prpo="No", gr="No", received=TODAY, flags=["No PO"])
+    x = _at("", x, number="A-1")
+    look(raw, [x])
+    y = _at("7", x, stage="waiting_gr", prpo=PO, flags=[])
+    rows = [y, _at("", x, vendor="Yonder Tiles")]
+    look(raw, rows, day(-1))
+    assert not watched(raw).about(rows).po_first(y)

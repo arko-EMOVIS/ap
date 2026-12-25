@@ -568,3 +568,43 @@ def test_an_empty_subject_is_the_original_one():
     i = invoice("A-1", prpo=MAIN)
     m = send([ask(i, "GR")], snapshot([i]), ReminderSettings(subject=""))
     assert m.subject == "Action Required: Invoices Missing GR (1 missing GR)"
+
+
+# -- the vendor is not in SAP yet -----------------------------------------------------------------
+def test_vendor_setup_is_its_own_small_table():
+    a = invoice("A-1", vendor="Zebra <b>Pumps</b>", vendor_id="", amount=70, description="Pumps")
+    b = invoice("B-2", prpo="No")
+    rows = [ask(a, "VENDOR"), ask(b, "PO")]
+    m = send(rows, snapshot([a, b]))
+    assert m.subject == (
+        "Action Required: Invoices Missing Vendor Setup / PO (1 missing vendor setup, 1 missing PO)"
+    )
+    assert """
+Vendor Setup (1)
+
+Please complete the vendor setup for the invoices below as soon as possible, so they can be \
+recorded in SAP.
+
+Vendor Name\tInvoice #\tInvoice Date\tAmount\tDescription
+Zebra <b>Pumps</b>\tA-1\t12/1/2026\t$70.00\tPumps
+
+Missing PO (1)
+""" in m.text
+    assert m.text.count("A-1") == 1 and "<b>Pumps" not in m.html
+    assert len(m.attachments) == 2
+    assert send([rows[0]], snapshot([a])).subject == (
+        "Action Required: Invoices Missing Vendor Setup (1 missing vendor setup)"
+    )
+
+
+def test_the_vendor_text_can_be_changed_or_left_out():
+    a = invoice("A-1", vendor_id="", amount=70)
+    settings = ReminderSettings(vendor_heading="New Vendors: {VendorCount}", vendor_request="")
+    text = send([ask(a, "VENDOR")], snapshot([a]), settings).text
+    assert "New Vendors: 1\n\nVendor Name\tInvoice #\tInvoice Date\tAmount\n" in text
+
+
+def test_without_one_nothing_in_the_email_says_so():
+    a = invoice("A-1", prpo="No")
+    m = send([ask(a, "PO")], snapshot([a]))
+    assert "vendor setup" not in (m.subject + m.text + m.html).lower()

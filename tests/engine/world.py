@@ -106,7 +106,8 @@ class World:
     # -- the tracker --------------------
     def inv(self, number, amount, prpo="No", gr="No", *, vendor=HALDEN, cc=1391, cur="USD",
             who="Marcus Hale", text="Fiber parts", date=dt.date(2026, 12, 1), recorded=None,
-            paid=None, gst=None, qst=None, file=None, name=None, paid_by=None) -> int:  # fmt: skip
+            paid=None, gst=None, qst=None, file=None, name=None, paid_by=None,
+            status=None) -> int:  # fmt: skip
         self.invoices.append({
             "Company": str(cc),
             "Vendor ID": vendor,
@@ -126,6 +127,7 @@ class World:
             "Payment Date": paid,
             "Paid By": paid_by,
             "File Name": file,
+            "Status": status,
         })  # fmt: skip
         return len(self.invoices) + 1  # its row in Excel
 

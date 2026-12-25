@@ -9,6 +9,7 @@ opens in place with their invoices, each with its own tick and the tracker's Not
 email of every ticked person; "Open Only This One" opens one. Ticking never re-sorts or strikes anything through.
 
 - **What is missing** (from the tracker's PR/PO and GR cells, on rows whose stage is `no_po`, `approval` or `waiting_gr`):
+  0. Stage `vendor_setup`: `VENDOR`, one row for the whole invoice, whatever its PR/PO and GR say. The Requestor is asked.
   1. PR/PO blank, "No", any words without a number ("TBD"), or ending in "/": `PO`. The "/" (partly covered) wins over a
      GR of Partial.
   2. PR/PO is N/A, or GR is Yes, N/A or Partial: nothing. The GR column wins over a PR or -PA.
@@ -46,7 +47,7 @@ email of every ticked person; "Open Only This One" opens one. Ticking never re-s
   AP never sends and does not follow what happens after. One person failing (no address, Outlook) does not stop the
   others. Sent entries saved by earlier versions count as opened.
 - **Import** adds what is missing. It never overwrites what a person typed or brings back a person removed in AP.
-- **One message per person**, all their pending invoices: Missing PO, Pending Approval (each PR
+- **One message per person**, all their pending invoices: Vendor Setup (vendor, invoice #, date, amount, description), Missing PO, Pending Approval (each PR
   or PO once, first and in bold, with the invoices that depend on it; one that depends on two is under both, counted once
   in the heading; Arko, December 25, 2026), Goods Receipts, then a table for
   each shared invoice (layout A: months side by side, the PO on every line, PDF pages, GR in SAP, GR to post, the

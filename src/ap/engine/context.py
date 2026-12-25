@@ -10,10 +10,11 @@ import re
 from collections import defaultdict
 from dataclasses import dataclass, field, replace
 
+from ap.blank_id import Rows
 from ap.model import LineRule, Mark, Setup
 
 from .claims import Memo, Opened, Piece, Taker, open_pieces, use_up
-from .loading import Exports, Tracker
+from .loading import WAITING, Exports, Tracker
 from .notation import one_digit_away, split_key
 from .references import credit_names, is_credit_for, names, names_another, plain
 from .util import (
@@ -126,13 +127,19 @@ class Context:
         state: dict | None = None,
         setup: Setup | None = None,
         marks: dict[str, Mark] | None = None,
+        put_back: dict[str, dt.datetime] | None = None,
         line_rules: list[LineRule] | None = None,
         undone_rules: list[LineRule] | None = None,
     ):
         state = state or {}
         self.ex, self.tracker, self.today = exports, tracker, today
         self.setup = setup or Setup()
-        self.marks = marks or {}
+        # what was said before the vendor had an ID counts for the invoice it was about
+        self.rows_now = Rows(
+            tuple(cell_text(r.get(c)) for c in ("Invoice #", "Vendor ID", "Vendor Name"))
+            for r in tracker.rows
+        )
+        self.marks = self.rows_now.read(marks or {}, put_back)
         self.line_rules = line_rules or []
         self.undone_rules = undone_rules or []
         self.noted = {n.ref: n.text for n in self.setup.notes if n.about in ("PO", "PR")}
@@ -165,11 +172,11 @@ class Context:
         self.keywords = {k: _clean_words(v) for k, v in (state.get("keywords") or {}).items()}
         self.items: dict[str, list[dict]] = dict(state.get("invoice_items") or {})
         self.cloud_docs: dict[str, dict] = dict(state.get("aws_docs") or {})
-        self.emailed: dict[str, str] = dict(state.get("gr_emailed") or {})
+        self.emailed: dict[str, str] = self.rows_now.read(state.get("gr_emailed") or {})
 
         # what the person said: Wrong hides an item for good, and rejects the number in it
         self.feedback = {(str(i), str(r)): bool(v) for i, r, v in state.get("feedback") or []}
-        self.wrong = set(state.get("wrong_keys") or [])
+        self.wrong = set(self.rows_now.read(dict.fromkeys(state.get("wrong_keys") or []), put_back))
         self.wrong |= {k for k, m in self.marks.items() if m.status == "wrong"}
         for key in self.wrong:
             parts = split_key(key)
@@ -416,7 +423,7 @@ class Context:
         return [
             (cell_text(r.get("Invoice #")), as_date(r.get("Invoice Date")))
             for r in self.tracker.rows
-            if r["_status"] in ("Pending", "Ready to Record")
+            if r["_status"] in WAITING
             and (po in r["_cell"].pos or cell_text(r.get("Vendor ID")) == str(supplier))
         ]
 

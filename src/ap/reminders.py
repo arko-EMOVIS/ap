@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
+from ap.blank_id import Rows, name_key
 from ap.duplicates import not_dismissed
 from ap.engine.util import fmt, same_vendor_name, tolerance
 from ap.errors import APError, NotSaved
@@ -52,18 +53,18 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 NAME = "ap-reminders.json"
-WAITING = ("no_po", "approval", "waiting_gr")
-ORDER = {"PO": 0, "PA": 1, "GR": 2}
+WAITING = ("vendor_setup", "no_po", "approval", "waiting_gr")
+ORDER = {"VENDOR": 0, "PO": 1, "PA": 2, "GR": 3}
 NO_OWNER = "No receptor in SAP"  # the engine's words for a share nobody owns
 WATCHED = timedelta(days=30)  # how long an opened message is looked for in Sent Items
 KEEP_TICKS = timedelta(days=90)
 TEXT_MAX = 200
 SETTING_TEXT_MAX = 1000
 EMAIL_TEXT_MAX = 2000
-ONE_LINE = ("subject", "po_heading", "pa_heading", "gr_heading")
+ONE_LINE = ("subject", "vendor_heading", "po_heading", "pa_heading", "gr_heading")
 EMAIL_TEXT = (
-    *ONE_LINE, "greeting", "intro", "attached", "po_request", "po_partly", "po_more",
-    "pa_request", "gr_request", "gr_deadline", "contact", "contact_people", "closing",
+    *ONE_LINE, "greeting", "intro", "attached", "vendor_request", "po_request", "po_partly",
+    "po_more", "pa_request", "gr_request", "gr_deadline", "contact", "contact_people", "closing",
 )  # fmt: skip
 RECENT = timedelta(days=6)  # "already opened" counts today and the six days before
 
@@ -104,10 +105,6 @@ def _absent(share: Share, snapshot: Snapshot) -> bool:
     known = {p.number for p in snapshot.pos}
     enough = share.room >= share.to_post and share.short <= 0
     return not enough and any(po not in known for po in share.pos)
-
-
-def name_key(name: str) -> str:
-    return " ".join(name.split()).casefold()
 
 
 def _several(name: str) -> bool:
@@ -385,6 +382,14 @@ def _same_vendor(a: Invoice, b: Invoice) -> bool:
     return same_vendor_name(a.vendor, b.vendor)
 
 
+def _recorded_with(memo: Invoice, number: str) -> bool:
+    if memo.next_step == f"Record it with invoice {number}":
+        return True
+    # its next step can be its vendor
+    says = f"This credit memo is recorded together with invoice {number}: "
+    return memo.stage == "vendor_setup" and any(f.startswith(says) for f in memo.findings)
+
+
 def _named_memos(i: Invoice, snapshot: Snapshot) -> list[Invoice]:
     """The credit memos that name this invoice and are recorded with it. The GR only has to cover
     what is left. Not one whose invoice is only AP's guess: that one takes nothing off."""
@@ -393,7 +398,7 @@ def _named_memos(i: Invoice, snapshot: Snapshot) -> list[Invoice]:
         for m in snapshot.invoices
         if m.amount < 0
         and "Netted with Invoice" in m.flags
-        and m.next_step == f"Record it with invoice {i.number}"
+        and _recorded_with(m, i.number)
         and m.currency == i.currency
         and _same_vendor(m, i)
         and _numbers(m.prpo) == _numbers(i.prpo)
@@ -417,6 +422,17 @@ def _rows(snapshot: Snapshot) -> Iterable[tuple[str | None, bool, ReminderRow]]:
         theirs = [c for c in changes.get(i.id, ()) if c.key not in wrong]
         if i.id in again:
             yield None, False, _check_row(i, "This invoice is in the tracker twice.", missing)
+            continue
+        if i.stage == "vendor_setup" and i.amount < 0 and "Netted with Invoice" in i.flags:
+            continue  # its invoice is what is asked about
+        if i.stage == "vendor_setup":  # one thing to ask, whatever its PO and GR say
+            zero = "The amount is 0.00 in the tracker. Check it first."
+            why = i.unread or (zero if abs(i.amount) < 0.01 else "")
+            row = ReminderRow(
+                **_same(i), id=i.id, missing="VENDOR", amount=i.amount, pos=_numbers(i.prpo),
+                on=not why, warning=why,
+            )  # fmt: skip
+            yield i.requestor, i.amount < 0, row
             continue
         # GR = Partial on a shared invoice: some of the people posted, the others are still asked
         if (i.shared or i.id in shares) and (missing or i.gr.strip().upper() == "PARTIAL"):
@@ -759,9 +775,12 @@ class ReminderStore:
                     odd += 1
         return out, odd
 
-    def load(self) -> Saved:
+    def load(self, rows: Rows | None = None) -> Saved:
+        """What counts for the tracker's ``rows``; without them, what is kept."""
         raw = self.doc.read()
         self._merge_conflicts(raw)
+        for part in ("ticks", "assigned") if rows else ():
+            raw[part] = rows.read(raw[part])
         return self._understood(raw)
 
     @property
@@ -838,6 +857,7 @@ class ReminderStore:
     def set_ticks(
         self, ids: list[str], on: bool, finished: Iterable[str] = (), unticked: Iterable[str] = (),
         billed: dict[str, float] | None = None, later: Iterable[str] = (),
+        rows: Rows | None = None,
     ) -> None:  # fmt: skip
         """``finished``: invoices recorded or paid; their old ticks are forgotten. ``unticked``:
         the rows that start unticked now, so a tick on one is a person who insists. ``billed``: by
@@ -849,6 +869,8 @@ class ReminderStore:
             for key in ids:
                 at = self._stamp(_at(ticks.get(key)), _since(raw["assigned"].get(key)))
                 ticks[key] = {"on": on, "insisted": on and key in out, "at": at}
+                if vendor := rows.vendor(key) if rows else "":
+                    ticks[key]["vendor"] = vendor
                 if not on and key in ahead:
                     ticks[key]["later"] = True
                 if key in amounts:
@@ -862,21 +884,23 @@ class ReminderStore:
         self._update(change)
 
     def assign(
-        self, row_id: str, name: str, says: str = "", since: str = ""
+        self, row_id: str, name: str, says: str = "", since: str = "", vendor: str = ""
     ) -> dict[str, str]:
         """Whom to ask about an invoice, instead of the tracker's requestor. ``says``: what the
-        row said then (``said_now``). ``since``: for Undo. Gives all three as they were."""
-        name, before = clean_line(name, "The name"), {"name": "", "says": "", "since": ""}
+        row said then (``said_now``). ``since``: for Undo, long ago when it
+        was given to nobody. Gives all four as they were under this key."""
+        name = clean_line(name, "The name")
+        before = {"name": "", "says": "", "since": "", "vendor": ""}
 
         def change(raw: dict[str, Any]) -> bool:
             had = raw["assigned"].get(row_id)
             if isinstance(had, dict):
                 before.update({k: str(had.get(k) or "") for k in before})
                 before["since"] = before["since"] or str(had.get("at") or "")
-            if before["name"] == name:
-                return False
             at = self._stamp(_at(had), _at(raw["ticks"].get(row_id)))
-            raw["assigned"][row_id] = {"name": name, "says": says, "since": since or at, "at": at}
+            raw["assigned"][row_id] = {
+                "name": name, "says": says, "since": since or at, "at": at, "vendor": vendor,
+            }  # fmt: skip
             return True
 
         self._update(change)

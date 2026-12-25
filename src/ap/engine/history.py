@@ -11,6 +11,7 @@ from ap.model import Checked, News
 from .audit import KINDS, Audit
 from .context import Context
 from .decisions import Decision
+from .loading import VENDOR_SETUP, WAITING
 from .notation import candidate_notation, norm_cell, parse_prpo, split_key
 from .references import names
 from .shared import Ledger
@@ -50,12 +51,14 @@ def compare(ctx: Context, previous: dict, decisions: list[Decision]) -> list[tup
     out = []
     for (vendor, inv, n), d in new.items():
         k, o = (vendor, inv), old.get((vendor, inv, n))
-        if d.status != "Pending" and (not o or o["status"] != "Pending"):
+        # one that was ready before AP told apart what has no vendor ID is not new
+        was_open = o and (o["status"] in ("Pending", VENDOR_SETUP) or d.no_vendor)
+        if not (d.status == "Pending" or d.no_vendor or was_open):
             continue
-        if not o or o["status"] != "Pending":
+        if not was_open:
             out.append(("New pending", *k, d.row, "", _says(d.now_prpo, d.now_gr), d))
             continue
-        if d.status != "Pending":
+        if d.status != "Pending" and not d.no_vendor:
             out.append((f"Now {d.status}", *k, d.row, "Pending", d.status, d))
             continue
         was, now = _says(o["cur_prpo"] or "", o["cur_gr"] or ""), _says(d.now_prpo, d.now_gr)
@@ -67,7 +70,7 @@ def compare(ctx: Context, previous: dict, decisions: list[Decision]) -> list[tup
             if added := [f for f in d.flags if f not in (o.get("flags") or []) and f not in OURS]:
                 out.append(("New flag", *k, d.row, "", added, d))
     for (vendor, inv, n), o in old.items():
-        if o["status"] == "Pending" and (vendor, inv, n) not in new:
+        if o["status"] in ("Pending", VENDOR_SETUP) and (vendor, inv, n) not in new:
             out.append(("Gone from tracker", vendor, inv, o["row"], "Pending", "", None))
     out += _gr_news(ctx, previous, decisions)
     order = {"New pending": 0, "SAP changed": 1, "New flag": 2, "Tracker updated": 3}
@@ -133,7 +136,7 @@ def _gr_news(ctx: Context, previous: dict, decisions: list[Decision]) -> list[tu
     """Each new GR once, with the invoice it names, or the only one waiting on its PO."""
     waiting: dict[str, list[Decision]] = {}
     for d in decisions:
-        if d.status in ("Pending", "Ready to Record"):
+        if d.status in WAITING:
             mine = d.item.row["_cell"].pos + list(d.item.split.shares if d.item.split else [])
             for po in unique(mine):
                 waiting.setdefault(po, []).append(d)

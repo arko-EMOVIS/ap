@@ -32,7 +32,7 @@ def test_the_dashboard_is_one_screen_of_charts(app, page):
     waits = {
         p["name"]: n
         for p in period["people"]
-        if (n := sum(w["missing"] in ("PO", "PA", "GR") for w in p["waiting"]))
+        if (n := sum(w["missing"] != "check" for w in p["waiting"]))
     }
     rows = pane(page, "Invoices by Owner").locator(".am-bars > li")
     shown = dict(

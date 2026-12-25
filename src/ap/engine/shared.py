@@ -25,6 +25,7 @@ from .lines import (
     rules_for,
     say_given,
 )
+from .loading import WAITING
 from .references import names
 from .util import (
     CENT,
@@ -378,7 +379,7 @@ def _room(ctx: Context, ledger: Ledger, used: dict[str, float]) -> None:
             ledger.coming_refs.append(po)
             ledger.coming.append(f"PO {po}, waiting for approval ({fmt(p['N'], p['currency'])})")
     for num, q in ctx.pr.items():
-        if not q["unconverted"] or str(q["supplier"] or "") != ledger.vendor_id:
+        if not q["unconverted"] or not q["supplier"] or str(q["supplier"]) != ledger.vendor_id:
             continue
         status = "/".join(q["statuses"])
         if same_owner(q["created_by"], ledger.owner) and "cancel" not in status.lower():
@@ -390,7 +391,7 @@ def shared_ledgers(ctx: Context, items: dict[int, Item]) -> list[Ledger]:
     ledgers: dict[tuple[str, str], Ledger] = {}
     for item in items.values():
         r = item.row
-        if r["_net"] <= 0 or item.netted_with or r["_status"] not in ("Pending", "Ready to Record"):
+        if r["_net"] <= 0 or item.netted_with or r["_status"] not in WAITING:
             continue
         if item.twin:  # an invoice entered twice asks for its GR once
             continue
@@ -401,7 +402,7 @@ def shared_ledgers(ctx: Context, items: dict[int, Item]) -> list[Ledger]:
         vid = cell_text(r.get("Vendor ID"))
         for key, g in groups.items():
             ledger = ledgers.setdefault(
-                (vid, key),
+                (ctx.vendor_key(r), key),  # two vendors with no ID are not one
                 Ledger(
                     vid,
                     cell_text(r.get("Vendor Name")),

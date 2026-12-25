@@ -7,10 +7,10 @@
     phase: 'starting',          /* starting, first-run, loading, ready, failed (no data at all), lost (no Python) */
     refreshing: false, step: null, error: '', acked: {}, mine: {}, rec: {}, began: 0
   };
-  S.OPEN = ['no_po', 'approval', 'waiting_gr', 'ready', 'to_pay'];
+  S.OPEN = ['vendor_setup', 'no_po', 'approval', 'waiting_gr', 'ready', 'to_pay'];
   /* where it is now, also when the tracker does not have its date yet */
   S.stage = function (i) { return S.snap.paid[i.id] ? 'paid' : S.snap.recorded[i.id] && i.record ? 'to_pay' : i.stage; };
-  S.STAGE = { no_po: 'No PO', approval: 'In Approval', waiting_gr: 'Waiting for GR', ready: 'Ready to Record', to_pay: 'To Be Paid', paid: 'Paid', na: 'Not Tracked' };
+  S.STAGE = { vendor_setup: 'Vendor Setup', no_po: 'No PO', approval: 'In Approval', waiting_gr: 'Waiting for GR', ready: 'Ready to Record', to_pay: 'To Be Paid', paid: 'Paid', na: 'Not Tracked' };
 
   function index(list, by) { var o = {}; list.forEach(function (x) { o[x[by]] = x; }); return o; }
   function take(snap) {

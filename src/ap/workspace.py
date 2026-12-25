@@ -24,6 +24,7 @@ from pydantic import ValidationError
 
 from ap import claude_run, excel, folders, listing, metrics, recorded, sources
 from ap.activity import Activity
+from ap.blank_id import Rows, name_key
 from ap.duplicates import find_duplicates, not_dismissed
 from ap.engine.util import using
 from ap.errors import APError
@@ -51,7 +52,7 @@ from ap.model import (
 )
 from ap.po_months import by_month
 from ap.progress import Progress, posted_days
-from ap.reminders import ReminderStore, build_list, for_later, name_key, said_now, starts_unticked
+from ap.reminders import ReminderStore, build_list, for_later, said_now, starts_unticked
 from ap.renaming import Row
 from ap.stamping import PREFIX, Ask, Done, Stamper
 from ap.tax_review import Result as TaxResult
@@ -179,8 +180,9 @@ class Workspace:
         self.activity.undoers["rename"] = self._undo_stamps
         # the history itself says what was recorded: marking the act undone is all of it
         self.activity.undoers["assign"] = lambda saved: self.reminder_store.assign(
-            str(saved["key"]), str(saved["name"]), str(saved["says"]), str(saved["since"])
-        )
+            str(saved["key"]), str(saved["name"]), str(saved["says"]),
+            str(saved["since"]) or LONG_AGO.isoformat(), str(saved.get("vendor") or ""),
+        )  # fmt: skip
         self.activity.undoers[recorded.KIND] = lambda saved: None
         self.reminder_store = ReminderStore(self.area, self.folders.data, backups, now=now)
         self.copies = sources.Copies(self.area, cache, sleep)
@@ -249,6 +251,15 @@ class Workspace:
             log.warning("the result could not be kept for the next start", exc_info=True)
 
     def current_marks(self) -> dict[str, Mark]:
+        """The marks that count for the tracker's rows as they are now."""
+        return self._rows_now().read(self._kept_marks(), self.marks.put_back())
+
+    def _rows_now(self) -> Rows:
+        with self._lock:
+            snap = self._snapshot
+        return Rows((i.number, i.vendor_id, i.vendor) for i in snap.invoices) if snap else Rows()
+
+    def _kept_marks(self) -> dict[str, Mark]:
         with self._lock:
             workbook, old = self._workbook_marks, self._old_wrong
         marks = self.marks.load(workbook)
@@ -459,6 +470,7 @@ class Workspace:
             claude_suggestions=run.suggestions,
             setup=setup,
             marks=marks,
+            put_back=self.marks.put_back(),
             line_rules=self.lines.load(),
             undone_rules=self.lines.undone,
             pdfs=pdfs.files,
@@ -599,8 +611,9 @@ class Workspace:
         label = self._label(key)
         before, typed = None, None
         if isinstance(key, str):
-            before, typed = self.current_marks().get(key), self._typed(key)
-        mark = self.marks.set(key, status, note, label, self._billed().get(key))
+            before, typed = self._kept_marks().get(key), self._typed(key)
+        vendor = self._rows_now().vendor(key) if isinstance(key, str) else ""
+        mark = self.marks.set(key, status, note, label, self._billed().get(key), vendor=vendor)
         kind, said = _SAID.get(status, ("mark", "Marked"))
         if "|TAX|" in key:
             said = "No GST or QST"
@@ -624,7 +637,10 @@ class Workspace:
         typed = self._typed(key)
         since = typed is not None and [typed.status, typed.note] != saved.get("typed")
         if old and not since:
-            self.marks.set(key, old.status, old.note, old.label, old.amount, only=made)
+            self.marks.set(
+                key, old.status, old.note, old.label, old.amount,
+                vendor=old.vendor, since=old.since or old.at, only=made,
+            )  # fmt: skip
             return
         same = typed is not None and typed.status == saved["status"]
         self.marks.clear(key, typed if same else None, only=made, leave=None if same else typed)
@@ -841,7 +857,7 @@ class Workspace:
     # -- reminders -----------------------------------------------------------------------------
     def reminders(self) -> ReminderList:
         """The list as it is now: made fresh, so a tick or a send shows at once."""
-        saved = self.reminder_store.load()
+        saved = self.reminder_store.load(self._rows_now())
         with using(self.settings.load()):
             out = build_list(self.snapshot(), saved, self.today(), self.now())
         return out.model_copy(update={"warnings": self.reminder_store.warnings})
@@ -850,7 +866,8 @@ class Workspace:
         snap = self.snapshot()
         done = [i.id for i in snap.invoices if i.stage in ("to_pay", "paid")] if snap else []
         self.reminder_store.set_ticks(
-            ids, on, done, starts_unticked(snap), self._billed(), for_later(snap)
+            ids, on, done, starts_unticked(snap), self._billed(), for_later(snap),
+            self._rows_now(),
         )
 
     def assign_reminder(self, row_id: str, name: str) -> Act | None:
@@ -861,9 +878,10 @@ class Workspace:
         if row is None:
             raise APError("not_found", "This invoice is no longer in Reminders.")
         says = said_now(self.snapshot()).get(row_id, "") if name else ""
-        before = self.reminder_store.assign(row_id, name, says)
-        if name_key(before["name"]) == name_key(name):
+        rows = self._rows_now()
+        if name_key(self.reminder_store.load(rows).assigned.get(row_id, "")) == name_key(name):
             return None
+        before = self.reminder_store.assign(row_id, name, says, vendor=rows.vendor(row_id))
         inv = self.invoice(row.invoice_id)
         text = f"Assigned {inv.vendor} {inv.number} to {name}" if name else (
             f"Removed the assignment of {inv.vendor} {inv.number}"

@@ -17,6 +17,7 @@ from .candidates import (
 )
 from .claims import LEANS, NO_MATCH, OTHER
 from .context import Context, Item, Note
+from .loading import VENDOR_SETUP
 from .references import names_another
 from .util import (
     CENT,
@@ -66,7 +67,7 @@ LEFT_OVER = "GR may be from a credit memo"
 
 @dataclass
 class Step:
-    """What happens next. ``kind``: ok, update, sap, wait, chase or check."""
+    """What happens next. ``kind``: ok, update, vendor, sap, wait, chase or check."""
 
     what: str
     kind: str
@@ -100,6 +101,8 @@ class Decision:
     def __post_init__(self) -> None:
         r = self.item.row
         self.flags = unique(f for f in self.flags if f)
+        if self.no_vendor:  # nothing can be recorded for a vendor that is not in SAP
+            self.flags = [f for f in self.flags if f != "Ready to Record"]
         self.chase = unique(c.strip() for c in self.chase if c and c.strip())
         self.now_prpo = cell_text(r.get("PR/PO"))
         self.now_gr = cell_text(r.get("GR"))
@@ -112,6 +115,7 @@ class Decision:
 
     row = property(lambda self: self.item.row["_row"])
     status = property(lambda self: self.item.row["_status"])
+    no_vendor = property(lambda self: self.status == VENDOR_SETUP)
     net = property(lambda self: self.item.row["_net"])
     invoice = property(lambda self: cell_text(self.item.row.get("Invoice #")))
     vendor = property(lambda self: cell_text(self.item.row.get("Vendor Name")))
@@ -120,6 +124,11 @@ class Decision:
     requestor = property(
         lambda self: person(cell_text(self.item.row.get("Requestor")).split(",")[0])
     )  # noqa: E501
+
+    @property
+    def is_pending(self) -> bool:
+        """Pending, or that but for its vendor: its PR, PO and GR are looked for."""
+        return self.status == "Pending" or self.no_vendor and not self.item.row["_matched"]
 
     def note(self, *kinds: str) -> Note | None:
         return next((n for k in kinds for n in self.notes if n.kind == k), None)
@@ -678,7 +687,7 @@ def _needs_a_guess(w: _Working) -> bool:
     name this invoice."""
     item = w.item
     a = item.alloc.get(item.pos[0]) if len(item.pos) == 1 else None
-    if w.row["_status"] != "Ready to Record" or not a or a["credit"] or not item.guess_mates:
+    if not w.row["_matched"] or not a or a["credit"] or not item.guess_mates:
         return False
     if a["takes"] - a["gr_before"] <= tolerance(a["takes"]):
         return False
@@ -1125,6 +1134,8 @@ def _look_for_rest(w: _Working) -> None:
 def next_step(d: Decision) -> Step:
     f = set(d.flags)
     asked = d.requestor
+    if d.no_vendor:
+        return Step("Vendor needs to be set up in SAP", "vendor", asked)
     if NO_AMOUNT in f:
         return Step("Enter the amount in the tracker", "update")
     if ODD_TAX in f:
@@ -1177,8 +1188,6 @@ def next_step(d: Decision) -> Step:
             return Step("Check that it is not entered twice", "check", asked)
         if d.note("unsure_currency"):
             return Step("Enter the currency in the tracker", "update")
-        if d.note("unsure_vendor"):
-            return Step("Check the vendor in the tracker", "check", asked)
         return Step("Check which invoice the GR is for", "check", who)
     if d.gr == "Yes" and "New PO Needed" not in f:
         return Step("Ready to record in SAP", "ok")

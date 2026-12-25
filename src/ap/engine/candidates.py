@@ -192,7 +192,8 @@ def _po_candidates(ctx: Context, r: dict, net: float, exclude: set[str]) -> list
         if by_id:
             score += 1
         else:
-            why.append("it is the same vendor under another vendor ID")
+            other = "it is the same vendor under another vendor ID"
+            why.append(other if vid else "it is for a vendor of that name")
         if left + tol < net:
             score -= 2
             why.append(f"it has only {fmt(left, cur)} left")
