@@ -28,8 +28,9 @@ def test_history_filters_stay_below_the_title_bar_when_they_wrap(app, page):
     assert first.bounding_box()["y"] >= bar["y"] + bar["height"]
 
 
-# Arko's laptop, December 2026: 14 inches, 1920 x 1200, less the taskbar, at 150% and at 125%
-LAPTOP = [(1280, 752), (1536, 912)]
+# Arko's screens, December 2026, less the taskbar: a 14-inch laptop of 1920 x 1200 at 150% and at
+# 125%, a 1080p and a 1440p monitor
+SCREENS = [(1280, 752), (1536, 912), (1920, 1032), (2560, 1392)]
 VIEWS = ("today", "new", "reminders", "files", "shared", "orders", "record", "sap", "metrics",
          "history", "settings")  # fmt: skip
 CUT = """() => [...document.querySelectorAll('button, a[href], input, textarea')].filter(e => {
@@ -39,8 +40,8 @@ CUT = """() => [...document.querySelectorAll('button, a[href], input, textarea')
 }).map(e => e.id || e.textContent.trim() || e.className)"""
 
 
-@pytest.mark.parametrize("size", LAPTOP)
-def test_every_screen_fits_a_14_inch_laptop(app, page, size):
+@pytest.mark.parametrize("size", SCREENS)
+def test_every_view_fits_the_screens_in_use(app, page, size):
     page.set_viewport_size({"width": size[0], "height": size[1]})
     ready(app, page)
     for view in VIEWS:
@@ -50,7 +51,7 @@ def test_every_screen_fits_a_14_inch_laptop(app, page, size):
         assert page.evaluate(CUT) == [], view
 
 
-@pytest.mark.parametrize("size", LAPTOP)
+@pytest.mark.parametrize("size", SCREENS)
 def test_each_summary_in_reminders_stays_on_one_line(app, page, size):
     page.set_viewport_size({"width": size[0], "height": size[1]})
     ready(app, page)

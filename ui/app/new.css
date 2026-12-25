@@ -11,7 +11,7 @@
 .am-new-options { display: flex; flex-wrap: wrap; gap: var(--s4-space-1); }
 #new-marks { display: flex; flex-direction: column; gap: var(--s4-space-1); }
 #new-work > * { flex: none; }
-#new-work { padding-inline: var(--s4-space-1); }
+#new-work { padding-inline: var(--s4-space-2); } /* room for the ring of a field in use */
 #new-work .am-new-file.s4-pane { gap: var(--s4-space-1); }
 .am-new-name { overflow-wrap: anywhere; font-weight: var(--md-sys-typescale-emphasized-body-large-weight); }
 .am-new-end { position: sticky; inset-block-end: calc(-1 * var(--s4-space-6)); margin-block-end: calc(-1 * var(--s4-space-6)); z-index: 1; padding-block: var(--s4-space-1) var(--s4-space-4); background: var(--am-page); }

@@ -301,10 +301,10 @@
   }
   function nothing() {
     function say(title, text, more) { return h`<div class="am-finish am-done"><div><h2 class="s4-display-small">${title}</h2><p>${text}</p></div>${more || ''}</div>`; }
-    var pick = h`<div class="s4-row"><button class="s4-button" data-size="m" type="button" data-choose-emails>Choose Folder</button></div>`;
+    var pick = h`<div class="s4-row"><button class="s4-button" type="button" data-choose-emails>Choose Folder</button></div>`;
     if (!N) return failed ? say('New Invoices Could Not Be Read', failed) : say('Loading', 'Reading the tracker.');
     if (!N.folder) return say('Choose the Email Folder', 'The folder where invoice emails are saved. AP only reads it.', pick);
-    if (!N.found) return say('Email Folder Not Found', N.folder, h`<div class="s4-row"><button class="s4-button" data-size="m" type="button" data-cmd-run="refresh">Try Again</button><button class="s4-button" data-size="m" data-variant="tonal" data-color="neutral" type="button" data-choose-emails>Choose Folder</button></div>`);
+    if (!N.found) return say('Email Folder Not Found', N.folder, h`<div class="s4-row"><button class="s4-button" type="button" data-cmd-run="refresh">Try Again</button><button class="s4-button" data-variant="tonal" data-color="neutral" type="button" data-choose-emails>Choose Folder</button></div>`);
     if (reading || N.reading) return say('Reading Emails', progress() || 'New invoices appear here.');
     return say('No New Invoices', 'Invoices from new emails appear here.');
   }
