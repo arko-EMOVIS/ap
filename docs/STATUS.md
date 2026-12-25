@@ -21,6 +21,13 @@ Start here. The documents of the first app and the agent before it were deleted 
   offered back, dates typed as text among them); all are fixed with tests. Claude's readings, not confirmed: an invoice marked N/A counts as "twice";
   a File Name that differs from its own Invoice Date or Amount, another vendor in the old name, or a SAP number the tracker does not
   know yet shows a warning, and Rename PDF still works. Not tried on real Windows, Acrobat or OneDrive.
+- **GST and QST check (Arko, December 25, 2026):** AP reads the PDFs of 1320's CAD invoices and says which GST and QST are missing or
+  differ in the tracker. The rules are in `docs/PLAN.md`, "GST and QST"; **the `ap-matching` skill still needs the same ones**.
+  Claude's readings, not confirmed: recorded invoices are a folded list in File Issues; the newest 3 recorded invoices teach what a vendor
+  charges, and the majority decides; when the PDF's total is not the tracker's amount, the taxes are only a suggestion; HST is suggested
+  under GST; these items do not wait for Claude's morning run. Not tried: real vendors' PDFs, OneDrive cloud-only files, Go to Cell
+  on GST and QST in real Excel. A payments page test failed once in a busy run and then passed 19 times; the cause is not known. Two
+  reloads at once can no longer show the older answer, which may or may not have been it.
 - **Credit memos are written "[Vendor] Cr. [number]"** in SAP from now on (Arko, December 24, 2026). AP reads both, and a file
   name may say either.
 - **The daily run writes only the app's files** (Arko, December 24, 2026: "completely replace the AP matching spreadsheet. But keep it

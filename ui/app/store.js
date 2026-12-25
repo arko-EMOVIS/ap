@@ -157,7 +157,8 @@
     });
   };
   /* what Python knows now, without reading the files again */
-  S.reload = function () { return AP.api.snapshot().then(function (r) { if (r && r.snapshot) { take(r.snapshot); AP.emit('data'); } }); };
+  var asked = 0;          /* two at once can come back in the wrong order: the older answer is dropped */
+  S.reload = function () { var mine = ++asked; return AP.api.snapshot().then(function (r) { if (mine === asked && r && r.snapshot) { take(r.snapshot); AP.emit('data'); } }); };
   /* ---------- what was done, and taking it back (src/ap/activity.py) ---------- */
   S.acts = [];
   S.readActs = function () { return AP.api.activity().then(function (r) { if (!AP.isError(r)) { S.acts = r.acts; AP.emit('acts'); } }); };
