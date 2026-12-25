@@ -901,12 +901,12 @@ class Workspace:
         with using(setup):
             return self.desk.review(known)
 
-    def save_new(self, item_id: str, agreed: str) -> SavedCopy:
-        """Saves the PDF of one new invoice under the name the person saw."""
+    def save_new(self, item_id: str, name: str, company: str) -> SavedCopy:
+        """Saves the PDF of one new invoice under the name and in the company the person saw."""
         item = next((i for i in self.new_invoices().items if i.id == item_id), None)
         if item is None:
             raise APError("not_found", "AP does not know that PDF. Refresh, then try again.")
-        return self.desk.save(item, agreed)
+        return self.desk.save(item, name, company)
 
     # -- reminders -----------------------------------------------------------------------------
     def reminders(self) -> ReminderList:

@@ -263,15 +263,18 @@ class Desk:
             raise APError("not_found", "AP does not know that PDF. Refresh, then try again.")
 
     # -- Save ------------------------------------------------------------------------------------
-    def save(self, item: NewInvoice, agreed: str) -> SavedCopy:
-        """Saves the copy, or finds that it is saved. ``agreed``: the name the person saw."""
+    def save(self, item: NewInvoice, name: str, company: str) -> SavedCopy:
+        """Saves the copy, or finds that it is saved. ``name`` and ``company``: what the person
+        saw; of the company its code is enough."""
         if item.file_name_problem or not item.file_name:
             raise APError("no_name", item.file_name_problem or "The file has no name yet.")
-        if item.file_name != agreed:
+        if item.file_name != name:
             raise APError("changed", f"The file name is now “{item.file_name}”. Look at it again.")
         code = str(item.company.value or "")[:4]
         if not re.fullmatch(r"\d{4}", code):
             raise APError("no_company", "Select the company first.")
+        if str(company or "")[:4] != code:
+            raise APError("changed", f"The company is now {code}. Look at it again.")
         folder = self.folders_to_save().get(code)
         if folder is None:
             raise APError("no_folder", f"The folder for new invoices of {code} was not found. "

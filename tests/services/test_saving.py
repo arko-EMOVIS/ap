@@ -70,7 +70,7 @@ def item(ws):
 
 def save(ws):
     one = item(ws)
-    return ws.save_new(one.id, one.file_name)
+    return ws.save_new(one.id, one.file_name, one.company.value)
 
 
 def refused(ws, folder, *words, code=""):
@@ -172,7 +172,7 @@ def test_twice_quickly_makes_one_copy(ws, folder):
 
     def go():
         start.wait()
-        out.append(ws.save_new(one.id, one.file_name))
+        out.append(ws.save_new(one.id, one.file_name, one.company.value))
 
     both = [threading.Thread(target=go) for _ in range(2)]
     for t in both:
@@ -257,8 +257,21 @@ def test_the_name_is_the_one_the_person_saw(ws, folder):
     one = item(ws)
     ws.desk.type(one.id, "number", "HF-1002")
     with pytest.raises(APError, match="HF-1002"):
-        ws.save_new(one.id, one.file_name)
+        ws.save_new(one.id, one.file_name, one.company.value)
     assert not (folder / SAVED).exists()
+
+
+def test_the_company_is_the_one_the_person_saw(ws, folder, root):
+    one, before = item(ws), tree(root.parent.parent)
+    assert one.company.value.startswith("1391")
+    ws.desk.type(one.id, "company", "1279")
+    for seen in (one.company.value, "1391", "", None):
+        with pytest.raises(APError, match="company is now 1279") as why:
+            ws.save_new(one.id, one.file_name, seen)
+        assert why.value.code == "changed"
+    new = set(tree(root.parent.parent)) - set(before)
+    assert not [n for n in new if n.endswith(".pdf")]
+    assert ws.save_new(one.id, one.file_name, "1279").company == "1279"
 
 
 def test_another_name_after_the_save_needs_undo_first(ws, folder):
@@ -366,7 +379,7 @@ def test_only_a_pdf_ap_knows(ws):
     with pytest.raises(APError):
         ws.desk.type("x", "vendor", "y")
     with pytest.raises(APError):
-        ws.save_new("x", "y")
+        ws.save_new("x", "y", "1391")
 
 
 def test_a_file_that_cannot_be_read_is_kept(ws):
