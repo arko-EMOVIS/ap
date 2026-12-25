@@ -15,6 +15,8 @@
 .am-hist-text { overflow-wrap: anywhere; }
 .am-hist-more { align-self: center; }
 .am-hist-find { inline-size: calc(var(--s4-space-16) * 4); }
+/* in a narrow window the filters take two rows: the bar grows, or the first row is cut off at the top */
+.s4-top-app-bar:has(.am-hist-find) { block-size: auto; min-block-size: var(--s4-size-top-app-bar); grid-template-rows: minmax(var(--s4-size-top-app-bar), auto); padding-block: var(--s4-space-1); }
 
 .am-export .s4-dialog-content { gap: var(--s4-space-3); color: var(--md-sys-color-on-surface); }
 .am-export :is(p) { margin: 0; }
