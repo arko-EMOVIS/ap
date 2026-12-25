@@ -13,6 +13,8 @@ from playwright.sync_api import expect
 from ap.accrual_desk import default_month, month_name, shifted
 from ap.errors import APError
 
+from .harness import at_rest
+
 M = default_month(date.today())
 
 
@@ -20,8 +22,7 @@ M = default_month(date.today())
 def screen(app, page):
     page.set_viewport_size({"width": 1536, "height": 912})
     page.goto(app.url)
-    page.wait_for_function("window.AP && AP.store.phase === 'ready'", timeout=30_000)
-    page.wait_for_function("!AP.store.refreshing", timeout=60_000)
+    at_rest(app, page)
     page.keyboard.press("Control+8")
     expect(page.locator(".am-acc-row").first).to_be_visible(timeout=20_000)
     return page
