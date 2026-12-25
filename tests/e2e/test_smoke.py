@@ -356,8 +356,13 @@ def test_today_is_one_click_away_after_several_invoices(app, page):
     page.locator("#today-list").wait_for()
 
 
-def test_an_and_sign_reads_as_one(app, page):
+def test_an_and_sign_reads_as_one(app, page, monkeypatch):
     ready(app, page)
+    page.wait_for_function("!AP.store.refreshing")
+    ws = app.api._need()  # a refresh would put the real invoice back
+    monkeypatch.setattr(ws, "refresh", lambda: False)
+    ws.wait(30)
+    page.wait_for_timeout(500)  # its result is on its way to the page
     page.wait_for_function("!AP.store.refreshing")
     page.evaluate("""() => { const i = AP.store.snap.invoices.find(i => i.record && i.record.ready);
         i.vendor = 'Halden & Son <b>'; i.number = 'HF-12345678901234'; AP.emit('data');
