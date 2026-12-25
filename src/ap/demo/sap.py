@@ -69,16 +69,30 @@ def _write(path: Path, headers: list[str], rows: list[list], formats: dict[str, 
     wb.save(path)
 
 
+GLS = ("604000", "604200", "616000", "622600", "623100", "626000")
+
+
+def _coding(w: World, p: Po) -> tuple[str, str]:
+    """The GL and cost center of a PO of which the scene says nothing: a vendor always has the
+    same. One vendor's POs have no cost center."""
+    if p.wbs or p.cost_center:
+        return p.gl, p.cost_center
+    vid = w.vid(p.vendor)
+    cost = "" if p.vendor == "Aster Field Events" else f"{p.company}0{100 * (vid % 3 + 1)}"
+    return GLS[vid % len(GLS)], cost
+
+
 def po_rows(w: World) -> list[list]:
     out = []
     for p in w.pos.values():
+        gl, cost = _coding(w, p)
         for ln in p.lines:
             out.append([
                 f"{p.number}/{ln.line}", None, p.owner.upper(), ln.text[:40], r2(ln.value),
                 r2(ln.received), r2(ln.invoiced), r2(ln.value - ln.received),
                 r2(ln.value - ln.invoiced), _when(w.day(-p.delivery_in)), p.number, p.status,
-                _sap_name(p.vendor), str(p.company), p.cost_center or None, p.currency, None,
-                p.gl, 1.0, None, str(w.vid(p.vendor)), p.wbs or None,
+                _sap_name(p.vendor), str(p.company), cost or None, p.currency, None,
+                gl, 1.0, None, str(w.vid(p.vendor)), p.wbs or None,
             ])
     for o in w.other_pos:
         out.append([
@@ -157,7 +171,7 @@ def pr_rows(w: World) -> tuple[list[list], list[list]]:
         value = sum(ln.value for ln in p.lines)
         source = "mp" if value < 5000 else "rtp"
         add(w.number("2099"), p.number, "Approved", p.company, p.owner, p.lines[0].text, value,
-            p.currency, source, p.vendor, "", p.cost_center, p.gl)
+            p.currency, source, p.vendor, "", *reversed(_coding(w, p)))
     for q in w.other_prs:
         add(q["pr"], q["po"], "Approved", q["company"], "Noor Haddad", "Fournitures atelier",
             q["value"], q["currency"], "rtp", "", "")

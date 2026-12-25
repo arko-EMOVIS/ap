@@ -1,0 +1,170 @@
+"""What a person chose for the month's accrual (``ap-accrual.json``).
+
+``{"version": 1, "months": {"2026-12": {<id of the invoice>: {"at": when, "company", "vendor_id",
+"currency", "choice": {…}}}}}``. ``choice`` is an ``AccrualChoice`` without its empty fields; ``{}``
+means that AP's own answer counts again. It stays, so that a conflict copy of OneDrive cannot bring
+the old one back. An entry AP does not understand is skipped; when that invoice is chosen again,
+the entry moves to a list ``odd`` in the same file.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+from collections.abc import Callable, Iterable
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+from pydantic import ValidationError
+
+from ap.accrual_model import AccrualChoice, ChosenLine, EarlierAccrual
+from ap.errors import APError
+from ap.io.jsondoc import JsonDoc
+from ap.io.safe import WriteArea, open_shared
+from ap.model import M
+
+log = logging.getLogger(__name__)
+
+NAME = "ap-accrual.json"
+MONTH = re.compile(r"20\d\d-(0[1-9]|1[0-2])")
+NEVER = datetime(1970, 1, 1, tzinfo=UTC)
+
+
+class Kept(M):
+    """One entry of the file."""
+
+    at: datetime
+    company: str = ""
+    vendor_id: str = ""
+    currency: str = ""
+    choice: AccrualChoice = AccrualChoice()
+
+    @property
+    def empty(self) -> bool:
+        return not said(self.choice)
+
+
+def said(choice: AccrualChoice) -> dict[str, Any]:
+    """The choice without its empty fields and without which invoice it is about."""
+    out = choice.model_dump(mode="json", exclude={"number", "vendor", "amount_was"})
+    return {k: v for k, v in out.items() if v is not None and v not in ({}, [])}
+
+
+def _kept(raw: Any) -> Kept | None:
+    try:
+        one = Kept.model_validate(raw)
+        return one.model_copy(update={"at": one.at.astimezone(UTC)})
+    except (ValidationError, ValueError, OverflowError):
+        return None
+
+
+def _written(one: Kept) -> dict[str, Any]:
+    out = one.model_dump(mode="json")
+    facts = {k: v for k, v in out["choice"].items()
+             if k in ("number", "vendor", "amount_was") and v is not None}  # fmt: skip
+    return {**out, "choice": {} if one.empty else {**said(one.choice), **facts}}
+
+
+def _months(raw: dict[str, Any]) -> Iterable[tuple[str, dict[str, Any]]]:
+    for month, entries in raw["months"].items():
+        if MONTH.fullmatch(str(month)) and isinstance(entries, dict):
+            yield month, entries
+
+
+class AccrualStore:
+    def __init__(
+        self, area: WriteArea, folder: Path, backups: Path, *, now: Callable[[], datetime]
+    ) -> None:
+        self.folder, self.now = folder, now
+        self.doc = JsonDoc(area, folder / NAME, backups, section="months", kind=dict,
+                           what="The file with your accrual choices", now=now)  # fmt: skip
+
+    def _merge_conflicts(self, raw: dict[str, Any]) -> None:
+        """What OneDrive's conflict copies have: of each invoice and month the newer."""
+        for path in sorted(self.folder.glob("ap-accrual-*.json")):
+            try:
+                with open_shared(path) as fh:
+                    other = json.loads(fh.read().decode("utf-8-sig"))
+                theirs = [(m, k, v) for m, some in _months(other) for k, v in some.items()]
+            except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+                log.warning("could not read the conflict copy %s", path.name)
+                continue
+            for month, key, value in theirs:
+                mine = raw["months"].setdefault(month, {})
+                if not isinstance(mine, dict) or (new := _kept(value)) is None:
+                    continue
+                old = _kept(mine[key]) if key in mine else None
+                if key not in mine or old is not None and new.at > old.at:
+                    mine[key] = value
+
+    def load(self) -> dict[str, dict[str, Kept]]:
+        """Every month's entries, also the empty ones."""
+        raw = self.doc.read()
+        self._merge_conflicts(raw)
+        out: dict[str, dict[str, Kept]] = {}
+        for month, entries in _months(raw):
+            found = {k: _kept(v) for k, v in entries.items()}
+            if None in found.values():
+                log.warning("a choice of %s could not be understood", month)
+            out[month] = {k: v for k, v in found.items() if v is not None}
+        return out
+
+    def put(self, month: str, key: str, new: Kept, only: Kept | None | str = "any") -> None:
+        """``only``: what has to be there now (None: nothing), or the change is refused."""
+        if not MONTH.fullmatch(month):
+            raise APError("invalid_input", "That month is not valid.")
+
+        def change(raw: dict[str, Any]) -> bool:
+            self._merge_conflicts(raw)
+            if not isinstance(raw["months"].get(month, {}), dict):
+                self._odd(raw, raw["months"].pop(month))
+            entries = raw["months"].setdefault(month, {})
+            old = _kept(entries[key]) if key in entries else None
+            if key in entries and old is None:
+                self._odd(raw, entries.pop(key))
+            if only != "any" and _same(old) != _same(only):
+                raise APError("changed", "It changed again since, so nothing was undone.")
+            # later than what it replaces, also when that came from a PC whose clock is ahead
+            at = max(self.now().astimezone(UTC), (old.at if old else NEVER) + timedelta(seconds=1))
+            entries[key] = _written(new.model_copy(update={"at": at}))
+            return True
+
+        self.doc.update(change)
+
+    @staticmethod
+    def _odd(raw: dict[str, Any], value: Any) -> None:
+        odd = raw.get("odd", [])
+        raw["odd"] = [*(odd if isinstance(odd, list) else [odd]), value]
+
+    @property
+    def warnings(self) -> list[str]:
+        return [*self.doc.kept, *([self.doc.problem] if self.doc.problem else [])]
+
+
+def _same(one: Any) -> dict[str, Any]:
+    return said(one.choice) if isinstance(one, Kept) else {}
+
+
+def earlier(months: dict[str, dict[str, Kept]], before: str) -> list[EarlierAccrual]:
+    """The codings a person chose in the months before this one. Of an invoice whose parts have
+    several, each of them is offered."""
+    out = []
+    for month, entries in sorted(months.items()):
+        if month >= before:
+            continue
+        for one in entries.values():
+            c = one.choice
+            if c.on is False or c.amount_was is None or not c.number:
+                continue
+            lines = list(c.lines)
+            if not lines and c.coding:
+                lines = [ChosenLine(amount=c.amount_was, coding=c.coding)]
+            if lines:
+                out.append(EarlierAccrual(
+                    month=month, company=one.company, vendor_id=one.vendor_id,
+                    vendor=c.vendor or "", number=c.number, amount=c.amount_was,
+                    currency=one.currency, lines=lines,
+                ))  # fmt: skip
+    return out

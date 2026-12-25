@@ -22,7 +22,18 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from ap import claude_run, excel, folders, listing, metrics, recorded, saving, sources
+from ap import (
+    accrual_desk,
+    claude_run,
+    excel,
+    folders,
+    listing,
+    metrics,
+    recorded,
+    saving,
+    sources,
+)
+from ap.accrual_model import Accrual
 from ap.activity import Activity
 from ap.blank_id import Rows, name_key
 from ap.duplicates import find_duplicates, not_dismissed
@@ -199,9 +210,14 @@ class Workspace:
             now=now, sleep=sleep,
         )
         self.activity.undoers[saving.KIND] = self.desk.undo
+        self.accruals = accrual_desk.AccrualDesk(
+            self.area, self.folders.data, backups, self.activity, now=now
+        )
+        self.activity.undoers[accrual_desk.KIND] = self.accruals.undo
         self._lock = threading.RLock()  # the fields below
         self._read_from: tuple[Path, Path] | None = None  # the copies of the last refresh
         self._known: Any = None  # what New Invoices needs of them
+        self._engine_read: EngineInput | None = None  # what the engine read in it
         self._recording = threading.Lock()
         self._running: threading.Thread | None = None
         self._snapshot: Snapshot | None = None
@@ -564,6 +580,7 @@ class Workspace:
         with self._lock:
             self._snapshot = snap
             self._read_from, self._known = (tracker, exports_copy), None
+            self._engine_read = inp
             self._paths = {p.id: str(Path(p.folder) / p.rel) for p in pdfs.files}
             self._found = {}
             self._workbook_marks = run.marks
@@ -993,6 +1010,38 @@ class Workspace:
         email = self._email_of(pdf)
         data = read_pdf_of(email.parent, email.name, pdf, self.sleep)
         return self.inbox.pdf_name(pdf), data
+
+    # -- Accrual -------------------------------------------------------------------------------
+    def _accrual_inputs(self) -> accrual_desk.Inputs:
+        with self._lock:
+            read, workbook = self._engine_read, self._workbook_marks
+        snap = self.snapshot()
+        if read is None or snap is None:
+            raise APError("not_ready", "AP did not read the tracker yet. Refresh first.")
+        read = read.model_copy(update={"marks": self.marks.load(workbook)})
+        new, notes = [], []
+        if self.desk.emails is not None and self.desk.emails.is_dir():
+            try:
+                new = self.new_invoices().items
+            except APError as exc:
+                notes.append(f"The invoices of New Invoices are not here. {exc.message}")
+        return accrual_desk.Inputs(
+            read, recorded=snap.recorded, new=new, invoices=snap.invoices, warnings=notes
+        )
+
+    def accrual(self, month: str) -> Accrual:
+        """The month's accrual as it is now. The first time after a refresh it takes a while."""
+        inputs = self._accrual_inputs()
+        try:
+            return self.accruals.month(month, inputs)
+        except APError:
+            raise
+        except OSError as exc:  # a refresh is replacing the copies at this moment
+            log.warning("the accrual could not be made", exc_info=True)
+            raise APError("not_ready", "AP is reading the tracker. Try again in a moment.") from exc
+
+    def choose_accrual(self, month: str, invoice: str, change: dict[str, Any]) -> Act | None:
+        return self.accruals.choose(month, invoice, change, self._accrual_inputs())
 
     # -- reminders -----------------------------------------------------------------------------
     def reminders(self) -> ReminderList:

@@ -12,6 +12,8 @@ from typing import TYPE_CHECKING, Annotated, Any, Literal
 from pydantic import BaseModel, Field, StringConstraints
 
 from ap import export
+from ap.accrual_desk import default_month, month_name
+from ap.app.bridge_accrual import Month
 from ap.app.bridge_base import _api, error
 from ap.errors import APError
 from ap.folders import EXPORTS_FOLDER
@@ -26,10 +28,11 @@ Id = Annotated[str, StringConstraints(min_length=1, max_length=600)]
 
 
 class _ExportIn(BaseModel):
-    view: Literal["today", "orders", "files", "shared", "invoices", "metrics", "all"]
+    view: Literal["today", "orders", "files", "shared", "invoices", "metrics", "accrual", "all"]
     ids: list[Id] | None = Field(default=None, max_length=20000)
     name: str | None = Field(default=None, max_length=400)
     folder: str | None = Field(default=None, max_length=1000)
+    month: Month | None = None  # of the accrual
 
 
 def _same(path: str | Path) -> str:
@@ -96,23 +99,34 @@ class ExportApi:
         self._refuse_exports(ws, path)  # a link with that name
         return path, export.saved_before(path)
 
-    def _wanted(self, view: Any, ids: Any, name: Any, folder: Any):
-        data = _ExportIn(view=view, ids=ids, name=name, folder=folder)
+    def _wanted(self, view: Any, ids: Any, name: Any, folder: Any, month: Any):
+        data = _ExportIn(view=view, ids=ids, name=name, folder=folder, month=month)
         ws = self._need()
         snap = ws.snapshot()
         if snap is None:
             raise APError("no_data", "There is nothing to export yet. Refresh first.")
-        made = export.make_export(snap, data.view, data.ids)
+        accrual, month = None, data.month or default_month(ws.today())
+        if data.view in ("accrual", "all"):
+            try:
+                accrual = ws.accrual(month)
+            except APError as exc:
+                if data.view == "accrual":
+                    raise
+                log.warning("All Screens without the accrual: %s", exc.message)
+        made = export.make_export(snap, data.view, data.ids, accrual)
         usual_name = f"{export.FILE_NAMES[data.view]}.xlsx"
+        if data.view == "accrual":
+            usual_name = f"Accrual {month_name(month)}.xlsx"
         return data, ws, made, usual_name if data.name is None else data.name
 
     # -- the page's methods ------------------------------------------------------------------------
     @_api
     def export_info(
-        self, view: Any = None, ids: Any = None, name: Any = None, folder: Any = None
-    ) -> dict[str, Any]:
+        self, view: Any = None, ids: Any = None, name: Any = None, folder: Any = None,
+        month: Any = None,
+    ) -> dict[str, Any]:  # fmt: skip
         """What saving would do: the name and folder, and what it would replace."""
-        data, ws, made, raw = self._wanted(view, ids, name, folder)
+        data, ws, made, raw = self._wanted(view, ids, name, folder, month)
         where = self._folder(ws, data.folder)
         answer = {
             "name": raw,
@@ -123,6 +137,7 @@ class ExportApi:
             "last": False,  # it is the one exported last, so AP can show it in its folder
             "count": made.count,
             "noun": made.noun,
+            "note": made.note,
             "problem": "",
         }
         try:
@@ -139,9 +154,10 @@ class ExportApi:
 
     @_api
     def export_excel(
-        self, view: Any = None, ids: Any = None, name: Any = None, folder: Any = None
-    ) -> dict[str, Any]:
-        data, ws, made, raw = self._wanted(view, ids, name, folder)
+        self, view: Any = None, ids: Any = None, name: Any = None, folder: Any = None,
+        month: Any = None,
+    ) -> dict[str, Any]:  # fmt: skip
+        data, ws, made, raw = self._wanted(view, ids, name, folder, month)
         if not made.count:
             return error("nothing", "There is nothing to export there.")
         where = self._folder(ws, data.folder)

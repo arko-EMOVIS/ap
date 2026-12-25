@@ -27,6 +27,7 @@ from pydantic import BaseModel, Field, StrictBool, StringConstraints
 
 from ap import __version__, excel, folders
 from ap.app import events, nativeframe
+from ap.app.bridge_accrual import AccrualApi
 from ap.app.bridge_activity import ActivityApi
 from ap.app.bridge_base import BRIDGE_MARK, Turns, _api, error  # noqa: F401 - BRIDGE_MARK: the tests
 from ap.app.bridge_export import ExportApi
@@ -171,8 +172,8 @@ def _pick_workbook(window: Any, start: Path | None) -> Path | None:
 
 
 class Api(
-    ActivityApi, ExportApi, MetricsApi, NewInvoicesApi, RemindersApi, SettingsApi, StampingApi,
-    UpdatesApi,
+    AccrualApi, ActivityApi, ExportApi, MetricsApi, NewInvoicesApi, RemindersApi, SettingsApi,
+    StampingApi, UpdatesApi,
 ):
     """Exposed to the page as ``window.pywebview.api``. ``window.py`` makes it, attaches the
     window, and starts the watch for changed files. Everything after ``demo`` is for tests."""
