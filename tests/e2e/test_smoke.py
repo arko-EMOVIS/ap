@@ -401,3 +401,24 @@ def test_a_tracker_missing_for_a_moment_can_be_tried_again(app, page, home):
     away.rename(tracker)
     cover.get_by_role("button", name="Try Again").click()
     page.wait_for_function("AP.store.phase === 'ready'", timeout=20000)
+
+
+def test_tracker_not_found_stays_when_something_ends_in_the_background(app, page, home):
+    snapshot = ready(app, page)
+    page.wait_for_function("!AP.store.refreshing")
+    tracker = next(p for p in home.glob("*Accounts Payable*.xlsx"))
+    away = tracker.with_name("away.tmp")
+    tracker.rename(away)
+    page.goto("about:blank")
+    page.goto(app.url)
+    again = page.locator("#cover").get_by_role("button", name="Try Again")
+    again.wait_for()
+    page.evaluate("AP.emit('taxes', { done: true, changed: 1 })")
+    page.evaluate("s => AP.emit('snapshot', { snapshot: s })", snapshot)
+    page.evaluate("AP.emit('refresh_failed', { message: 'It could not be read.' })")
+    page.wait_for_timeout(500)
+    page.evaluate("AP.emit('state')")
+    assert again.is_visible() and "Tracker Not Found" in page.locator("#cover").inner_text()
+    away.rename(tracker)  # it is back, and AP read it by itself
+    page.evaluate("s => AP.emit('snapshot', { snapshot: s })", snapshot)
+    page.wait_for_function("AP.store.phase === 'ready' && document.getElementById('cover').hidden")
