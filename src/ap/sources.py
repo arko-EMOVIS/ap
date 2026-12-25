@@ -3,10 +3,14 @@ file Excel has open).
 
 A copy is made again only when the source's time or size changed, and keeps the source's time, so
 the engine can keep what it parsed. The exports' folder keeps its name: the date is in it.
+
+Another version of a file gets a folder of its own, so a refresh that fails or refuses its files
+never touches the copies of the last good one: New Invoices reads those again later.
 """
 
 from __future__ import annotations
 
+import hashlib
 import io
 import logging
 import os
@@ -151,6 +155,7 @@ class Copies:
         self.folder = folder
         self.sleep = sleep
         self._seen: dict[Path, tuple[int, int]] = {}
+        self._used: set[Path] = set()  # the folders of the last refresh that worked
         self._paid: tuple[tuple[int, int], list[dict]] | None = None
         self._older: tuple[tuple[str, int, int], int] | None = None
 
@@ -159,23 +164,69 @@ class Copies:
             now = source.stat()
         except OSError:
             now = None
-        if now is not None and self._seen.get(target) == (now.st_mtime_ns, now.st_size):
-            if target.is_file() and target.stat().st_size == now.st_size:
-                return target, now
-        data, st = read_steady(
+        if now is not None and self._have(target, now):
+            return target, now
+        data, st = self._read(source, what)
+        self._write(target, data, st)
+        return target, st
+
+    def _have(self, target: Path, now: os.stat_result) -> bool:
+        return (
+            self._seen.get(target) == (now.st_mtime_ns, now.st_size)
+            and target.is_file()
+            and target.stat().st_size == now.st_size
+        )
+
+    def _read(self, source: Path, what: str) -> tuple[bytes, os.stat_result]:
+        return read_steady(
             source,
             what,
             # an .xls is another format: only its size can be checked
             check=is_workbook if source.suffix.lower() == ".xlsx" else None,
             sleep=self.sleep,
         )
+
+    def _write(self, target: Path, data: bytes, st: os.stat_result) -> None:
         self.area.write_bytes(target, data)
         os.utime(target, ns=(st.st_mtime_ns, st.st_mtime_ns))
         self._seen[target] = (st.st_mtime_ns, st.st_size)
-        return target, st
+
+    def _version(
+        self, home: Path, inside: str, files: dict[Path, str]
+    ) -> tuple[Path, dict[Path, os.stat_result]]:
+        """These files in a folder named for this version of them. They are read before the folder
+        is chosen, so a file saved meanwhile never lands among the copies of another version."""
+        try:
+            now = {p: p.stat() for p in files}
+        except OSError:
+            now = {}
+        folder = home / _named(now) / inside
+        if not now or not all(self._have(folder / p.name, st) for p, st in now.items()):
+            read = {p: self._read(p, what) for p, what in files.items()}
+            now = {p: st for p, (_, st) in read.items()}
+            folder = home / _named(now) / inside
+            for p, (data, st) in read.items():
+                self._write(folder / p.name, data, st)
+        self._tidy(home, home / _named(now))
+        return folder, now
 
     def tracker(self, source: Path) -> tuple[Path, os.stat_result]:
-        return self.copy(source, self.folder / "tracker" / source.name, "The tracker")
+        folder, now = self._version(self.folder / "tracker", "", {source: "The tracker"})
+        return folder / source.name, now[source]
+
+    def used(self, tracker: Path, exports: Path) -> None:
+        """The refresh with these copies worked: they stay until another one has worked."""
+        self._used = {tracker.parent, exports.parent}
+
+    def _tidy(self, home: Path, target: Path) -> None:
+        """Older copies go: they are AP's own, the originals stay where they are."""
+        for path in list(home.iterdir()):
+            if path == target or path in self._used:
+                continue
+            if path.is_dir():
+                self.area.remove_tree(path)
+            else:
+                self.area.remove_file(path)  # by an older AP
 
     def rows_now(self, source: Path) -> list[dict]:
         """The tracker's rows as they are this moment. Not from the copy: a refresh may be writing
@@ -187,19 +238,9 @@ class Copies:
 
     def exports(self, found: ExportSet) -> Path:
         """The folder with the copies of the four files."""
-        home = self.folder / "exports"
-        target = home / (found.folder.name if folder_date(found.folder.name) else "undated")
-        keep = {target / path.name for path in found.files.values()}
-        for name, path in found.files.items():
-            self.copy(path, target / path.name, f"The “{EXPORTS[name]}” export")
-        # Older copies go: they are AP's own, the originals stay where they are.
-        for folder in _dirs(home):
-            if folder != target:
-                self.area.remove_tree(folder)
-        for path in target.iterdir():
-            if path not in keep:
-                self.area.remove_file(path)
-        return target
+        inside = found.folder.name if folder_date(found.folder.name) else "undated"
+        files = {path: f"The “{EXPORTS[name]}” export" for name, path in found.files.items()}
+        return self._version(self.folder / "exports", inside, files)[0]
 
     def older_tracker(self, folder: Path, current: Path, today: date) -> list[str]:
         """What to say when an older tracker beside the current one still has open invoices: AP
@@ -253,6 +294,12 @@ class Copies:
             if recent or (r["Invoice #"], r["Vendor Name"]) in pending:
                 out.append(PaidRow(company=r["Company"], vendor=r["Vendor Name"]))
         return list(dict.fromkeys(out))
+
+
+def _named(files: dict[Path, os.stat_result]) -> str:
+    """A short name that is the same only for the same files with the same time and size."""
+    seen = sorted((str(p), st.st_mtime_ns, st.st_size) for p, st in files.items())
+    return hashlib.sha256(repr(seen).encode("utf-8", "replace")).hexdigest()[:12]
 
 
 def _read_rows(tracker: bytes) -> list[dict]:
