@@ -405,7 +405,8 @@ def _rows(snapshot: Snapshot) -> Iterable[tuple[str | None, bool, ReminderRow]]:
     wrong = {k for k, m in snapshot.marks.items() if m.status == "wrong"}
     changes: dict[str, list[Change]] = defaultdict(list)
     for c in snapshot.changes:
-        changes[c.invoice_id].append(c)
+        if c.field in ("PR/PO", "GR"):  # a missing tax does not change what a person owes
+            changes[c.invoice_id].append(c)
     shares = {s.invoice_id: s.shares for s in snapshot.shared}
     again = _entered_again(snapshot)
     for i in snapshot.invoices:

@@ -71,11 +71,12 @@ class Change(M):
 
     key: str
     invoice_id: str
-    field: Literal["PR/PO", "GR"]
+    field: Literal["PR/PO", "GR", "GST", "QST"]
     column: str  # the tracker's column letter, found from the header row
     row: int
     now: str
-    to: str  # exactly what to paste, in the tracker's notation
+    # exactly what to paste, in the tracker's notation. Empty: only a tax AP could not read
+    to: str
     title: str  # "GR Posted", "PR Became a PO": Title Case, a few words
     why: str  # one or two plain sentences
     next: str  # what happens after the change
@@ -85,6 +86,7 @@ class Change(M):
     po_numbers: list[str] = []  # into Snapshot.pos / .prs, the ones this change is about
     gr_docs: list[str] = []  # the GR documents that settle it
     printed: str = ""  # the words Claude read on the PDF that support it
+    no_tax_key: str = ""  # GST and QST: the mark that says this vendor charges neither
 
 
 class Checked(M):
@@ -246,6 +248,35 @@ class TaxPart(M):
     amount: Money
 
 
+class TaxCells(M):
+    """What the tracker has for tax on a CAD invoice of 1320, and in which columns."""
+
+    gst: Money | None  # None: the cell cannot be read
+    qst: Money | None
+    other: Money = 0  # the Tax column
+    gst_column: str
+    qst_column: str
+
+
+class TaxMissing(M):
+    """A recorded invoice without its GST or QST in the tracker."""
+
+    key: str
+    invoice_id: str
+    field: Literal["GST", "QST"]  # the cell to go to
+    text: str
+    no_tax_key: str = ""
+
+
+class TaxReview(M):
+    """Made by the service from the tracker and the PDFs (``ap.tax_review``)."""
+
+    reading: bool = False  # PDFs are still being read
+    recorded: list[TaxMissing] = []
+    # by invoice id, of open invoices without tax in the tracker: what AP cannot tell from the PDF
+    notes: dict[str, str] = {}
+
+
 class Recording(M):
     """What a person types in SAP for an invoice that is not recorded yet: the parts the
     invoice's other fields do not have. All of it is the tracker's, but for ``coding``."""
@@ -313,6 +344,7 @@ class Invoice(M):
     doubt: str = ""  # why AP cannot tell how much of its GR is posted already
     unread: str = ""  # what AP cannot use in its tracker row: nobody is asked for anything yet
     record: Recording | None = None  # until the tracker says it is recorded
+    tax: TaxCells | None = None  # only for CAD invoices of 1320
 
 
 class Duplicate(M):
@@ -677,6 +709,7 @@ class Snapshot(M):
     recorded: dict[str, Recorded] = {}  # by invoice id, made by the service from the history
     paid: dict[str, Paid] = {}  # the same
     notes: list[RefNote] = []  # from the settings, to show where the number or vendor is
+    tax: TaxReview = Field(default_factory=TaxReview)
 
 
 # -- what the engine reads ------------------------------------------------------------------------

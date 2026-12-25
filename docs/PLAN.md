@@ -37,8 +37,9 @@ It replaces the *AP Matching* workbook, not the tracker.
   numbers live here, never in the code. AP makes it once from `ap-setup.json`, which it only reads.
 
 **Mark keys** (the same as the workbook's hidden column): `invoice|vendor id|field|value` with the value upper case,
-no spaces, commas as slashes. Field is `PR/PO`, `GR`, `FILE`, `GRREQ` or
-`DUP`.
+no spaces, commas as slashes. Field is `PR/PO`, `GR`, `GST`, `QST`, `TAX`, `FILE`, `GRREQ` or
+`DUP`. A GST or QST key ends in six characters in brackets made from the row and the PDF's reading, so a dismissed one comes
+back only when one of them changes. `TAX` is a vendor that charges no GST or QST in 1320: `|vendor id|TAX|1320`.
 
 ## 2. The screens
 
@@ -76,6 +77,44 @@ There is no Invoices screen: the search in the title bar (Ctrl+F) opens any invo
 the commands. *Export to Excel* asks where, and replaces its own file only while nobody changed it.
 
 **Words.** "Existing GR" and "GR to post", never "GR'd". Plain, short, no jargon a new AP person would not know.
+
+## GST and QST
+
+AP compares a PO with the invoice less GST and QST, so both must be in the tracker. After a refresh AP reads the PDFs of
+1320's CAD invoices in the background (`src/ap/tax_review.py`): every open one, and the newest 3 recorded ones of each vendor
+to learn what it charges. A PDF is only read, and read again only when it changes. The daily run uses the same rules.
+
+- **Looked at:** company 1320, CAD, not N/A, amount not 0, GST and QST cells that can be read.
+- **On the PDF** (`src/ap/taxes.py`): GST or TPS, QST or TVQ, HST or TVH; PST, RST and sales tax are "other". An amount has two
+  decimals. Rates and registration numbers are never amounts. A rate of 13, 14 or 15% beside GST or "GST/HST" makes it HST. A file
+  with almost no text, or with text but no amount, tax or total, is a scan, and AP says so; no OCR. A PDF that fails in any way
+  counts as damaged, and the others are still read.
+- **Certain**, only when all of these hold:
+  - the tracker's amount less the taxes is, within 2 cents, a net printed on the PDF or the net on which each tax is at its rate;
+  - each tax is at its own rate (GST 5%, QST 9.975%) on a printed net, on that net, or on one part that both fit. A sum that is
+    right does not say which tax it is;
+  - every amount beside the tax's label is accounted for: a repeat, a part of the sum, or the amount it is a rate of;
+  - only one combination does all this.
+
+  When part of the invoice has no tax and no net is printed: one GST and QST pair at their rates on one net, the PDF's total is the
+  tracker's amount, and no GST or QST stands without a readable amount.
+- **No tax** is certain only when a printed net is the whole amount and the PDF names no tax without its amount ("Taxes 149.75",
+  "Taxes included", "Sales tax"), or prints GST and QST as 0.00. "Tax invoice" and a tax number do not count as naming one.
+- **Suggestion:** one amount for each tax, or parts that add up to one at its rate, but the rest does not prove it. Otherwise AP gives
+  no amount.
+- **Found:** *missing* or *differs* (more than 2 cents) with the PDF's amount; *differs* only when certain. A tax in the tracker that
+  the PDF certainly does not have is a suggestion of 0.00. HST, and "GST/HST" that is not 5% of anything, is always a suggestion that
+  says what the PDF shows and leaves the choice of column; none when the tracker has that amount as GST, QST or Tax.
+- **One tax read, the other named without a readable amount:** a suggestion to look at the other one, when its cell is blank. For QST
+  only when most of the vendor's taxed invoices have it, or nothing is known of the vendor.
+- **A PDF AP cannot read, both cells blank:** a suggestion to look, without an amount, when most of the vendor's other invoices have
+  tax, or when the PDF names a tax and nothing is known of the vendor. QST without GST is always looked at; GST without QST only when
+  most of the vendor's taxed invoices have both.
+- **An invoice entered twice** has a mark for each row.
+- *No GST or QST for This Vendor* stops "missing" for that vendor, never "differs".
+
+Today shows them for invoices not recorded yet, and Record in SAP warns first. Recorded ones are only a folded list at the
+foot of File Issues. An item leaves when the tracker has the amount.
 
 ## 3. Go to Cell
 

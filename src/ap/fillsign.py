@@ -12,6 +12,7 @@ it is returned, and nothing here writes outside the given scratch folder.
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import os
 import random
@@ -19,6 +20,7 @@ import re
 import string
 import sys
 import tempfile
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -39,6 +41,18 @@ BLACK, WHITE = "0 0 0", "1 1 1"
 NO_SPOT = "There is no clear space at the top of page 1."
 SAP_LIKE = re.compile(r"(?<!\d)(?:55|15)\d{8}(?!\d)")
 SAP_LINE = re.compile(r"^SAP ?(\d*)\s*$", re.M)
+
+
+PDFS = threading.RLock()  # PyMuPDF is for one thread at a time
+
+
+def _alone(fn):
+    @functools.wraps(fn)
+    def call(*args, **kwargs):
+        with PDFS:
+            return fn(*args, **kwargs)
+
+    return call
 
 
 class StampError(APError):
@@ -104,6 +118,7 @@ def _open(data: bytes) -> pymupdf.Document:
     return doc
 
 
+@_alone
 def look(data: bytes) -> Look:
     """Read a PDF: its stamp, its text, and whether something can be added to it."""
     try:
@@ -140,6 +155,7 @@ def _stamp(doc: pymupdf.Document) -> Stamp:
 # -- writing ----------------------------
 
 
+@_alone
 def write(
     data: bytes, numbers: tuple[str, ...], scratch: Path, place: Place | None = None
 ) -> bytes:

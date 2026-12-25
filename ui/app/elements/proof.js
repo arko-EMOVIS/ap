@@ -92,9 +92,9 @@
 
   /* what was compared, one line each */
   var RESULT = { ok: ['tick', 'Matches'], check: ['warning', 'Check'], wrong: ['error', 'Different'] };
-  P.checks = function (c) {
+  P.checks = function (c, heads) {
     if (!c.checks.length) return '';
-    return h`<table class="am-checks"><thead><tr><th scope="col"><span class="s4-visually-hidden">Check</span></th><th scope="col">On the Invoice</th><th scope="col">In SAP</th><th scope="col"><span class="s4-visually-hidden">Result</span></th></tr></thead><tbody>
+    return h`<table class="am-checks"><thead><tr><th scope="col"><span class="s4-visually-hidden">Check</span></th><th scope="col">${heads ? heads[0] : 'On the Invoice'}</th><th scope="col">${heads ? heads[1] : 'In SAP'}</th><th scope="col"><span class="s4-visually-hidden">Result</span></th></tr></thead><tbody>
       ${c.checks.map(function (x) {
         return h`<tr data-result="${x.result}"><th scope="row">${x.label}</th><td>${x.invoice}</td><td>${x.sap}${x.note ? h`<small>${x.note}</small>` : ''}</td><td><span class="am-result">${AP.icon(RESULT[x.result][0])}<span class="${x.result === 'ok' ? 's4-visually-hidden' : ''}">${RESULT[x.result][1]}</span></span></td></tr>`;
       })}</tbody></table>
