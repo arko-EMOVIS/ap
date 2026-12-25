@@ -20,8 +20,12 @@
   /* settings on their way to the file: an answer to an earlier one does not have them yet */
   var onWay = [];
   function send(change) {
-    onWay.push(change);
-    function done(r) { onWay.splice(onWay.indexOf(change), 1); return r; }
+    var before = data.settings; data.settings = Object.assign({}, before, change); onWay.push(change);
+    function done(r) {
+      onWay.splice(onWay.indexOf(change), 1);
+      if (!r || AP.isError(r)) Object.keys(change).forEach(function (k) { if (!onWay.some(function (x) { return k in x; })) data.settings[k] = before[k]; });
+      return r;
+    }
     return ask(AP.api.set_reminder_settings(change).then(done, function (e) { done(); throw e; }));
   }
   function take(list) {
@@ -381,10 +385,9 @@
   $('rem-deadline').addEventListener('click', function () { AP.settings.show('reminders'); });
 
   function setting(change) {
-    var before = data.settings; data.settings = Object.assign({}, before, change); options();
-    return send(change).then(function (r) {
+    var going = send(change); options();
+    return going.then(function (r) {
       if (!AP.isError(r)) return true;
-      Object.keys(change).forEach(function (k) { if (!onWay.some(function (x) { return k in x; })) data.settings[k] = before[k]; });
       options(); fillSettings(); AP.say(r.error.message);
     });
   }

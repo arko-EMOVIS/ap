@@ -8,7 +8,7 @@ from playwright.sync_api import expect
 
 from ap.app.selftest import refresh_once
 
-from .harness import SHIM
+from .harness import SHIM, at_rest
 
 pytestmark = pytest.mark.e2e
 
@@ -72,7 +72,7 @@ def test_export_to_excel_writes_the_rows_on_screen(app, page):
     """It once saved headings only on four screens: the page sent an empty list for "all"."""
     snapshot = refresh_once(app.api)
     page.goto(app.url)
-    page.wait_for_function("window.AP && AP.store.phase === 'ready'", timeout=30_000)
+    at_rest(app, page)
     have = {
         "today": ("Today", snapshot["changes"]),
         "orders": ("Purchase Orders", snapshot["pos"]),
@@ -115,7 +115,7 @@ def test_export_to_excel_writes_the_rows_on_screen(app, page):
 def ready(app, page):
     snapshot = refresh_once(app.api)
     page.goto(app.url)
-    page.wait_for_function("window.AP && AP.store.phase === 'ready'", timeout=30_000)
+    at_rest(app, page)
     return snapshot
 
 

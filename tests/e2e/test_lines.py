@@ -6,6 +6,7 @@ import json
 
 import pytest
 
+from .harness import at_rest
 from .test_smoke import refresh_once
 
 
@@ -18,7 +19,7 @@ def shared(app, page, home):
     setup.write_text(json.dumps(data), encoding="utf-8")
     snap = refresh_once(app.api)
     page.goto(app.url)
-    page.wait_for_function("window.AP && AP.store.phase === 'ready' && !AP.store.refreshing")
+    at_rest(app, page)
     page.evaluate("AP.go('shared')")
     number = next(i["number"] for i in snap["invoices"] if i["vendor"] == "Nimbus Cloud" and any(
         s["invoice_id"] == i["id"] for s in snap["shared"]))  # fmt: skip

@@ -11,6 +11,8 @@ from playwright.sync_api import expect
 
 from ap.app.selftest import refresh_once
 
+from .harness import at_rest
+
 pytestmark = pytest.mark.e2e
 
 
@@ -27,8 +29,7 @@ def test_change_refuse_note_and_undo(app, page):
         page.wait_for_function("!AP.store.refreshing && !AP.store.again", timeout=60_000)
 
     page.goto(app.url)
-    page.wait_for_function("window.AP && AP.store.phase === 'ready' && !AP.store.refreshing",
-                           timeout=30_000)
+    at_rest(app, page)
     page.evaluate("AP.settings.show('matching')")
     field = page.get_by_label("Tolerance, %")
     expect(field).to_have_value("0.5")
@@ -77,8 +78,7 @@ def test_change_refuse_note_and_undo(app, page):
 def test_a_slow_answer_leaves_the_other_fields_alone(app, page):
     refresh_once(app.api)
     page.goto(app.url)
-    page.wait_for_function("window.AP && AP.store.phase === 'ready' && !AP.store.refreshing",
-                           timeout=30_000)
+    at_rest(app, page)
     page.evaluate("AP.settings.show('matching')")
     percent = page.get_by_label("Tolerance, %")
     cap, age = page.get_by_label("Tolerance Cap"), page.get_by_label("PO Age Limit, Days")
@@ -115,8 +115,7 @@ def test_an_older_file_is_restored(app, page):
     app.api._need().change_setting("closed", "", "1391-900005")
     file.write_bytes(before)
     page.goto(app.url)
-    page.wait_for_function("window.AP && AP.store.phase === 'ready' && !AP.store.refreshing",
-                           timeout=30_000)
+    at_rest(app, page)
     page.evaluate("AP.settings.show('matching')")
     warn = page.locator("#match-warn")
     expect(warn).to_contain_text("is older than this computer's copy")

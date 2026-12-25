@@ -12,6 +12,8 @@ from ap.app.selftest import refresh_once
 from ap.errors import APError
 from ap.model import Person
 
+from .harness import ANSWERED, at_rest
+
 pytestmark = pytest.mark.e2e
 
 NOBODY = "Theo Lindqvist"  # left without an address
@@ -36,8 +38,7 @@ def ready(app, page, opened):
             email = f"{name.split()[0].lower()}@example.com"
             store.save_person(Person(name=name, email=email, **BOSS))
     page.goto(app.url)
-    page.wait_for_function("window.AP && AP.store.phase === 'ready' && !AP.store.refreshing",
-                           timeout=30_000)
+    at_rest(app, page)
     page.locator('.s4-nav-rail [data-view="reminders"]').click()
     page.locator(".am-per").first.wait_for()
     return page
@@ -68,6 +69,7 @@ def saved(app, row_id):
 
 def settle(page):
     page.wait_for_timeout(600)
+    page.wait_for_function(ANSWERED)  # what was saved is saved
 
 
 def answer_tracker_question(page):
@@ -203,8 +205,7 @@ def test_the_demo_never_opens_outlook(app, ready, opened):
     app.api.set_demo(True)
     refresh_once(app.api)
     page.reload()
-    page.wait_for_function("window.AP && AP.store.phase === 'ready' && !AP.store.refreshing",
-                           timeout=30_000)
+    at_rest(app, page)
     app.api._current().reminder_store.save_person(
         Person(name="Priya Nair", email="priya@example.com"))
     page.evaluate("AP.store.load()")
