@@ -46,7 +46,9 @@ email of every ticked person; "Open Only This One" opens one. Ticking never re-s
   AP never sends and does not follow what happens after. One person failing (no address, Outlook) does not stop the
   others. Sent entries saved by earlier versions count as opened.
 - **Import** adds what is missing. It never overwrites what a person typed or brings back a person removed in AP.
-- **One message per person**, all their pending invoices: Missing PO, Pending Approval, Missing GR, then a table for
+- **One message per person**, all their pending invoices: Missing PO, Pending Approval (each PR
+  or PO once, first and in bold, with the invoices that depend on it; one that depends on two is under both, counted once
+  in the heading; Arko, December 25, 2026), Goods Receipts, then a table for
   each shared invoice (layout A: months side by side, the PO on every line, PDF pages, GR in SAP, GR to post, the
   amount per PO, "Needs a new PO").
 - **Wording is approved** (`src/ap/message.py`). The original text is changed only after Arko sees it; he can edit his own

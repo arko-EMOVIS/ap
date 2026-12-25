@@ -406,7 +406,7 @@ class ReminderSettings(M):
         "The PRs and POs for the invoices below are pending approval. Please follow up with the "
         "approvers so they are approved as soon as possible."
     )
-    gr_heading: str = "Missing GR ({GRCount})"
+    gr_heading: str = "Goods Receipts ({GRCount})"
     gr_request: str = (
         "Please submit a goods receipt (GR) for the invoices below as soon as possible. If a GR "
         "has already been submitted, please provide the goods receipt."

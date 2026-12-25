@@ -34,7 +34,7 @@ PLACEHOLDER = re.compile(r"\{(\w+)\}")
 
 BODY = "font-family:Aptos,'Aptos Body',Calibri,sans-serif;font-size:11pt;color:#1F1F1F;"
 TABLE = "font-family:'Aptos Narrow',Aptos,Calibri,sans-serif;font-size:11pt;"
-INK, GREY, RED, LINK = "#1F1F1F", "#A6A6A6", "#C00000", "#0563C1"
+INK, RED, LINK = "#1F1F1F", "#C00000", "#0563C1"
 HEAD, GREEN = "#F2F2F2", "#E2F0D9"
 NOTE = "#7F7F7F"
 # from this many days: background, text
@@ -87,20 +87,27 @@ def _numbers(prpo: str) -> list[str]:
     return [x for x in (_clean(p) for p in re.split(r"[,;/\r\n]| - ", prpo)) if x]
 
 
-def _pending(prpo: str) -> Cell:
-    """One number per line, without "Minor" and "-PA"; one already approved is grey."""
-    lines, grey, parts = [], set(), _numbers(prpo)
+def _named(number: str) -> str:
+    """"PO 4500…" or "PR 2000…", however it was written; words stay as they are."""
+    kind, rest = re.fullmatch(r"(?:(PO|PR)S?\b)?[\s#:]*(.*)", number, re.I).groups()
+    if not re.match(r"\d", rest):
+        return number
+    return f"{kind.upper() if kind else 'PR' if re.fullmatch(r'20\d{8}', rest) else 'PO'} {rest}"
+
+
+def _pending(prpo: str) -> list[str]:
+    """The PRs and POs of a cell that wait for approval, without "Minor" and "-PA". One that is
+    approved already is left out."""
+    found, parts = [], _numbers(prpo)
     for part in parts:
         upper = part.upper()
-        named = re.search(r"(?<![A-Z])PRS?(?![A-Z])", upper)
-        if named or re.fullmatch(r"20\d{8}", part):
-            part = f"PR {part[named.end() if named else 0 :].strip()}"
+        pr = re.search(r"(?<![A-Z])PRS?(?![A-Z])", upper)
+        if pr or re.fullmatch(r"20\d{8}", part):
+            number = part[pr.end() if pr else 0 :].strip()
+            found.append(_named(f"PR {re.split('-PA', number, flags=re.I)[0].strip()}".strip()))
         elif "-PA" in upper:
-            part = part[: upper.index("-PA")].strip()
-        elif len(parts) > 1:
-            grey.add(len(lines))
-        lines.append(part)
-    return Cell(lines, "right", grey=grey)
+            found.append(_named(part[: upper.index("-PA")].strip()))
+    return found or [_named(x) for x in parts] or [""]
 
 
 # -- blocks: written once, drawn as HTML and as plain text ------------------------------------
@@ -114,14 +121,12 @@ class Cell:
     bold: bool = False
     span: int = 1
     wrap: bool = False
-    grey: set[int] = field(default_factory=set)  # lines drawn in grey
+    down: int = 1  # rows it covers; 0: covered by the cell above it, and only in the plain text
 
     def html(self, width: int, pad: int = 3) -> str:
-        parts = [
-            f'<span style="color:{GREY};">{escape(x)}</span>' if n in self.grey else escape(x)
-            for n, x in enumerate(self.lines)
-        ]
-        inner = "<br>".join(parts) or "&nbsp;"
+        if not self.down:
+            return ""
+        inner = "<br>".join(escape(x) for x in self.lines) or "&nbsp;"
         if self.note:
             inner = (
                 f'<span style="font-size:9pt;font-weight:normal;color:{NOTE};">'
@@ -137,6 +142,7 @@ class Cell:
         attrs = (
             f'width="{width}" align="{self.align}" valign="middle"'
             + (f' colspan="{self.span}"' if self.span > 1 else "")
+            + (f' rowspan="{self.down}"' if self.down > 1 else "")
             + (f' bgcolor="{self.fill}"' if self.fill else "")
             + ("" if self.wrap else " nowrap")
         )
@@ -263,9 +269,56 @@ def _asked(rows: list[ReminderRow], invoices: dict[str, Invoice], missing: str) 
     return sorted(found.values(), key=lambda a: -1 if a.days is None else a.days, reverse=True)
 
 
+def _days(days: int | None) -> Cell:
+    if days is None:
+        return Cell([], "center")
+    fill, ink = next(((f, c) for n, f, c in DAYS if days >= n), DAYS_LOW)
+    return Cell([str(days)], "center", fill=fill, color=ink, bold=True)
+
+
+def _approval_table(asked: list[Asked]) -> Table:
+    """Each PR or PO that waits for approval, once, with the invoices that depend on it. An invoice
+    that depends on two is under both."""
+    waiting: dict[str, dict[str, tuple[Asked, float]]] = {}
+    for a in asked:
+        for r in a.rows:
+            # a part of a shared invoice names its own POs
+            part = [_named(_clean(po)) for po in r.pos] if r.id != r.invoice_id else []
+            for number in dict.fromkeys(part or _pending(a.invoice.prpo)):
+                under = waiting.setdefault(number, {})
+                before = under[r.invoice_id][1] if r.invoice_id in under else 0
+                under[r.invoice_id] = (a, round(before + r.amount, 2))
+    described = any(_clean(a.invoice.description) for a in asked)
+    heads = ["PR / PO", "Company", "Vendor Name", "Invoice #", "Invoice Date", "Amount"]
+    heads += ["Description"] * described + ["Days Since Received"]
+    rows = []
+    for number, under in waiting.items():
+        block = []
+        for a, amount in under.values():
+            i = a.invoice
+            block.append([
+                Cell([number], bold=True),
+                Cell([_clean(i.company)]),
+                Cell([_clean(i.vendor)], wrap=True),
+                Cell([_clean(i.number)], "right"),
+                Cell([_day(i.invoice_date)], "right"),
+                _amount(amount, a.rows[0].currency),
+                *[Cell([_clean(i.description)], wrap=True)] * described,
+                _days(a.days),
+            ])  # fmt: skip
+        for at in range(3):  # one cell for all of its invoices, when they say the same
+            if len(block) > 1 and all(r[at].lines == block[0][at].lines for r in block):
+                block[0][at].down = len(block)
+                for r in block[1:]:
+                    r[at].down = 0
+        rows += block
+    most = {"Vendor Name": VENDOR_MAX, "Description": DESCRIPTION_MAX, heads[-1]: DAYS_WIDTH}
+    return Table(heads, rows, most)
+
+
 def _invoice_table(asked: list[Asked], missing: str) -> Table:
     partly = any(r.partly for a in asked for r in a.rows)
-    po_head = {"PO": "Current PO" if partly else "", "PA": "PR / PO", "GR": "PO"}[missing]
+    po_head = {"PO": "Current PO" if partly else "", "GR": "PO"}[missing]
     described = any(_clean(a.invoice.description) for a in asked)
     heads = ["Company", "Vendor Name", "Invoice #", "Invoice Date", "Amount"]
     heads += ["Description"] * described + [po_head] * bool(po_head) + ["Days Since Received"]
@@ -281,17 +334,10 @@ def _invoice_table(asked: list[Asked], missing: str) -> Table:
         ]
         if described:
             row.append(Cell([_clean(i.description)], wrap=True))
-        if missing == "PA":
-            own = all(r.id == r.invoice_id for r in a.rows)  # a part names its own POs
-            row.append(_pending(i.prpo) if own else Cell(a.pos(), "right"))
-        elif po_head:
+        if po_head:
             named = missing == "GR" or any(r.partly for r in a.rows)
             row.append(Cell(a.pos() if named else [], "right"))
-        if a.days is None:
-            row.append(Cell([], "center"))
-        else:
-            fill, ink = next(((f, c) for n, f, c in DAYS if a.days >= n), DAYS_LOW)
-            row.append(Cell([str(a.days)], "center", fill=fill, color=ink, bold=True))
+        row.append(_days(a.days))
         rows.append(row)
     most = {"Vendor Name": VENDOR_MAX, "Description": DESCRIPTION_MAX, heads[-1]: DAYS_WIDTH}
     return Table(heads, rows, most)
@@ -594,7 +640,7 @@ def compose(
     if pa:
         blocks += _heading(words, t.pa_heading)
         blocks += _paras(words, t.pa_request, margin="0 0 6pt 0")
-        blocks.append(_invoice_table(pa, "PA"))
+        blocks.append(_approval_table(pa))
     if gr:
         blocks += _heading(words, t.gr_heading)
         blocks += _paras(words, t.gr_request, margin="0 0 6pt 0")

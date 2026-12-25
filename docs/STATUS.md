@@ -82,6 +82,8 @@ one build. Until then no long test rounds.
   an invoice first seen over 7 days after it came, days AP was not opened, days with old SAP exports, a PO to confirm or too
   small. Claude's readings, not confirmed: people are ordered by invoices with no PO now, then no GR, then the oldest; a PR
   counts as "before the invoice"; credit memos are left out of People; red is over 30 days, or under 50%.
+- **Reminder email** (Arko, December 25, 2026): the wording stays; no overview table, and never "Days Waiting". Pending Approval lists
+  each PR or PO once with its invoices; the GR section is called Goods Receipts and keeps the invoice's own columns.
 - **Reminders, a later month** (Arko, December 25, 2026): an invoice for a month that has not started is unticked by default.
   Claude's reading, not confirmed: the description counts too ("January rent"), and so do invoices that still need a PO.
 - **Reminders, Claude's readings, not confirmed:** an invoice that needs a tracker change first starts unticked, and ticking a person
