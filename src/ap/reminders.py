@@ -27,6 +27,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from ap.duplicates import not_dismissed
 from ap.engine.util import fmt, same_vendor_name, tolerance
 from ap.errors import APError, NotSaved
+from ap.future_month import future_month
 from ap.io.jsondoc import JsonDoc
 from ap.io.safe import WriteArea, open_shared
 from ap.marks import LONG_AGO, _when
@@ -199,6 +200,7 @@ def build_list(snapshot: Snapshot | None, saved: Saved, today: date, now: dateti
     left_out = 0
     to_update: dict[str, None] = {}
     shares = {x.key: x for s in snapshot.shared for x in s.shares} if snapshot else {}
+    later = _for_later(snapshot) if snapshot else {}
 
     for who, credit, row in _rows(snapshot) if snapshot else ():
         row.last_sent = sends.get(row.id)
@@ -208,6 +210,9 @@ def build_list(snapshot: Snapshot | None, saved: Saved, today: date, now: dateti
             who, credit, row.assigned = given, False, True
             agreed = saved.agreed.get(row.id) == _says(row)
             row.on = row.on or agreed
+        if month := later.get(row.invoice_id):  # also when a person chose who is asked
+            row.on = False
+            row.warning = " ".join(filter(None, (f"For {month}, a future month.", row.warning)))
         row.held = not row.on
         if row.update:
             to_update[row.invoice_id] = None
@@ -298,7 +303,22 @@ def _problem(person: Person) -> str:
 
 def starts_unticked(snapshot: Snapshot | None) -> set[str]:
     """The rows with a reason to stay out of the email, whatever a person ticked."""
-    return {row.id for _, _, row in _rows(snapshot) if not row.on} if snapshot else set()
+    if not snapshot:
+        return set()
+    later = _for_later(snapshot)
+    return {row.id for _, _, row in _rows(snapshot) if not row.on or row.invoice_id in later}
+
+
+def _for_later(snapshot: Snapshot) -> dict[str, str]:
+    """The invoices that are for a later month, by id, and which one."""
+    months = {i.id: future_month(i, snapshot.run.today) for i in snapshot.invoices}
+    return {k: m for k, m in months.items() if m}
+
+
+def for_later(snapshot: Snapshot | None) -> set[str]:
+    """The rows of an invoice for a later month. Unticking one says nothing about that month."""
+    later = _for_later(snapshot) if snapshot else {}
+    return {row.id for _, _, row in _rows(snapshot) if row.invoice_id in later} if later else set()
 
 
 def _says(row: ReminderRow) -> str:
@@ -685,6 +705,8 @@ class ReminderStore:
             given = raw["assigned"].get(key)
             if isinstance(given, dict) and given.get("name") and _since(given) > _at(value):
                 continue  # ticked before it was given to somebody else
+            if isinstance(value, dict) and value.get("on") is False and value.get("later") is True:
+                continue  # it was off for its month; when that comes it starts as new
             if isinstance(value, dict) and isinstance(value.get("on"), bool):
                 out.ticks[key] = value["on"]
                 if value.get("insisted") is True:
@@ -800,18 +822,20 @@ class ReminderStore:
 
     def set_ticks(
         self, ids: list[str], on: bool, finished: Iterable[str] = (), unticked: Iterable[str] = (),
-        billed: dict[str, float] | None = None,
+        billed: dict[str, float] | None = None, later: Iterable[str] = (),
     ) -> None:  # fmt: skip
         """``finished``: invoices recorded or paid; their old ticks are forgotten. ``unticked``:
         the rows that start unticked now, so a tick on one is a person who insists. ``billed``: by
-        row, for a person's part of a shared invoice."""
-        done, out, amounts = set(finished), set(unticked), billed or {}
+        row, for a person's part of a shared invoice. ``later``: the rows for a later month."""
+        done, out, amounts, ahead = set(finished), set(unticked), billed or {}, set(later)
 
         def change(raw: dict[str, Any]) -> bool:
             ticks = raw["ticks"]
             for key in ids:
                 at = self._stamp(_at(ticks.get(key)), _since(raw["assigned"].get(key)))
                 ticks[key] = {"on": on, "insisted": on and key in out, "at": at}
+                if not on and key in ahead:
+                    ticks[key]["later"] = True
                 if key in amounts:
                     ticks[key]["amount"] = amounts[key]
             for part in (ticks, raw["assigned"]):

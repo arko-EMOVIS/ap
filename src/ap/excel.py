@@ -1,8 +1,10 @@
 """Go to Cell and Update Cell, in the tracker the person has open in Excel (PLAN §3).
 
-Go to Cell looks and selects. Update Cell also enters one value in one cell, when a person clicks:
-``ExcelDoor.enter`` is the only thing here that changes anything. Neither saves, closes, or changes
-a filter: every other call reads a property, reads a block of values, or is ``Application.Goto``.
+Go to Cell looks and selects, and when a filter hides the row a person asked for, clears that
+table's filter, which changes no cell and no sorting. Update Cell also enters one value in one cell,
+when a person clicks: ``ExcelDoor.enter`` is the only thing here that changes a cell, and it pastes
+with the keyboard, because a change through Excel's automation empties Excel's own Undo. Neither
+saves or closes: every other call reads properties or values, or is ``Application.Goto``.
 
 The row is found again every time, by the invoice number, the vendor ID and the vendor name,
 because rows move when people sort. When the tracker has the invoice twice, the amount, the dates
@@ -53,6 +55,7 @@ BUSY = "Excel is busy. Finish editing the cell, then try again."
 NOT_OPEN = "The tracker is not open in Excel. Open it, then try again."
 PROTECTED = "The tracker is open in Protected View. Click Enable Editing in Excel, then try again."
 NO_ANSWER = "Excel did not answer. Try again."
+CLEARED = " AP cleared the filter."
 NOT_WINDOWS = "Go to Cell works on Windows, with the tracker open in Excel."
 
 
@@ -71,6 +74,8 @@ class ExcelDoor(Protocol):
     def workbooks(self) -> list[Any]: ...
 
     def protected(self) -> list[str]: ...  # full names of files open in Protected View
+
+    def clear_filter(self, cell: Any) -> bool: ...  # its table's filter; False: none on
 
     def to_front(self, workbook: Any) -> bool: ...
 
@@ -334,28 +339,39 @@ def _open_tracker(door: ExcelDoor, target: Target) -> Any:
 
 
 def go_to(
-    door: ExcelDoor, target: Target, invoice: Invoice, field: str, twins: Sequence[Invoice] = ()
+    door: ExcelDoor, target: Target, invoice: Invoice, field: str, twins: Sequence[Invoice] = (),
+    cleared: list[bool] | None = None,
 ) -> dict[str, Any]:
-    """One try. ``ExcelBusy`` when Excel turned a call away."""
+    """One try. ``ExcelBusy`` when Excel turned a call away. ``cleared`` gets an entry when a filter
+    was cleared, so a later try, or an error, can still say so."""
+    cleared = [] if cleared is None else cleared
     wb = _open_tracker(door, target)
     ws = _sheet(wb)
     spot = find_spot(ws, invoice, field, twins)
     cell = ws.Range(spot.cell)
     hidden_row = bool(cell.EntireRow.Hidden)
     hidden_col = bool(cell.EntireColumn.Hidden)
+    if hidden_row and not cleared and door.clear_filter(cell):
+        cleared.append(True)
+        hidden_row = bool(cell.EntireRow.Hidden)
     wb.Application.Goto(cell, False)
     front = door.to_front(wb)
     if hidden_row:
-        text = f"Cell {spot.cell} is selected, but a filter hides row {spot.row}."
+        text = f"Cell {spot.cell} is selected, but row {spot.row} is hidden."
     elif hidden_col:
         text = f"Cell {spot.cell} is selected, but its column is hidden."
     elif not front:
         text = f"Cell {spot.cell} is selected. Switch to Excel to see it."
     else:
         text = f"Cell {spot.cell} is selected."
+    if cleared:
+        text += CLEARED
     if bool(wb.ReadOnly):
         text += " The tracker is open read-only, so changes to it cannot be saved."
-    return {"ok": True, "cell": spot.cell, "hidden": hidden_row or hidden_col, "message": text}
+    return {
+        "ok": True, "cell": spot.cell, "hidden": hidden_row or hidden_col,
+        "cleared": bool(cleared), "message": text,
+    }  # fmt: skip
 
 
 def _try(*args: Any) -> dict[str, Any] | tuple[str, str] | None:
@@ -387,16 +403,17 @@ def go_to_cell(
     if field not in FIELDS:
         raise APError("invalid_input", "That is not a tracker column AP knows.")
     end = clock() + patience
+    cleared: list[bool] = []
     with door.session():
         while True:
-            got = _try(door, target, invoice, field, twins)
+            got = _try(door, target, invoice, field, twins, cleared)
             if got is not None or clock() >= end:
                 break
             sleep(0.25)
     if got is None:
-        raise APError("excel_busy", BUSY)
+        raise APError("excel_busy", BUSY + CLEARED * bool(cleared))
     if isinstance(got, tuple):
-        raise APError(*got)
+        raise APError(got[0], got[1] + CLEARED * bool(cleared))
     return got
 
 
@@ -413,6 +430,13 @@ UNSURE = "Excel did not confirm it. Check the cell in the tracker."
 
 class NotTaken(ExcelBusy):
     """Excel answered every question, and turned the value itself away."""
+
+
+class NotTyped(APError):
+    """AP pressed no key, so the cell holds what it held."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__("not_typed", message)
 
 
 class NotConfirmed(APError):
@@ -456,7 +480,8 @@ def _to_change(
     cell = ws.Range(spot.cell)
     if bool(cell.EntireRow.Hidden):
         raise APError(
-            "hidden", f"A filter hides row {spot.row} in the tracker. Clear it, then try again.")
+            "hidden", f"A filter hides row {spot.row} in the tracker. Go to Cell clears "
+            "it; then try again.")
     if bool(cell.EntireColumn.Hidden):
         raise APError("hidden", f"The column of {spot.cell} is hidden. Show it, then try again.")
     if bool(ws.ProtectContents) and cell.Locked is not False:
@@ -466,6 +491,8 @@ def _to_change(
     if cell.MergeCells is not False:
         raise APError("merged", f"{spot.cell} is merged with others, so AP did not change it.")
     raw = cell.Value2
+    if isinstance(raw, str) and re.search(r"[\t\r\n]", raw):  # pasted, it fills more cells
+        raise APError("several_lines", f"{spot.cell} has more than one line. Change it by hand.")
     if isinstance(raw, int) and not isinstance(raw, bool):  # numbers are floats, an error is not
         raise APError("cell_error", f"{spot.cell} shows an Excel error. Correct it by hand.")
     return wb, cell, Held(spot.cell, raw, cell_text(cell.Value))
@@ -515,6 +542,8 @@ def _put(
         door.enter(cell, _typing(value))
     except ExcelBusy:  # Excel turned it away: nothing was entered
         raise NotTaken from None
+    except NotTyped:  # it did not come to pasting
+        raise
     except Exception:
         log.warning("Excel answered the update with an error\n%s", traceback.format_exc())
         tried.append(True)  # it may have been entered
@@ -526,11 +555,11 @@ def _put(
 
     if back:
         if _put_back(door, cell, value, again, typed=True):
-            return _entered(wb, cell, held.cell)
+            return _entered(wb, held.cell)
     else:
         wanted = date.fromisoformat(value) if field in DATES else value
         if again(lambda: reads_as(cell.Value, field) == reads_as(wanted, field)):
-            return _entered(wb, cell, held.cell)
+            return _entered(wb, held.cell)
     # Excel made something else of it
     if not _put_back(door, cell, was, again):
         raise NotConfirmed(f"Excel changed what AP entered in {held.cell}. Check the cell.")
@@ -552,8 +581,15 @@ def _put_back(
     """The cell holds what was there before. ``typed``: it was entered once already. A text that
     looks like a number needs its apostrophe; a number in a cell formatted as text comes back as
     the same digits, which is as near as Excel lets it."""
-    if not typed:
-        again(lambda: door.enter(cell, _typing(raw)))
+    try:
+        if not typed:
+            again(lambda: door.enter(cell, _typing(raw)))
+        return _is_put_back(door, cell, raw, again)
+    except NotTyped:  # something was entered before, and this did not take it back
+        return False
+
+
+def _is_put_back(door: ExcelDoor, cell: Any, raw: Any, again: Callable[..., Any]) -> bool:
     if again(lambda: exactly(cell.Value2, raw)):
         return True
     if isinstance(raw, str):
@@ -569,12 +605,8 @@ def is_back(now: Any, before: Any) -> bool:
     )
 
 
-def _entered(wb: Any, cell: Any, name: str) -> dict[str, Any]:
-    """Select the cell, so the person sees what changed; and does Excel save by itself?"""
-    try:
-        wb.Application.Goto(cell, False)
-    except Exception:
-        log.debug("the updated cell was not selected", exc_info=True)
+def _entered(wb: Any, name: str) -> dict[str, Any]:
+    """The cell is selected already. Does Excel save by itself?"""
     try:
         saves = bool(wb.AutoSaveOn)
     except Exception:  # an Excel without AutoSave
@@ -679,28 +711,30 @@ APPLICATION_ERROR = 0x800A03EC  # "1004": Goto while a cell is being edited or a
 BUSY_CODES = {RPC_E_CALL_REJECTED, RPC_E_SERVERCALL_RETRYLATER, VBA_E_IGNORE, APPLICATION_ERROR}
 
 
-def busy_error(exc: BaseException) -> bool:
+def busy_error(exc: BaseException, busy: set[int] = BUSY_CODES) -> bool:
     """Is this COM error Excel saying "not now"? The code is on the error itself or, for an
     error inside Excel, in its details."""
     codes = [getattr(exc, "hresult", None)]
     info = getattr(exc, "excepinfo", None)
     if isinstance(info, tuple) and len(info) >= 6:
         codes.append(info[5])
-    return any(isinstance(c, int) and (c & 0xFFFFFFFF) in BUSY_CODES for c in codes)
+    return any(isinstance(c, int) and (c & 0xFFFFFFFF) in busy for c in codes)
 
 
 class _Guarded:
     """Wraps one of Excel's objects: "not now" errors become ``ExcelBusy``, and nothing can be
     set or called except what this module uses, so no change here can start writing by accident.
-    ``ComDoor.enter`` is the one place that goes around it."""
+    Update Cell does not go around it: it presses keys (``type_in``)."""
 
     CALLS = frozenset({"Item", "Range", "Goto"})
     READS = frozenset(
         {
-            "Application", "AutoSaveOn", "Count", "EntireColumn", "EntireRow", "FullName",
+            "ActiveCell", "Address", "Application", "AutoSaveOn", "Count",
+            "EntireColumn", "EntireRow", "FullName",
             "HasFormula", "Hidden", "Hwnd", "Locked", "MergeCells", "Name", "ProtectContents",
-            "ProtectedViewWindows", "ReadOnly", "Row", "Column", "Rows", "Columns", "UsedRange",
-            "Value", "Value2", "Windows", "Workbook", "Workbooks", "Worksheets",
+            "Parent", "ProtectedViewWindows", "ReadOnly", "Row", "Column", "Rows", "Columns",
+            "Selection", "UsedRange",
+            "Value", "Value2", "Windows", "Workbook", "Workbooks", "Worksheet", "Worksheets",
         }
     )  # fmt: skip
 
@@ -708,7 +742,7 @@ class _Guarded:
         object.__setattr__(self, "_obj", obj)
 
     def __setattr__(self, name: str, value: Any) -> None:
-        raise PermissionError(f"AP changes a cell only with ComDoor.enter ({name})")
+        raise PermissionError(f"AP never sets anything in Excel ({name})")
 
     def __getattr__(self, name: str) -> Any:
         if name not in self.CALLS and name not in self.READS:
@@ -742,6 +776,200 @@ def _asking(fn: Callable[[], Any]) -> Any:
         raise
 
 
+def clear_filter(cell: Any) -> bool:
+    """Show all rows of the table the cell is in, or of the sheet's own filter. The filter buttons,
+    the sorting and every other table stay. It is outside ``_Guarded`` so the guard can go on
+    refusing ``AutoFilter`` and ``ShowAllData`` everywhere else. Excel refusing it (a protected
+    sheet, error 1004) is no error: the row stays hidden, and AP says so. Busy is tried again."""
+    raw = cell._obj if isinstance(cell, _Guarded) else cell
+    try:
+        table = raw.ListObject
+        kept = (table if table is not None else raw.Worksheet).AutoFilter
+        if kept is None or not kept.FilterMode:
+            return False
+        kept.ShowAllData()
+    except AttributeError as exc:  # as in ``_asking``
+        raise ExcelBusy from exc
+    except Exception as exc:
+        if busy_error(exc, BUSY_CODES - {APPLICATION_ERROR}):
+            raise ExcelBusy from exc
+        log.info("Excel did not clear the filter", exc_info=True)
+        return False
+    return True
+
+
+# -- entering a value as a person does -------------------------------------------------------------
+
+
+class Keys(Protocol):
+    """The keyboard, the clipboard and which window is in front."""
+
+    def front(self) -> int: ...
+
+    def bring(self, hwnd: int) -> bool: ...
+
+    def held(self) -> bool: ...  # a key that would change what AP presses is down
+
+    def copy(self, text: str) -> None: ...
+
+    def paste(self) -> None: ...  # Ctrl+V
+
+    def delete(self) -> None: ...
+
+    def write(self, text: str) -> None: ...  # these characters, then Enter
+
+
+NO_FRONT = "Excel did not come to the front, so nothing was updated. Try again."
+CLIPBOARD = "The clipboard is in use. Nothing was updated. Try again."
+KEY_DOWN = "Let go of the keyboard, then try again. Nothing was updated."
+
+
+def _address(cell: Any) -> str:
+    return str(cell.Address).replace("$", "")
+
+
+def type_in(
+    keys: Keys, cell: Any, value: Any, *, patience: float = 3.0,
+    sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.monotonic,
+) -> None:  # fmt: skip
+    """Select the cell, put ``value`` in it with the keyboard and wait until Excel has it. Changed
+    through automation, Excel would forget its Undo; so it gets one paste, as from a person.
+
+    ``ExcelBusy`` and ``NotTyped`` mean that no key was pressed. Any other error: perhaps it was."""
+    before = cell.Value2
+    sheet, app = cell.Worksheet, cell.Application
+    book = sheet.Parent
+    hwnd = int(book.Windows.Item(1).Hwnd)
+    came_from = keys.front()
+
+    end = clock() + 2.0  # Ctrl+Enter starts this: both keys must be up, or Excel gets them too
+    while keys.held():
+        if clock() >= end:
+            raise NotTyped(KEY_DOWN)
+        sleep(0.03)
+
+    app.Goto(cell, False)
+    text = cell_text(value)
+    odd = text.startswith("'")  # pasted, the apostrophe would stay in the cell
+    try:
+        if not keys.bring(hwnd):
+            raise NotTyped(NO_FRONT)
+        if text and not odd:
+            keys.copy(text)
+        # the last look: the right window, workbook, tab and one cell
+        there = app.ActiveCell
+        sheet_now = there.Worksheet
+        if (
+            _address(there) != _address(cell) or _address(app.Selection) != _address(cell)
+            or str(sheet_now.Name) != str(sheet.Name)
+            or str(sheet_now.Parent.FullName) != str(book.FullName)
+        ):  # fmt: skip
+            raise NotTyped("Another cell was selected in Excel. Nothing was updated. Try again.")
+        if keys.held():
+            raise NotTyped(KEY_DOWN)
+        if keys.front() != hwnd:
+            raise NotTyped(NO_FRONT)
+        if not text:
+            keys.delete()
+        elif odd:
+            keys.write(text)
+        else:
+            keys.paste()
+        end = clock() + patience
+        while True:
+            sleep(0.05)
+            try:
+                if not exactly(cell.Value2, before):
+                    return
+            except ExcelBusy:
+                log.debug("Excel is still taking the value")
+            if clock() >= end:
+                raise TimeoutError("the cell did not change")
+    finally:
+        if came_from and came_from != hwnd and keys.front() == hwnd:
+            keys.bring(came_from)  # back to AP
+
+
+class WinKeys:  # pragma: no cover - needs Windows
+    CTRL, V, DELETE, RETURN = 0x11, 0x56, 0x2E, 0x0D
+    DOWN = (0x10, 0x11, 0x12, 0x5B, 0x5C, 0x0D, 0x56, 0x2E)  # Shift, Ctrl, Alt, Windows, and ours
+
+    def __init__(self) -> None:
+        import ctypes
+        from ctypes import wintypes
+
+        class KeyInput(ctypes.Structure):
+            _fields_ = [
+                ("vk", wintypes.WORD), ("scan", wintypes.WORD), ("flags", wintypes.DWORD),
+                ("time", wintypes.DWORD), ("extra", ctypes.c_size_t),
+            ]  # fmt: skip
+
+        class Either(ctypes.Union):  # as large as the largest kind, the mouse's
+            room = ctypes.c_byte * (24 + ctypes.sizeof(ctypes.c_size_t))
+            _fields_ = [("key", KeyInput), ("room", room)]
+
+        class Input(ctypes.Structure):
+            _fields_ = [("kind", wintypes.DWORD), ("is_", Either)]
+
+        self._size, self._ctypes = ctypes.sizeof(Input), ctypes
+        self._key, self._either, self._input = KeyInput, Either, Input
+        self._user32 = ctypes.WinDLL("user32", use_last_error=True)
+        self._user32.GetForegroundWindow.restype = wintypes.HWND
+        self._user32.GetAsyncKeyState.restype = ctypes.c_short
+        self._user32.SendInput.argtypes = [wintypes.UINT, ctypes.c_void_p, ctypes.c_int]
+        self._user32.SendInput.restype = wintypes.UINT
+
+    def front(self) -> int:
+        return int(self._user32.GetForegroundWindow() or 0)
+
+    def bring(self, hwnd: int) -> bool:
+        return bring_to_front(hwnd)
+
+    def held(self) -> bool:
+        return any(self._user32.GetAsyncKeyState(k) & 0x8000 for k in self.DOWN)
+
+    def copy(self, text: str) -> None:
+        import win32clipboard
+
+        for n in range(10):  # another program can have it open for a moment
+            try:
+                win32clipboard.OpenClipboard()
+                break
+            except Exception:
+                if n == 9:
+                    raise NotTyped(CLIPBOARD) from None
+                time.sleep(0.05)
+        try:
+            win32clipboard.EmptyClipboard()
+            win32clipboard.SetClipboardText(text, win32clipboard.CF_UNICODETEXT)
+        finally:
+            win32clipboard.CloseClipboard()
+
+    def _press(self, keys: list[tuple[int, int, int]]) -> None:
+        """(key, character, flags), all in one call, so nothing comes in between."""
+        made = [self._either(key=self._key(vk, ch, flags, 0, 0)) for vk, ch, flags in keys]
+        rows = [self._input(1, one) for one in made]
+        block = (self._input * len(rows))(*rows)
+        sent = self._user32.SendInput(len(rows), self._ctypes.byref(block), self._size)
+        if sent == 0:
+            raise NotTyped("Windows did not let AP paste. Nothing was updated.")
+        if sent != len(rows):
+            raise OSError("Windows took only some of the keys")
+
+    def paste(self) -> None:
+        self._press([(self.CTRL, 0, 0), (self.V, 0, 0), (self.V, 0, 2), (self.CTRL, 0, 2)])
+
+    def delete(self) -> None:
+        self._press([(self.DELETE, 0, 1), (self.DELETE, 0, 3)])  # 1: the key beside Home
+
+    def write(self, text: str) -> None:
+        units = text.encode("utf-16-le")
+        chars = [int.from_bytes(units[n : n + 2], "little") for n in range(0, len(units), 2)]
+        self._press(
+            [(0, c, f) for c in chars for f in (4, 6)] + [(self.RETURN, 0, 0), (self.RETURN, 0, 2)]
+        )
+
+
 class ComDoor:  # pragma: no cover - needs Windows and Excel
     """Excel through COM. Every running Excel is found through Windows' Running Object Table,
     where each open workbook is listed by its path or web address."""
@@ -763,6 +991,9 @@ class ComDoor:  # pragma: no cover - needs Windows and Excel
 
             gc.collect()  # let go of Excel's objects before COM closes on this thread
             pythoncom.CoUninitialize()
+
+    def clear_filter(self, cell: Any) -> bool:
+        return clear_filter(cell)
 
     def _applications(self) -> list[Any]:
         import pythoncom
@@ -821,14 +1052,7 @@ class ComDoor:  # pragma: no cover - needs Windows and Excel
         return out
 
     def enter(self, cell: Any, value: Any) -> None:
-        """Type ``value`` in one cell, as pasting its text does."""
-        com = cell._obj
-        try:
-            com.Value = value
-        except Exception as exc:  # not _asking: here an AttributeError can hide a lost connection
-            if busy_error(exc):
-                raise ExcelBusy from exc
-            raise
+        type_in(WinKeys(), cell, value)
 
     def to_front(self, workbook: Any) -> bool:
         try:

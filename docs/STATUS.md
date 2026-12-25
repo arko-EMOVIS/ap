@@ -7,18 +7,20 @@ Start here. The documents of the first app and the agent before it were deleted 
 
 - **Arko starts using AP for real on Monday, December 28, 2026.** The released AP Beta is the redesigned app from the merge of PR 113
   on. Never tried: real PDFs and Acrobat, real payment lines, several emails in Outlook, two screens with different scaling.
-- **Update Cell (Arko, December 25, 2026), hard rule 3 changed for it:** one click enters one value in the tracker that is open in
-  Excel, with Undo (`docs/PLAN.md` section 3). It stays off `main`, so out of the released AP Beta, until Arko has tried it on Sample
-  Data with real Excel. Not proven: real Excel, and a tracker that several people have open at once. Claude's readings, not
-  confirmed: a hidden row is not updated until the filter is cleared; a date is entered only in an empty cell.
-  The independent review found two ways to reach the wrong row, both with an invoice that is in the tracker twice: AP now refuses those
-  and leaves them to Go to Cell. Its other faults are fixed with tests.
 - **Move PDF (Arko, December 24, 2026), replaces 7B:** File Issues moves a misplaced PDF to the folder the tracker says, one or all
   the certain ones, with Undo in the list and in History (`src/ap/moving.py`, hard rule 1 changed for it). Claude's readings, not
   confirmed: a PDF is not in "all" when it carries a SAP number and the tracker says Pending, a payment number and the tracker says
   Recorded, no number and the tracker says Paid, or when two invoices use it, its name differs from the
   tracker, it looks partly paid, or only its vendor folder looks odd. Two PDFs of one invoice in wrong folders are never moved. The
   independent review found eight faults, no lost PDF among them; all are fixed with tests. Open: moving without a click.
+- **Rename PDF (Arko, December 25, 2026):** File Issues gives a misnamed PDF the tracker's File Name, one at a time, only on a click, with
+  Undo in the list and in History (`src/ap/renaming.py`, hard rule 1 changed for it). The tracker is read again at the click. Refused:
+  two invoices or two PDFs that fit, an invoice twice in the tracker, a taken name, a blank File Name or one without the invoice's
+  number, a name Windows does not take (AP never cleans it), an old path
+  too long for Undo. The independent review found six faults (a File Name for another number, a loosely named second PDF, a moved PDF
+  offered back, dates typed as text among them); all are fixed with tests. Claude's readings, not confirmed: an invoice marked N/A counts as "twice";
+  a File Name that differs from its own Invoice Date or Amount, another vendor in the old name, or a SAP number the tracker does not
+  know yet shows a warning, and Rename PDF still works. Not tried on real Windows, Acrobat or OneDrive.
 - **Credit memos are written "[Vendor] Cr. [number]"** in SAP from now on (Arko, December 24, 2026). AP reads both, and a file
   name may say either.
 - **The daily run writes only the app's files** (Arko, December 24, 2026: "completely replace the AP matching spreadsheet. But keep it
@@ -27,6 +29,23 @@ Start here. The documents of the first app and the agent before it were deleted 
   spreadsheet. Marks belong in the app: Claude no longer reads those typed in the workbook.
 
 - **Next, when Arko says so:** one settings file that AP writes and the skill reads, `docs/SETTINGS.md`. Nothing of it is built.
+- **New Invoices and Accrual are agreed, not built** (Arko, December 25, 2026): `docs/NEW_INVOICES.md` and `docs/ACCRUAL.md` hold the answers. Payments
+  due and vendor statements are dropped.
+- **GST and QST on 1320 invoices in CAD** (Arko, December 25, 2026): AP and the daily run check for a tax that is missing in the tracker. At first use AP
+  reviews all vendors with 1320 invoices in CAD and reads their PDFs. Accruals for 1320 include GST and QST.
+- **Passthrough** (Arko, December 25, 2026): the client-invoice skill stays its own skill and AP only reads the file it leaves; the skill keeps saving bills in the
+  client folder. The contract is `docs/PASSTHROUGH.md`, not built. Passthrough invoices of another project are kept in another tracker of Arko's
+  (tenant improvement reimbursements), so AP does not call them a mistake.
+- **Two workbooks** (Arko, December 25, 2026): a redesigned Accounts Payable workbook that only Arko types in (AP and the daily run only read it), and
+  AP Matching as a backup made on request. **Update Cell** is wanted only if it is like typing: Excel's own Undo keeps working and the workbook
+  gets no macro. It now selects the cell and pastes with Ctrl+V, as a person would (`docs/PLAN.md` section 3). It stays off `main` until Arko has
+  tried it with real Excel: Excel's Undo after an update, and after Go to Cell cleared a filter. A row that is hidden, or an invoice the tracker
+  has twice, is left to Go to Cell; a date is entered only in an empty cell (Claude's readings, not confirmed).
+- **A tracker or folder missing for a moment** (Excel closing, OneDrive replacing it) no longer ends in "Incorrect Folder": AP says what is
+  missing and offers Try Again. Two Orion faults are worked around in `ui/app/kit.js` (issues 58 and 59).
+- **Go to Cell clears a filter that hides the row** (Arko, December 25, 2026: "integrated into the go to the cell button"). Only that
+  table's filter, only when it hides the row, and AP says so. Not tried with real Excel. The change may reach others who have the
+  tracker open, and Excel may forget its own Undo steps.
 - **Reading invoices stays as it is** (Arko, December 25, 2026): the daily run opens a PDF only when SAP does not settle the match. No
   wider reading or OCR. The `ap-matching` skill now has a second agent check new changes against SAP before saving (on 14
   test lines it accepted none of the 7 wrong ones).
@@ -88,6 +107,23 @@ one build. Until then no long test rounds.
   an invoice first seen over 7 days after it came, days AP was not opened, days with old SAP exports, a PO to confirm or too
   small. Claude's readings, not confirmed: people are ordered by invoices with no PO now, then no GR, then the oldest; a PR
   counts as "before the invoice"; credit memos are left out of People; red is over 30 days, or under 50%.
+- **Two payments for one invoice** (Arko, December 25, 2026: "You can work on it all"): in Invoice Filing an invoice can be selected
+  for a second payment when both are for nothing else and together no more than it; else a tick moves it, as before. Both numbers go on its PDF, and it is paid on the last one's day. Two payments
+  that together equal one invoice are offered, never selected. An invoice that was filed with its first payment on another day is
+  blocked, with the reason.
+- **Updates** (Arko, December 25, 2026: "make this app auto updating even on a private repo, we can use a private key"): the portable
+  exe looks at the "beta" release 15 seconds after it opens and every 4 hours, downloads a newer one, compares its SHA-256 with
+  GitHub's, runs its self-test, and puts it in place when AP closes (*Restart to Update* does it at once). The key is a fine-grained
+  GitHub token, *Contents: Read-only* on this repo alone; Windows Credential Manager keeps it. It never goes in the exe or the repo.
+  Not proven: Arko's company network and antivirus. A version that cannot open gives its place back to the
+  one before it. One that opens but shows an empty window does not: the previous exe is then beside it, ending in `.old`. A `try-app`
+  build never updates itself.
+- **Wider scope** (Arko, December 25, 2026): "make this app all-inclusive for the whole AP process, aside from the spreadsheet". The
+  hard rules stay. What comes next is agreed with Arko first.
+- **Reminder email** (Arko, December 25, 2026): the wording stays; no overview table, and never "Days Waiting". Pending Approval lists
+  each PR or PO once with its invoices; the GR section is called Goods Receipts and keeps the invoice's own columns.
+- **Reminders, a later month** (Arko, December 25, 2026): an invoice for a month that has not started is unticked by default.
+  Claude's reading, not confirmed: the description counts too ("January rent"), and so do invoices that still need a PO.
 - **Reminders, Claude's readings, not confirmed:** an invoice that needs a tracker change first starts unticked, and ticking a person
   leaves it so; the "already opened" note replaces the days between reminders; "Put Back the Original Text" keeps the signature.
 - **Built and joined, tried by nobody on Windows yet (December 23, 2026):** every screen, reviewed once, the review's faults fixed.

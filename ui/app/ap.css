@@ -60,6 +60,8 @@
 .am-settings { display: grid; grid-template-columns: calc(var(--s4-space-16) * 4) minmax(0, calc(var(--s4-space-16) * 13)); gap: var(--s4-space-6); align-items: start; padding-block-end: var(--s4-space-8); }
 .am-settings .am-line { flex-wrap: wrap; }
 .am-settings .am-line:has(> .s4-button-group) { align-items: center; }
+/* in a narrow window the buttons go under the words, instead of squeezing them into a column */
+.am-settings .am-line:has(> .s4-button-group) > .am-grow { flex-basis: calc(var(--s4-space-16) * 3); }
 :is(input, textarea)::placeholder { text-overflow: ellipsis; }
 /* the window's top edge, to make it taller or shorter: Windows itself has the other three (nativeframe.py) */
 .am-edge { position: fixed; inset-block-start: 0; inset-inline: 0; block-size: var(--s4-space-1); z-index: 50; cursor: ns-resize; -webkit-app-region: no-drag; }
@@ -96,6 +98,8 @@
 .am-split[hidden] { display: none; }
 .am-split > .s4-split-pane { min-block-size: 0; min-inline-size: 0; }
 .am-list { display: flex; flex-direction: column; gap: var(--s4-space-3); }
+/* a narrow window (large text) shows one pane: Orion hides the list behind the open item, and .am-list's display would undo that */
+@container s4-app (width < 840px) { .am-split[data-open] > .am-list { display: none; } }
 .am-list-top { flex: 0 0 auto; display: flex; flex-direction: column; gap: var(--s4-space-2); padding-inline: var(--s4-space-1); }
 /* everything is done and there is nothing to take back: no list */
 .am-split[data-alone] { grid-template-columns: minmax(0, 1fr) !important; }
@@ -296,3 +300,4 @@ p.am-next { color: var(--md-sys-color-on-surface-variant); }
 [data-slot]:empty, tr.am-slot:has([data-slot]:empty) { display: none; }
 .s4-table tr.am-slot, .s4-table tr.am-slot:hover { background: none; }
 .s4-table tr.am-slot > td { padding: 0; block-size: 0; border: 0; }
+#key-form { align-items: end; }

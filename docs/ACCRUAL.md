@@ -1,0 +1,93 @@
+# Accrual (design draft, not built)
+
+At month end: the invoices that are not recorded in SAP, each with a GL and a WBS or cost center, ready as an Excel file or to paste. It does what
+the `ap-accrual` skill does, from what AP already reads. AP posts nothing in SAP (hard rule 4).
+
+## A place in the sidebar, not part of Export
+**Accrual**, between Invoice Filing and Metrics. Export only asks for a name and a folder; an accrual needs looking at, choosing and coming back
+to over some days. It has no count in the sidebar, so it asks for nothing outside month end. Its *Export* button uses the Export window of
+the app, and *All Screens* gets an Accrual sheet. If a place for two days a month is too much, it can open from the File menu instead.
+
+## What a person sees and does
+One table by company, with totals per company and currency, never added across currencies.
+
+- **Month** at the top left: the month just ended during the first 10 days of a month, else the present one.
+- **Each invoice:** a tick, vendor and number, amount, what to accrue, GL, WBS or cost center, where that came from, and how sure it is.
+- **Open a row** to see the other codings AP found, each with its reason; select one, type another, or split the amount over several lines.
+  The amount to accrue can be typed too. A choice stays for that month and is offered first the next month.
+- **To Check** shows what is not matched. **Left Out** shows what started without a tick, with the reason. **Add Invoice** adds any other
+  tracker invoice. Everything is in History, with Undo.
+- **Copy Table** and **Export**: company, vendor ID, vendor, invoice number and date, currency, amount, to accrue, description, PR/PO, GL,
+  WBS/Cost Center, match, source. A split invoice has one line per coding. Rows without a coding are included and marked, and the window says how many.
+
+## Which invoices, and how much
+- Ticked: in the tracker, not N/A, no Date Recorded, invoice date up to the last day of the month. Credit memos too, as negative amounts.
+- **To accrue = the invoice with its taxes (GST and QST too), less the GR already in SAP for it.*. A GR has no GST or QST, so those stay to accrue.
+  What has a GR is already a cost in SAP;
+  accruing it again counts it twice. So a full GR starts without a tick, a partial one accrues the rest.
+- Without a tick, with the reason: recorded after the month's end, for a later month (the rule in Reminders), entered twice, no
+  readable amount or currency, saved in New Invoices but not in the tracker yet.
+
+## Where the coding comes from
+The first that answers is selected; the others stay as choices.
+
+| Order | Source | Match |
+|---|---|---|
+| 1 | What the person chose, or the GL and WBS/cost center in the tracker. If SAP's PO differs, both are shown | Matched, or Likely when they differ |
+| 2 | The PO in the tracker: the coding of its lines, as in Record in SAP | Matched when one coding, or one line equals the amount |
+| 3 | The PR in either PR list; a PR that became a PO counts as that PO | Matched when one coding |
+| 4 | An earlier accrual of the same invoice, vendor and amount (GL exports, or last month in AP) | Matched |
+| 5 | A PO not in the tracker: the suggestion Today has, or one of that vendor and company with exactly this amount left to invoice | Likely, never sure |
+| 6 | The vendor's earlier invoices in that company, last 12 months: the same coding on the last 3 | Likely; Check when they differ |
+| 7 | Nothing | No Match |
+
+- **Matched, Likely, Check, No Match** instead of percentages: the reason says more than a score nobody measured.
+- **The WBS must belong to the invoice's company** (its first four digits). For another company's, AP offers the same element with the right company as Likely,
+  only if SAP's lists have it, and says so.
+- **Use the PO's coding** even when another account sounds better. When the vendor's earlier invoices all used another GL, AP says so and leaves
+  the choice. AP cannot judge that a GL is plainly wrong for what was bought: it says only what differs.
+- A closed WBS (`ap-setup.json`): the replacement PO's coding, as Likely.
+
+## Shared cloud invoices
+- The split and the GRs are those of Shared Invoices, with its line reassignments: **each part billed, less its GR in SAP**.
+- Each part has its PO's coding. A part with no PO has the coding in `ap-setup.json`; an account nobody has is No Match and named.
+- A GR rounded up leaves a small negative line. It stays on its own coding, with an option to net it against another line; the total is the same.
+- **Check to the cent:** the parts together equal the invoice, less its credit memos, less all GR on it. If not, the row says which part is off and is not Matched.
+- Late fees or a separate service from the same vendor are ordinary invoices, never split.
+
+## Exceptions
+| Case | What happens |
+|---|---|
+| No GL exports | Everything works; step 4 uses only AP's own months. One line says that earlier accruals in SAP were not searched |
+| PO with several codings | The line with that amount, else that text, else Check with all lines to choose from. Never divided by a guess |
+| Several POs in one cell | One line per PO when the PDF gave the amounts, else Check |
+| PO or PR not in SAP's lists | Said; the next source is used, as Likely at best |
+| Company 1280 has no GL export | PO, PR and tracker only, as in the skill |
+| Exports older than the month's end | A bar on top: GRs posted since then are missing |
+| Tracker changes after a choice | The choice stays while number, vendor and amount are the same; otherwise it is Check |
+| Excel file open, or changed by someone | As in Export: never replaced, AP asks for another name |
+| GL export locked, cloud-only or with missing columns | Tried again, then named and left out; never read in part |
+
+## Files and hard rules
+- **Reads:** the tracker, the PO list, both PR lists, Material Documents. Optional: GL line exports, one per company, in the SAP exports folder.
+  **Writes:** `ap-accrual.json` (choices by month) in the data folder, and the Excel file through Export.
+- **Hard rules:** only rule 2 changes, for `ap-accrual.json`. Real GLs, WBS and names stay in `ap-setup.json` and the exports.
+- **Missing in the engine today:** the PR lists are read without GL and cost center (only the WBS); both columns are in the exports.
+- **Not carried over from the skill:** its Excel script. AP makes a new file, so the tracker's links do not matter.
+- **The rules are now in two places.** The skill and AP must give the same answers; the skill's percentages map to AP's words.
+
+## Build order
+1. PR coding in the engine (small). 2. Which invoices and how much, with GR taken off (medium). 3. Coding from tracker, PO, PR and earlier
+invoices (medium). 4. Shared invoices (medium). 5. The screen, choices and Undo (large). 6. Copy and Excel (small). 7. GL exports (medium).
+Pieces 2 to 4 are arithmetic: tests first, then an independent review. Compare with one real month's accrual, outside git, before use.
+
+**Tests:** each row of the tables above on the made-up company; totals equal the lines to the cent; nothing with a full GR is ticked; a WBS of
+another company is never Matched; currencies are never added; a missing GL export changes no other answer.
+
+## Answers (Arko, December 25, 2026)
+1. What already has a GR is left out; only the rest is accrued.
+2. 1320 invoices are accrued **with** GST and QST.
+3. Recorded after the month's end: left out, one tick adds it.
+
+Claude's reading, not confirmed: small negative lines stay on their own coding; the columns above; words, not percentages; no GL exports at first; in the
+sidebar all month without a count; when the whole net amount has a GR, only GST and QST are left, and the invoice starts without a tick.

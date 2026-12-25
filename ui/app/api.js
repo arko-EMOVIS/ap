@@ -44,7 +44,8 @@
     'reminders', 'save_person', 'remove_person', 'set_ticks', 'assign_reminder', 'set_reminder_settings', 'reminder_message', 'open_reminder', 'check_sent',
     'mark_sent', 'import_reminders', 'set_zoom',
     /* history */ 'activity', 'undo_act', 'undo_batch', /* export */ 'export_info', 'choose_export_folder', 'show_export',
-    /* reminders */ 'open_reminders', /* Invoice Filing */ 'stamp_look', 'stamp', 'stamp_pdfs', 'stamp_folders', 'look_moves', 'move_pdfs', /* Record in SAP */ 'set_recorded'].forEach(function (name) {
+    /* reminders */ 'open_reminders', /* Invoice Filing */ 'stamp_look', 'stamp', 'stamp_pdfs', 'stamp_folders', 'look_moves', 'move_pdfs', 'look_renames', 'rename_pdf', /* Record in SAP */ 'set_recorded',
+    /* updates */ 'update_status', 'check_updates', 'save_update_key', 'remove_update_key', 'restart_to_update'].forEach(function (name) {
     AP.api[name] = function () { return call(name, Array.prototype.slice.call(arguments)); };
   });
   AP.isError = function (r) { return !!(r && r.error); };

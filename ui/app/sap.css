@@ -17,7 +17,8 @@
 .am-sap-told { padding: var(--s4-space-1) var(--s4-space-4) 0; }
 .am-sap { flex: 1 1 0; min-block-size: 0; }
 .am-sap-field textarea { min-block-size: calc(var(--s4-space-16) * 1.5); font-variant-numeric: tabular-nums; white-space: pre; overflow-x: auto; tab-size: 4; }
-.am-sap-table > table { table-layout: fixed; inline-size: 100%; }
+/* in a narrow pane the table scrolls sideways; without a least width the vendor and folder were one letter wide */
+.am-sap-table > table { table-layout: fixed; inline-size: 100%; min-inline-size: calc(var(--s4-space-16) * 9); }
 .am-sap-table col[data-c="tick"] { inline-size: var(--s4-space-12); }
 .am-sap-table col[data-c="no"] { inline-size: calc(var(--s4-space-16) * 1.8); }
 .am-sap-table col[data-c="amount"] { inline-size: calc(var(--s4-space-16) * 1.8); }

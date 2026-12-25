@@ -156,16 +156,23 @@ def _one(planner: Planner, issue: FileIssue, row: Invoice, path: Path, into: str
     if issue.title == "Check the Vendor Folder":
         move.checks.append("Only the vendor folder’s name looks different. It may be right.")
     number, paid = (*job.had, "")[0], [n for n in job.had[1:] if n]
-    if stage == PENDING and number:
-        move.checks.append(f"SAP number {number} is on it, so it may be recorded already.")
-    if stage == RECORDED and paid:
-        move.checks.append(f"SAP number {paid[0]} is on it, so it may be paid already.")
+    move.checks += number_checks(stage, job.had)
     if stage == PAID and not (number and paid):
         what = "payment number" if number else "invoice number"
         move.checks.append(f"It has no SAP {what} on it yet. To add it, use Invoices first.")
     elif stage == PAID and "" in job.had:
         move.checks.append("A SAP line on it is blank, so it looks partly paid.")
     return move
+
+
+def number_checks(stage: str, had: tuple[str, ...]) -> list[str]:
+    """The numbers on the PDF say more than the tracker does."""
+    number, paid = (*had, "")[0], [n for n in had[1:] if n]
+    if stage == PENDING and number:
+        return [f"SAP number {number} is on it, so it may be recorded already."]
+    if stage == RECORDED and paid:
+        return [f"SAP number {paid[0]} is on it, so it may be paid already."]
+    return []
 
 
 def _differs(row: Invoice, path: Path, strict: bool) -> list[str]:

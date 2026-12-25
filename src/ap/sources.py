@@ -176,6 +176,14 @@ class Copies:
     def tracker(self, source: Path) -> tuple[Path, os.stat_result]:
         return self.copy(source, self.folder / "tracker" / source.name, "The tracker")
 
+    def rows_now(self, source: Path) -> list[dict]:
+        """The tracker's rows as they are this moment. Not from the copy: a refresh may be writing
+        it."""
+        data, _ = read_steady(
+            source, "The tracker", check=is_workbook, waits=(0.2, 0.5, 1.0), sleep=self.sleep
+        )
+        return _read_rows(data)
+
     def exports(self, found: ExportSet) -> Path:
         """The folder with the copies of the four files."""
         home = self.folder / "exports"
@@ -205,7 +213,7 @@ class Copies:
             if self._older is None or self._older[0] != sig:
                 rows = [
                     r
-                    for r in _read_rows(copy)
+                    for r in _read_rows(copy.read_bytes())
                     if not r["Payment Date"] and r["Paid By"].upper() != "N/A"
                 ]
                 self._older = (sig, len(rows))
@@ -227,7 +235,7 @@ class Copies:
         st = tracker.stat()
         sig = (st.st_mtime_ns, st.st_size)
         if self._paid is None or self._paid[0] != sig:
-            self._paid = (sig, _read_rows(tracker))
+            self._paid = (sig, _read_rows(tracker.read_bytes()))
         since = cutoff(today, last_run)
         pending = {
             (str(r.get("invoice")), str(r.get("vendor")))
@@ -246,11 +254,14 @@ class Copies:
         return list(dict.fromkeys(out))
 
 
-def _read_rows(tracker: Path) -> list[dict]:
-    """The few tracker columns the PDF listing needs."""
-    dates = ("Payment Date", "Date Recorded", "Last Update")
-    texts = ("Company", "Vendor Name", "Invoice #", "Paid By")
-    wb = openpyxl.load_workbook(io.BytesIO(tracker.read_bytes()), read_only=True, data_only=True)
+def _read_rows(tracker: bytes) -> list[dict]:
+    """The few tracker columns that finding and naming a PDF needs."""
+    from ap.engine.util import as_date, money  # pandas comes with it, so only when needed
+
+    dates = ("Payment Date", "Date Recorded", "Last Update", "Invoice Date")
+    texts = ("Company", "Vendor Name", "Vendor ID", "Invoice #", "Paid By", "File Name")
+    at = (*dates, *texts, "Amount")
+    wb = openpyxl.load_workbook(io.BytesIO(tracker), read_only=True, data_only=True)
     try:
         if SHEET not in wb.sheetnames:
             return []
@@ -260,17 +271,19 @@ def _read_rows(tracker: Path) -> list[dict]:
             if cols is None:
                 names = [str(v).strip() if v is not None else "" for v in row]
                 if "Invoice #" in names and "PR/PO" in names:
-                    cols = {n: names.index(n) for n in (*dates, *texts) if n in names}
+                    cols = {n: names.index(n) for n in at if n in names}
                 continue
             r: dict = {}
             for n in dates:
                 v = row[cols[n]] if n in cols and cols[n] < len(row) else None
-                r[n] = v.date() if isinstance(v, datetime) else v if isinstance(v, date) else None
+                r[n] = as_date(v)  # one typed as text counts, as it does for the engine
             for n in texts:
                 v = row[cols[n]] if n in cols and cols[n] < len(row) else None
                 if isinstance(v, float) and v.is_integer():
                     v = int(v)
                 r[n] = str(v).strip() if v is not None else ""
+            v = cols.get("Amount", len(row))
+            r["Amount"] = money(row[v] if v < len(row) else None)
             r["Company"] = r["Company"][:4]  # "1391 - US"
             if r["Vendor Name"]:
                 out.append(r)

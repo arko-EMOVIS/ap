@@ -586,7 +586,7 @@
     ['Opening', [['subject', 'Subject', 1], ['greeting', 'Greeting', 1], ['intro', 'Intro'], ['attached', 'Added When Invoices Are Attached']]],
     ['Missing PO', [['po_heading', 'Heading', 1], ['po_request', 'Request'], ['po_partly', 'Added When a PO Covers Only Part'], ['po_more', 'Insufficient PO']]],
     ['Pending Approval', [['pa_heading', 'Heading', 1], ['pa_request', 'Request']]],
-    ['Missing GR', [['gr_heading', 'Heading', 1], ['gr_request', 'Request'], ['gr_deadline', 'GR Deadline Line']]],
+    ['Goods Receipts', [['gr_heading', 'Heading', 1], ['gr_request', 'Request'], ['gr_deadline', 'GR Deadline Line']]],
     ['Closing', [['contact', 'Contact Line'], ['contact_people', 'Contact People Line'], ['closing', 'Closing'], ['signature', 'Signature']]]
   ];
   var NAMES = [].concat.apply([], FIELDS.map(function (g) { return g[1].map(function (f) { return f[0]; }); }));
@@ -664,13 +664,15 @@
       $('mail-view').srcdoc = r.message.html;
     });
   }
+  var saves = 0;
   function save(change) {
     Object.keys(change).forEach(function (k) { if (change[k].trim() === data.settings[k]) delete change[k]; });
     if (!Object.keys(change).length) return Promise.resolve(true);
+    var turn = ++saves;
     return ask(AP.api.set_reminder_settings(change)).then(function (r) {
       var saved = $('mail-saved');
       if (AP.isError(r)) { AP.say(r.error.message); if (saved) saved.textContent = 'Not saved'; return false; }
-      if (saved) saved.textContent = 'Saved';
+      if (saved && turn === saves && !Object.keys(typed).length) saved.textContent = 'Saved';   /* not while newer words still wait */
       return true;
     });
   }

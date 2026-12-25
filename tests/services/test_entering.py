@@ -10,7 +10,7 @@ import pytest
 
 from ap import excel
 from ap.errors import APError
-from ap.excel import NotConfirmed, Target, look, put
+from ap.excel import ExcelBusy, NotConfirmed, Target, look, put
 
 from .test_bridge import failed, make_api, refreshed  # noqa: F401 - a fixture
 from .test_excel import FOLDER, TRACKER, WEB, Book, Door, Look, excel_col, invoice
@@ -108,7 +108,7 @@ def test_one_cell_is_entered_and_read_back():
     book = Sheet()
     was = [list(r) for r in book.rows]
     assert do(Desk(book)) == {"cell": "F3", "saves": True}
-    assert book.wrote == [("F3", "Yes")] and book.selected == ["F3"]
+    assert book.wrote == [("F3", "Yes")] 
     was[2][5] = "Yes"
     assert book.rows == was  # nothing else
     # a number is a number, as when it is pasted
@@ -318,8 +318,152 @@ def test_excels_own_wrapper_writes_only_through_enter():
         with pytest.raises(PermissionError):
             getattr(held, name)
     assert com.Value == "No"
-    excel.ComDoor().enter(held, "Yes")
-    assert com.Value == "Yes"
+
+
+class Hands:
+    """The keyboard on a stand-in for Excel. ``into`` takes what is pasted, typed or deleted."""
+
+    AP, EXCEL = 11, 22
+
+    def __init__(self, into, comes=True, down=0):
+        self.into, self.comes, self.down = into, comes, down
+        self.window, self.clip, self.did = self.AP, None, []
+
+    def front(self):
+        return self.window
+
+    def bring(self, hwnd):
+        if self.comes or hwnd == self.AP:
+            self.window = hwnd
+        return self.window == hwnd
+
+    def held(self):
+        self.down -= 1
+        return self.down >= 0
+
+    def copy(self, text):
+        self.clip = text
+
+    def paste(self):
+        self.did.append("paste")
+        self.into(self.clip)
+
+    def delete(self):
+        self.did.append("delete")
+        self.into("")
+
+    def write(self, text):
+        self.did.append(text)
+        self.into(text)
+
+
+class Grid:
+    """An Excel with one tab: what is selected, and one cell's content that comes ``late``."""
+
+    def __init__(self, value="No", late=0, takes=typed):
+        self.value, self.late, self.takes, self.new = value, late, takes, []
+        grid = self
+
+        class Cell(Look):
+            def __getattr__(self, name):
+                if name == "Value2":
+                    return grid.read()
+                return super().__getattr__(name)
+
+        self.app = Look(Goto=self.goto)
+        book = Look(FullName=WEB, Windows=Look(Item=lambda n: Look(Hwnd=Hands.EXCEL)))
+        self.sheet = Look(Name="AP Invoices", Parent=book)
+        self.cell = Cell(Address="$F$3", Worksheet=self.sheet, Application=self.app)
+        self.goes_to = self.cell
+
+    def goto(self, cell, scroll):
+        self.app._values.update(ActiveCell=self.goes_to, Selection=self.goes_to)
+
+    def into(self, text):
+        self.new = [self.takes(text)]
+
+    def read(self):
+        if self.new:
+            self.late -= 1
+            if self.late == -1:
+                raise ExcelBusy
+            if self.late < -1:
+                self.value = self.new.pop()
+        return self.value
+
+
+def enter(grid, keys, value):
+    excel.type_in(keys, grid.cell, value, **clocked())
+
+
+def test_a_value_is_pasted_and_ap_is_in_front_again():
+    grid = Grid(late=5)
+    keys = Hands(grid.into, down=3)  # the keys of Ctrl+Enter are still down
+    enter(grid, keys, "Yes")
+    assert (grid.value, keys.did, keys.window) == ("Yes", ["paste"], Hands.AP)
+    enter(grid, keys, 4599000001.0)
+    assert (grid.value, keys.clip) == (4599000001.0, "4599000001")
+    enter(grid, keys, "")
+    assert grid.value is None and keys.did[-1] == "delete"
+    enter(grid, keys, "'0077")  # pasted, the apostrophe would be part of the text
+    assert grid.value == "0077" and keys.did[-1] == "'0077" and keys.clip == "4599000001"
+
+
+@pytest.mark.parametrize("wrong", ["front", "keys", "cell", "tab", "book", "several"])
+def test_no_key_is_pressed_when_something_is_not_as_expected(wrong):
+    grid = Grid()
+    keys = Hands(grid.into, comes=wrong != "front", down=10**6 if wrong == "keys" else 0)
+    book = Look(FullName=WEB + "x") if wrong == "book" else grid.sheet.Parent
+    tab = Look(Name="Other" if wrong == "tab" else "AP Invoices", Parent=book)
+    place = {"cell": "$F$4", "several": "$F$3:$F$9"}.get(wrong, "$F$3")
+    if wrong in ("cell", "tab", "book", "several"):
+        grid.goes_to = Look(Address=place, Worksheet=tab)
+    with pytest.raises(excel.NotTyped):
+        enter(grid, keys, "Yes")
+    assert keys.did == [] and grid.value == "No" and keys.window == Hands.AP
+
+
+def test_someone_clicks_another_window_at_the_last_moment():
+    grid = Grid()
+    keys = Hands(grid.into)
+    keys.copy = lambda text: setattr(keys, "window", 33)
+    with pytest.raises(excel.NotTyped):
+        enter(grid, keys, "Yes")
+    assert keys.did == [] and keys.window == 33  # and AP does not pull them away from it
+
+
+def test_a_paste_excel_ignores_is_not_called_done():
+    grid = Grid(takes=lambda text: "No")
+    with pytest.raises(TimeoutError):
+        enter(grid, Hands(grid.into), "Yes")
+
+
+def test_nothing_typed_is_said_and_a_cell_with_lines_is_left():
+    book, door = Sheet(), Desk()
+    door.books = [book]
+
+    def no(book):
+        raise excel.NotTyped(excel.NO_FRONT)
+
+    door.before = no
+    got = refused(door)
+    assert got.code == "not_typed" and book.cell("F3") == "No"
+    lines = Sheet()
+    lines.rows[2][5] = "No\nask"
+    assert refused(Desk(lines), was="No\nask").code == "several_lines" and lines.wrote == []
+
+
+def test_not_put_back_is_not_confirmed():
+    """Excel made something else of the value, and then did not come to the front again."""
+    book = Sheet(takes=lambda value: "other")
+    door = Desk(book)
+
+    def second(book):
+        if book.wrote:
+            raise excel.NotTyped(excel.NO_FRONT)
+
+    door.before = second
+    assert isinstance(refused(door), NotConfirmed)
 
 
 # -- the whole way: from Today's list to the cell, the mark, the history and back -----------------

@@ -43,10 +43,11 @@ PUBLIC = {
     "set_ticks", "set_reminder_settings", "reminder_message", "open_reminder", "check_sent",
     "open_reminders",
     "mark_sent", "import_reminders", "set_zoom", "activity", "undo_act",
-    "stamp_look", "stamp", "look_moves", "move_pdfs",
+    "stamp_look", "stamp", "look_moves", "move_pdfs", "look_renames", "rename_pdf",
     "stamp_pdfs", "stamp_folders", "assign_reminder",
     "set_recorded", "undo_batch",
     "update_cell", "update_date",
+    "update_status", "check_updates", "save_update_key", "remove_update_key", "restart_to_update",
 }  # fmt: skip
 
 
