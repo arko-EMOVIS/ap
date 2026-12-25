@@ -97,6 +97,11 @@ def as_date(v) -> dt.date | None:
         return None
 
 
+def currency(v) -> str:
+    """"usd " is USD. Read once, where the tracker and the exports are loaded."""
+    return cell_text(v).strip().upper()
+
+
 def company_code(val) -> int | None:
     m = re.match(r"\s*(\d{4})", cell_text(val))
     return int(m.group(1)) if m else None

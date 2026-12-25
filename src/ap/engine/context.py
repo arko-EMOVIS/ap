@@ -399,6 +399,9 @@ class Context:
         """The PO can be this invoice's: the same company, vendor and currency."""
         return not self.po_checks(po, r)[0]
 
+    def same_vendor_as(self, po: str, r: dict) -> bool:
+        return all(x.kind != "wrong_supplier" for x in self.po_checks(po, r)[0])
+
     def closed(self, wbs: str) -> bool:
         return any(str(wbs or "").startswith(p) for p in self.setup.closed_wbs if p)
 

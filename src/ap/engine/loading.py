@@ -26,6 +26,7 @@ from .util import (
     blank,
     cell_text,
     company_code,
+    currency,
     is_po,
     money,
     norm_ref,
@@ -245,7 +246,7 @@ def _load_receipts(df: pd.DataFrame):
             entered=as_date(r["Entry Date"]) or as_date(r["Posting Date"]),
             movement=_int(r["Mov. Type"]),
             amount=money(r["Amount DC"]),
-            currency=cell_text(r["Document currency"]),
+            currency=currency(r["Document currency"]),
             user=sap_user(r["User Name"]),
             text=cell_text(r.get("Short Text")),
         )
@@ -303,7 +304,7 @@ def _index_pos(df: pd.DataFrame, receipts: dict[str, list[Receipt]]) -> dict[str
             "company": _int(first["Company Code"]),
             "supplier": _int(first["Supplier"]),
             "vendor": cell_text(first["Vendor Name"]),
-            "currency": cell_text(first["Currency"]),
+            "currency": currency(first["Currency"]),
             "status": bad[0] if bad else lines[0]["status"],
             "usable": not bad,
             "N": total(x["N"] for x in lines),
@@ -352,7 +353,7 @@ def _index_prs(frames: list[tuple[str, pd.DataFrame]]) -> dict[str, dict]:
             "pos": unique(r["_po"] for r in g if is_po(r["_po"])),
             "unconverted": [r for r in live if not r["_po"]],  # lines that are not a PO yet
             "total": money(sum(money(r["Total value"]) for r in live)),
-            "currency": cell_text(g[0]["Currency"]),
+            "currency": currency(g[0]["Currency"]),
             "vendor": cell_text(first("Vendor Name")),
             "supplier": _int(first("Supplier")) or None,
             "created_by": cell_text(first("Created By")),
@@ -446,6 +447,7 @@ def make_tracker(header: list, rows: list[tuple[int, tuple]], cloud: dict | None
         cached = r.get("Status")  # what the workbook worked out, when it is there
         good = isinstance(cached, str) and cached.strip() and not cached.startswith("#")
         r["_row"] = number
+        r["Currency"] = currency(r.get("Currency")) or None
         r["_status"] = cached if good else tracker_status(r)
         r["_cell"] = parse_prpo(r.get("PR/PO"))
         r["_cc"] = company_code(r.get("Company"))

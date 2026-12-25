@@ -7,7 +7,20 @@ from collections import defaultdict
 from dataclasses import dataclass, field, replace
 
 from .candidates import Candidate, gr_suggestions
-from .claims import LEFT, MISFIT, TAKEN, UNKNOWN, UNSURE, Memo, Piece, Taker, is_monthly, share_out
+from .claims import (
+    LEFT,
+    MISFIT,
+    MISTYPED,
+    NO_COMPANY,
+    TAKEN,
+    UNKNOWN,
+    UNSURE,
+    Memo,
+    Piece,
+    Taker,
+    is_monthly,
+    share_out,
+)
 from .context import Context, Item, Note, Split
 from .decisions import Decision, decide
 from .lines import give_lines
@@ -466,6 +479,23 @@ def _find_monthly(ctx: Context, items: dict[int, Item], takers: list[Taker]) -> 
         ctx.monthly[po] = po in cloud or is_monthly(ctx.po[po]["texts"], rows, recorded)
 
 
+def _not_matched(ctx: Context) -> dict[str, str]:
+    """The POs of the invoices that are not looked at, but may be what a GR is for or may have used
+    it: the company cannot be read, or it is recorded since the exports with no readable amount."""
+    out = {}
+    for r in ctx.tracker.rows:
+        day = as_date(r.get("Date Recorded"))
+        late = r["_status"] == "Recorded" and day is not None and day >= ctx.exports_day
+        if not (late or r["_status"] in WAITING):
+            continue
+        why = NO_COMPANY if not r["_ours"] else UNKNOWN if late and no_amount(r) else ""
+        if why:
+            cell = r["_cell"]
+            from_prs = [po for num in cell.prs if num in ctx.pr for po in ctx.pr[num]["pos"]]
+            out |= {po: why for po in [*cell.pos, *from_prs]}
+    return out
+
+
 def _share_out(ctx: Context, items: dict[int, Item]) -> None:
     """Gives each invoice its GR and value, PO by PO."""
     for item in items.values():
@@ -484,7 +514,15 @@ def _share_out(ctx: Context, items: dict[int, Item]) -> None:
     unknown = {
         po: MISFIT for i in items.values() if not i.booked for po in i.pos if po not in i.waits_on
     }
+    unknown |= {
+        po: MISTYPED
+        for i in items.values()
+        if not i.booked
+        for po in i.pos
+        if po in ctx.po and po not in i.waits_on and ctx.same_vendor_as(po, i.row)
+    }
     unknown |= {po: UNKNOWN for i in items.values() if no_amount(i.row) for po in i.pos}
+    unknown |= _not_matched(ctx)
     to: dict[int, int] = {}  # the nameless credit memos that fit an invoice exactly
     for pos in sorted(_linked(ctx, takers)):
         mine = [t for t in takers if t.pos[0] in pos]
