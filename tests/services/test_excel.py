@@ -175,7 +175,8 @@ def test_the_cell_is_selected():
     door = Door(Book(full=str(FOLDER / "Other.xlsx")), book)
     got = go(door)
     assert got == {
-        "ok": True, "cell": "F3", "hidden": False, "message": "Cell F3 is selected.",
+        "ok": True, "cell": "F3", "hidden": False, "cleared": False,
+        "message": "Cell F3 is selected.",
     }  # fmt: skip
     assert book.selected == ["F3"] and door.in_front == [book.com]
     assert book.calls <= 8  # blocks, not cell by cell
@@ -217,7 +218,26 @@ def test_a_filter_that_hides_the_row_is_cleared():
     book.filtered = (3, 4)
     got = go(Door(book))
     assert got["ok"] and not got["hidden"] and book.selected == ["F3"] and book.cleared == 1
-    assert got["message"] == "Cell F3 is selected. AP cleared the filter that hid it."
+    assert got["cleared"]
+    assert got["message"] == "Cell F3 is selected. AP cleared the filter."
+
+
+def test_a_cleared_filter_is_said_after_a_busy_moment_and_with_an_error():
+    book = Book()
+    book.filtered = (3,)
+    first = book.clear_filter
+
+    def then_busy(times):
+        def clear():
+            book.busy = times
+            return first()
+
+        return clear
+
+    book.clear_filter = then_busy(1)
+    assert go(Door(book))["message"] == "Cell F3 is selected. AP cleared the filter."
+    book.filtered, book.clear_filter = (3,), then_busy(999)
+    assert code(Door(book))[1].endswith("AP cleared the filter.")
 
 
 def test_a_filter_that_does_not_hide_the_row_stays():
@@ -236,13 +256,20 @@ def test_a_row_somebody_hid_by_hand_is_said():
     assert go(Door(Book(hidden=("F",))))["message"].endswith("its column is hidden.")
 
 
+def com_error(code):
+    exc = RuntimeError()
+    exc.hresult = code
+    return exc
+
+
 class Filter:
     def __init__(self, on=True, refuses=False):
         self.FilterMode, self.refuses, self.shown = on, refuses, 0
+        self.error = com_error(0x800A03EC)  # what a protected sheet answers
 
     def ShowAllData(self):
         if self.refuses:
-            raise RuntimeError("protected")
+            raise self.error
         self.shown += 1
 
 
@@ -252,6 +279,10 @@ def test_only_the_tables_own_filter_is_cleared():
     assert excel.clear_filter(excel._Guarded(inside)) and (table.shown, sheet.shown) == (1, 0)
     outside = Look(ListObject=None, Worksheet=Look(AutoFilter=sheet))
     assert excel.clear_filter(outside) and sheet.shown == 1
+    busy = Filter(refuses=True)
+    busy.error = com_error(0x80010001)
+    with pytest.raises(ExcelBusy):
+        excel.clear_filter(Look(ListObject=Look(AutoFilter=busy)))
     for f in (None, Filter(on=False), Filter(refuses=True)):
         assert not excel.clear_filter(Look(ListObject=Look(AutoFilter=f)))
 
