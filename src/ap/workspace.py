@@ -24,7 +24,7 @@ from pydantic import ValidationError
 
 from ap import claude_run, excel, folders, listing, metrics, recorded, sources
 from ap.activity import Activity
-from ap.blank_id import Rows, of_mark
+from ap.blank_id import Rows, name_key
 from ap.duplicates import find_duplicates, not_dismissed
 from ap.errors import APError
 from ap.export_check import Counts
@@ -50,9 +50,11 @@ from ap.model import (
 )
 from ap.po_months import by_month
 from ap.progress import Progress, posted_days
-from ap.reminders import ReminderStore, build_list, for_later, name_key, said_now, starts_unticked
+from ap.reminders import ReminderStore, build_list, for_later, said_now, starts_unticked
 from ap.renaming import Row
 from ap.stamping import PREFIX, Ask, Done, Stamper
+from ap.tax_review import Result as TaxResult
+from ap.tax_review import TaxWatch, check_done
 
 log = logging.getLogger(__name__)
 
@@ -175,6 +177,9 @@ class Workspace:
         self.reminder_store = ReminderStore(self.area, self.folders.data, backups, now=now)
         self.copies = sources.Copies(self.area, cache, sleep)
         self.counts = Counts(self.area, cache / "export-counts.json")
+        self.taxes = TaxWatch(
+            self.area, cache / "taxes.json", self.pdf_path, emit=emit, today=today, sleep=sleep
+        )
         self._lock = threading.RLock()  # the fields below
         self._recording = threading.Lock()
         self._running: threading.Thread | None = None
@@ -237,7 +242,7 @@ class Workspace:
 
     def current_marks(self) -> dict[str, Mark]:
         """The marks that count for the tracker's rows as they are now."""
-        return self._rows_now().read(self._kept_marks(), of_mark, self.marks.put_back())
+        return self._rows_now().read(self._kept_marks(), self.marks.put_back())
 
     def _rows_now(self) -> Rows:
         with self._lock:
@@ -289,6 +294,8 @@ class Workspace:
             acts = self.activity.load()
         notes = [*self.marks.warnings, *self.lines.warnings, *self.history.warnings,
                  *self.progress.warnings, *self.activity.warnings]
+        taxes, tax = self.taxes.review(snap.invoices, marks)
+        notes += self.taxes.warnings(snap.invoices)
         warnings = list(dict.fromkeys([*notes, *snap.run.warnings]))
         run = snap.run.model_copy(update={"warnings": warnings, "demo": self.demo})
         files = snap.files
@@ -308,6 +315,8 @@ class Workspace:
             update={
                 "invoices": [_later(i) if i.id in paid else i for i in snap.invoices],
                 "files": files,
+                "changes": [*snap.changes, *taxes.changes],
+                "tax": tax,
                 "marks": marks,
                 "run": run,
                 "duplicates": not_dismissed(snap.duplicates, marks),
@@ -351,6 +360,8 @@ class Workspace:
         try:
             self.refresh_now()
             event, payload = "snapshot", {"snapshot": self.snapshot_json()}
+            with self._lock:
+                invoices = self._snapshot.invoices if self._snapshot else []
         except Exception as exc:
             message = self._reason(exc)
             if message:
@@ -362,6 +373,8 @@ class Workspace:
             with self._lock:
                 self._running = None
         self.emit(event, payload)
+        if event == "snapshot":
+            self.taxes.start(invoices)  # after the page has its result, and never in its way
 
     @staticmethod
     def _reason(exc: Exception) -> str:
@@ -500,6 +513,12 @@ class Workspace:
                 demo=self.demo,
             ),
             **{name: getattr(review, name) for name in _FROM_REVIEW},
+            checked=[
+                *review.checked,
+                *check_done(
+                    invoices, self.taxes.review(invoices, marks)[0].changes, marks, today
+                ),
+            ],
             invoices=invoices,
             pos=[
                 p.model_copy(update={"by_month": by_month(p, invoices, today, review.prs)})
@@ -581,6 +600,8 @@ class Workspace:
         vendor = self._rows_now().vendor(key) if isinstance(key, str) else ""
         mark = self.marks.set(key, status, note, label, self._billed().get(key), vendor=vendor)
         kind, said = _SAID.get(status, ("mark", "Marked"))
+        if "|TAX|" in key:
+            said = "No GST or QST"
         saved = {"do": "mark", "key": key, "status": mark.status, "note": mark.note}
         if typed is not None:
             saved["typed"] = [typed.status, typed.note]  # in the workbook at that moment
@@ -603,7 +624,7 @@ class Workspace:
         if old and not since:
             self.marks.set(
                 key, old.status, old.note, old.label, old.amount,
-                vendor=old.vendor, since=old.said[0], only=made,
+                vendor=old.vendor, since=old.since or old.at, only=made,
             )  # fmt: skip
             return
         same = typed is not None and typed.status == saved["status"]
@@ -621,6 +642,9 @@ class Workspace:
             snap = self._snapshot
         return {x.key: x.billed for s in snap.shared for x in s.shares} if snap else {}
 
+    def _taxes(self, snap: Snapshot) -> TaxResult:
+        return self.taxes.review(snap.invoices, self.current_marks())[0]
+
     def _label(self, key: str) -> str:
         """The item in words, so the marks file can be read by a person and by Claude."""
         with self._lock:
@@ -628,14 +652,22 @@ class Workspace:
         if snap is None:
             return ""
         by_id = {i.id: i for i in snap.invoices}
+        of_tax = isinstance(key, str) and re.search(r"\|(GST|QST|TAX)\|", key)
+        tax = self._taxes(snap) if of_tax else TaxResult()
+        if of_tax and key in tax.vendors:
+            return tax.vendors[key]
 
         def name(invoice_id: str) -> str:
             i = by_id.get(invoice_id)
             return f"{i.vendor} {i.number}" if i else ""
 
-        for c in snap.changes:
+        for c in [*snap.changes, *tax.changes]:
             if c.key == key:
-                return f"{name(c.invoice_id)}: {c.field} {c.now or '(blank)'} to {c.to}".strip(": ")
+                to = f"{c.field} {c.now or '(blank)'} to {c.to}" if c.to else c.title
+                return f"{name(c.invoice_id)}: {to}".strip(": ")
+        for m in tax.recorded:
+            if m.key == key:
+                return f"{name(m.invoice_id)}: {m.field} not in the tracker"
         for f in snap.files:
             if f.key == key:
                 return f"{name(f.invoice_id)}: {f.title}".strip(": ")
@@ -885,4 +917,4 @@ class Workspace:
         return path.name, data
 
 
-_FROM_REVIEW = ("changes", "checked", "prs", "split_prs", "files", "shared", "news")
+_FROM_REVIEW = ("changes", "prs", "split_prs", "files", "shared", "news")

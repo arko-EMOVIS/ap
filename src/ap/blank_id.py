@@ -8,21 +8,21 @@ newer one counts.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 from datetime import datetime
 from typing import Any
 
-from ap.marks import LONG_AGO
-
-Said = Callable[[Any], tuple[datetime, str]]  # when it was said, and of which vendor
+from ap.marks import _when
 
 
-def of_mark(mark: Any) -> tuple[datetime, str]:
-    return mark.said
+def name_key(name: str) -> str:
+    return " ".join(name.split()).casefold()
 
 
-def vendor_name(text: str) -> str:
-    return " ".join(text.split()).casefold()
+def _said(entry: Any) -> tuple[datetime, str]:
+    """When an entry was first said, and of which vendor. One that keeps neither is very old."""
+    kept = entry if isinstance(entry, dict) else getattr(entry, "__dict__", {})
+    return _when(kept.get("since") or kept.get("at")), str(kept.get("vendor") or "")
 
 
 class Rows:
@@ -32,7 +32,7 @@ class Rows:
         self.of: dict[str, list[tuple[str, str]]] = {}
         for number, vendor_id, vendor in rows:
             if number.strip():
-                row = vendor_id.strip(), vendor_name(vendor)
+                row = vendor_id.strip(), name_key(vendor)
                 self.of.setdefault(number.strip(), []).append(row)
 
     def vendor(self, key: str) -> str:
@@ -44,10 +44,7 @@ class Rows:
         return blank[place] if about else ""
 
     def read(
-        self,
-        kept: Mapping[str, Any],
-        said: Said = lambda _: (LONG_AGO, ""),
-        put_back: Mapping[str, datetime] | None = None,
+        self, kept: Mapping[str, Any], put_back: Mapping[str, datetime] | None = None
     ) -> dict[str, Any]:
         """What counts now, by today's keys. ``put_back``: what a person took back, and when."""
         out, before = {}, {}
@@ -57,15 +54,15 @@ class Rows:
             if rest and not rest.startswith("|") or not rows:
                 out[key] = value
                 continue
-            vendor = said(value)[1]
+            vendor = _said(value)[1]
             if len(rows) == 1 and rows[0][0]:
                 if vendor in ("", rows[0][1]) and not rest[1:].isdigit():
                     before[f"{number}|{rows[0][0]}{rest}"] = value
             elif vendor == self.vendor(key) or not vendor and not any(vid for vid, _ in rows):
                 out[key] = value  # with no vendor kept and an ID on one, nobody can tell whose
         for key, value in before.items():
-            others = [said(kept[key])[0]] if key in kept else []
+            others = [_said(kept[key])[0]] if key in kept else []
             others += [put_back[key]] if put_back and key in put_back else []
-            if all(said(value)[0] > at for at in others):
+            if all(_said(value)[0] > at for at in others):
                 out[key] = value
         return out

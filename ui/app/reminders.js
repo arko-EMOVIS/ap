@@ -425,7 +425,7 @@
     onward = { go: go, first: ids[0] };
     $('behind').querySelector('[data-close="go-on"]').textContent = 'Open Anyway';
     AP.draw($('behind-text'), h`<p>SAP is ahead of the tracker for ${AP.n(ids.length, 'invoice')}:</p><ul class="am-behind">${ids.slice(0, 5).map(function (id) {
-      var i = S.inv[id]; return h`<li><b>${i.vendor}</b> ${i.number}<span>${S.snap.changes.filter(function (c) { return c.invoice_id === id && c.sure; }).map(function (c) { return c.field + ' to ' + c.to; }).join(', ')}</span></li>`;
+      var i = S.inv[id]; return h`<li><b>${i.vendor}</b> ${i.number}<span>${S.snap.changes.filter(function (c) { return c.invoice_id === id && c.sure && !S.isTax(c.field); }).map(function (c) { return c.field + ' to ' + c.to; }).join(', ')}</span></li>`;
     })}</ul>${ids.length > 5 ? h`<p>And ${ids.length - 5} more.</p>` : ''}`);
     S4.dialog.open('behind', { anchor: button });
   }

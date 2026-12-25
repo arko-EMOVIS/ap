@@ -119,7 +119,7 @@
       });
     }, Promise.resolve()).then(function () { AP.foot.busy = false; }, function () { AP.foot.busy = false; });
   }
-  function told(k) { var f = S.field(k); return f === 'GR' || f === 'PR/PO' ? f + ' ' + S.said(k) : f === 'DUP' ? 'Not a duplicate' : f === 'FILE' ? '' : 'GR request'; }
+  function told(k) { var f = S.field(k); return S.isTax(f) ? (f + ' ' + S.said(k)).trim() : f === 'TAX' ? 'No GST or QST' : f === 'GR' || f === 'PR/PO' ? f + ' ' + S.said(k) : f === 'DUP' ? 'Not a duplicate' : f === 'FILE' ? '' : 'GR request'; }
   AP.foot = function (el, fields, kinds) {
     var rows = [], old = el.id + '-old';
     el.innerHTML = '<div></div><div hidden><button class="s4-button" data-variant="text" data-color="neutral" type="button" data-expand="' + old + '"></button><div class="s4-expand" id="' + old + '" hidden><div class="s4-expand-body"></div></div></div>';
@@ -128,7 +128,7 @@
     function one(r) {
       if (r.act) return h`<li><div class="s4-list-item am-past"><span class="s4-list-content"><span class="s4-list-headline">${r.act.text}</span><span class="s4-list-supporting">${AP.when(r.act.at, S.today)}</span></span><button class="s4-button" data-size="xs" data-variant="text" data-color="neutral" type="button" data-take-back="${rows.push(r) - 1}" aria-label="Undo: ${r.act.text}">Undo</button></div></li>`;
       var k = r.keys[0], p = k.split('|'), i = S.inv[p[0] + '|' + p[1]], m = S.marks[k], wrong = m.status === 'wrong', at = +m.at.slice(0, 4) > 2000 ? AP.when(r.today ? m.at : AP.local(m.at).slice(0, 10), S.today) : 'Before AP';
-      return h`<li><div class="s4-list-item am-past"><span class="s4-list-content"><span class="s4-list-headline">${i ? i.vendor : p[0]}</span><span class="s4-list-supporting">${[wrong ? 'Dismissed' : '', i ? i.number : '', r.keys.map(told).filter(Boolean).join(', '), at].filter(Boolean).join(', ')}</span>${m.note ? h`<q class="s4-list-supporting">${m.note}</q>` : ''}</span><button class="s4-button" data-size="xs" data-variant="text" data-color="neutral" type="button" data-take-back="${rows.push(r) - 1}" aria-label="Undo ${i ? i.vendor + ' ' + i.number : p[0]}">Undo</button></div></li>`;
+      return h`<li><div class="s4-list-item am-past"><span class="s4-list-content"><span class="s4-list-headline">${i ? i.vendor : p[0] || String(m.label || 'Vendor ' + p[1])}</span><span class="s4-list-supporting">${[wrong && p[0] ? 'Dismissed' : '', i ? i.number : '', r.keys.map(told).filter(Boolean).join(', '), at].filter(Boolean).join(', ')}</span>${m.note ? h`<q class="s4-list-supporting">${m.note}</q>` : ''}</span><button class="s4-button" data-size="xs" data-variant="text" data-color="neutral" type="button" data-take-back="${rows.push(r) - 1}" aria-label="Undo ${i ? i.vendor + ' ' + i.number : p[0]}">Undo</button></div></li>`;
     }
     el.addEventListener('click', function (e) { var b = e.target.closest('[data-take-back]'); var r = b && rows[+b.dataset.takeBack]; if (r && r.act) { b.disabled = true; S.takeBack(r.act).then(function (ok) { if (!ok) b.disabled = false; }); } else if (r) takeBack(r.keys); });
     return function () {

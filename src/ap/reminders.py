@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from ap.blank_id import Rows
+from ap.blank_id import Rows, name_key
 from ap.duplicates import not_dismissed
 from ap.engine.util import fmt, same_vendor_name, tolerance
 from ap.errors import APError, NotSaved
@@ -105,10 +105,6 @@ def _absent(share: Share, snapshot: Snapshot) -> bool:
     known = {p.number for p in snapshot.pos}
     enough = share.room >= share.to_post and share.short <= 0
     return not enough and any(po not in known for po in share.pos)
-
-
-def name_key(name: str) -> str:
-    return " ".join(name.split()).casefold()
 
 
 def _several(name: str) -> bool:
@@ -414,7 +410,8 @@ def _rows(snapshot: Snapshot) -> Iterable[tuple[str | None, bool, ReminderRow]]:
     wrong = {k for k, m in snapshot.marks.items() if m.status == "wrong"}
     changes: dict[str, list[Change]] = defaultdict(list)
     for c in snapshot.changes:
-        changes[c.invoice_id].append(c)
+        if c.field in ("PR/PO", "GR"):  # a missing tax does not change what a person owes
+            changes[c.invoice_id].append(c)
     shares = {s.invoice_id: s.shares for s in snapshot.shared}
     again = _entered_again(snapshot)
     for i in snapshot.invoices:
@@ -646,11 +643,6 @@ def _since(given: Any) -> datetime:
     return _when(given.get("since") or given.get("at")) if isinstance(given, dict) else LONG_AGO
 
 
-def _vendor(given: Any) -> str:
-    """The vendor it was said of, kept when the invoice had no Vendor ID."""
-    return str(given.get("vendor") or "") if isinstance(given, dict) else ""
-
-
 def _set_at(settings: dict[str, Any], name: str) -> datetime:
     """When a setting was changed. A file from before each had its own time has one for all."""
     if name not in settings:
@@ -788,7 +780,7 @@ class ReminderStore:
         raw = self.doc.read()
         self._merge_conflicts(raw)
         for part in ("ticks", "assigned") if rows else ():
-            raw[part] = rows.read(raw[part], lambda x: (_since(x), _vendor(x)))
+            raw[part] = rows.read(raw[part])
         return self._understood(raw)
 
     @property

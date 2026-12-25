@@ -35,7 +35,7 @@ log = logging.getLogger(__name__)
 NAME = "ap-marks.json"
 # invoice|vendor id|field|value. The daily run splits it at the first three "|", so the first two
 # parts cannot hold one. An invoice number typed with a line break in its cell is fine.
-FIELDS = r"(PR/PO|GR|FILE|GRREQ|DUP)"
+FIELDS = r"(PR/PO|GR|FILE|GRREQ|DUP|GST|QST|TAX)"
 ODD = r"\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff"  # control characters, halves of characters
 KEY = re.compile(rf"[^|{ODD}]*\|[^|{ODD}]*\|{FIELDS}\|[^{ODD}]*")
 EXTRA_BAR = re.compile(rf"[^{ODD}]*\|{FIELDS}\|[^{ODD}]*")

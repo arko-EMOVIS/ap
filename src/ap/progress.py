@@ -19,6 +19,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal, NamedTuple
 
+from ap.blank_id import name_key
 from ap.errors import APError
 from ap.io.jsondoc import JsonDoc
 from ap.io.safe import WriteArea, open_shared
@@ -70,7 +71,7 @@ class Watched:
                 before[key.split("|")[0]].append(x)
         for i in single(invoices):
             x = self.invoices.get(i.id)
-            if x and (x.received, x.vendor) == (i.received, _vendor(i)):
+            if x and (x.received, x.vendor) == (i.received, name_key(i.vendor)):
                 sure[i.id] = _with_before(x, before[i.number.strip()]) if i.id in named else x
         return replace(self, invoices=sure)
 
@@ -134,10 +135,6 @@ def watched(raw: dict[str, Any]) -> Watched:
 def needs_po(i: Invoice) -> bool:
     """Not a credit memo, and not one the tracker says needs no PO."""
     return i.stage != "na" and i.amount >= 0 and i.prpo.strip().upper() != "N/A"
-
-
-def _vendor(i: Invoice) -> str:
-    return " ".join(i.vendor.split()).casefold()
 
 
 def single(invoices: list[Invoice]) -> list[Invoice]:
@@ -278,15 +275,16 @@ def note_down(
             recent = i.received is not None and i.received >= max(start, today - KEEP)
             if i.stage not in OPEN and not recent:
                 continue
-        same = ours is not None and (ours.received, ours.vendor) == (i.received, _vendor(i))
+        same = ours is not None and (ours.received, ours.vendor) == (i.received, name_key(i.vendor))
         if not same:
-            # new, or not the invoice the record was about: then its first day is not known
+            # new, or not the invoice the record was about: then its first day is not known,
+            # nor when the first look of the same day said something else
             first_day = ours is None or ours.seen == today and ours.had == had_order(i)
             x = have[i.id] = {
                 "seen": today.isoformat(),
                 "had": had_order(i) if first_day else "unsure",
                 "received": i.received.isoformat() if i.received else "",
-                "vendor": _vendor(i),
+                "vendor": name_key(i.vendor),
             }
         _look(x, i, posted.get(i.id), today)
 
