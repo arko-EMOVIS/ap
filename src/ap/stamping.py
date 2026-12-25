@@ -169,7 +169,7 @@ class Stamper:
                     amount=r.amount,
                     currency=r.currency,
                     recorded=r.id in x.recorded,
-                    taken=x.taken.get(r.id, "") if x.taken.get(r.id) != x.line.number else "",
+                    taken=x.taken.get(r.id, ""),
                     row=x.jobs[r.id].id if r.id in x.jobs else "",
                 )
                 for r in x.rows
@@ -179,6 +179,7 @@ class Stamper:
             total=x.total,
             state=x.state,
             hint=[r.id for r in x.hint],
+            shares=x.shares,
             note=x.note,
             problem=x.problem,
         )
