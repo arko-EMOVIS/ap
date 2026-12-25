@@ -161,6 +161,13 @@ class ChangeMaker:
 
     def _prpo_title(self, d: Decision, was: list[str]):
         f = set(d.flags)
+        note = d.note("typo")
+        if d.noted:  # only a part of the cell changes, and not the one these two are about
+            left = parse_prpo(d.prpo).malformed
+            fixed = [x for x in parse_prpo(d.now_prpo).malformed if x not in left]
+            says = tuple(f"{x} " for x in fixed)
+            note = next((n for n in d.notes if n.kind == "typo" and n.text.startswith(says)), None)
+            f -= {"PO on closed WBS"} | (set() if note else {"PO number looks wrong"})
         if "PO on invoice" in f:
             return "PO Printed on Invoice", d.note("possible")
         if "Possible PR/PO found" in f:
@@ -168,7 +175,7 @@ class ChangeMaker:
         if "PR number may be wrong" in f:
             return "PR Number May Be Wrong", d.note("pr_swap")
         if "PO number looks wrong" in f:
-            return "Mistyped PO Number", d.note("typo")
+            return "Mistyped PO Number", note
         if "PO on closed WBS" in f:
             return "PO Replaced", d.note("closed")
         if became := d.note("pr_became", "pr_partly"):

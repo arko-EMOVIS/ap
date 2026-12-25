@@ -11,8 +11,8 @@ It replaces the *AP Matching* workbook, not the tracker.
 
 | Part | Reads | Writes |
 |---|---|---|
-| Claude's daily run | tracker, exports, PDFs, `ap-marks.json`, `ap-lines.json` | `ap-results.json` (`AP Matching.xlsx` only when Arko asks for it) |
-| The app | all of the above | `ap-marks.json`, `ap-history.json`, `ap-reminders.json`, `ap-lines.json`, `ap-activity.json`, `ap-progress.json`, `Exports/` in the data folder; its cache in `%LOCALAPPDATA%\AP` |
+| Claude's daily run | tracker, exports, PDFs, `ap-marks.json`, `ap-lines.json`, `ap-settings.json` (once the skill reads it) | `ap-results.json` (`AP Matching.xlsx` only when Arko asks for it) |
+| The app | all of the above | `ap-marks.json`, `ap-history.json`, `ap-reminders.json`, `ap-lines.json`, `ap-activity.json`, `ap-progress.json`, `ap-settings.json`, `Exports/` in the data folder; its cache in `%LOCALAPPDATA%\AP` |
 | Arko | the app | the tracker, by hand |
 
 - The data folder is `AP Matching Data`, inside the 1391 `Accounts Payable` folder. One writer per file.
@@ -26,15 +26,15 @@ It replaces the *AP Matching* workbook, not the tracker.
 
 ### Files in the data folder
 
-- `ap-results.json`: `{version, run_at, state, suggestions, review}`. `state` is what `_data` holds today (refs,
+- `ap-results.json`: `{version, run_at, state, suggestions, review, settings}` (`settings`: `docs/SETTINGS.md`). `state` is what `_data` holds today (refs,
   keywords, items and AWS splits read on PDFs, feedback, wrong keys, last rows); `suggestions` the keys Claude offered.
 - `ap-marks.json`: `{version, marks: {key: Mark}}`. Written whole, to a temporary file, then swapped in.
 - `ap-reminders.json` and `ap-lines.json`: `docs/REMINDERS.md`.
 - `ap-activity.json`: what was done in AP, for History and Undo.
 - `ap-progress.json`: when AP first saw each invoice, its PO and its GR, for Metrics.
 - `ap-history.json`: `{version, days: [{day, open, by_stage, held}]}`, one entry a day.
-- `ap-setup.json`: `model.Setup`: who owns which cloud account, closed projects. Real names and PO numbers live here,
-  never in the code.
+- `ap-settings.json`: `docs/SETTINGS.md`: who owns which cloud account, closed projects, the tolerance, notes. Real names and PO
+  numbers live here, never in the code. AP makes it once from `ap-setup.json`, which it only reads.
 
 **Mark keys** (the same as the workbook's hidden column): `invoice|vendor id|field|value` with the value upper case,
 no spaces, commas as slashes. Field is `PR/PO`, `GR`, `GST`, `QST`, `TAX`, `FILE`, `GRREQ` or
@@ -70,6 +70,8 @@ Today, Reminders, Shared Invoices, Purchase Orders, Record in SAP, Invoice Filin
    that person's page. A number about a person counts only
    what is known.
 9. **History.** Everything done in AP, with Undo.
+10. **Settings.** Appearance, the email's words, Reminders, and Matching: what AP and Claude match invoices with
+    (`docs/SETTINGS.md`). A note about a PO, PR or vendor shows on the screens where that number or vendor is.
 
 There is no Invoices screen: the search in the title bar (Ctrl+F) opens any invoice, vendor, PO, PR or person; Ctrl+K lists
 the commands. *Export to Excel* asks where, and replaces its own file only while nobody changed it.

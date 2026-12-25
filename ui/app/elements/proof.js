@@ -183,6 +183,18 @@
       })}</tbody></table></div>`;
   };
 
+  /* what a person noted in Settings about these numbers and this vendor */
+  P.noted = function (numbers, vendorId, vendor) {
+    var words = numbers.join(' ').match(/\d{10}/g) || [], name = String(vendor || '').toLowerCase();
+    return (S.snap.notes || []).filter(function (n) {
+      if (n.about !== 'vendor') return words.indexOf(n.ref) >= 0;
+      return vendorId && n.ref === vendorId || name && (n.ref.toLowerCase() === name || !vendorId && n.name.toLowerCase() === name);
+    });
+  };
+  P.notes = function (numbers, vendorId, vendor) {
+    return P.noted(numbers, vendorId, vendor).map(function (n) { return h`<div class="am-noted" role="note">${AP.icon('comment')}<p><b>${n.about === 'vendor' ? n.name || n.ref : n.about + ' ' + n.ref}</b> ${n.text}</p></div>`; });
+  };
+
   /* beside a change: just enough of the PO to believe it */
   P.po = function (no, invoiceId, mark, certain) {
     var p = S.po[no], pr = S.pr[no];
@@ -256,9 +268,10 @@
   P.order = function (no) {
     var p = S.po[no], pr = S.pr[no];
     if (pr) return P.request(pr);
-    if (!p) return AP.empty('cart', 'Not in the SAP Exports', 'PO ' + no + ' was not in the newest files. Check the number in the tracker.');
+    if (!p) return h`${P.notes([no])}${AP.empty('cart', 'Not in the SAP Exports', 'PO ' + no + ' was not in the newest files. Check the number in the tracker.')}`;
     var say = P.headline(p), ask = P.asks(p) && p.owner;
     return h`<header class="am-head"><div class="am-grow"><h2 class="s4-headline-small">${p.vendor || 'No Vendor Yet'}</h2><p class="am-muted">PO ${p.number}${p.text ? ', ' + p.text : ''}</p></div>${P.copyButton('Copy PO', p.number)}</header>
+      ${P.notes([p.number], p.vendor_id, p.vendor)}
       <section class="s4-pane am-act" aria-label="What to do">
         <div class="am-line"><h3 class="s4-title-large am-grow">${say[0]}</h3>${AP.status(p.status, tone(p))}</div>${sentence(say[1])}${sentence(rest(p.note))}
         <div class="am-stack"><p class="am-muted am-bar-of"><span>The PO, ${AP.money(p.value, p.currency)}</span><span>Received ${AP.money(p.received, p.currency)}${p.open_gr ? ', ' + AP.money(p.open_gr, p.currency) + ' not invoiced yet' : ''}</span></p>${P.bar(p)}</div>
@@ -277,6 +290,7 @@
   P.request = function (p) {
     var waits = p.invoice_ids.concat(p.suggested_for).map(function (id) { return S.inv[id]; }).filter(Boolean);
     return h`<header class="am-head"><div class="am-grow"><h2 class="s4-headline-small">${p.vendor || 'No Vendor Yet'}</h2><p class="am-muted">PR ${p.number}${p.text ? ', ' + p.text : ''}</p></div>${P.copyButton('Copy PR', p.number)}</header>
+      ${P.notes([p.number], '', p.vendor)}
       <section class="s4-pane" aria-label="The PR">
         <div class="am-line"><h3 class="s4-title-large am-grow">${p.to_convert ? 'This PR is approved but not yet converted to a PO' : p.approved ? 'This PR is approved' : 'Waiting for approval in SAP'}</h3>${AP.status(p.to_convert ? 'Convert to a PO' : p.status, p.to_convert || !p.approved ? 'warning' : '')}</div>
         ${p.to_convert ? '' : p.po ? h`<p>It became ${AP.link('order', p.po, 'PO ' + p.po)}.</p>` : ''}${sentence(p.note)}

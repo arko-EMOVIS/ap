@@ -31,6 +31,7 @@
     var pend = S.pending().filter(function (c) { return c.invoice_id === at; }), share = S.snap.shared.filter(function (s) { return s.invoice_id === at; })[0], file = S.files().filter(function (f) { return f.invoice_id === at; });
     AP.draw(AP.$('invoice-work'), h`
       <header class="am-head"><div class="am-grow"><h2 class="s4-headline-small">${i.vendor}</h2><p class="am-muted">${P.under(i, null, true)}${i.description ? ', ' + i.description : ''}</p></div>${P.pdfButton(i.file_id)}</header>
+      ${P.notes([i.prpo].concat(i.po_numbers), i.vendor_id, i.vendor)}
       <section class="s4-pane" aria-label="Status">
         <div class="am-line"><p class="am-say am-grow">${next(i, stage)}</p>${AP.status(S.STAGE[stage], stage === 'paid' ? 'success' : stage === i.stage && i.waiting_on === 'You' ? 'info' : '')}</div>
         ${P.road(Object.assign({}, i, { stage: stage }))}

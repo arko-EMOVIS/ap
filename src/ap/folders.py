@@ -28,7 +28,8 @@ COMPANY = re.compile(r"^(\d{4}) - ")
 DATA_FOLDER = "AP Matching Data"
 EXPORTS_FOLDER = "SAP Exports"
 RESULTS = "ap-results.json"
-SETUP = "ap-setup.json"
+SETUP = "ap-setup.json"  # what AP makes the settings from, the first time
+SETTINGS = "ap-settings.json"
 WORKBOOK = "AP Matching.xlsx"
 SEARCH_DEPTH = 3  # home / company / library / …
 SKIP = {"appdata", "node_modules", "library", "downloads", "pictures", "music", "videos"}
@@ -108,6 +109,10 @@ class Folders:
     @property
     def setup(self) -> Path:
         return self.data / SETUP
+
+    @property
+    def settings(self) -> Path:
+        return self.data / SETTINGS
 
     @property
     def workbook(self) -> Path | None:

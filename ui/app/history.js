@@ -1,9 +1,9 @@
 /* History: what was done in AP, newest first, by day, with Undo (src/ap/activity.py). */
 (function () {
   var AP = window.AP, h = AP.h, S = AP.store, $ = AP.$, root = $('history');
-  var KINDS = [['all', 'All'], ['changes', 'Changes'], ['reminder', 'Reminders'], ['line', 'Reassignments'], ['stamp', 'SAP and Filing'], ['export', 'Exports']];
+  var KINDS = [['all', 'All'], ['changes', 'Changes'], ['reminder', 'Reminders'], ['line', 'Reassignments'], ['stamp', 'SAP and Filing'], ['export', 'Exports'], ['setting', 'Settings']];
   var GROUP = { done: 'changes', wrong: 'changes', mark: 'changes', recorded: 'stamp', assign: 'line', move: 'stamp', rename: 'stamp' };
-  var ICON = { done: 'check', wrong: 'close', mark: 'check', reminder: 'mail', line: 'edit', assign: 'people', stamp: 'tag', move: 'folder', rename: 'document', recorded: 'checklist', export: 'export' };
+  var ICON = { done: 'check', wrong: 'close', mark: 'check', reminder: 'mail', line: 'edit', assign: 'people', stamp: 'tag', move: 'folder', rename: 'document', recorded: 'checklist', export: 'export', setting: 'settings' };
   var PAGE = 200, shown = PAGE, kind = 'all', find = '';
 
   function day(a) { return AP.local(a.at).slice(0, 10); }

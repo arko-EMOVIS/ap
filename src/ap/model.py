@@ -503,7 +503,7 @@ class LineRule(M):
 # -- what was done in AP ----------------------------------------------------------------------
 ActKind = Literal[
     "done", "wrong", "mark", "reminder", "line", "assign", "export", "stamp", "move", "rename",
-    "recorded",
+    "recorded", "setting",
 ]  # fmt: skip
 
 
@@ -650,6 +650,16 @@ class Metrics(M):
     history: list[DayPoint] = []  # one a day, saved by the app
 
 
+class RefNote(M):
+    """What a person noted about one PO, PR or vendor. A PO or PR with a note is never suggested
+    for an invoice, and the note is the reason; a note about a vendor is only shown."""
+
+    about: Literal["PO", "PR", "vendor"]
+    ref: str = Field(min_length=1)  # the number, or the vendor ID (its name when it has no ID)
+    text: str = Field(min_length=1)
+    name: str = ""  # the vendor's, to show
+
+
 # -- the whole ---------------------------------------------------------------------------------
 class RunInfo(M):
     today: date
@@ -698,6 +708,7 @@ class Snapshot(M):
     marks: dict[str, Mark] = {}
     recorded: dict[str, Recorded] = {}  # by invoice id, made by the service from the history
     paid: dict[str, Paid] = {}  # the same
+    notes: list[RefNote] = []  # from the settings, to show where the number or vendor is
     tax: TaxReview = Field(default_factory=TaxReview)
 
 
@@ -820,8 +831,9 @@ class PayRow(M):
 
 
 class Setup(M):
-    """``ap-setup.json`` in the data folder: what the daily run and the app both need to know and
-    that must never be in the code (names, PO numbers, closed projects)."""
+    """What the daily run and the app both need to know and that must never be in the code (names,
+    PO numbers, closed projects): the ``settings`` of ``ap-settings.json`` in the data folder
+    (docs/SETTINGS.md), which AP first makes from ``ap-setup.json`` and the numbers here."""
 
     version: int = 1
     closed_wbs: list[str] = []
@@ -838,6 +850,27 @@ class Setup(M):
         if not isinstance(v, dict):
             return v
         return {k: str(x) if type(x) is int else x for k, x in v.items()}
+
+    # a difference up to this percent of an invoice's net amount still counts as covered, but never
+    # more than the cap, in the invoice's currency
+    tolerance_percent: float = Field(0.5, ge=0, le=5, allow_inf_nan=False)
+    tolerance_cap: float = Field(25.0, ge=0, le=500, allow_inf_nan=False)
+    po_age_days: int = Field(180, ge=30, le=1095)  # a PO not used for longer is not suggested
+    notes: list[RefNote] = []
+
+
+class UsedSettings(BaseModel):
+    """The optional ``settings`` of ``ap-results.json``: what Claude's run worked with, copied from
+    the ``settings`` of ``ap-settings.json``. None: the run did not write that one down."""
+
+    cloud_vendor_ids: list[str] | None = None
+    cloud_groups: list[SharedGroup] | None = None
+    closed_wbs: list[str] | None = None
+    current_wbs: list[str] | None = None
+    tolerance_percent: float | None = None
+    tolerance_cap: float | None = None
+    po_age_days: int | None = None
+    notes: list[RefNote] | None = None
 
 
 class EngineInput(M):

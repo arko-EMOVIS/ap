@@ -163,6 +163,7 @@ def say_given(ctx: Context, item: Item, lines: list[dict]) -> None:
             continue
         ref = now_on(ctx, rule.po)
         ctx.given_pos.add(ref)
+        ctx.given_on.setdefault(item.row["_row"], set()).add(ref)
         item.notes.append(
             Note(
                 "line_given",

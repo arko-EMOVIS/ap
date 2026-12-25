@@ -244,9 +244,15 @@ def test_done_and_an_early_refresh_say_that_the_tracker_has_not_changed(app, pag
     page.wait_for_function("!AP.store.refreshing")  # the one that opening the page starts
     page.evaluate("""async () => {
         const S = AP.store, key = S.snap.changes.find(c => c.sure).key;
-        await S.mark(key, 'done');
-        await new Promise(ok => setTimeout(ok, 50));
-        window.doneKey = key; window.again = false;
+        await S.mark(key, 'done'); window.doneKey = key;
+    }""")
+    # one of AP's own may have begun before the mark, and Refresh does nothing while it runs
+    app.api._need().wait(30)
+    page.wait_for_timeout(500)  # its result is on its way to the page
+    page.evaluate("""async () => {
+        const S = AP.store;
+        while (S.refreshing) await new Promise(ok => setTimeout(ok, 50));
+        window.again = false;
         AP.on('snapshot', () => { window.again = true; });
         S.refresh();
     }""")
@@ -288,7 +294,12 @@ def test_a_file_of_the_page_that_did_not_arrive_is_asked_for_again(app, browser,
     page.wait_for_function(with_rules, arg=[name, name.endswith(".js")], timeout=20_000)
     page.locator("#today-list [aria-selected=true]").wait_for()
     assert len(lost) == 2
-    assert [name] in [list(a[0]) for n, a in app.calls if n == "page_missed"]
+    for _ in range(100):  # the page is ready before its message to Python has arrived
+        told = [list(a[0]) for n, a in app.calls if n == "page_missed"]
+        if told:
+            break
+        page.wait_for_timeout(100)
+    assert [name] in told
     context.close()
 
 

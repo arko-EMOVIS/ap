@@ -115,6 +115,7 @@
     var what = state(i);
     if (last !== id) told = '';
     AP.draw(el, h`<header class="am-head"><div class="am-grow"><h2 class="s4-headline-small">${i.vendor}</h2><p class="am-muted">${under(i)}</p></div>${P.pdfButton(i.file_id)}</header>
+      ${P.notes([i.prpo].concat(i.po_numbers), i.vendor_id, i.vendor)}
       ${what === 'ready' && i.amount < 0 ? h`<div class="am-rec-credit">${AP.icon('info')}<div><b>Record as a Credit Memo</b><p>Not as an invoice. The amount is copied without the minus sign.</p></div></div>` : ''}
       ${what === 'ready' ? warnings(i).map(function (w) { return h`<div class="am-rec-warn">${AP.icon('warning')}<p class="am-grow">${w[0]}</p>${w[1] ? h`<button class="s4-button" data-variant="text" data-color="neutral" data-size="xs" type="button" data-to-today="${w[1]}"${w[3] ? h` data-tax` : ''}>Show</button>` : w[2] ? h`<button class="s4-button" data-variant="text" data-color="neutral" data-size="xs" type="button" id="record-drop">Remove</button>` : ''}</div>`; }) : ''}
       ${what === 'number' ? h`<section class="s4-pane am-rec-state"><p class="am-say">Recorded ${recordedOn(i)}. Paste its SAP line to stamp and file the PDF.</p>

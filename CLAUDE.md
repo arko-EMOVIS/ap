@@ -12,7 +12,7 @@ Read `docs/STATUS.md` before changing anything, and update it when a decision or
 
 - `docs/PLAN.md`: what the app does, who writes which file, each screen, what comes later.
 - `docs/REMINDERS.md`: Reminders and line reassignment.
-- `docs/SETTINGS.md`: the planned settings file, not built yet.
+- `docs/SETTINGS.md`: the settings file that the app writes and the daily run reads.
 - `src/ap/model.py`: the contract between the engine, the services and the page.
 - `docs/mockups/ap-helper/`: the mockup Arko approved (a starting point, not a spec).
 - Related repos: `4RK0S4H4/Orion` (the design language; log problems there as `from-app` issues, never push).
@@ -28,7 +28,7 @@ If a task seems to need one broken, leave that part, ask Arko, and carry on with
    File Name. It never changes what the PDF already holds, never replaces another file and never deletes one. It never writes, saves, renames, moves or deletes the tracker, an SAP export or anything else in the AP
    folders.
 2. **One writer per data file:** Claude's run writes `ap-results.json`, the app writes `ap-marks.json`,
-   `ap-history.json`, `ap-reminders.json`, `ap-lines.json`, `ap-activity.json` (what was done, for Undo) and
+   `ap-history.json`, `ap-reminders.json`, `ap-lines.json`, `ap-settings.json`, `ap-activity.json` (what was done, for Undo) and
    `ap-progress.json` (when AP first saw each PO and GR, for Metrics). A person's marks are never lost: write to a temporary file, then swap; a file that
    cannot be read is set aside and reported, never replaced with an empty one.
 3. **Never write the tracker, not even through Excel.** Go to Cell only selects a cell in the open workbook, and clears the filter if it hides that row.
