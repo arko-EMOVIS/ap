@@ -46,6 +46,7 @@ PUBLIC = {
     "stamp_look", "stamp", "look_moves", "move_pdfs", "look_renames", "rename_pdf",
     "stamp_pdfs", "stamp_folders", "assign_reminder",
     "set_recorded", "undo_batch", "match_settings", "change_setting", "choose_settings",
+    "accrual", "choose_accrual", "accrual_table",
     "new_invoices", "email_folder", "choose_email_folder", "new_invoice_choices", "open_email",
     "type_new_invoice", "set_not_invoice", "save_new_invoice",
     "update_status", "check_updates", "save_update_key", "remove_update_key", "restart_to_update",

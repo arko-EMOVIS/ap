@@ -77,8 +77,10 @@ def typed_coding(value: Any) -> AccrualCoding:
     if set(value) == {"gl", "cost"}:
         wbs, center = cost_of(value["cost"])
         coding = coding_of(" ".join(value["gl"].split()), wbs, center)
+    elif set(value) <= set(AccrualCoding.model_fields):
+        coding = AccrualCoding(**value)
     else:
-        coding = AccrualCoding.model_validate(value)
+        raise APError("invalid_input", "Enter a GL, and a WBS or cost center.")
     for name, text in (("GL", coding.gl), ("WBS", coding.wbs), ("cost center", coding.cost_center)):
         if text and not CODE.fullmatch(text):
             raise APError("invalid_input", f"That {name} is not valid.")

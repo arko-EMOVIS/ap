@@ -55,7 +55,7 @@ def test_the_made_up_world(tmp_path):
     now = api.snapshot()["snapshot"]
     assert any(c["key"] == change.key and not c["ok"] for c in now["checked"])
     api.clear_mark(change.key)
-    for view in ("today", "orders", "files", "shared", "invoices", "metrics"):
+    for view in ("today", "orders", "files", "shared", "invoices", "metrics", "accrual", "all"):
         assert "name" in api.export_excel(view, None)
 
     after = tree(root)
