@@ -31,7 +31,12 @@ Start here. The documents of the first app and the agent before it were deleted 
   - A company other than 1279, 1280, 1320 or 1391 is never guessed: "US 1391" is on Today and File Issues to correct.
   - Reminders: an invoice AP cannot read, or in another currency than its PO, starts unticked; one of 0.00 is never asked a GR for.
   - Requisition to Procurement and Minor Purchasing with the same rows: neither is used, and AP keeps its last result.
-  The daily run's script needs the same rules (all but the Reminders ones). Open: an amount typed as text in an SAP export still counts as 0.
+  - An amount typed as text in an SAP export is the number when that is certain. Any other text in it, on a line AP reads, refuses the
+    export by name; a blank one is 0 as before.
+  - A row with a Date Recorded whose amount AP cannot read may be a credit memo, unless its amount is plainly above 0: nothing on its PO
+    is sure, and Today names it when an invoice waits there.
+  - Stray, doubled and non-breaking spaces in a heading do not matter (`src/ap/headings.py`), in the tracker, the exports and Go to Cell.
+  The daily run's script needs the same rules (all but the Reminders ones).
 
 - **Next, when Arko says so:** one settings file that AP writes and the skill reads, `docs/SETTINGS.md`. Nothing of it is built.
 - **Reading invoices stays as it is** (Arko, December 25, 2026): the daily run opens a PDF only when SAP does not settle the match. No

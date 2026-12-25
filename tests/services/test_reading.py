@@ -8,12 +8,14 @@ import shutil
 from datetime import date, datetime
 from pathlib import Path
 
+import openpyxl
 import pytest
 
 from ap import claude_run, folders, listing, sources
 from ap.errors import APError, FileBroken
 from ap.export_check import Counts
 from ap.folders import Folders, Settings
+from ap.headings import headings
 from ap.io.safe import WriteArea
 
 from .conftest import (
@@ -505,3 +507,22 @@ def test_setup(root):
 def test_house_names_give_the_number():
     m = listing.HOUSE_NAME.match(HALDEN)
     assert (m["vendor"], m["inv"]) == ("Halden Fiber", "77120")
+
+
+# -- headings ------------------------------------------------------------------------------------
+def test_headings_with_stray_spaces():
+    typed = ["PR/\nPO", " Invoice  # ", "Vendor\u00a0Name", "My  own", None, 5, "GR"]
+    known = ["PR/PO", "Invoice #", "Vendor Name", "GR"]
+    want = ["PR/PO", "Invoice #", "Vendor Name", "My own", "", "5", "GR"]
+    assert headings(typed, known) == want
+
+
+def test_an_export_with_stray_spaces_in_its_headings_is_counted(root, tmp_path):
+    folder = root / "SAP Exports" / "12 22 2026"
+    for path in files_in(folder).values():
+        wb = openpyxl.load_workbook(path)
+        for cell in wb.active[1]:
+            cell.value = f" {cell.value}\u00a0".replace(" ", "  ")
+        wb.save(path)
+    counts = Counts(WriteArea(tmp_path / "L"), tmp_path / "L" / "c.json")
+    assert counts.check(folder, files_in(folder), True) == []

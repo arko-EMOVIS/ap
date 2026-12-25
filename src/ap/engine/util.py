@@ -67,9 +67,12 @@ def read_money(v) -> float | None:
             return round(float(v), 2) if math.isfinite(v) else None
         except (TypeError, ValueError):
             return None
-    text = re.sub(r"(?<=\$)\s+", "", v.strip())
-    if text.upper() in _NO_TAX:
-        return 0.0
+    return 0.0 if v.strip().upper() in _NO_TAX else typed_amount(v)
+
+
+def typed_amount(text: str) -> float | None:
+    """Text that can only be one amount, as a number. None for any other text."""
+    text = re.sub(r"(?<=\$)\s+", "", text.strip())
     if not _TYPED.fullmatch(text):
         return None
     amount = float(re.sub(r"[^\d.]", "", text))
@@ -90,6 +93,13 @@ def odd_amount(r: dict) -> bool:
 def no_amount(r: dict) -> bool:
     """What the GR has to cover is not zero, but not known."""
     return odd_amount(r) or odd_tax(r)
+
+
+def may_be_credit(r: dict) -> bool:
+    """A row whose amount is not known may be a credit memo, unless its amount says otherwise."""
+    v = r.get("Amount")
+    amount = typed_amount(v) if isinstance(v, str) else None if odd_amount(r) else v
+    return amount is None or amount < 0
 
 
 def total(values) -> float:

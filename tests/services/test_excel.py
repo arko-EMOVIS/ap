@@ -151,6 +151,12 @@ def code(*args, **kw) -> tuple[str, str]:
     return e.value.code, e.value.message
 
 
+def test_a_heading_with_a_stray_space_is_found():
+    head = [h.replace("PR/PO", "PR/\nPO").replace(" ", "\u00a0 ") for h in HEAD]
+    book = Book(head=head)
+    assert go(Door(book), field="PR/PO")["cell"] == "E3"
+
+
 def test_the_cell_is_selected():
     book = Book()
     door = Door(Book(full=str(FOLDER / "Other.xlsx")), book)

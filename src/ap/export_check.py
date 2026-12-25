@@ -19,6 +19,7 @@ from typing import Any
 import openpyxl
 
 from ap.errors import APError
+from ap.headings import headings
 from ap.io.safe import WriteArea
 
 log = logging.getLogger(__name__)
@@ -47,7 +48,7 @@ def count_rows(path: Path, name: str) -> tuple[int, list[str], str]:
         sheet = book.worksheets[0]
         sheet.reset_dimensions()  # some programs write a wrong size into the file
         rows = sheet.iter_rows(values_only=True)
-        heads = [str(v).strip() if v is not None else "" for v in next(rows, ())]
+        heads = headings(next(rows, ()), loading._NEEDED[kind])
         gone = [c for c in loading._NEEDED[kind] if c not in heads]
         if gone:
             named = ", ".join(f"“{c}”" for c in gone[:3]) + (" and more" if len(gone) > 3 else "")

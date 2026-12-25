@@ -117,11 +117,11 @@ def analyse(
     run = Run(
         ctx, m, ledgers, audit, bool(inp.pdfs or inp.pdf_folders), previous, invoice_ids(tracker)
     )
-    run.warnings = _warnings(ctx)
+    run.warnings = _warnings(ctx, m)
     return run
 
 
-def _warnings(ctx: Context) -> list[str]:
+def _warnings(ctx: Context, m: Match) -> list[str]:
     out = []
     if ctx.ex.md_latest and (ctx.today - ctx.ex.md_latest).days > 3:
         out.append(f"The newest GR in {EXPORTS['md']} is from {fmt_date(ctx.ex.md_latest)}.")
@@ -148,6 +148,14 @@ def _warnings(ctx: Context) -> list[str]:
         out.append(
             f"AP cannot read the GST or QST of {named}, so it is not matched. Correct it in the "
             "tracker."
+        )
+    waiting = {po for d in m.decisions for po in d.pos}
+    for po, r in ctx.gap_rows:
+        if po not in waiting:
+            continue
+        out.append(
+            f"{_named([r])} is recorded on PO {po} and may be a credit memo, but AP cannot read "
+            "its amount. Nothing on that PO is certain until it is corrected in the tracker."
         )
     if named := _named([r for r in used if not r["_ours"]]):
         out.append(

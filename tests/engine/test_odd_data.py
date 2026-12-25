@@ -249,3 +249,115 @@ def test_a_paid_invoice_with_no_company_never_gets_a_folder_named_none(world):
     world.invoices[0]["Company"] = None
     (issue,) = world.run().files
     assert issue.title == "Company Not Readable" and "None" not in issue.correct
+
+
+# -- numbers typed as text in an SAP export --------------------
+def one_that_fits(world):
+    world.po(PO, 5000, received=2234.5, invoiced=1000)
+    world.gr(PO, 1234.5)
+    world.gr(PO, 1000, day=NOV)
+    world.pr(2000010001, 1234.5, po=PO)
+    return world.inv("77120", 1234.5, str(PO))
+
+
+SAP_AMOUNTS = [
+    ("Purchase Order list", "pos", "Net Order Value"),
+    ("Purchase Order list", "pos", "Delivered amount"),
+    ("Purchase Order list", "pos", "Invoiced amount"),
+    ("Purchase Order list", "pos", "Amount to deliver"),
+    ("Purchase Order list", "pos", "Amount to invoice"),
+    ("Material Documents", "grs", "Amount DC"),
+    ("Requisition to Procurement", "prs", "Total value"),
+]
+
+
+@pytest.mark.parametrize("typed", ["{:,.2f}", "${:,.2f}", " {:.2f} "])
+def test_an_sap_amount_typed_as_text_is_the_number(world, typed):
+    one_that_fits(world)
+    clean = world.run()
+    for _, rows, column in SAP_AMOUNTS:
+        for r in getattr(world, rows):
+            r[column] = typed.format(r[column])
+    odd = world.run()
+    assert clean.changes and odd == clean
+
+
+@pytest.mark.parametrize(("export", "rows", "column"), SAP_AMOUNTS)
+@pytest.mark.parametrize("typed", ["see SAP", "1.234", "1.234,50", "N/A", "#VALUE!", "12 USD"])
+def test_an_sap_amount_that_is_no_number_refuses_the_export(world, export, rows, column, typed):
+    one_that_fits(world)
+    getattr(world, rows)[0][column] = typed
+    with pytest.raises(EngineError) as e:
+        world.run()
+    assert f"“{export}”" in str(e.value) and f"“{typed}”" in str(e.value)
+    assert column in str(e.value) and "row 2" in str(e.value)
+
+
+def test_a_blank_sap_amount_and_one_of_another_company_stay_as_they_were(world):
+    row = one_that_fits(world)
+    world.gr(PO, 5, day=NOV)
+    world.grs[-1]["Amount DC"] = None
+    world.po(4500019999, 5, cc=1500)
+    world.pos[-1]["Net Order Value"] = "see SAP"  # AP does not read that line
+    assert change(world.run(), "GR", row).sure
+
+
+# -- a recorded credit memo whose amount cannot be read --------------------
+@pytest.mark.parametrize("cells", [
+    {"Amount": "(500.00)"}, {"Amount": None}, {"Amount": "#REF!"}, {"Amount": "see PDF"},
+    {"Amount": -500, "GST": "see PDF"},
+])  # fmt: skip
+@pytest.mark.parametrize("ref", ["", "77120"])
+def test_a_recorded_credit_memo_with_no_amount_leaves_nothing_sure(world, cells, ref):
+    world.po(PO, 9000, received=3000, invoiced=2000)
+    world.gr(PO, 1000, ref=ref)
+    world.gr(PO, 2000, day=NOV, ref="77001")
+    world.inv("77001", 2000, str(PO), "Yes", date=NOV, recorded=NOV)
+    row = world.inv("77120", 1000, f"PO {PO}")  # the cell changes too
+    assert [c.sure for c in world.run().changes] == [True, True]
+    memo = world.inv("77001-CR", -500, str(PO), "Yes", date=NOV, recorded=DEC)
+    world.invoices[-1] |= cells
+    rev = world.run()
+    assert rev.changes and not any(c.sure for c in rev.changes)
+    assert "77001-CR" in change(rev, "GR", row).why
+    (said,) = [w for w in rev.warnings if "77001-CR" in w]
+    assert f"(row {memo})" in said and str(PO) in said and "credit memo" in said
+    assert "77001-CR" in invoice(rev, "77120").doubt  # so nobody is asked for a GR
+
+
+def test_other_pos_and_a_plain_recorded_invoice_stay_sure(world):
+    world.po(PO, 9000, received=1000)
+    world.gr(PO, 1000)
+    world.inv("77120", 1000, str(PO))
+    world.inv("X-CR", None, str(PO + 1), "Yes", recorded=NOV)  # nothing waits on that PO
+    rev = world.run()
+    assert change(rev, "GR").sure and not any("X-CR" in w for w in rev.warnings)
+
+
+# -- stray spaces in the headings --------------------
+@pytest.mark.parametrize("odd", ["  {} ", "{}\u00a0", "\ufeff{}"])
+def test_stray_spaces_in_headings_change_nothing(world, monkeypatch, odd):
+    one_that_fits(world)
+    clean = world.run()
+    monkeypatch.setattr("tests.engine.world.HEADER", [odd.format(h) for h in HEADER])
+    for rows in (world.invoices, world.pos, world.grs, world.prs):
+        rows[:] = [{odd.format(k): v for k, v in r.items()} for r in rows]
+    assert world.run() == clean
+
+
+@pytest.mark.parametrize("space", ["  ", "\u00a0", "\n"])
+def test_doubled_spaces_in_headings_change_nothing(world, monkeypatch, space):
+    one_that_fits(world)
+    clean = world.run()
+    twist = lambda h: h.replace(" ", space).replace("PR/PO", f"PR/{space}PO")  # noqa: E731
+    monkeypatch.setattr("tests.engine.world.HEADER", [twist(h) for h in HEADER])
+    for rows in (world.invoices, world.pos, world.grs, world.prs):
+        rows[:] = [{twist(k): v for k, v in r.items()} for r in rows]
+    assert world.run() == clean
+
+
+def test_an_export_with_one_heading_twice_but_for_a_space_is_refused(world):
+    one_that_fits(world)
+    world.grs[0]["Amount DC "] = 5
+    with pytest.raises(EngineError, match="two columns named Amount DC"):
+        world.run()

@@ -144,6 +144,8 @@ class Context:
         self.may_late: dict[str, list[tuple[str, float]]] = {}  # how much more it may have used
         self.doubted: dict[str, str] = {}  # PO: the invoice that may have used its GR, or not
         self.all_doubted: set[str] = set()  # also a GR there that names an invoice
+        self.gaps: dict[str, str] = {}  # PO: a recorded credit memo there is not read, in words
+        self.gap_rows: list[tuple[str, dict]] = []  # those, by PO and row
         self.doubts: dict[tuple[int, str], str] = {}  # (row, PO): that, in words
         self.late_rows: set[int] = set()
         self.takers: list[Taker] = []
