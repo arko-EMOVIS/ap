@@ -81,6 +81,7 @@ Invoice Date  Invoice #  Terms  Amount Due
         ("Inv. No 00123", "00123"), ("Facture no 4471", "4471"), ("No de facture : F-88", "F-88"),
         ("Numéro de facture  Q1209", "Q1209"), ("INVOICE #55120", "55120"),
         ("Bill Number: B/100.2", "B/100.2"), ("Invoice ID 9XK21", "9XK21"),
+        ("Invoice No. HF 0990", "HF 0990"),
     ],
 )  # fmt: skip
 def test_ways_to_write_the_number(line, number):

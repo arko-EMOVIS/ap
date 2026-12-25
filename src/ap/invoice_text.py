@@ -47,6 +47,7 @@ _CODES = (
 _CODE = re.compile("|".join(f"(?P<{c}>(?<![a-z])(?:{x})(?![a-z]))" for c, x in _CODES))
 _MONEY = rf"(?:(?:{'|'.join(x for _, x in _CODES)}) ?\$?|\$)"
 _TOKEN = r"(?:inv[ \-]?)?#?[a-z0-9][a-z0-9\-/._]*"
+_LETTERS = r"(?!(?:po|pr|no|of|page|date|net|due|usd|cad)(?![a-z]))[a-z]{1,4}"  # "HF 0990"
 _SAP = re.compile(r"(?<![\w\-/.])((?:45|20)\d{8})(?!\w|[\-/.]\d{3})")
 
 # -- labels ----------------------------------------------------------------------------------------
@@ -95,8 +96,8 @@ _BEFORE = re.compile(  # with one of these, what is due is not only this invoice
     r"|solde (?:anterieur|precedent))"
 )
 _PAID = re.compile(
-    r"(?<![a-z])(?:payments?(?! ?(?:due|terms|amount))|amount paid|paid to date|deposit(?! ?slip)|less retainer"
-    r"|less paid|credits? applied|paiements?|acompte)(?![a-z])"
+    r"(?<![a-z])(?:payments?(?! ?(?:due|terms|amount))|amount paid|paid to date|deposit(?! ?slip)"
+    r"|less (?:retainer|paid)|credits? applied|paiements?|acompte)(?![a-z])"
 )
 _PO = re.compile(
     r"(?<![a-z])(?:p\.? ?o\.?(?![a-z])(?! ?box)|purchase order|(?:customer|your|client) ref"
@@ -306,7 +307,9 @@ def _number(place: _Place, whole: bool) -> Hit | None:
     """An invoice number, as printed. It has a digit, and is no date and no amount."""
     text = place.plain
     lead = re.match(r"[ :.#\-]*", text).end()
-    m = re.compile(_TOKEN).match(text, lead)
+    m = re.compile(rf"(?:{_LETTERS} (?=\d))?{_TOKEN}").match(text, lead)
+    if m and " " in m[0] and not place.row.raw(place.a + lead, place.a + m.end()).isupper():
+        m = re.compile(_TOKEN).match(text, lead)
     if not m or not re.search(r"\d", m[0]) or DATE.match(text, lead) or AMOUNT.match(text, lead):
         return None
     row, a = place.row, place.a + lead

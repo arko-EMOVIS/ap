@@ -6,13 +6,13 @@ text: the page escapes it like everything else.
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from typing import Any, Literal
 
 from ap.model import M
 
 Value = str | float | None
-Origin = Literal["printed", "suggested", "empty"]
+Origin = Literal["printed", "suggested", "typed", "empty"]
 MarkKind = Literal["No PO", "Credit Memo", "In Tracker", "Duplicate", "Scan"]
 
 
@@ -32,6 +32,7 @@ class Choice(M):
     value: str | float
     note: str = ""  # "Printed on page 1", "Suggested from the PO"
     box: Box | None = None
+    vendor_id: str = ""  # of a vendor
 
 
 class Field(M):
@@ -125,7 +126,28 @@ class NewInvoices(M):
     total: int = 0
 
 
-# -- what is kept of a PDF -------------------------------------------------------------------------
+# -- what is kept of an email and a PDF ------------------------------------------------------------
+class KeptPdf(M):
+    id: str
+    name: str
+    sender: str = ""  # of the email it came with, which can be one inside the saved one
+    address: str = ""
+    problem: str = ""
+
+
+class KeptEmail(M):
+    file: str
+    subject: str = ""
+    sender: str = ""
+    address: str = ""
+    at: datetime | None = None
+    pdfs: list[KeptPdf] = []
+    others: list[str] = []  # names of its other files
+    link: bool = False
+    protected: bool = False
+    problems: list[str] = []
+
+
 class Hit(M):
     """One labelled value. ``rank``: 0 its own label says it; 1 a plainer label, used when there is
     no 0; 2 only ever offered. ``values``: the ways it can be read, the likeliest first."""

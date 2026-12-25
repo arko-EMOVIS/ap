@@ -1,4 +1,4 @@
-# New Invoices (design draft, not built)
+# New Invoices (being built)
 
 Arko, December 2026: invoice emails are saved as `.msg` files in a folder. AP reads them, names and files the PDF, and gives the
 row for the tracker. This brings back the intake dropped in decision 56, but smaller: no database, no email sorting by AI, no OCR.
@@ -88,6 +88,23 @@ PO is needed, and then GR is `N/A` too. Otherwise GR is `No`. Company and curren
 
 **Tests:** each exception above; no byte of the email folder changes; nothing is ever replaced, also when a file appears between the check
 and the save; Undo after a stamp or move refuses; no formula column in any copied row; names equal the tracker's File Name in the made-up company; odd email text shows as text.
+
+**State (December 25, 2026):** pieces 2 and 3 are built and tested with made-up emails and PDFs only, never on real ones. No screen shows them yet.
+`src/ap/msg.py` reads an email (with `olefile`, BSD license), `src/ap/invoice_text.py` what a PDF prints, `src/ap/new_invoices.py` makes the
+fields, marks and file name, and `src/ap/inbox.py` reads the folder in the background and keeps what it read on the PC.
+
+**How it reads, not confirmed by Arko:**
+- `12/1/2026` can be December 1 or January 12. Unless another date on the PDF shows the order, both are offered. With dots the day comes first.
+- "Balance Due" alone is offered, never filled in. With a previous balance or a payment on the PDF, "Amount Due" is only offered too.
+- Two totals that differ by the printed taxes: the larger one is the invoice's. A document with both headings, Invoice and Credit Memo, offers both signs.
+- GST and QST are filled in for 1320 only; on another company's invoice they are offered. Sales tax is filled in when net plus tax gives the total.
+- The company comes from the PO, or from the vendor's earlier invoices when they are all of one company. The printed "Bill To" name counts only once
+  the setup file has our companies' names.
+- A vendor whose name is not printed but whose email address or sender name fits a known vendor is suggested from the sender, not only on a scan.
+- A statement, quote, packing slip or the like is an item only when the email has no better PDF. A scan beside an invoice is an Other PDF, unless its
+  file name says invoice.
+- "Similar number" means that the shorter one has 4 characters or more. A credit memo and its invoice with one number are no duplicate.
+- "Inv." or "Cr." in the file name follows the newest credit memo in the tracker.
 
 ## Answers (Arko, December 25, 2026)
 One email folder for all companies. Supporting PDFs that are ticked join the invoice's PDF. The redesigned workbook writes "Cr." for a negative amount; AP uses
