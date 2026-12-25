@@ -393,7 +393,17 @@ def load_exports(where: str | Path) -> Exports:
 # -- the tracker --------------------
 TRACKER_SHEET = "AP Invoices"
 CLOUD_SHEET = "AWS PO Tracker"  # the side sheet that splits a cloud invoice by account
-_TRACKER_NEEDED = ["Company", "Vendor ID", "Vendor Name", "Invoice #", "Amount", "PR/PO", "GR"]
+# without one of these a sure answer could be wrong, so the run stops
+_TRACKER_NEEDED = [
+    "Company", "Vendor ID", "Vendor Name", "Invoice #", "Amount", "PR/PO", "GR",
+    "Invoice Date", "Currency", "Date Recorded", "Payment Date",
+]  # fmt: skip
+_TAXES = ["GST", "QST"]  # needed too, but for a tracker of US invoices that never had them
+# without one of these AP works, and says so
+_TRACKER_USED = [
+    "Date Received", "Requestor", "Description", "Paid By", "Status", "File Name", "Notes", "Tax",
+    "GL", "WBS/Cost Center", "Service Period", "Last Update",
+]  # fmt: skip
 
 
 @dataclass
@@ -401,6 +411,7 @@ class Tracker:
     rows: list[dict]  # header -> value, plus _row, _status, _cell, _cc, _ours, _net
     letters: dict[str, str]  # header -> column letter
     cloud: dict | None = None
+    no_column: list[str] = field(default_factory=list)  # headings AP uses that are not there
     recorded_on: dict[str, list[dict]] = field(default_factory=dict)  # PO -> recorded rows
 
 
@@ -437,13 +448,35 @@ def _letter(i: int) -> str:
     return out
 
 
+def _may_have_tax(names: list[str], rows: list[tuple[int, tuple]]) -> bool:
+    """A tracker without GST and QST columns may have had them: a heading looks like one of them, or
+    an invoice is not in USD."""
+    if any(re.search(r"GST|QST|HST|TPS|TVQ", h.upper()) for h in names):
+        return True
+    at = names.index("Currency") if "Currency" in names else None
+    typed = {currency(v[at]) for _, v in rows if at is not None and at < len(v)}
+    return bool(typed - {"", "USD"})
+
+
 def make_tracker(header: list, rows: list[tuple[int, tuple]], cloud: dict | None) -> Tracker:
     """``rows`` are (Excel row number, values)."""
     names = [cell_text(h).strip() or f"col{j}" for j, h in enumerate(header)]
     gone = [c for c in _TRACKER_NEEDED if c not in names]
+    no_tax = [c for c in _TAXES if c not in names]
+    if len(no_tax) == 1 or (no_tax and _may_have_tax(names, rows)):
+        gone += no_tax
     if gone:
         raise EngineError(f"The tracker has no column named {', '.join(gone)}.")
+    for name in (*_TRACKER_NEEDED, *_TAXES, *_TRACKER_USED):
+        at = [_letter(j) for j, h in enumerate(names) if h == name]
+        if len(at) > 1:  # nobody knows which one is right
+            many = "two" if len(at) == 2 else len(at)
+            raise EngineError(
+                f"The tracker has {many} columns named {name} ({' and '.join(at)}). Rename or "
+                "remove the extra one."
+            )
     out = Tracker(rows=[], letters={h: _letter(j) for j, h in enumerate(names)}, cloud=cloud)
+    out.no_column = no_tax + [c for c in _TRACKER_USED if c not in names]
     recorded = defaultdict(list)
     for number, values in rows:
         r = dict(zip(names, values, strict=False))

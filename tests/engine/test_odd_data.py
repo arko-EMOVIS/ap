@@ -6,9 +6,9 @@ import datetime as dt
 
 import pytest
 
-from ap.engine.util import read_money
+from ap.engine.util import EngineError, read_money
 
-from .world import TODAY, change, invoice
+from .world import HEADER, TODAY, change, invoice
 
 PO = 4500010001
 NOV, DEC = dt.date(2026, 11, 14), dt.date(2026, 12, 14)
@@ -141,3 +141,111 @@ def test_an_amount_typed_as_text_is_still_not_known(world):
     world.inv("77120", "$1,000.00", str(PO))
     rev = world.run()
     assert not rev.changes and invoice(rev, "77120").record.missing == ["amount"]
+
+
+# -- 2: the headings --------------------
+@pytest.fixture
+def headed(world, monkeypatch):
+    """Runs the tracker with its headings changed."""
+    world.po(PO, 5000, received=1000)
+    world.gr(PO, 1000)
+    world.inv("77120", 1000, str(PO))
+
+    def run(change):
+        head = change([*HEADER])
+        monkeypatch.setattr("tests.engine.world.HEADER", head)
+        for r in world.invoices:  # a renamed column keeps its values
+            r |= {f"{h} x": r.get(h) for h in HEADER}
+        return world.run()
+
+    return run
+
+
+def renamed(name):
+    return lambda head: [f"{h} x" if h == name else h for h in head]
+
+
+@pytest.mark.parametrize(
+    "name", ["GST", "QST", "Currency", "Payment Date", "Date Recorded", "Invoice Date", "Amount"]
+)
+def test_a_missing_heading_that_sure_answers_need_stops_the_run(headed, name):
+    with pytest.raises(EngineError, match=f"The tracker has no column named {name}"):
+        headed(renamed(name))
+
+
+def no_taxes(head):
+    return ["-" if h in ("GST", "QST") else h for h in head]
+
+
+def test_a_tracker_of_us_invoices_that_never_had_gst_works(headed):
+    rev = headed(no_taxes)
+    assert change(rev, "GR").sure
+    assert any("no column named GST, QST" in w for w in rev.warnings)
+
+
+@pytest.mark.parametrize("how", ["one is in CAD", "a heading looks like it"])
+def test_a_tracker_that_may_have_had_them_stops(world, headed, how):
+    world.inv("77121", 5, "No", cur="CAD" if how == "one is in CAD" else "USD")
+    more = [] if how == "one is in CAD" else ["GST (5%)"]
+    with pytest.raises(EngineError, match="no column named GST, QST"):
+        headed(lambda head: no_taxes(head) + more)
+
+
+@pytest.mark.parametrize("name", ["Requestor", "Description", "Paid By", "Status", "File Name"])
+def test_another_missing_heading_is_said(headed, name):
+    rev = headed(renamed(name))
+    (said,) = [w for w in rev.warnings if "no column named" in w]
+    assert name in said and change(rev, "GR").sure
+
+
+def test_every_heading_is_there(headed):
+    more = ["Tax", "GL", "WBS/Cost Center", "Service Period", "Last Update"]
+    assert not any("column" in w for w in headed(lambda head: head + more).warnings)
+
+
+@pytest.mark.parametrize("name", ["GR", "Amount", "GST", "Requestor"])
+def test_two_columns_with_one_heading_stop_the_run(headed, name):
+    with pytest.raises(EngineError, match=f"two columns named {name} \\([A-Z]+ and U\\)"):
+        headed(lambda head: [*head, name])
+
+
+def test_a_repeated_heading_that_ap_does_not_use_is_no_matter(headed):
+    rev = headed(lambda head: [*head, "Check", "Check", None, None])
+    assert change(rev, "GR").sure and not any("Check" in w for w in rev.warnings)
+
+
+# -- 7: the company --------------------
+@pytest.mark.parametrize(
+    ("typed", "says"), [(None, "is blank"), ("US 1391", "says US 1391"), (1931, "says 1931")]
+)
+@pytest.mark.parametrize("gr", ["No", "Yes"])
+def test_a_company_that_cannot_be_read_is_said(world, typed, says, gr):
+    home = "C:/1391 - US/Accounts Payable/Not Recorded In SAP"
+    name = "Halden Fiber Inv. 77120 12-1-2026 $1,000.00"
+    world.pdf(home, name + ".pdf")
+    world.po(PO, 5000, received=1000)
+    world.gr(PO, 1000)
+    world.inv("77120", 1000, str(PO), gr, file=name)
+    world.invoices[0]["Company"] = typed
+    rev = world.run()
+    (said,) = [w for w in rev.warnings if "77120 (row 2)" in w]
+    assert "Company" in said
+    i = invoice(rev, "77120")
+    assert (i.stage, i.waiting_on) == ("waiting_gr", "You") and i.file_id
+    assert i.next_step == "Correct the company in the tracker"
+    assert i.flags == ["Company Not Readable"] and says in i.findings[0]
+    assert i.record.ready == (gr == "Yes") and i.record.missing == ["company"]
+    (issue,) = rev.files
+    assert issue.title == "Company Not Readable" and issue.kind == "other"
+    assert issue.file_id == i.file_id and says in issue.what_to_do
+    assert "None" not in issue.model_dump_json().replace("null", "")
+
+
+def test_a_paid_invoice_with_no_company_never_gets_a_folder_named_none(world):
+    name = "Halden Fiber Inv. 77120 12-1-2026 $1,000.00"
+    world.pdf("C:/1391 - US/Accounts Payable/Not Recorded In SAP", name + ".pdf")
+    day = dt.date(2026, 1, 5)
+    world.inv("77120", 1000, "N/A", "N/A", recorded=day, paid=day, file=name)
+    world.invoices[0]["Company"] = None
+    (issue,) = world.run().files
+    assert issue.title == "Company Not Readable" and "None" not in issue.correct

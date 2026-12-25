@@ -484,8 +484,7 @@ def _not_matched(ctx: Context) -> dict[str, str]:
     it: the company cannot be read, or it is recorded since the exports with no readable amount."""
     out = {}
     for r in ctx.tracker.rows:
-        day = as_date(r.get("Date Recorded"))
-        late = r["_status"] == "Recorded" and day is not None and day >= ctx.exports_day
+        late = ctx.is_late(r)
         if not (late or r["_status"] in WAITING):
             continue
         why = NO_COMPANY if not r["_ours"] else UNKNOWN if late and no_amount(r) else ""

@@ -47,6 +47,7 @@ from .util import (
     money,
     month_words,
     odd_amount,
+    odd_company,
     odd_tax,
     tolerance,
     total,
@@ -131,7 +132,13 @@ def _warnings(ctx: Context) -> list[str]:
             f"exports were made, so their GR counts as used: "
             f"{', '.join(ctx.recorded_since)}."
         )
-    used = [r for r in ctx.tracker.rows if r["_status"] in WAITING or r["_row"] in ctx.late_rows]
+    if gone := ctx.tracker.no_column:
+        what = "that heading was" if len(gone) == 1 else "one of those headings was"
+        out.append(
+            f"The tracker has no column named {', '.join(gone)}, so AP works without it. If {what} "
+            "renamed, change it back."
+        )
+    used = [r for r in ctx.tracker.rows if r["_status"] in WAITING or ctx.is_late(r)]
     if named := _named([r for r in used if r["_ours"] and odd_amount(r)]):
         out.append(
             f"The tracker has no amount AP can read for {named}. It shows as 0.00 and is "
@@ -140,6 +147,11 @@ def _warnings(ctx: Context) -> list[str]:
     if named := _named([r for r in used if r["_ours"] and odd_tax(r)]):
         out.append(
             f"AP cannot read the GST or QST of {named}, so it is not matched. Correct it in the "
+            "tracker."
+        )
+    if named := _named([r for r in used if not r["_ours"]]):
+        out.append(
+            f"AP cannot read the Company of {named}, so it is not matched. Correct it in the "
             "tracker."
         )
     return out
@@ -348,7 +360,7 @@ def _recording(
     r: dict, pdf: Pdf | None, pos: dict[str, dict] | None = None, tax_gl: dict | None = None
 ) -> Recording | None:
     currency = cell_text(r.get("Currency")).strip()
-    if r["_status"] not in ("Pending", "Ready to Record") or not r["_ours"]:
+    if r["_status"] not in WAITING:
         return None
     pos, tax_gl = pos or {}, tax_gl or {}
     numbers = unique(r["_cell"].pos)
@@ -363,7 +375,8 @@ def _recording(
         cost=cost,
         taxes=[(t, money(r.get(t))) for t in ("Tax", "GST", "QST") if money(r.get(t))],
         missing=["currency"] * (not currency) + ["amount"] * odd_amount(r)
-        + ["tax"] * odd_tax(r),
+        + ["tax"] * odd_tax(r)
+        + ["company"] * (not r["_ours"]),
         filed=pdf is not None and pdf.stage != "not_recorded",
         tax_parts=[
             TaxPart(kind=t, gl=tax_gl.get(t, ""), amount=money(r.get(t)))
@@ -372,6 +385,18 @@ def _recording(
         coding=coding,
         unlisted=unlisted,
     )  # fmt: skip
+
+
+def _unread(r: dict, d: Decision | None) -> str:
+    """What has to be corrected in the tracker before anybody is asked for a GR or a PO."""
+    if not r["_ours"]:
+        return odd_company(r)
+    if odd_amount(r):
+        return "The tracker has no amount that AP can read."
+    if odd_tax(r):
+        return "AP cannot read the GST or QST in the tracker."
+    note = d.note("wrong_currency") if d else None
+    return note.text if note else ""
 
 
 def _invoices(run: Run, asked: Asked) -> list[Invoice]:
@@ -400,8 +425,9 @@ def _invoices(run: Run, asked: Asked) -> list[Invoice]:
             stage = "paid" if paid else "to_pay"
             if not paid:
                 step, who = "Pay it in SAP", "You"
-        else:  # not one of our companies
-            stage = "ready" if r["_status"] == "Ready to Record" else "waiting_gr"
+        else:  # not one of our companies, so it was not matched
+            stage, step, who = "waiting_gr", "Correct the company in the tracker", "You"
+            flags, findings = ["Company Not Readable"], [odd_company(r)]
         since = as_date(r.get("Date Received")) or as_date(r.get("Invoice Date"))
         open_ = stage not in ("paid", "na")
         pdf = run.audit.by_row.get(r["_row"])
@@ -437,6 +463,7 @@ def _invoices(run: Run, asked: Asked) -> list[Invoice]:
                 po_numbers=numbers,
                 shared=r["_row"] in shared,
                 doubt=run.ctx.doubt_on(r["_row"]),
+                unread=_unread(r, d) if open_ and stage != "to_pay" else "",
                 record=_recording(r, pdf, run.ctx.ex.po, run.ctx.setup.tax_gl),
             )
         )

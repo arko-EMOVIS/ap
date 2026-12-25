@@ -214,6 +214,11 @@ class Context:
         self.maybe_room: dict[str, float] = {}
         self._replacements: dict[str, list[dict]] = {}
 
+    def is_late(self, r: dict) -> bool:
+        """Recorded on the day of the exports or since: SAP's list may not have it."""
+        day = as_date(r.get("Date Recorded"))
+        return r["_status"] == "Recorded" and day is not None and day >= self.exports_day
+
     def names_invoice(self, r: dict) -> bool:
         """The credit memo's number names an invoice, whether or not the tracker has it."""
         number = cell_text(r.get("Invoice #")).strip()

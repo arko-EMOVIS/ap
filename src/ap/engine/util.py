@@ -144,6 +144,13 @@ def company_code(val) -> int | None:
     return int(m.group(1)) if m else None
 
 
+def odd_company(r: dict) -> str:
+    """What is wrong with the Company cell of a row that is none of our companies'."""
+    typed = cell_text(r.get("Company")).strip()
+    says = f"says {typed}, which AP cannot use" if typed else "is blank"
+    return f"The tracker's Company {says}."
+
+
 def dup_key_parts(key: str) -> tuple[str, str, int] | None:
     """(number, vendor, rows) of a duplicate's mark."""
     parts = key.split("|")
