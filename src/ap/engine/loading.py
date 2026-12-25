@@ -115,6 +115,7 @@ _AMOUNTS["mp"] = _AMOUNTS["rtp"]
 _AS_EMPTY = [
     "#N/A", "#N/A N/A", "#NA", "-1.#IND", "-1.#QNAN", "-NaN", "-nan", "1.#IND", "1.#QNAN", "<NA>",
     "N/A", "NA", "NULL", "NaN", "None", "n/a", "nan", "null",
+    "#REF!", "#VALUE!", "#NAME?", "#DIV/0!", "#NUM!", "#NULL!",
 ]  # fmt: skip
 
 
@@ -196,11 +197,23 @@ def find_exports(where: str | Path) -> dict[str, Path]:
     return found
 
 
+def _keep_errors(book: pd.ExcelFile) -> None:
+    """pandas reads a cell that holds an Excel error as an empty one. This reads it as its text."""
+    reader = book._reader
+    convert = reader._convert_cell
+
+    def one(cell):
+        return str(cell.value) if getattr(cell, "data_type", "") == "e" else convert(cell)
+
+    reader._convert_cell = one
+
+
 def _frame(kind: str, path: Path) -> pd.DataFrame:
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            with pd.ExcelFile(path) as book:
+            with pd.ExcelFile(path, engine="openpyxl") as book:
+                _keep_errors(book)
                 typed = [str(c) for c in book.parse(nrows=0).columns]
                 names = headings(typed, _NEEDED[kind] + _ALSO[kind])
                 amounts = [t for t, n in zip(typed, names, strict=True) if n in _AMOUNTS[kind]]
