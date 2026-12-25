@@ -6,7 +6,8 @@ from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from pydantic import BaseModel, StringConstraints
 
-from ap.app.bridge_base import _api
+from ap.app.bridge_base import _api, error
+from ap.match_settings import Refused
 
 if TYPE_CHECKING:
     from ap.workspace import Workspace
@@ -36,7 +37,12 @@ class SettingsApi:
     @_api
     def change_setting(self, kind: Any = None, key: Any = "", value: Any = None) -> dict[str, Any]:
         """One item, saved at once. ``key`` "" adds one; no value removes it. What is refused
-        comes back as a sentence for the field."""
+        comes back as a sentence, with the name of the field."""
         data = _SettingIn(kind=kind, key=key)
-        act = self._need().change_setting(data.kind, data.key, value)
+        try:
+            act = self._need().change_setting(data.kind, data.key, value)
+        except Refused as exc:
+            out = error(exc.code, exc.message)
+            out["error"]["field"] = exc.field
+            return out
         return {**self.match_settings(), "act": act.id if act else ""}

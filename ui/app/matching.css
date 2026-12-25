@@ -1,0 +1,17 @@
+/* Settings, Matching: lists whose lines are changed or removed in place; and a note, wherever its number is shown */
+.am-matching { display: contents; }
+.am-match-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s4-space-1); }
+.am-match-list > li { display: flex; align-items: center; gap: var(--s4-space-2); padding: var(--s4-space-2) var(--s4-space-2) var(--s4-space-2) var(--s4-space-4); border-radius: var(--md-sys-shape-corner-large); background: var(--md-sys-color-surface-container-high); }
+.am-match-list > li > div { flex: 1 1 0; min-inline-size: 0; overflow-wrap: anywhere; }
+.am-match-list p { margin: 0; }
+.am-matching .am-line { align-items: center; }
+.am-matching .am-line > .am-grow > p { margin: 0; }
+.am-match-block { display: flex; flex-direction: column; gap: var(--s4-space-3); }
+.am-match-form { display: flex; flex-direction: column; gap: var(--s4-space-3); }
+.am-match-form [data-error-for] { margin: 0; color: var(--md-sys-color-error); }
+.am-noted { display: flex; align-items: flex-start; gap: var(--s4-space-2); padding: var(--s4-space-3) var(--s4-space-4); border-radius: var(--md-sys-shape-corner-large); background: var(--s4-color-info-container); color: var(--s4-color-on-info-container); }
+.am-noted > p { margin: 0; min-inline-size: 0; overflow-wrap: anywhere; }
+.am-noted > .s4-icon { flex: none; }
+.am-matching .am-dir-fields { align-items: start; }
+.am-match-list > li:has(> form) { padding: var(--s4-space-2) 0; background: none; }
+.am-match-list > li > form { flex: 1 1 0; min-inline-size: 0; }

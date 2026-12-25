@@ -33,7 +33,7 @@ from ap.history import History
 from ap.io.safe import WriteArea, read_steady
 from ap.lines import LineStore, check
 from ap.marks import LONG_AGO, MarkStore, Typed
-from ap.match_settings import SettingsStore, other_settings
+from ap.match_settings import Refused, SettingsStore, other_settings
 from ap.model import (
     Act,
     EngineInput,
@@ -660,7 +660,7 @@ class Workspace:
         names = self.stamper.vendor_folders(company, self.settings.load())
         same = [n for n in names if n.casefold() == " ".join(name.split()).casefold()]
         if names and not same:
-            raise APError("invalid_input", f"{company} has no vendor folder with that name.")
+            raise Refused(f"{company} has no vendor folder with that name.", "folder")
         return {**value, "folder": same[0]} if same else value
 
     # -- Record in SAP -------------------------------------------------------------------------

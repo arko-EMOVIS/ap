@@ -152,6 +152,7 @@
     var at = document.activeElement && document.activeElement.closest('#shared-work') && document.activeElement, was = at && [at.id, at.dataset.lineGive];
     var drawn = AP.draw(el, h`
       <header class="am-head"><div class="am-grow"><h2 class="s4-headline-small">${i.vendor}</h2><p class="am-muted">${P.under(i, s.shares.map(function (p) { return p.person; }).filter(function (n, k, a) { return n && a.indexOf(n) === k; }))}${s.period ? ', ' + s.period : ''}</p></div>${i.file_id ? h`<button class="s4-button" data-variant="tonal" data-color="neutral" type="button" data-page-open="pdf" data-page-id="${i.file_id}">${AP.icon('document')}View PDF</button>` : ''}</header>
+      ${P.notes([i.prpo].concat(i.po_numbers, s.shares.map(function (p) { return p.po; })), i.vendor_id, i.vendor)}
       <section class="s4-pane" aria-label="Who posts what">
         <div class="am-line"><div class="am-hero am-grow"><b>${left > 0 ? AP.money(left, s.currency) : AP.money(s.total, s.currency)}</b><span>${left > 0 ? 'GR Still to Post, of ' + AP.money(s.total, s.currency) : 'All GRs Posted'}</span></div><span class="am-muted">${s.shares.length - o.length} of ${s.shares.length} GRs posted</span></div>
         ${table(s)}</section>`);

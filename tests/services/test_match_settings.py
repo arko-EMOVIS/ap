@@ -410,6 +410,7 @@ def test_the_page_gets_a_sentence_for_the_field(home, folder, tmp_path):
     api._current().settings.prepare()
     got = api.change_setting("number", "tolerance_percent", "50")
     assert got["error"]["message"] == "Enter a number from 0 to 5%, such as 0.5."
+    assert api.change_setting("note", "", {"ref": PO, "text": ""})["error"]["field"] == "text"
     got = api.change_setting("number", "tolerance_percent", "1")
     assert got["act"] and got["settings"]["tolerance_percent"] == 1 and got["warnings"] == []
     assert "error" in api.change_setting("anything", "", 1)

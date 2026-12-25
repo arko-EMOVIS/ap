@@ -105,7 +105,7 @@
     var x = r.id !== r.invoice_id && share(r), short = x && x.p.short > 0 ? 'New PO needed: this one is ' + AP.money(x.p.short, x.s.currency) + ' short.' : '';
     var own = x ? x.p.notes.filter(function (n) { return !short || !/new P[OR]|nothing left|short/i.test(n); }) : [];
     var list = [r.warning, short].concat(own, !r.file_id && r.missing !== 'PA' ? 'No PDF was found, so none is attached.' : '').filter(Boolean);
-    return h`${list.map(warn)}${r.notes ? h`<p class="am-muted">${r.notes}</p>` : ''}`;
+    return h`${list.map(warn)}${r.notes ? h`<p class="am-muted">${r.notes}</p>` : ''}${AP.proof.noted(r.pos, invoice(r).vendor_id, invoice(r).vendor).map(function (n) { return h`<p class="am-muted">${n.about === 'vendor' ? '' : n.about + ' ' + n.ref + ': '}${n.text}</p>`; })}`;
   }
   function invoiceRow(r, box) {
     var who = r.assigned ? h`<p class="am-muted">Assigned by you. <button class="am-link" type="button" data-unassign="${r.id}">Unassign</button></p>` : !box ? h`<button class="s4-button am-rem-assign" data-variant="tonal" data-color="neutral" data-size="xs" type="button" data-assign="${r.id}">Assign Person</button>` : '';

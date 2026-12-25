@@ -217,7 +217,7 @@ class SettingsStore:
                 raise APError("not_found", "That is no longer in the settings.")
             if not key and before is not None:
                 name = item.name(before)
-                raise _refuse(f"{name[0].upper()}{name[1:]} is in the list already.")
+                raise Refused(f"{name[0].upper()}{name[1:]} is in the list already.", item.FIRST)
             if new == before:
                 return False
             item.put(settings, new, at)
@@ -286,16 +286,20 @@ class Changed:
 
 
 # -- what is typed ---------------------------------------------------------------------------------
-def _refuse(why: str) -> APError:
-    return APError("invalid_input", why)
+class Refused(APError):
+    """What was typed cannot be saved, why, and in which field."""
+
+    def __init__(self, message: str, field: str = "value") -> None:
+        super().__init__("invalid_input", message)
+        self.field = field
 
 
-def _text(value: Any, most: int, why: str) -> str:
+def _text(value: Any, field: str, most: int, why: str) -> str:
     text = " ".join(value.split()) if isinstance(value, str) else ""
     if not text or not text.isprintable():
-        raise _refuse(why)
+        raise Refused(why, field)
     if len(text) > most:
-        raise _refuse(f"Use at most {most} characters.")
+        raise Refused(f"Use at most {most} characters.", field)
     return text
 
 
@@ -307,6 +311,8 @@ def _part(value: Any, name: str) -> Any:
 class Item:
     """``key`` names it among its kind. ``get`` and ``put`` work on the file's own content, and
     compare only what AP knows of it."""
+
+    FIRST = "value"  # the field that names it
 
     def __init__(self, key: str) -> None:
         self.key = key
@@ -350,14 +356,14 @@ class _Number(_Value):
     @classmethod
     def read(cls, now, key, value):
         if key not in cls.WORDS:
-            raise _refuse("AP does not know that setting.")
+            raise Refused("AP does not know that setting.")
         _, unit, low, high, such = cls.WORDS[key]
         whole = key == "po_age_days"
         text = str(value).strip().removesuffix("%").strip() if not isinstance(value, bool) else ""
         fits = re.fullmatch(r"\d{1,6}" if whole else r"\d{1,6}(\.\d{1,2})?|\.\d{1,2}", text, re.A)
         if not fits or not low <= float(text) <= high:
             kind = "a whole number" if whole else "a number"
-            raise _refuse(f"Enter {kind} from {low} to {high:,}{unit}, such as {such}.")
+            raise Refused(f"Enter {kind} from {low} to {high:,}{unit}, such as {such}.")
         return cls(key), int(text) if whole else float(text)
 
     def get(self, settings):
@@ -375,10 +381,10 @@ class _TaxGl(_Value):
     @classmethod
     def read(cls, now, key, value):
         if key not in ("GST", "QST"):
-            raise _refuse("AP does not know that tax.")
+            raise Refused("AP does not know that tax.")
         text = str(value or "").strip()
         if text and not re.fullmatch(r"\d{4,10}", text, re.A):
-            raise _refuse("Enter a GL of 4 to 10 digits, or leave it empty.")
+            raise Refused("Enter a GL of 4 to 10 digits, or leave it empty.")
         return cls(key), text
 
     def get(self, settings):
@@ -406,7 +412,7 @@ class _Word(Item):
     def read(cls, now, key, value):
         if key:
             if value is not None:
-                raise _refuse("Remove it, then add the right one.")
+                raise Refused("Remove it, then add the right one.")
             return cls(key), None
         text = cls.typed(now, value)
         item = cls(text)
@@ -434,7 +440,7 @@ class _CloudVendor(_Word):
     def typed(cls, now, value):
         text = str(value or "").strip()
         if not re.fullmatch(r"\d{4,10}", text, re.A):
-            raise _refuse("Enter the vendor ID as the tracker has it: 4 to 10 digits.")
+            raise Refused("Enter the vendor ID as the tracker has it: 4 to 10 digits.")
         return text
 
 
@@ -443,9 +449,9 @@ class _Project(_Word):
     def typed(cls, now, value):
         text = str(value or "").strip().upper()
         if not re.fullmatch(r"\d{4}-[0-9A-Z][0-9A-Z.\-]{1,30}", text, re.A):
-            raise _refuse("Enter the WBS or how it starts, with the company, such as 1320-900001.")
+            raise Refused("Enter the WBS or how it starts, with the company, such as 1320-900001.")
         if text[:4] not in COMPANIES:
-            raise _refuse(f"A project starts with its company: {', '.join(COMPANIES)}.")
+            raise Refused(f"A project starts with its company: {', '.join(COMPANIES)}.")
         return text
 
 
@@ -455,7 +461,7 @@ class _Closed(_Project):
     def check(self, now, value):
         for x in now.current_wbs:
             if x.startswith(value):
-                raise _refuse(f"{x} is where replacements are raised. Remove it there first.")
+                raise Refused(f"{x} is where replacements are raised. Remove it there first.")
 
 
 class _Current(_Project):
@@ -464,7 +470,7 @@ class _Current(_Project):
     def check(self, now, value):
         for x in now.closed_wbs:
             if x and value.startswith(x):
-                raise _refuse(f"{x} is a closed project. Remove it there first.")
+                raise Refused(f"{x} is a closed project. Remove it there first.")
 
 
 class _Owner(Item):
@@ -475,21 +481,22 @@ class _Owner(Item):
     def read(cls, now, key, value):
         if key and value is None:
             return cls(key), None
-        owner = _text(_part(value, "owner"), 80, "Enter who posts the GR.")
+        owner = _text(_part(value, "owner"), "owner", 80, "Enter who posts the GR.")
         po = str(_part(value, "po") or "").strip()
         if not re.fullmatch(r"45\d{8}", po, re.A):
-            raise _refuse("Enter a PO: 10 digits, starting with 45.")
+            raise Refused("Enter a PO: 10 digits, starting with 45.", "po")
         coding = str(_part(value, "coding") or "").strip()
-        coding = _text(coding, 80, "The coding has characters AP cannot save.") if coding else ""
+        if coding:
+            coding = _text(coding, "coding", 80, "The coding has characters AP cannot save.")
         typed = _part(value, "accounts")
         lines = [" ".join(str(x).split()) for x in typed] if isinstance(typed, list) else []
         accounts = list(dict.fromkeys(x for x in lines if x))
         if not accounts:
-            raise _refuse("Enter at least one account, as the invoice names it.")
+            raise Refused("Enter at least one account, as the invoice names it.", "accounts")
         for x in accounts:
-            _text(x, 120, "An account has characters AP cannot save.")
+            _text(x, "accounts", 120, "An account has characters AP cannot save.")
         if "|" in owner:
-            raise _refuse("Enter the name without “|”.")
+            raise Refused("Enter the name without “|”.", "owner")
         if not key:
             have, key, n = {g.key for g in now.cloud_groups}, owner.upper(), 1
             while key in have:
@@ -505,7 +512,7 @@ class _Owner(Item):
         for g in now.cloud_groups:
             both = [x for x in value["accounts"] if x in g.accounts and g.key != self.key]
             if both:
-                raise _refuse(f"Account {both[0]} is with {g.owner} already.")
+                raise Refused(f"Account {both[0]} is with {g.owner} already.", "accounts")
 
     def _at(self, settings) -> int | None:
         found = settings["cloud_groups"]
@@ -532,6 +539,8 @@ class _Owner(Item):
 class _Folder(Item):
     """``key`` is "company|vendor", the vendor as its PDFs are named."""
 
+    FIRST = "vendor"
+
     @classmethod
     def read(cls, now, key, value):
         if key and value is None:
@@ -540,11 +549,13 @@ class _Folder(Item):
         if key:
             company, _, vendor = key.partition("|")
         if company not in COMPANIES:
-            raise _refuse("Select a company.")
-        vendor = vendor if key else _text(vendor, 120, "Enter the vendor as its PDFs are named.")
-        folder = _text(_part(value, "folder"), 120, "Enter the name of the vendor’s folder.")
+            raise Refused("Select a company.", "company")
+        if not key:
+            vendor = _text(vendor, "vendor", 120, "Enter the vendor as its PDFs are named.")
+        why = "Enter the name of the vendor’s folder."
+        folder = _text(_part(value, "folder"), "folder", 120, why)
         if re.search(r'[\\/:*?"<>|]', folder) or folder.strip(". ") == "":
-            raise _refuse("Enter only the folder’s name, not where it is.")
+            raise Refused("Enter only the folder’s name, not where it is.", "folder")
         return cls(f"{company}|{vendor}"), folder
 
     def _own(self) -> tuple[str, str]:
@@ -577,6 +588,8 @@ class _Folder(Item):
 class _Note(Item):
     """``key`` is "about|number or vendor". One note for each."""
 
+    FIRST = "ref"
+
     @classmethod
     def read(cls, now, key, value):
         if key and value is None:
@@ -588,13 +601,13 @@ class _Note(Item):
             name = old.name if old else ""
         else:
             about, ref, name = cls._about(value)
-        text = _text(text, 300, "Enter the note.")
+        text = _text(text, "text", 300, "Enter the note.")
         new = RefNote(about=about, ref=ref, text=text, name=name).model_dump(mode="json")
         return cls(f"{about}|{ref}"), new
 
     @staticmethod
     def _about(value: Any) -> tuple[str, str, str]:
-        ref = _text(_part(value, "ref"), 120, "Enter a PO, a PR or a vendor.")
+        ref = _text(_part(value, "ref"), "ref", 120, "Enter a PO, a PR or a vendor.")
         number = re.fullmatch(r"(?:P[OR])?[\s#:]*((45|20)\d{8})", ref, re.I | re.A)
         if number:
             return "PO" if number[2] == "45" else "PR", number[1], ""
@@ -606,8 +619,8 @@ class _Note(Item):
         if len(named) == 1:
             return "vendor", named[0], vendors[named[0]]
         if named:
-            raise _refuse(f"{len(named)} vendor IDs have that name. Enter the ID.")
-        raise _refuse("Enter a PO or PR of 10 digits, or a vendor as the tracker has it.")
+            raise Refused(f"{len(named)} vendor IDs have that name. Enter the ID.", "ref")
+        raise Refused("Enter a PO or PR of 10 digits, or a vendor as the tracker has it.", "ref")
 
     def _at(self, settings) -> int | None:
         about, _, ref = self.key.partition("|")
