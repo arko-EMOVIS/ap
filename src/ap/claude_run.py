@@ -44,6 +44,7 @@ class ClaudeRun:
     marks: dict[str, Typed] = field(default_factory=dict)  # typed in the workbook
     warnings: list[str] = field(default_factory=list)
     status: str = "ok"  # RunInfo.claude_results
+    settings: Any = None  # what the run worked with (model.UsedSettings); None: it did not say
     raw: tuple[bytes, int] = field(default=(b"", 0), repr=False)  # the file and its time
 
     @property
@@ -122,6 +123,7 @@ def read_results(path: Path, sleep) -> ClaudeRun:
         suggestions=[k for k in keys if isinstance(k, str)] if isinstance(keys, list) else None,
         run_at=_aware(raw.get("run_at")) or datetime.fromtimestamp(st.st_mtime, UTC).astimezone(),
         source=path,
+        settings=raw.get("settings"),
         raw=(data, st.st_mtime_ns),
     )
 
@@ -267,7 +269,8 @@ def load_run(folders: Folders, sleep, today: date, area: WriteArea, home: Path) 
 
 
 def load_setup(folders: Folders, sleep) -> tuple[Setup, list[str]]:
-    """``ap-setup.json``. Without it AP cannot split shared invoices or tell closed projects."""
+    """``ap-setup.json``, from which AP makes its settings (``match_settings``). Without either
+    it cannot split shared invoices or tell closed projects."""
     path = folders.setup
     without = "so shared invoices and closed projects may be incomplete."
     if not path.exists():

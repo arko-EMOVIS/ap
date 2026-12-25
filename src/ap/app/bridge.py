@@ -32,6 +32,7 @@ from ap.app.bridge_base import BRIDGE_MARK, Turns, _api, error  # noqa: F401 - B
 from ap.app.bridge_export import ExportApi
 from ap.app.bridge_metrics import MetricsApi
 from ap.app.bridge_reminders import RemindersApi
+from ap.app.bridge_settings import SettingsApi
 from ap.app.bridge_stamping import StampingApi
 from ap.errors import APError
 from ap.io.safe import WriteArea, is_inside
@@ -165,7 +166,7 @@ def _pick_workbook(window: Any, start: Path | None) -> Path | None:
     return Path(picked if isinstance(picked, str) else picked[0])
 
 
-class Api(ActivityApi, ExportApi, MetricsApi, RemindersApi, StampingApi):
+class Api(ActivityApi, ExportApi, MetricsApi, RemindersApi, SettingsApi, StampingApi):
     """Exposed to the page as ``window.pywebview.api``. ``window.py`` makes it, attaches the
     window, and starts the watch for changed files. Everything after ``demo`` is for tests."""
 
