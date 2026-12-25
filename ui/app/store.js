@@ -177,7 +177,7 @@
      Python at once, so closing AP loses none */
   var page = String(Date.now()) + Math.random(), turn = 0;
   S.queue = queue;
-  ['set_mark', 'clear_mark', 'assign_line', 'remove_line_rule', 'export_excel', 'open_reminders', 'set_recorded', 'assign_reminder', 'change_setting', 'settle_lost'].forEach(function (m) {
+  ['set_mark', 'clear_mark', 'assign_line', 'remove_line_rule', 'export_excel', 'open_reminders', 'set_recorded', 'assign_reminder', 'change_setting', 'choose_settings'].forEach(function (m) {
     var call = AP.api[m];
     AP.api[m] = function () {
       var a = Array.prototype.slice.call(arguments);

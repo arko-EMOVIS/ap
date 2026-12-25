@@ -49,6 +49,8 @@ def stop_noted(ctx: Context, d: Decision, gr_sugs: dict[int, list[Candidate]]) -
         gr_sugs[d.row] = [c for c in grs if not note_on(c.ref)]
     if taken:
         _take_away(ctx, d, taken)
+    # none of it is ready to record, whatever the tracker says (``result.build``)
+    d.noted = bool(taken) or (any(stopped) and not cell.pos and not cell.prs)
     d.notes = [n for n in d.notes if not (n.kind in _OFFERS and (note_on(n.po) or note_on(n.ref)))]
     for n in d.notes:
         if n.kind == "typo":
@@ -59,9 +61,8 @@ def stop_noted(ctx: Context, d: Decision, gr_sugs: dict[int, list[Candidate]]) -
 
 
 def _take_away(ctx: Context, d: Decision, taken: set[str]) -> None:
-    """The answer stands on a number with a note: that part of the cell stays as the tracker has it,
-    and nothing is ready to record."""
-    d.noted = True
+    """The answer stands on a number with a note: that part of the cell stays as the tracker has
+    it."""
     d.prpo = _cell(ctx, d, taken)
     d.prpo_changed = d.prpo != d.now_prpo
     closed = [
@@ -84,8 +85,6 @@ def _take_away(ctx: Context, d: Decision, taken: set[str]) -> None:
         d.notes = [n for n in d.notes if n.kind != "possible" and n.kind != "possible_gr"]
         d.chase = [cell_text(d.item.row.get("Requestor"))]
         d.step = next_step(d)
-        if d.step.kind == "ok":
-            d.step = CHECK
         return
     d.notes = [n for n in d.notes if n.kind in ("typo", "pdf") or n.po not in taken]
     gone = {"Ready to Record", "PR number may be wrong"}
@@ -93,7 +92,7 @@ def _take_away(ctx: Context, d: Decision, taken: set[str]) -> None:
         gone |= {"PO on closed WBS"} | {f for f in d.flags if f.startswith("Replacement ")}
     d.flags = [f for f in d.flags if f not in gone]
     d.step = next_step(d)
-    if d.step.kind == "ok" or not (d.pos or d.item.prs or "PO number looks wrong" in d.flags):
+    if not (d.pos or d.item.prs or "PO number looks wrong" in d.flags):
         d.step = CHECK
 
 

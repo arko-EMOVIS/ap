@@ -308,3 +308,18 @@ def test_a_mistyped_closed_po_with_a_note_names_no_replacement(world):
     rev = world.run()
     assert rev.changes == [] and str(PO2) not in says(rev)
     assert invoice(rev, "77120").next_step == "Correct the PR/PO number in the tracker"
+
+
+@pytest.mark.parametrize("offered", [None, []])
+@pytest.mark.parametrize("cell", ["No", None, "see mail"])
+def test_never_ready_with_a_noted_number_also_when_the_other_one_is_held(world, offered, cell):
+    for po in (PO, PO2):
+        world.po(po, 3960, received=3960, text="Splice trailer")
+        world.gr(po, 3960)
+    world.inv("77120", 3960, cell, "Yes", text="Splice trailer rental")
+    world.suggestions = offered
+    as_without = "Get a PR or PO" if offered == [] else f"Confirm PO {PO}"
+    for ref, step in ((PO, "Check the PR/PO in the tracker"), (PO2, as_without)):
+        world.setup.notes = [note(ref)]
+        inv = invoice(world.run(), "77120")
+        assert (inv.stage, inv.next_step) == ("no_po", step)

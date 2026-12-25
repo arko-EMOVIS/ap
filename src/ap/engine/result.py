@@ -36,7 +36,7 @@ from .history import check_done, news, previous_run
 from .loading import EXPORTS, Exports, Tracker, load_exports, load_tracker
 from .matching import Match, match
 from .notation import gr_request_key, parse_prpo, update_key
-from .noted import stop_noted
+from .noted import CHECK, stop_noted
 from .posting import where_to_post
 from .shared import Ledger, shared_ledgers
 from .util import (
@@ -208,6 +208,10 @@ def build(inp: EngineInput, run: Run, say: Callable[[str], None] = lambda _: Non
         _hide_held(d, asked)
         _respect_wrong(ctx, d)
         _not_yet_ready(d)
+    by_row = {d.row: d for d in m.decisions}
+    for d in m.decisions:  # last, over every other step: see ``_stage``
+        if d.noted and _stage_of(d, by_row) == "ready" and d.step.kind != "update":
+            d.step = CHECK
     _say_held(m.decisions, asked)
     invoices = _invoices(run, asked)
     pos = _purchase_orders(run, ev, asked, invoices)
@@ -330,15 +334,20 @@ _NO_PO = {
 }
 
 
-def _stage(d: Decision, by_row: dict[int, Decision], deep: int = 0) -> str:
+def _stage(d: Decision, by_row: dict[int, Decision]) -> str:
+    stage = _stage_of(d, by_row)
+    return "no_po" if d.noted and stage == "ready" else stage
+
+
+def _stage_of(d: Decision, by_row: dict[int, Decision], deep: int = 0) -> str:
     mate = None if d.item.guessed else d.item.netted_with
     if mate and mate["_row"] in by_row and deep < 2:  # a credit memo waits with its invoice
-        return _stage(by_row[mate["_row"]], by_row, deep + 1)
+        return _stage_of(by_row[mate["_row"]], by_row, deep + 1)
     if d.step.kind == "ok":
         return "ready"
     if NO_AMOUNT in d.flags or ODD_TAX in d.flags:
         return "waiting_gr"
-    if d.status == "Ready to Record" and not d.noted and not d.gr_changed and not d.prpo_changed:
+    if d.status == "Ready to Record" and not d.gr_changed and not d.prpo_changed:
         return "ready"  # the tracker is the record, and SAP does not say otherwise
     f = set(d.flags)
     if "New PO Needed" not in f and f & _APPROVAL:

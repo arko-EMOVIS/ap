@@ -14,6 +14,7 @@ The numbers and names here are made up. UTF-8 JSON; `model.Setup` is the contrac
 ```json
 {
  "version": 1,
+ "revision": 3,
  "settings": {
   "closed_wbs": ["1320-900001"],
   "current_wbs": ["1320-900002"],
@@ -38,6 +39,7 @@ The numbers and names here are made up. UTF-8 JSON; `model.Setup` is the contrac
 | Field | What it is |
 |---|---|
 | `version` | 1. A higher number is from a newer AP: read what is known, never write it. |
+| `revision` | A whole number, one higher at each change. Only for AP: the daily run ignores it. |
 | `closed_wbs` | How the WBS of a closed project starts. A PO on it has to be replaced. |
 | `current_wbs` | How the WBS of a project starts where replacements are raised. |
 | `cloud_vendor_ids` | Vendor IDs, as text, whose invoices are split by account. |
@@ -72,18 +74,25 @@ notes, `vendor_folders` and `tax_gl` do not count. Without `settings` (an older 
 
 ## What AP does with the file
 
-**Only a person's change writes the file**, apart from the very first one. A refresh never does.
+**Only a person writes the file**, apart from the very first one. A refresh never does. Each computer's cache keeps the last whole file it
+read or wrote ("this computer's copy"), and `revision` tells which of two is newer: each change adds one, Undo included. A file without
+it counts as 0.
 
 - **There never was one:** AP makes it from `ap-setup.json` and today's numbers, so no answer changes. `ap-setup.json` is only read. When
-  that one is missing or unreadable, no file is made and AP says so. That there was one, on any computer, AP sees from its own copy,
-  `settings` in `ap-results.json`, a change of a setting in History, or an unreadable file kept beside it. Then no first file is made.
-- **It is missing or cannot be read:** AP works with the last good copy in its cache, says so, and leaves the folder as it is, as OneDrive
-  may still be bringing the file. With no copy on this computer it uses the `settings` of the last `ap-results.json`, else `ap-setup.json`,
-  else the standard values, and says which. The next change in Settings writes the file from there; an unreadable one is kept beside it as
-  `ap-settings unreadable (date).json`.
-- **It is in use:** the same copy is used, and a change is refused until the file is free.
-- **It lost something:** an entry or a number is not as in this computer's copy, and History does not say that a person changed
-  it. AP says what, and offers *Put Back* (only what was lost, in History with Undo) or *Leave It*.
+  that one is missing or unreadable, no file is made and AP says so. AP makes none either, says why and waits when this computer has a
+  copy, `ap-results.json` has `settings`, History has a change in Settings, one of these two files cannot be read, or an unreadable
+  settings file is kept in the folder.
+- **A higher revision, or the same with the same content:** the file counts, and becomes this computer's copy. Without a copy the
+  file counts as it is.
+- **A lower revision, or the same with other content** (also after an edit by hand that leaves `revision`): AP uses its copy, writes
+  nothing and says so. The person chooses for the whole file: *Restore This Copy* writes the copy, with the higher of both revisions plus
+  one; *Use the File* accepts the file as it is. Both are in History with Undo. Until then no setting can be changed.
+- **It cannot be read:** AP uses its copy and says so. No setting can be changed until the file can be read again or the person chooses
+  *Restore This Copy*, which keeps the bad file as `ap-settings unreadable (date).json`; that has no Undo.
+- **It is missing:** AP uses its copy and says so. The next change writes the file again.
+- **Missing or unreadable, and no copy on this computer:** AP uses the `settings` of the last `ap-results.json`, else `ap-setup.json`, else
+  the standard values, and says which. *Restore This Copy* writes those.
+- **It is in use:** AP uses its copy, and a change is refused until the file is free.
 - **A change** is checked at its field, saved at once, and is in History. Undo puts that one value back, unless it was
   changed again since.
 

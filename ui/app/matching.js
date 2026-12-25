@@ -47,7 +47,7 @@
   function fill() {
     if (!data || !$('am-matching')) return;
     var s = data.settings;
-    AP.draw($('match-warn'), h`${data.warnings.map(function (w) { return h`<p class="am-warn">${AP.icon('warning')}<span>${w}</span></p>`; })}${data.lost.length ? h`<div class="am-dir-end"><button class="s4-button" data-variant="text" data-color="neutral" type="button" data-match-lost="leave">Leave It</button><button class="s4-button" data-variant="tonal" data-color="neutral" type="button" data-match-lost="back">Put Back</button></div>` : ''}`);
+    AP.draw($('match-warn'), h`${data.warnings.map(function (w) { return h`<p class="am-warn">${AP.icon('warning')}<span>${w}</span></p>`; })}${data.choices.length ? h`<div class="am-dir-end">${data.choices.map(function (c) { return h`<button class="s4-button" data-variant="tonal" data-color="neutral" type="button" data-match-choose="${c}">${c === 'use' ? 'Use the File' : 'Restore This Copy'}</button>`; })}</div>` : ''}`);
     NUMBERS.forEach(function (n) { put(n[0], String(s[n[0]])); });
     ['GST', 'QST'].forEach(function (k) { put(k, s.tax_gl[k] || ''); });
     Object.keys(LISTS).forEach(lines);
@@ -91,11 +91,11 @@
       return r;
     });
   }
-  /* what the file lost without History saying who changed it: back again, or left as it is */
-  function settle(b) {
+  /* this computer's copy or the file, when they are not the same */
+  function choose(b) {
     b.disabled = true;
-    last = last.then(function () { turn++; return AP.api.settle_lost(b.dataset.matchLost === 'back'); }).then(function (r) {
-      turn++; b.disabled = false; if (AP.isError(r)) return AP.say(r.error.message);
+    last = last.then(function () { turn++; return AP.api.choose_settings(b.dataset.matchChoose); }).then(function (r) {
+      turn++; b.disabled = false; if (AP.isError(r)) { AP.say(r.error.message); return load(); }
       take(r); S.recheck();
     });
   }
@@ -115,7 +115,7 @@
   root.addEventListener('click', function (e) {
     var b = e.target.closest('button'); if (!b || !data || !b.closest('#am-matching')) return;
     var d = b.dataset, li = b.closest('[data-key]');
-    if (d.matchLost) settle(b);
+    if (d.matchChoose) choose(b);
     else if (d.matchAdd) show(d.matchAdd);
     else if (d.matchEdit) show(d.matchEdit, li.dataset.key);
     else if ('matchCancel' in d) shut(true);

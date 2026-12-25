@@ -20,6 +20,10 @@ class _SettingIn(BaseModel):
     key: Annotated[str, StringConstraints(max_length=300)] = ""
 
 
+class _ChoiceIn(BaseModel):
+    what: Literal["restore", "use"]
+
+
 class SettingsApi:
     def _need(self) -> Workspace:  # Api has it
         raise NotImplementedError
@@ -32,14 +36,14 @@ class SettingsApi:
         return {
             "settings": settings.model_dump(mode="json", exclude={"version"}),
             "warnings": store.warnings,
-            "lost": store.lost,
+            "choices": store.choices,
         }
 
     @_api
-    def settle_lost(self, put_back: Any = False) -> dict[str, Any]:
-        """The settings that are not in the file any more: put them back, or leave it as it is."""
-        acts = self._need().settle_lost(put_back is True)
-        return {**self.match_settings(), "acts": [a.id for a in acts]}
+    def choose_settings(self, what: Any = None) -> dict[str, Any]:
+        """``restore`` this computer's copy, or ``use`` the file as it is."""
+        act = self._need().choose_settings(_ChoiceIn(what=what).what)
+        return {**self.match_settings(), "act": act.id if act else ""}
 
     @_api
     def change_setting(self, kind: Any = None, key: Any = "", value: Any = None) -> dict[str, Any]:

@@ -33,7 +33,7 @@ from ap.history import History
 from ap.io.safe import WriteArea, read_steady
 from ap.lines import LineStore, check
 from ap.marks import LONG_AGO, MarkStore, Typed
-from ap.match_settings import Refused, SettingsStore, other_settings
+from ap.match_settings import WHOLE, Refused, SettingsStore, other_settings
 from ap.model import (
     Act,
     EngineInput,
@@ -168,9 +168,10 @@ class Workspace:
             self.area, self.folders.data, backups, now=now,
             setup=lambda: claude_run.load_setup(self.folders, self.sleep),
             used=lambda: claude_run.last_settings(self.folders, self.sleep),
-            acts=self.activity.load,
+            acts=self._sure_acts,
         )  # fmt: skip
         self.activity.undoers["setting"] = self.settings.undo
+        self.activity.undoers[WHOLE] = self.settings.undo_choice
         self.stamper = Stamper(self.folders, self.activity, cache / "stamps", sleep=sleep)
         self.activity.undoers.update(stamp=self._undo_stamps, move=self._undo_stamps)
         self.activity.undoers["rename"] = self._undo_stamps
@@ -663,13 +664,17 @@ class Workspace:
         done = self.settings.change(kind, key, value)
         return self.activity.add("setting", done.text, done.undo) if done else None
 
-    def settle_lost(self, put_back: bool) -> list[Act]:
-        """What the settings file lost, as far as History knows by nobody: back again, or left."""
-        if not put_back:
-            self.settings.leave_lost()
-            return []
-        done = self.settings.put_back()
-        return self.activity.add_all("setting", [(x.text, x.undo) for x in done]) if done else []
+    def choose_settings(self, what: str) -> Act | None:
+        """This computer's copy of the settings, or the file. None: it is no question any more."""
+        done = self.settings.choose(what)
+        return self.activity.add("setting", *done) if done else None
+
+    def _sure_acts(self) -> list[Act]:
+        """The history. Raises when it is not all there."""
+        acts = self.activity.load()
+        if self.activity.doc.problem:
+            raise APError("not_readable", self.activity.doc.problem)
+        return acts
 
     def _existing_folder(self, key: str, value: dict[str, Any]) -> dict[str, Any]:
         """The vendor's folder as it is named. Refused when the company has none like it."""

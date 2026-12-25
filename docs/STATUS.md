@@ -33,8 +33,8 @@ Start here. The documents of the first app and the agent before it were deleted 
   made-up company. The independent review found faults in notes, broken or missing files and slow answers on the page; all fixed with tests.
   **A note about a PO or PR also stops the suggestion** (confirmed by Arko, December 25, 2026). Still to do: the skill (`--settings`) and the daily task's text. Until then a change counts in AP,
   not in Claude's run. Not tried: real data, Windows. Arko has not seen the screen or how a note looks on an invoice.
-  A second review found faults too, all fixed with tests: an invoice whose PO has a note is never ready without a valid number, and a refresh never
-  writes the settings file (what it lost is said, with *Put Back*; Arko has not seen that either).
+  A second review found faults too, all fixed with tests: an invoice whose PO has a note is never ready without a valid number, and only a person
+  writes the settings file. An older or differing file is a question for the person (*Restore This Copy*, *Use the File*); Arko has not seen it.
   Claude's readings, not confirmed:
   - The note stops the number also when it is printed on the invoice or a person confirmed it before, and nothing takes its place. It
     changes nothing on an invoice that has the number in the tracker, or for the PO of a cloud account.
