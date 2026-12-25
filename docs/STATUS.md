@@ -20,6 +20,19 @@ Start here. The documents of the first app and the agent before it were deleted 
   workbook. Two ways to a spreadsheet: *Export to Excel*, *All Screens* in AP (`AP Review.xlsx`), or asking Claude for the AP Matching
   spreadsheet. Marks belong in the app: Claude no longer reads those typed in the workbook.
 
+- **Badly typed tracker cells (December 25, 2026):** what AP cannot read makes no sure change, and AP says so. The made-up company gives
+  the same answers as before. Claude's readings, not confirmed:
+  - An invoice on a PO that AP cannot read (amount, GST or QST, company) or that has another currency or company than the PO makes the
+    other invoices' GR = Yes a suggestion, unless the GR names them. One of another vendor does so only when the GR is not the exact amount.
+  - GST or QST typed as "$200.00" or "(50.00)" is the number, and "N/A" or "-" is none. Any other text ("CAD 12.00", "12,50") is not
+    read, and the invoice is not matched. An Amount typed as text is still never read.
+  - The run stops without a column for GST, QST, Currency, Invoice Date, Date Recorded or Payment Date, and when a heading AP uses is
+    there twice. A tracker with neither GST nor QST works when all its invoices are in USD and no heading looks like one of them. Another missing heading is only a warning.
+  - A company other than 1279, 1280, 1320 or 1391 is never guessed: "US 1391" is on Today and File Issues to correct.
+  - Reminders: an invoice AP cannot read, or in another currency than its PO, starts unticked; one of 0.00 is never asked a GR for.
+  - Requisition to Procurement and Minor Purchasing with the same rows: neither is used, and AP keeps its last result.
+  The daily run's script needs the same rules (all but the Reminders ones). Open: an amount typed as text in an SAP export still counts as 0.
+
 - **Next, when Arko says so:** one settings file that AP writes and the skill reads, `docs/SETTINGS.md`. Nothing of it is built.
 - **Reading invoices stays as it is** (Arko, December 25, 2026): the daily run opens a PDF only when SAP does not settle the match. No
   wider reading or OCR. The `ap-matching` skill now has a second agent check new changes against SAP before saving (on 14
