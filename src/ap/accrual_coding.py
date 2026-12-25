@@ -546,19 +546,20 @@ class Finder:
 
     # -- 5: a PO that is not in the tracker ------------------------------------------------------
     def _suggested(self, need: Need) -> Answer:
-        change = self.today.get(need.invoice_id)
-        if change:
-            cell = parse_prpo(change.to)
-            refs = [x for x in cell.pos + cell.prs if x not in need.refs]
-            if refs:
-                text = f"Today suggests {{}} for this invoice{'' if change.sure else ', to check'}."
-                if (a := self._as_guess(need, refs, text)).options:
-                    return a
         hits = self._exact(need)
-        if not hits:
-            return Answer()
         text = "{} has exactly this amount left to invoice, and is not in the tracker."
-        return self._as_guess(need, hits, text)
+        exact = self._as_guess(need, hits, text) if hits else Answer()
+        change = self.today.get(need.invoice_id)
+        cell = parse_prpo(change.to if change else "")
+        refs = [x for x in cell.pos + cell.prs if x not in need.refs]
+        if not refs or exact.ask and set(refs) <= set(hits):  # others fit it just as well
+            return exact
+        text = f"Today suggests {{}} for this invoice{'' if change.sure else ', to check'}."
+        said = self._as_guess(need, refs, text)
+        if not said.options:
+            return exact
+        said.options += exact.options
+        return said
 
     def _as_guess(self, need: Need, refs: list[str], text: str) -> Answer:
         a = self._refs(need, refs)
