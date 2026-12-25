@@ -91,7 +91,7 @@ and the save; Undo after a stamp or move refuses; no formula column in any copie
 
 ## Answers (Arko, December 25, 2026)
 One email folder for all companies. Supporting PDFs that are ticked join the invoice's PDF. The redesigned workbook writes "Cr." for a negative amount; AP uses
-what the formula gives. Recorder is Arko, Passthrough is "No" unless it is an FTE passthrough invoice of 1391.
+what the formula gives. Recorder is Arko, Passthrough is "No" unless it is a passthrough invoice of 1391 (`docs/PASSTHROUGH.md`).
 
 Claude's reading, not confirmed: Date Received is the day of the email; AP puts aside by itself only emails without a PDF; an invoice already in the tracker can
 be saved, with a warning.
