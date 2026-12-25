@@ -49,7 +49,7 @@
 #acc-table .am-acc-part > td { height: var(--s4-space-8); color: var(--md-sys-color-on-surface-variant); }
 .am-acc-part > .am-acc-text { padding-inline-start: var(--s4-space-6) !important; }
 .am-acc-part > .am-acc-to { font-weight: var(--md-sys-typescale-body-medium-weight); }
-@container am-acc (width < 1030px) { .am-acc-w1 { display: none; } }
+@container am-acc (width < 1080px) { .am-acc-w1 { display: none; } }
 @container am-acc (width < 1400px) { .am-acc-w2 { display: none; } }
 @container am-acc (width < 900px) { .am-acc-amount { display: none; } }
 

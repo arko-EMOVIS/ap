@@ -1,7 +1,11 @@
-# Accrual (pieces 1 to 4 built, not in the app yet)
+# Accrual (pieces 1 to 6 built; GL exports are not)
 
 Built (December 25, 2026): which invoices, how much, their coding and shared invoices, as tested Python (`src/ap/accrual.py`,
-`src/ap/accrual_coding.py`, `src/ap/accrual_model.py`). No screen, no saved choices, no Excel file and no GL exports yet.
+`src/ap/accrual_coding.py`, `src/ap/accrual_model.py`); the screen (`ui/app/accrual.js`, `src/ap/app/bridge_accrual.py`), the choices with
+Undo (`src/ap/accrual_store.py`, `src/ap/accrual_desk.py`), Copy Table and Export (`src/ap/accrual_table.py`, `src/ap/export.py`). No GL exports
+yet. Not tried: real data, and pasting into real Excel.
+
+**Needs Arko's OK before release:** the new file `ap-accrual.json` in the data folder (hard rule 2 names every file the app writes).
 
 At month end: the invoices that are not recorded in SAP, each with a GL and a WBS or cost center, ready as an Excel file or to paste. It does what
 the `ap-accrual` skill does, from what AP already reads. AP posts nothing in SAP (hard rule 4).
@@ -118,3 +122,10 @@ Claude's readings from the build, not confirmed:
     credit memos or currency changed; AP says which. A choice of a coding that differs from the PO is Likely, as the table says.
 12. For a part of a shared invoice its PO decides; another coding in the tracker makes it Likely.
 13. A part whose GR is more than billed by more than the tolerance is Check, and the invoice stays ticked.
+
+Claude's readings from the screen, not confirmed:
+1. In the copy and in Excel an invoice's Amount is on its first line only, so the column adds up. Only ticked invoices are there; a part
+   with nothing left to accrue is not. The part's name follows the description.
+2. To Check counts Likely, Check and No Match. Earlier accruals are offered from AP's own months only where a person chose a coding.
+3. A split is for an ordinary invoice; the parts of a shared one get their own coding instead. The lines must add up before Save.
+4. Accrual is Ctrl+8 now and Metrics Ctrl+9.
