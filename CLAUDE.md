@@ -29,7 +29,7 @@ If a task seems to need one broken, leave that part, ask Arko, and carry on with
    copy to the data folder; the email is only read). It never changes what the PDF already holds, never replaces another file and never deletes one. It never writes, saves, renames, moves or deletes the tracker, an SAP export or anything else in the AP
    folders.
 2. **One writer per data file:** Claude's run writes `ap-results.json`, the app writes `ap-marks.json`,
-   `ap-history.json`, `ap-reminders.json`, `ap-lines.json`, `ap-settings.json`, `ap-new-invoices.json`, `ap-activity.json` (what was done, for Undo) and
+   `ap-history.json`, `ap-reminders.json`, `ap-lines.json`, `ap-settings.json`, `ap-new-invoices.json`, `ap-accrual.json`, `ap-activity.json` (what was done, for Undo) and
    `ap-progress.json` (when AP first saw each PO and GR, for Metrics). A person's marks are never lost: write to a temporary file, then swap; a file that
    cannot be read is set aside and reported, never replaced with an empty one.
 3. **Never write the tracker, not even through Excel.** Go to Cell only selects a cell in the open workbook, and clears the filter if it hides that row.

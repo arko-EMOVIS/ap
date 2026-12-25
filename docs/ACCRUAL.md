@@ -95,21 +95,28 @@ another company is never Matched; currencies are never added; a missing GL expor
 1. What already has a GR is left out; only the rest is accrued.
 2. 1320 invoices are accrued **with** GST and QST.
 3. Recorded after the month's end: left out, one tick adds it.
+4. A GR dated after the month's end counts: what it covers is not accrued for that month.
+5. A GR in 1320 is always the subtotal, without GST and QST. So a GR of the whole subtotal is a full GR, and the invoice starts without a tick (the
+   second half is Claude's reading of this answer).
+6. AP keeps the choices in `ap-accrual.json`.
 
 Claude's reading, not confirmed: small negative lines stay on their own coding; the columns above; words, not percentages; no GL exports at first; in the
 sidebar all month without a count; when the whole net amount has a GR, only GST and QST are left, and the invoice starts without a tick.
 
 Claude's readings from the build, not confirmed:
 1. A GR dated after the month's end is taken off too, and AP says how much. For an invoice recorded after the month's end, only the GR dated
-   by the month's end is taken off. The rule is `gr_counts` in `src/ap/accrual.py` (with Arko).
+   by the month's end is taken off. Confirmed (Arko, December 25, 2026): a GR dated later counts. The rule is `gr_counts` in `src/ap/accrual.py`.
 2. A GR within the tolerance of AP counts as a full one, so the invoice starts without a tick.
 3. A GR that may be another invoice's is taken off, with a note. A GR that Today only suggests from another PO is not taken off, with a note.
    Nor is a GR in another currency than the invoice's, nor one that AP cannot give to one of several waiting invoices: each says so.
 4. Also without a tick: a Payment Date with no Date Recorded, recorded in AP but not in the tracker, no readable invoice date, status or company.
-5. Entered twice is the same vendor, number, company, amount, currency and PR/PO (an empty PR/PO is no other one): the recorded one counts, else
+5. Entered twice is the same vendor, number, company, amount, currency and PR/PO (an empty PR/PO is no other one; an amount
+   within the tolerance of AP is the same): the recorded one counts, else
    the first that AP can read and that is for this month; the others start without a tick. When one of these differs, all stay, with a note.
+   A copy never makes a GR sure: what counts is what the invoice would have without it.
 6. An invoice and its own credit memo are two rows, also when the GR covers the net: +150 and -150. A cloud credit memo that is already in the
-   parts of its invoice starts without a tick when that invoice is accrued, or has a GR for all of it. Else it stays on its own. One dated after
+   parts of its invoice starts without a tick while that invoice belongs to this accrual, ticked or not, or has a GR for all of it. It is on its own
+   when AP itself left that invoice out for another reason, such as paid or for a later month. One dated after
    the month's end does not lower that month's accrual.
 7. A PO's line found by its text is Likely; the line's words must all be in the description. A PR's line with the amount is Likely too.
    A line with no coding, or on a closed WBS, that is not fully invoiced could be the invoice's: Check, unless another line alone has the amount.

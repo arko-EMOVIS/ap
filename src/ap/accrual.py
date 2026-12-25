@@ -60,8 +60,8 @@ from ap.new_invoice_model import NewInvoice
 
 MEMO = ", credit memo "  # in the name of a cloud invoice's line, before the credit memo's number
 WHOLE, TAXES, REST, GAP = "invoice", "taxes", "rest", "gap"  # the keys of the lines AP names
-# Does a GR dated after the month's end count for an invoice that is not recorded? With the product
-# owner (docs/ACCRUAL.md, reading 1). Only ``gr_counts`` reads it.
+# Does a GR dated after the month's end count for an invoice that is not recorded? Yes (Arko,
+# December 25, 2026; docs/ACCRUAL.md, reading 1). Only ``gr_counts`` reads it.
 LATER_GR_COUNTS = True
 NOT_ENTERED = "Saved in New Invoices, but not in the tracker yet."
 
@@ -126,7 +126,7 @@ class _Got:
     po: str  # the PO it was posted on
     amount: float
     day: dt.date | None
-    named: bool  # it names the invoice
+    how: str  # why the engine gave it: "reference" when it names the invoice
 
 
 @dataclass
@@ -166,13 +166,16 @@ class _Month:
         self.gr_offered = {c.row for c in review.changes if c.field == "GR"
                            and c.to.lower().startswith(("yes", "partial"))}  # fmt: skip
         self.got = {row: self._given(takers) for row, takers in self.taken.items()}
-        self.has_memo: dict[str, str] = {}  # credit memo: the accrued invoice whose parts have it
+        self.has_memo: dict[str, str] = {}  # credit memo: which invoice's parts have it, in words
         self.twice: dict[int, int] = {}  # the row of a copy, and the row that counts
         self.alike: dict[int, list[str]] = defaultdict(list)  # what is nearly a copy, in words
+        self.twins = {row: i.twin for row, i in run.match.items.items() if i.twin}
         self._find_copies(review.invoices)
-        for row, first in self.twice.items():
-            if not self.ctx_row[first].get("Date Recorded"):
-                self._one_invoice(row, first)
+        self.freed: dict[str, float] = defaultdict(float)  # GR that only a copy had, by PO
+        self.voice: dict[int, int] = {}  # the row whose GR counts for a row, when it is a copy's
+        self._no_sole_twin()
+        for first in unique(self.twice.values()):
+            self._one_invoice(first, [row for row, x in self.twice.items() if x == first])
 
     # -- entered twice --------------------------------------------------------------------------
     def _find_copies(self, invoices: list[Invoice]) -> None:
@@ -180,7 +183,7 @@ class _Month:
         company, amount, currency and PR/PO are the same too. The recorded one counts, else the
         first that AP can read and that is for this month; the others stay, with a note."""
         self.ctx_row = {r["_row"]: r for r in self.ctx.tracker.rows}
-        twins = {row: i.twin for row, i in self.run.match.items.items() if i.twin}
+        twins = self.twins
         by_id, seen = {i.id: i for i in invoices}, set()
         for d in not_dismissed(find_duplicates(invoices), self.ctx.marks):
             rows = [by_id[x] for x in d.invoice_ids if by_id[x].stage != "na"]
@@ -232,7 +235,7 @@ class _Month:
             name
             for name, differs in (
                 ("company", x["_cc"] != y["_cc"]),
-                ("amount", abs(a.amount - b.amount) >= CENT),
+                ("amount", not self._near(a, b)),
                 ("currency", currency(x.get("Currency")) != currency(y.get("Currency"))),
                 ("PR or PO", mine and theirs and mine != theirs),
             )
@@ -240,15 +243,51 @@ class _Month:
         ]
         return f"with another {' and another '.join(what)}" if what else ""
 
-    def _one_invoice(self, copy: int, first: int) -> None:
-        """The engine gives each row its own GR. What names the invoice is the counted row's, and
-        when that has none, all that the copy has."""
-        mine, theirs = self.got.get(first, []), self.got.pop(copy, [])
-        self.got[first] = mine + [g for g in theirs if g.named or not mine]
-        self.taken[first] += self.taken.pop(copy, [])
-        parts = self.parts.pop(copy, [])
-        if first not in self.parts and parts:
-            self.parts[first] = parts
+    @staticmethod
+    def _near(a: Invoice, b: Invoice) -> bool:
+        """The same amount, but for the tolerance that the rest of AP uses."""
+        least = min(abs(a.amount), abs(b.amount))
+        return round(abs(a.amount - b.amount), 2) <= max(tolerance(least), CENT / 2)
+
+    def _no_sole_twin(self) -> None:
+        """The engine shares out GR to a second row with the same number after all others, so there
+        it is the only one that waits. With another invoice waiting on the PO, that says nothing."""
+        for t in self.ctx.takers:
+            me = self.twice.get(t.row, t.row)
+            if t.twin and any(
+                x.waits and set(x.pos) & set(t.pos) and self.twice.get(x.row, x.row) != me
+                for x in self.ctx.takers
+            ):
+                mine = self.got.get(t.row, [])
+                self._free([g for g in mine if g.how == "only one"])
+                self.got[t.row] = [g for g in mine if g.how != "only one"]
+
+    def _free(self, got: list[_Got]) -> None:
+        for g in got:
+            self.freed[g.po] = round(self.freed[g.po] + g.amount, 2)
+
+    def _one_invoice(self, first: int, copies: list[int]) -> None:
+        """The engine gives each row its own GR. What counts is what its first row would have
+        without the others, and all that names the invoice."""
+        rows = copies if self.ctx_row[first].get("Date Recorded") else [first, *copies]
+        mine: list[_Got] = []
+        if first in rows:
+            voice = next((x for x in rows if x not in self.twins and x in self.taken), first)
+            self.voice[first] = voice
+            mine = self.got.pop(voice, [])
+            self.taken[first] = self.taken.get(voice, [])
+        for x in rows:
+            theirs = self.got.pop(x, [])
+            if first in rows:
+                mine += [g for g in theirs if g.how == "reference"]
+            self._free([g for g in theirs if g.how != "reference"])
+            parts = self.parts.pop(x, []) if x != first else []
+            if first in rows and first not in self.parts and parts:
+                self.parts[first] = parts
+        for x in copies:
+            self.taken.pop(x, None)
+        if first in rows:
+            self.got[first] = mine
 
     @staticmethod
     def _given(takers: list) -> list[_Got]:
@@ -256,9 +295,9 @@ class _Month:
         for t in takers:
             for u in t.got:
                 day = u.piece.receipt.date if u.piece.receipt else None
-                out.append(_Got(t.pos[0], u.piece.po, u.amount, day, u.how == "reference"))
+                out.append(_Got(t.pos[0], u.piece.po, u.amount, day, u.how))
             if abs(t.over) > CENT:
-                same = out[-1] if t.got else _Got(t.pos[0], t.pos[0], 0, None, True)
+                same = out[-1] if t.got else _Got(t.pos[0], t.pos[0], 0, None, "reference")
                 out.append(replace(same, amount=t.over))
         return out
 
@@ -338,10 +377,15 @@ class _Month:
         if why := _unreadable(r):
             return "unreadable", why
         if first := self.twice.get(r["_row"]):
-            return "twice", f"Row {first} has the same vendor and invoice number."
+            text = f"Row {first} has the same vendor and invoice number"
+            other = self.invoices[first]
+            if abs(other.amount - i.amount) >= CENT:
+                near = fmt(other.amount, currency(other.currency))
+                text += f", and almost the same amount: {near}"
+            return "twice", f"{text}."
         item = self.run.match.items.get(r["_row"])
         if item and item.in_cloud and item.number in self.has_memo:
-            return "taken_off", f"It is taken off invoice {self.has_memo[item.number]} already."
+            return "taken_off", self.has_memo[item.number]
         return None
 
     # -- one invoice ------------------------------------------------------------------------------
@@ -358,6 +402,7 @@ class _Month:
             lines, target = self._by_hand(lines, choice, target, w)
         cur = currency(r.get("Currency"))
         known = not odd_amount(r) or bool(choice and choice.amount is not None and not moved)
+        kept = out is None  # AP itself leaves it out for nothing but its GR
         if out is None and full:
             out = full
         on = out is None if not choice or choice.on is None else choice.on
@@ -370,8 +415,13 @@ class _Month:
         if moved or abs(w.off) > CENT:
             for x in lines:
                 x.match = worst(x.match, "Check")
-        if on or full:  # with a GR for all of it, SAP has it less its credit memos
-            self.has_memo |= dict.fromkeys(w.memos, cell_text(r.get("Invoice #")).strip())
+        if on or full or kept:  # with a GR for all of it, SAP has it less its credit memos
+            number = cell_text(r.get("Invoice #")).strip()
+            text = f"It is taken off invoice {number} already."
+            if not on and not full:
+                text = f"It belongs to invoice {number}, which has it in its parts and is not "
+                text += "ticked."
+            self.has_memo |= dict.fromkeys(w.memos, text)
         w.notes += self.alike.get(r["_row"], []) if out is None or on else []
         counted = [x for x in lines if abs(x.amount) > CENT] or lines
         left, reason = out or (None, "")
@@ -667,12 +717,15 @@ class _Month:
 
     def _doubts(self, w: _Work, item: Item) -> None:
         r, cur = w.r, currency(w.r.get("Currency"))
-        d, gr = self.decisions.get(r["_row"]), total(p.gr for p in w.pieces)
+        if r["_row"] in self.twice:  # its GR is on the row that counts, and is said there
+            return
+        voice = self.voice.get(r["_row"], r["_row"])
+        d, gr = self.decisions.get(voice), total(p.gr for p in w.pieces)
         takers = self.taken.get(r["_row"], [])
         w.unsure = any(t.unsure or t.unsure_yes for t in takers)
         if abs(gr) > CENT:
             w.notes += [n.text for n in (d.notes if d else []) if n.kind in (UNSURE, ONLY_ONE)]
-            if doubt := self.ctx.doubt_on(r["_row"]):
+            if doubt := self.ctx.doubt_on(voice):
                 w.notes.append(doubt)
         elif cell_text(r.get("GR")).strip().upper() == "YES" and (item.pos or item.prs):
             if r["_net"] > 0 and not w.foreign and w.gr_after <= CENT:
@@ -692,12 +745,15 @@ class _Month:
         if po not in self.ctx.po or self._foreign(w, po):
             return ""
         on = [t for t in self.ctx.takers if po in t.pos]
-        waiting = {t.row for t in on if t.waits and t.row not in self.twice}
+        count = {self.voice.get(t.row, t.row): t.row for t in on if t.row not in self.twice}
+        # a second row with the same number waits too when what the engine gave it does not count
+        waiting = {count[t.row] for t in on if t.row in count
+                   and (t.waits or t.twin and not self.got.get(count[t.row]))}  # fmt: skip
         if w.r["_row"] not in waiting or len(waiting) < 2:
             return ""
         # what is over an invoice that the GR names counts for that one already
         left = total(p.left for p in self.ctx.pieces.get(po, []) if not p.spent)
-        left = round(left - total(t.over for t in on), 2)
+        left = round(left - total(t.over for t in on) + self.freed[po], 2)
         if left <= CENT:
             return ""
         amount = fmt(left, self.ctx.po[po]["currency"])
