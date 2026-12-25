@@ -64,10 +64,12 @@ def test_change_refuse_note_and_undo(app, page):
     row = page.locator("#history .am-hist-row", has_text=f"Added the note about PO {po}")
     row.get_by_role("button").click()
     expect(row).to_contain_text("Undone")
-    rest()
     assert saved()["notes"] == [] and saved()["tolerance_percent"] == 1.5
-    back = app.api.snapshot()["snapshot"]["changes"]
-    assert [c for c in back if c["invoice_id"] == invoice and c["to"] == po]
+    # the match that follows brings the suggestion back
+    page.wait_for_function(
+        "([i, po]) => AP.store.snap.changes.some(c => c.invoice_id === i && c.to === po)",
+        arg=[invoice, po], timeout=60_000)
+    rest()
     page.evaluate("AP.settings.show('matching')")
     expect(notes).to_contain_text("No notes.")
 
