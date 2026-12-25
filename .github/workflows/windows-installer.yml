@@ -99,7 +99,9 @@ jobs:
           sha = subprocess.check_output(["git", "rev-parse", "--short=7", "HEAD"], text=True).strip()
           built = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
           with open("src/ap/_build.py", "w", encoding="utf-8") as fh:
-              fh.write(f'BUILD = "beta {os.environ["GITHUB_RUN_NUMBER"]}"\n')
+              # a try-out never updates itself: a later release may lack what it is there to try
+              kind = "try" if os.environ["GITHUB_EVENT_NAME"] == "pull_request" else "beta"
+              fh.write(f'BUILD = "{kind} {os.environ["GITHUB_RUN_NUMBER"]}"\n')
               fh.write(f'COMMIT = "{sha}"\n')
               fh.write(f'BUILT = "{built}"\n')
 
