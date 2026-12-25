@@ -16,7 +16,7 @@ from ap.model import PdfFile
 
 from .loading import OUR_COMPANIES, Tracker
 from .notation import update_key
-from .util import as_date, cell_text, fmt_date, odd_company
+from .util import as_date, cell_text, fmt_date, is_nameless, odd_company, odd_status
 
 STAGE = {
     "not_recorded": "Not Recorded In SAP",
@@ -158,8 +158,8 @@ def read_listing(files: list[PdfFile]) -> list[Pdf]:
 
 def expected_stage(r: dict) -> str | None:
     """Not recorded yet: Not Recorded, even when it is paid already. Then Awaiting Payment, and
-    the vendor's folder once it is paid."""
-    if r["_status"] == "N/A":
+    the vendor's folder once it is paid. None: no folder is the right one."""
+    if r["_status"] == "N/A" or odd_status(r):
         return None
     if r["_status"] in ("Pending", "Ready to Record"):
         return "not_recorded"
@@ -239,7 +239,7 @@ class _Auditor:
 
     def no_company(self, r: dict, pdf: Pdf | None) -> None:
         """Without a company there is no right folder to name."""
-        if any(x.row is r for x in self.out):
+        if is_nameless(r) or any(x.row is r for x in self.out):
             return
         self.add(
             1,

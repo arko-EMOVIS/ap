@@ -221,6 +221,11 @@ class Context:
         day = as_date(r.get("Date Recorded"))
         return r["_status"] == "Recorded" and day is not None and day >= self.exports_day
 
+    def is_old(self, r: dict) -> bool:
+        """Recorded more than 12 months ago: what is wrong in it says nothing about today."""
+        day = as_date(r.get("Date Recorded"))
+        return day is not None and day < self.today - dt.timedelta(days=366)
+
     def names_invoice(self, r: dict) -> bool:
         """The credit memo's number names an invoice, whether or not the tracker has it."""
         number = cell_text(r.get("Invoice #")).strip()

@@ -24,17 +24,20 @@ Start here. The documents of the first app and the agent before it were deleted 
   the same answers as before. Claude's readings, not confirmed:
   - An invoice on a PO that AP cannot read (amount, GST or QST, company) or that has another currency or company than the PO makes the
     other invoices' GR = Yes a suggestion, unless the GR names them. One of another vendor does so only when the GR is not the exact amount.
-  - GST or QST typed as "$200.00" or "(50.00)" is the number, and "N/A" or "-" is none. Any other text ("CAD 12.00", "12,50") is not
-    read, and the invoice is not matched. An Amount typed as text is still never read.
+  - GST or QST typed as text is the number when it can mean only one: "$200.00", "(50.00)", "500.00-", "1 234,50", "1.234,56", or with the
+    code of the line's own currency. A dash, "N/A", "none" or "0%" is no tax. Any other text ("1.234", "5%") is not read, and the invoice
+    is not matched. An Amount typed as text is still never read.
   - The run stops without a column for GST, QST, Currency, Invoice Date, Date Recorded or Payment Date, and when a heading AP uses is
-    there twice. A tracker with neither GST nor QST works when all its invoices are in USD and no heading looks like one of them. Another missing heading is only a warning.
+    there twice. Notes, Tax, GL, WBS/Cost Center or Last Update twice is a warning, and AP reads the first. A tracker with neither GST nor QST works when all its invoices are in USD and no heading looks like one of them. Another missing heading is only a warning.
   - A company other than 1279, 1280, 1320 or 1391 is never guessed: "US 1391" is on Today and File Issues to correct.
+  - A Status that is none of the tracker's own is named to correct, and its row is not matched. "pending" is Pending.
+  - A row with no invoice number and no vendor is a total or a prefilled row, not an invoice. One with a PO still keeps that PO unsure.
   - Reminders: an invoice AP cannot read, or in another currency than its PO, starts unticked; one of 0.00 is never asked a GR for.
   - Requisition to Procurement and Minor Purchasing with the same rows: neither is used, and AP keeps its last result.
   - An amount typed as text in an SAP export is the number when that is certain. Any other text in it, on a line AP reads, refuses the
     export by name; a blank one is 0 as before.
   - A row with a Date Recorded whose amount AP cannot read may be a credit memo, unless its amount is plainly above 0: nothing on its PO
-    is sure, and Today names it when an invoice waits there.
+    is sure, and Today names it when an invoice waits there. One recorded more than 12 months ago no longer counts.
   - Stray, doubled and non-breaking spaces in a heading do not matter (`src/ap/headings.py`), in the tracker, the exports and Go to Cell.
   The daily run's script needs the same rules (all but the Reminders ones).
 
