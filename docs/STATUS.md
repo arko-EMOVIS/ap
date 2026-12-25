@@ -20,6 +20,11 @@ Start here. The documents of the first app and the agent before it were deleted 
   workbook. Two ways to a spreadsheet: *Export to Excel*, *All Screens* in AP (`AP Review.xlsx`), or asking Claude for the AP Matching
   spreadsheet. Marks belong in the app: Claude no longer reads those typed in the workbook.
 
+- **Next, when Arko says so:** one settings file that AP writes and the skill reads, `docs/SETTINGS.md`. Nothing of it is built.
+- **Reading invoices stays as it is** (Arko, December 25, 2026): the daily run opens a PDF only when SAP does not settle the match. No
+  wider reading or OCR. The `ap-matching` skill now has a second agent check new changes against SAP before saving (on 14
+  test lines it accepted none of the 7 wrong ones).
+
 ### Before that (December 23, 2026)
 
 The helper app is on `main`: engine, services, six screens, the made-up company, and AP Beta (one file, remade on every

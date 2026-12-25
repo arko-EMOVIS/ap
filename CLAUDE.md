@@ -12,6 +12,7 @@ Read `docs/STATUS.md` before changing anything, and update it when a decision or
 
 - `docs/PLAN.md`: what the app does, who writes which file, each screen, what comes later.
 - `docs/REMINDERS.md`: Reminders and line reassignment.
+- `docs/SETTINGS.md`: the planned settings file, not built yet.
 - `src/ap/model.py`: the contract between the engine, the services and the page.
 - `docs/mockups/ap-helper/`: the mockup Arko approved (a starting point, not a spec).
 - Related repos: `4RK0S4H4/Orion` (the design language; log problems there as `from-app` issues, never push).
