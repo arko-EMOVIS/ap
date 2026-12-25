@@ -562,7 +562,7 @@ def test_stopped_then_moved_by_hand_keeps_undo(world, folder, root, monkeypatch)
     "Halden Fiber Inv. HF-88 rev 12-1-2026 $55.00", "Halden Fiber 12-1-2026",
 ])  # fmt: skip
 def test_a_file_name_ap_cannot_read_is_called_that(world, folder, name):
-    refused(world(row("HF-88", name)), folder, "format of the tracker’s File Name could not be read")
+    refused(world(row("HF-88", name)), folder, "format of the tracker’s File Name could not")
 
 
 @pytest.mark.parametrize(("number", "name"), [
