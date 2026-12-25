@@ -72,8 +72,7 @@ Start here. The documents of the first app and the agent before it were deleted 
   - A missing GST or QST still shows in Today for one of these.
   - Its GR = Yes can still be a sure change when the PO number and the vendor name agree. It then stays in Vendor Setup.
   - An invoice for a later month, or one whose amount AP cannot read, starts unticked here too.
-  - The email text is new: Arko has not seen it.
-  The daily run's script needs the same rules.
+  Arko approved the email's Vendor Setup table and its sentence (December 25, 2026). The daily run's script has the same rules.
 
 - **Next, when Arko says so:** one settings file that AP writes and the skill reads, `docs/SETTINGS.md`. Nothing of it is built.
 - **New Invoices and Accrual are agreed, not built** (Arko, December 25, 2026): `docs/NEW_INVOICES.md` and `docs/ACCRUAL.md` hold the answers. Payments
