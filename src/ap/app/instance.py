@@ -27,6 +27,7 @@ def _windows_dlls() -> tuple[Any, Any]:  # pragma: no cover - needs Windows
     user = ctypes.WinDLL("user32", use_last_error=True)
     for name in ("CreateMutexW", "CreateEventW"):
         getattr(kernel, name).restype = wintypes.HANDLE
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
     kernel.SetEvent.argtypes = [wintypes.HANDLE]
     kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
     user.SetForegroundWindow.argtypes = [wintypes.HWND]
@@ -53,6 +54,12 @@ class SingleInstance:
         already = self._kernel.last_error() == ERROR_ALREADY_EXISTS
         self._event = self._kernel.CreateEventW(None, False, False, f"{self._name}-show")
         return not already
+
+    def release(self) -> None:
+        """Let another AP be the first one: this one is ending and opens it."""
+        if self._kernel is not None and self._mutex:
+            self._kernel.CloseHandle(self._mutex)  # the event is still waited for (``listen``)
+        self._mutex = None
 
     def ask_to_show(self) -> None:
         """From the second start: ask the running AP to come forward."""

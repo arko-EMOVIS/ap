@@ -86,6 +86,15 @@ one build. Until then no long test rounds.
   for a second payment when both are for nothing else and together no more than it; else a tick moves it, as before. Both numbers go on its PDF, and it is paid on the last one's day. Two payments
   that together equal one invoice are offered, never selected. An invoice that was filed with its first payment on another day is
   blocked, with the reason.
+- **Updates** (Arko, December 25, 2026: "make this app auto updating even on a private repo, we can use a private key"): the portable
+  exe looks at the "beta" release 15 seconds after it opens and every 4 hours, downloads a newer one, compares its SHA-256 with
+  GitHub's, runs its self-test, and puts it in place when AP closes (*Restart to Update* does it at once). The key is a fine-grained
+  GitHub token, *Contents: Read-only* on this repo alone; Windows Credential Manager keeps it. It never goes in the exe or the repo.
+  Not proven: Arko's company network and antivirus. A version that cannot open gives its place back to the
+  one before it. One that opens but shows an empty window does not: the previous exe is then beside it, ending in `.old`. A `try-app`
+  build never updates itself.
+- **Wider scope** (Arko, December 25, 2026): "make this app all-inclusive for the whole AP process, aside from the spreadsheet". The
+  hard rules stay. What comes next is agreed with Arko first.
 - **Reminder email** (Arko, December 25, 2026): the wording stays; no overview table, and never "Days Waiting". Pending Approval lists
   each PR or PO once with its invoices; the GR section is called Goods Receipts and keeps the invoice's own columns.
 - **Reminders, a later month** (Arko, December 25, 2026): an invoice for a month that has not started is unticked by default.
