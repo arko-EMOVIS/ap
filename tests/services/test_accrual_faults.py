@@ -101,6 +101,44 @@ def test_two_rows_of_one_company_are_told_apart_by_the_amount(desk, world):
     desk.choose(M, by(desk, unsure, amount=2000).id, {"on": False}, unsure)  # chosen again
     assert "cannot tell" not in " ".join(by(desk, unsure, amount=2000).notes)
     assert not by(desk, unsure, amount=2000).on and by(desk, unsure, amount=1500).on
+    # what was chosen for the first one is still named, there and above the table
+    assert "cannot tell" in " ".join(by(desk, unsure, amount=1500).notes)
+    assert any("cannot tell" in w for w in desk.month(M, unsure).warnings)
+
+
+@pytest.mark.parametrize("both", [True, False])
+def test_two_rows_alike_in_everything_and_one_is_deleted(desk, world, both):
+    world.inv("77", 1000)
+    world.inv("77", 1000)
+    first = now(world)
+    one, two = [r.id for r in desk.month(M, first).rows if r.number == "77"]
+    if both:
+        desk.choose(M, two, {"on": True}, first)  # AP itself counts the two once
+    desk.choose(M, one, {"on": False}, first)
+    rows = {r.id: r for r in desk.month(M, now(world)).rows}
+    assert not rows[one].on and rows[two].on == both  # while both are there
+    del world.invoices[0]
+    later = now(world)
+    r = by(desk, later, number="77")
+    assert r.on and r.to_accrue == 1000 and "cannot tell" in " ".join(r.notes)
+    assert len([w for w in desk.month(M, later).warnings if "cannot tell" in w]) == 1 + both
+
+
+def test_a_deleted_row_that_comes_back_has_its_choice(desk, world):
+    world.inv("77", 1000, cc=1391)
+    world.inv("77", 1000, cc=1280)
+    first = now(world)
+    desk.choose(M, by(desk, first, company="1391").id, {"amount": 400}, first)
+    gone = world.invoices.pop(0)
+    without = now(world)
+    act = desk.choose(M, by(desk, without, company="1280").id, {"on": False}, without)
+    world.invoices.insert(0, gone)
+    again = now(world)
+    assert by(desk, again, company="1391").to_accrue == 400
+    assert not by(desk, again, company="1280").on
+    desk.activity.undo(act.id)
+    assert by(desk, again, company="1280").on
+    assert by(desk, again, company="1391").to_accrue == 400
 
 
 def test_the_other_one_of_two_does_not_get_the_choice_of_a_deleted_row(desk, world):

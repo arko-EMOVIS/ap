@@ -120,8 +120,9 @@ def _find(entries: dict[str, Kept], there: Invoices) -> _Found:
             out.unsure |= {k: (key, one) for k in maybe}
             out.unused.append(one)
     out.unsure = {
-        k: x for k, x in out.unsure.items() if k not in out.of or out.of[k][1].at < x[1].at
-    }
+        k: x for k, x in out.unsure.items()
+        if k not in out.of or out.of[k][1].empty or out.of[k][1].at < x[1].at
+    }  # fmt: skip
     return out
 
 
@@ -247,8 +248,12 @@ class AccrualDesk:
         old = before.choice if before else AccrualChoice()
         if before:
             before = before.model_copy(update={"who": who})
-        if who.id in found.unsure:  # chosen again: this takes the place of the one AP cannot use
-            key, before = found.unsure[who.id]
+        if who.id in found.unsure and not before:
+            other, unsure = found.unsure[who.id]
+            # chosen again: this takes the place of the one AP cannot use, when it can be about no
+            # other invoice. Else that one stays, and is named until it is undone
+            if who.alone and may_be(unsure.who, who):
+                key, before = other, unsure
         new, text = self._changed(old, change, row, row or _facts(who))
         if said(new) == said(old) and who.id not in found.unsure and (
             not said(new) or all(getattr(new, f) == getattr(old, f) for f in FACTS)

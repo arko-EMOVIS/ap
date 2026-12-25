@@ -4,7 +4,7 @@ The id of an invoice is its number and vendor ID, with "|2" and so on when a pai
 moves when the tracker is sorted, a row is deleted or a vendor gets its ID. A choice therefore keeps
 what the invoice was, and is looked up by that. The company, vendor and number are enough when only
 one invoice has them, then and now. Else, and without a number, all that was kept has to be the
-same.
+same. Of two invoices alike in everything, nobody can tell which one is left when one goes.
 """
 
 from __future__ import annotations
@@ -34,6 +34,7 @@ class Who(M):
     invoice_date: date | None = None
     prpo: str = ""
     alone: bool = True  # no other invoice had its company, vendor and number
+    twin: bool = False  # another was alike in everything
 
 
 def _number(number: str) -> str:
@@ -86,8 +87,11 @@ class Invoices:
         if key not in self._by_id:
             return None
         who = self._who(key)
-        others = [k for k in self._by_number[_number(who.number)] if k != key]
-        return who.model_copy(update={"alone": not any(may_be(who, self._who(k)) for k in others)})
+        others = [self._who(k) for k in self._by_number[_number(who.number)] if k != key]
+        return who.model_copy(update={
+            "alone": not any(may_be(who, x) for x in others),
+            "twin": any(same_one(who, x) for x in others),
+        })  # fmt: skip
 
     def _who(self, key: str) -> Who:
         i = self._by_id[key]
@@ -114,4 +118,6 @@ class Invoices:
         same = [x for x in fit if _alike(was, x)]
         if len(same) > 1:  # nothing but their place tells them apart
             same = [x for x in same if x.id == was.id]
+        elif was.twin:
+            same = []
         return (same[0].id, []) if same else ("", [x.id for x in fit])
