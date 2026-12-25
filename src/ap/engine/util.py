@@ -5,6 +5,7 @@ from __future__ import annotations
 import calendar
 import datetime as dt
 import difflib
+import math
 import re
 from functools import lru_cache
 
@@ -49,10 +50,46 @@ def money(x) -> float:
         return 0.0
 
 
-def no_amount(r: dict) -> bool:
-    """The Amount cell is blank or holds text: not zero, but not known."""
+_PLAIN = r"(\d+|\d{1,3}(,\d{3})+)(\.\d{1,2})?"
+_TYPED = re.compile(rf"(-?\$?|\$-){_PLAIN}|(\(\$?|\$\(){_PLAIN}\)")
+_NO_TAX = {"", "-", "N/A", "NA", "NONE"}
+
+
+def read_money(v) -> float | None:
+    """A GST or QST cell: a number, or text that can only be one amount ("$1,234.56", "(50.00)").
+    Blank and N/A are 0. None: it cannot be read for certain."""
+    if blank(v):
+        return 0.0
+    if isinstance(v, bool):
+        return None
+    if not isinstance(v, str):
+        try:
+            return round(float(v), 2) if math.isfinite(v) else None
+        except (TypeError, ValueError):
+            return None
+    text = re.sub(r"(?<=\$)\s+", "", v.strip())
+    if text.upper() in _NO_TAX:
+        return 0.0
+    if not _TYPED.fullmatch(text):
+        return None
+    amount = float(re.sub(r"[^\d.]", "", text))
+    return round(-amount if text[0] in "-(" or text[:2] in ("$-", "$(") else amount, 2)
+
+
+def odd_tax(r: dict) -> bool:
+    """The GST or QST cell cannot be read, so the amount before tax is not known."""
+    return any(read_money(r.get(t)) is None for t in ("GST", "QST"))
+
+
+def odd_amount(r: dict) -> bool:
+    """The Amount cell is blank or holds text."""
     v = r.get("Amount")
     return isinstance(v, bool | str) or blank(v)
+
+
+def no_amount(r: dict) -> bool:
+    """What the GR has to cover is not zero, but not known."""
+    return odd_amount(r) or odd_tax(r)
 
 
 def total(values) -> float:
@@ -98,7 +135,7 @@ def as_date(v) -> dt.date | None:
 
 
 def currency(v) -> str:
-    """"usd " is USD. Read once, where the tracker and the exports are loaded."""
+    """A currency code: "usd " is USD. Read once, where the tracker and the exports are loaded."""
     return cell_text(v).strip().upper()
 
 

@@ -6,7 +6,9 @@ import datetime as dt
 
 import pytest
 
-from .world import TODAY, change
+from ap.engine.util import read_money
+
+from .world import TODAY, change, invoice
 
 PO = 4500010001
 NOV, DEC = dt.date(2026, 11, 14), dt.date(2026, 12, 14)
@@ -27,6 +29,7 @@ ODD = [
     {"Currency": "Pesos"},
     {"Company": None},
     {"Company": "US 1391"},
+    {"GST": "see invoice"},
 ]
 
 
@@ -86,3 +89,55 @@ def test_a_currency_with_a_space_is_the_same_currency(world, cur):
     world.grs[0]["Document currency"] = "USD "
     odd = world.run()
     assert odd.changes == clean.changes and odd.pos == clean.pos and odd.invoices == clean.invoices
+
+
+# -- 3: GST and QST typed as text --------------------
+@pytest.mark.parametrize(
+    ("typed", "want"),
+    [
+        (None, 0), ("", 0), (" ", 0), ("-", 0), ("N/A", 0), (12.5, 12.5), (3, 3),
+        ("200", 200), ("$200.00", 200), ("1,234.56", 1234.56), (" $ 1,234.56 ", 1234.56),
+        ("(50.00)", -50), ("$(50.00)", -50), ("-$50.00", -50), ("$-50.00", -50),
+        ("CAD 12.00", None), ("12,50", None), ("1.234", None), ("1,23.00", None), ("5%", None),
+        ("see invoice", None), ("#REF!", None), ("(-5.00)", None), ("(5.00", None), (True, None),
+        ("nan", None), ("1e3", None), ("5.00 + 9.98", None), (float("inf"), None),
+    ],
+)  # fmt: skip
+def test_money_typed_as_text(typed, want):
+    assert read_money(typed) == want
+
+
+def cad(world, gst, qst=None, amount=1149.75, received=1000):
+    world.po(PO, 5000, received=received, cc=1320, cur="CAD")
+    world.gr(PO, received, cc=1320, cur="CAD")
+    return world.inv("77120", amount, str(PO), cc=1320, cur="CAD", gst=gst, qst=qst)
+
+
+def test_plain_text_is_the_number(world):
+    row = cad(world, "$50.00", "99.75")
+    rev = world.run()
+    found = invoice(rev, "77120")
+    assert change(rev, "GR", row).sure and found.net == 1000
+    assert found.record.taxes == [("GST", 50), ("QST", 99.75)]
+    assert not any("77120" in w for w in rev.warnings)
+
+
+def test_a_tax_that_cannot_be_read_makes_no_change(world):
+    cad(world, "CAD 50.00", 99.75, received=1050)  # the net would be 1050 without the GST
+    rev = world.run()
+    found = invoice(rev, "77120")
+    assert not rev.changes
+    assert found.amount == 1149.75 and found.stage == "waiting_gr"
+    assert found.flags == ["Tax Not Readable"]
+    assert found.next_step == "Correct the GST or QST in the tracker"
+    assert found.record.missing == ["tax"]
+    (said,) = [w for w in rev.warnings if "77120" in w]
+    assert "GST or QST" in said and "0.00" not in said
+
+
+def test_an_amount_typed_as_text_is_still_not_known(world):
+    world.po(PO, 5000, received=1000)
+    world.gr(PO, 1000)
+    world.inv("77120", "$1,000.00", str(PO))
+    rev = world.run()
+    assert not rev.changes and invoice(rev, "77120").record.missing == ["amount"]

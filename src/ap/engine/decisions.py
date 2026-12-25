@@ -27,6 +27,7 @@ from .util import (
     fmt_date,
     money,
     no_amount,
+    odd_amount,
     person,
     same_person,
     same_vendor_name,
@@ -55,6 +56,7 @@ _WBS_DROPS = {
 
 
 NO_AMOUNT = "Amount missing in the tracker"
+ODD_TAX = "Tax not readable"
 NAMES_NONE = "Credit memo names no invoice"
 BOOKED = "GR not Yes but recorded"
 NEEDS_MEMO = "Needs a credit memo"
@@ -171,8 +173,12 @@ class _Working:
 def decide(ctx: Context, item: Item) -> Decision:
     w = _Working(ctx, item)
     if no_amount(w.row):  # nothing to match, and not zero either
-        w.say("no_amount", "The tracker has no amount for this invoice, or it is text.")
-        w.flags.append(NO_AMOUNT)
+        if odd_amount(w.row):
+            w.say("no_amount", "The tracker has no amount for this invoice, or it is text.")
+            w.flags.append(NO_AMOUNT)
+        else:
+            w.say("no_amount", "AP cannot read this invoice's GST or QST in the tracker.")
+            w.flags.append(ODD_TAX)
         now = cell_text(w.row.get("PR/PO")), cell_text(w.row.get("GR"))
         return w.pack(*now, pos=item.pos)
     for c in item.guess_mates:
@@ -1116,6 +1122,8 @@ def next_step(d: Decision) -> Step:
     asked = d.requestor
     if NO_AMOUNT in f:
         return Step("Enter the amount in the tracker", "update")
+    if ODD_TAX in f:
+        return Step("Correct the GST or QST in the tracker", "update")
     who = person(d.chase[0]) if d.chase else asked
     if asked and who and asked.split()[-1].lower() == who.split()[-1].lower():
         who = asked  # the same person, spelled another way in SAP

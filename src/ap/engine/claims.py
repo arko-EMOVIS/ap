@@ -693,7 +693,7 @@ def unreversed(receipts: list, memos: list[Memo]) -> list[Memo]:
 
 
 # why another invoice on the PO is not in line for its GR
-UNKNOWN = "has no amount in the tracker"
+UNKNOWN = "has no amount that AP can read"
 MISFIT = "is from another vendor, company or currency"
 MISTYPED = "has another company or currency than the PO"  # but the PO's vendor
 NO_COMPANY = "has no company that AP can read"

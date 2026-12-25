@@ -68,6 +68,7 @@
     if (!r.pos.length && !i.vendor_id) out.push(['The tracker has no vendor ID for it.']);
     if (!i.number) out.push(['The tracker has no invoice number.']);
     if (r.missing.indexOf('amount') >= 0) out.push(['The tracker has no readable amount.']);
+    if (r.missing.indexOf('tax') >= 0) out.push(['The GST or QST in the tracker cannot be read.']);
     if (r.missing.indexOf('currency') >= 0) out.push(['The tracker has no currency for it.']);
     if (!r.pos.length && !r.gl.length) out.push(['The tracker has no GL for it.']);
     if (!r.pos.length && !r.cost.length) out.push(['The tracker has no cost center or WBS for it.']);

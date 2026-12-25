@@ -255,7 +255,7 @@ class Recording(M):
     gl: list[str] = []  # one that is N/A in a list is "", so the others keep their place
     cost: list[str] = []  # WBS or cost center, the same way
     taxes: list[tuple[str, Money]] = []  # what the amount includes: ("GST", 200.00)
-    missing: list[str] = []  # "currency", "amount": blank or unreadable, so nothing to copy
+    missing: list[str] = []  # "currency", "amount", "tax": blank or unreadable
     filed: bool = False  # its PDF is past Pending already: somebody may have recorded it
     tax_parts: list[TaxPart] = []  # GST and QST to post by hand: CAD invoices of 1320
     coding: list[Coding] = []  # what its POs have in SAP, for a manual adjustment

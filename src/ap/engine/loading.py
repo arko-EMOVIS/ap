@@ -30,6 +30,8 @@ from .util import (
     is_po,
     money,
     norm_ref,
+    odd_tax,
+    read_money,
     sap_user,
     total,
     unique,
@@ -419,7 +421,10 @@ def tracker_status(r: dict) -> str:
 
 
 def net_amount(r: dict) -> float:
-    """POs never include GST or QST; US sales tax (the Tax column) stays in."""
+    """POs never include GST or QST; US sales tax (the Tax column) stays in. 0 when it is not
+    known, as for an amount that cannot be read."""
+    if odd_tax(r):
+        return 0.0
     return round(money(r.get("Amount")) - money(r.get("GST")) - money(r.get("QST")), 2)
 
 
@@ -448,6 +453,9 @@ def make_tracker(header: list, rows: list[tuple[int, tuple]], cloud: dict | None
         good = isinstance(cached, str) and cached.strip() and not cached.startswith("#")
         r["_row"] = number
         r["Currency"] = currency(r.get("Currency")) or None
+        for tax in ("GST", "QST"):  # one typed as text is the number, when that is certain
+            if isinstance(r.get(tax), str) and (typed := read_money(r[tax])) is not None:
+                r[tax] = typed
         r["_status"] = cached if good else tracker_status(r)
         r["_cell"] = parse_prpo(r.get("PR/PO"))
         r["_cc"] = company_code(r.get("Company"))
