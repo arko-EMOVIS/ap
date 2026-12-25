@@ -31,18 +31,17 @@ A place in the sidebar, **New Invoices**, under Today, with the layout of Record
 - While a saved invoice waits for its row, File Issues does not report its PDF. After 3 days New Invoices says it is still not in the tracker.
 
 ## The row for the tracker
-AP copies the 15 columns from Date Received to GR, as text with tabs. PR/PO is `No` when there is none; `N/A` only when the person says no
+AP copies the columns from Date Received to Paid By, as text with tabs, and leaves empty what it does not know. PR/PO is `No` when there is none; `N/A` only when the person says no
 PO is needed, and then GR is `N/A` too. Otherwise GR is `No`. Company and currency are written exactly as in the tracker's dropdowns.
 
 | Columns (A to AG) | What they are |
 |---|---|
 | Date Received to GR (A to O) | Typed. AP fills these |
-| Follow-Up Date to Paid By (P to AC) | Typed, as far as the documents say. AP leaves them alone |
+| Follow-Up Date to Paid By (P to AC) | Typed. AP fills Recorder and Passthrough (filled on practically every row), and GL and WBS/Cost Center when no PO is needed; the rest stays empty |
 | Age, Aging Range, Status, File Name (AD to AG) | **Formulas**, never in what AP copies |
 
-- **Could not tell:** the code reads only the results of formulas, so nothing proves that every column in A to AC is typed today. The first app's
-  profile (November 2026) names only the last four. AP will read the formulas in the tracker's table each time and copy nothing
-  past the first one; one inside A to O stops the copy and is named. Columns are found by heading, so an added column does no harm.
+- **Checked in the tracker of December 21, 2026:** its table has a formula in those last four columns only. AP reads this in the table each time and
+  copies nothing past the first formula column; one before Paid By stops the copy and is named. Columns are found by heading, so an added column does no harm.
 - **Only real Excel can show:** whether the table grows and fills its formulas when rows are pasted under it, also with a filter on. Excel also turns
   a number like `10-2026` into a date and drops leading zeros. AP keeps a text that starts with `=`, `+`, `-` or `@` from
   becoming a formula. Piece 1 below settles how; until it is proven, such a number gets a warning and its own copy box.
@@ -92,8 +91,9 @@ and the save; Undo after a stamp or move refuses; no formula column in any copie
 
 ## Questions for Arko
 1. Which folder, and one for all companies? **Pick:** one folder, chosen in Settings; the company comes from the PDF.
-2. Which columns do you fill on a new row? **Pick:** Date Received to GR; also GL and WBS/Cost Center when no PO is needed, if you do.
-3. Does the tracker's File Name say "Inv." or "Cr." for a credit memo? **Pick:** whatever the formula gives, so the PDF and the tracker match.
+2. Recorder and Passthrough on a new row: always your own name, and "No" unless you change it? **Pick:** yes.
+3. The tracker's File Name formula always writes "Inv.", also for a credit memo. Should it write "Cr." for a negative amount? **Pick:** yes, in the
+   redesigned workbook; AP uses whatever the formula gives, so the PDF and the tracker always match.
 4. Is Date Received the day of the email or the day you enter it? **Pick:** the day of the email.
 5. Should supporting PDFs join the invoice's file or be saved beside it? **Pick:** join, so one PDF per tracker row.
 6. Should likely statements, W-9s and timesheets be put aside by AP? **Pick:** no, only emails without a PDF; AP suggests, you click.
