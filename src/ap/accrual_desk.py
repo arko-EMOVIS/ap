@@ -116,6 +116,11 @@ class AccrualDesk:
     def month(self, month: str, inputs: Inputs) -> Accrual:
         return self._month(month, inputs, self.store.load())
 
+    def chosen(self, month: str, inputs: Inputs) -> dict[str, dict[str, Any]]:
+        """What a person chose in the month, by the ids of now."""
+        found = self._of(month, inputs, self.store.load())
+        return {k: said(v.choice) for k, v in found.items() if not v.empty}
+
     def _month(self, month: str, inputs: Inputs, kept: dict[str, dict[str, Kept]]) -> Accrual:
         choices = {k: v.choice for k, v in self._of(month, inputs, kept).items() if not v.empty}
         with self._lock, using(inputs.read.setup):

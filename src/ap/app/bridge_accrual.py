@@ -34,10 +34,11 @@ class AccrualApi:
 
     def _accrual(self, month: str) -> dict[str, Any]:
         ws = self._need()
-        found = ws.accrual(month)
+        found, chosen = ws.accrual_page(month)
         return {
             "month": month,
             "months": ws.accruals.months(ws.today()),
+            "choices": chosen,
             "accrual": found.model_dump(mode="json"),
         }
 

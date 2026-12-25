@@ -2,7 +2,7 @@
    (src/ap/app/bridge_export.py); this only shows it. */
 (function () {
   var AP = window.AP, h = AP.h, S = AP.store, $ = AP.$, box = $('export');
-  var LABEL = { today: 'Today', orders: 'Purchase Orders', files: 'File Issues', shared: 'Shared Invoices', metrics: 'Metrics', invoices: 'All Open Invoices' };
+  var LABEL = { today: 'Today', orders: 'Purchase Orders', files: 'File Issues', shared: 'Shared Invoices', metrics: 'Metrics', accrual: 'Accrual', invoices: 'All Open Invoices' };
   var IDS = { today: 'today', orders: 'ordersView', shared: 'sharedView' };
   var at = null;                    /* the open window: { what, ids, folder, usual, asked, saving } */
   var wait = 0;
@@ -35,12 +35,12 @@
   function look(typed) {
     var mine = at, n = ++mine.asked;
     ready(false);
-    return AP.api.export_info(mine.what, mine.ids, typed ? $('export-name').value : null, mine.folder).then(function (r) {
+    return AP.api.export_info(mine.what, mine.ids, typed ? $('export-name').value : null, mine.folder, mine.month).then(function (r) {
       if (at !== mine || n !== mine.asked) return;
       if (AP.isError(r)) { state(r.error.message, true); return; }
       mine.folder = r.folder; mine.usual = r.default_folder;
       if (!typed) $('export-name').value = r.name;
-      $('export-count').textContent = words(r.count, r.noun);
+      $('export-count').textContent = words(r.count, r.noun) + (r.note ? '. ' + r.note : '');
       $('export-folder').textContent = r.folder;
       $('export-usual').hidden = r.folder === r.default_folder;
       $('export-show').hidden = !r.last || !!r.problem;
@@ -57,7 +57,7 @@
     var mine = at;
     if (!mine || mine.saving || $('export-go').getAttribute('aria-disabled') === 'true') return;
     mine.saving = true; clearTimeout(wait); ready(false);
-    AP.api.export_excel(mine.what, mine.ids, $('export-name').value, mine.folder).then(function (r) {
+    AP.api.export_excel(mine.what, mine.ids, $('export-name').value, mine.folder, mine.month).then(function (r) {
       mine.saving = false;
       if (at !== mine) return;
       if (AP.isError(r)) { state(r.error.message, true); ready(true); return; }
@@ -94,7 +94,7 @@
     open: function (view) {
       if (!AP.exporter.can(view) || box.open) return;
       if (!$('export-what')) build();
-      at = { view: view, what: view, ids: null, folder: null, usual: null, asked: 0, saving: false };
+      at = { view: view, what: view, ids: null, folder: null, usual: null, asked: 0, saving: false, month: AP.accrualView.month() || null };
       var group = $('export-what'), own = group.querySelector('[value="screen"]');
       group.querySelector('[value="invoices"]').hidden = view === 'invoices';
       own.textContent = LABEL[view];

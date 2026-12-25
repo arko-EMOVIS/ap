@@ -27,11 +27,7 @@
   /* the value of what was typed; { error } when it cannot be one */
   function typed(f, text) {
     text = text.trim(); if (!text) return '';
-    if (KIND[f] === 'money') {
-      var t = text.replace(/^(\(?-?)\s*(?:CAD|USD|EUR|GBP|MXN)?\s*[$€£]?\s*/i, '$1'), less = /^\(.*\)$/.test(t) || /^-|-$/.test(t);
-      t = t.replace(/^[(-]+|[)-]+$/g, '').trim();
-      return /^(\d{1,3}(,\d{3})+|\d+)?(\.\d{1,2})?$/.test(t) && /\d/.test(t) ? (less ? -1 : 1) * +t.replace(/,/g, '') : { error: 'Enter an amount, such as 1,234.50.' };
-    }
+    if (KIND[f] === 'money') return AP.readMoney(text);
     if (KIND[f] === 'date') {
       var m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4}|\d\d)$/.exec(text), i = /^(\d{4})-(\d\d?)-(\d\d?)$/.exec(text), y = m ? +m[3] + (m[3].length < 4 ? 2000 : 0) : i ? +i[1] : 0, mo = m ? +m[1] : i ? +i[2] : 0, d = m ? +m[2] : i ? +i[3] : 0;
       var x = new Date(y, mo - 1, d); if (!y || x.getFullYear() !== y || x.getMonth() !== mo - 1 || x.getDate() !== d) return { error: 'Enter a date as MM/DD/YYYY.' };

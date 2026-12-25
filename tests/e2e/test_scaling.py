@@ -31,8 +31,8 @@ def test_history_filters_stay_below_the_title_bar_when_they_wrap(app, page):
 # Arko's screens, December 2026, less the taskbar: a 14-inch laptop of 1920 x 1200 at 150% and at
 # 125%, a 1080p and a 1440p monitor
 SCREENS = [(1280, 752), (1536, 912), (1920, 1032), (2560, 1392)]
-VIEWS = ("today", "new", "reminders", "files", "shared", "orders", "record", "sap", "metrics",
-         "history", "settings")  # fmt: skip
+VIEWS = ("today", "new", "reminders", "files", "shared", "orders", "record", "sap", "accrual",
+         "metrics", "history", "settings")  # fmt: skip
 CUT = """() => [...document.querySelectorAll('button, a[href], input, textarea')].filter(e => {
   const r = e.getBoundingClientRect();
   return r.width && r.height && e.checkVisibility({visibilityProperty: true}) &&

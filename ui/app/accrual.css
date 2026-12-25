@@ -1,0 +1,91 @@
+/* Accrual: a table by company, and the open invoice beside it */
+.am-acc-top { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4-space-2); padding-block-end: var(--s4-space-3); }
+.am-acc-top > .s4-search { flex: 0 1 calc(var(--s4-space-16) * 4); min-inline-size: calc(var(--s4-space-16) * 2.5); }
+.am-acc-count { margin-inline-start: var(--s4-space-2); font-variant-numeric: tabular-nums; opacity: .7; }
+.am-acc-count:empty { display: none; }
+#acc-add { flex: none; } #acc-add > :empty { display: none; }
+#acc-add { position: relative; }
+#acc-add .am-picker { position: absolute; inset-block-start: 0; inset-inline-end: 0; z-index: 5; inline-size: min(100%, calc(var(--s4-space-16) * 7.5)); margin: 0; background: var(--md-sys-color-surface-container-high); box-shadow: 0 0 0 var(--s4-size-hairline) var(--md-sys-color-outline-variant); }
+#acc-notes { flex: none; display: flex; flex-direction: column; gap: var(--s4-space-1); }
+#acc-notes:empty { display: none; }
+#acc-notes > p { margin: 0 0 var(--s4-space-2); }
+.am-acc-body { flex: 1 1 0; min-block-size: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); gap: var(--s4-space-4); padding-block-end: var(--s4-space-4); }
+.am-acc-frame { container: am-acc / inline-size; display: flex; flex-direction: column; min-block-size: 0; min-inline-size: 0; }
+#acc-table { max-block-size: 100%; min-block-size: 0; overflow-y: auto; scrollbar-width: thin; }
+#acc-table:not(:has(table)) { background: none; }
+.am-acc-body > [hidden], #acc-foot[hidden] { display: none; }
+#acc-foot { flex: none; margin: 0; padding: var(--s4-space-2) var(--s4-space-3) 0; }
+
+/* the rows are low, and one line each */
+#acc-table table { --s4-size-table-row: var(--s4-space-10); --s4-size-table-header: var(--s4-space-10); }
+#acc-table :is(th, td) { padding-inline: var(--s4-space-2); white-space: nowrap; }
+#acc-table .s4-num.am-acc-to, #acc-table thead th.s4-num, #acc-table .am-acc-group > .s4-num { padding-inline-end: var(--s4-space-4); }
+#acc-table :is(th, td):last-child { padding-inline-end: var(--s4-space-4); }
+#acc-table thead th { position: sticky; inset-block-start: 0; z-index: 2; background: var(--md-sys-color-surface-container-low); }
+#acc-table [data-check] { inline-size: var(--s4-size-touch-target); padding-inline: var(--s4-space-1) 0; }
+#acc-table tbody [data-check] .s4-checkbox .s4-checkbox-box { transform: none; }
+#acc-table .am-acc-part > td { border-block-start: 0; }
+#acc-table tbody + tbody tr:first-child > :is(td, th) { border-block-start: var(--s4-size-divider) solid var(--md-sys-color-outline-variant); }
+#acc-table .am-acc-group > * { background: color-mix(in srgb, var(--md-sys-color-on-surface) 4%, transparent); }
+.am-acc-group > * { font-weight: var(--md-sys-typescale-emphasized-body-large-weight) !important; font-variant-numeric: tabular-nums; }
+.am-acc-group > th { padding-inline-start: var(--s4-space-4) !important; font-size: var(--md-sys-typescale-title-medium-size) !important; }
+.am-acc-group > td:nth-child(2), .am-acc-group > th span { color: var(--md-sys-color-on-surface-variant); font-weight: var(--md-sys-typescale-body-medium-weight); }
+.am-acc-none { color: var(--s4-color-warning); font-weight: var(--md-sys-typescale-body-medium-weight); }
+.am-acc-row { cursor: default; }
+/* Orion shades every ticked row; here most are, so only the open one is shaded */
+#acc-table .am-acc-row, #acc-table .am-acc-row > td { --_cell-bg: transparent; background: none; }
+#acc-table .am-acc-row:hover > td { background: color-mix(in srgb, var(--md-sys-color-on-surface) 5%, transparent); }
+#acc-table .am-acc-row[aria-selected="true"] > td { background: color-mix(in srgb, var(--md-sys-color-on-surface) 12%, transparent); }
+:is(.am-acc-vendor, .am-acc-text) { max-inline-size: 0; }
+.am-acc-vendor { inline-size: 24%; }
+.am-acc-text { inline-size: 18%; }
+:is(.am-acc-vendor, .am-acc-text, .am-acc-no) > span { display: block; overflow: hidden; text-overflow: ellipsis; }
+.am-acc-no > span { max-inline-size: calc(var(--s4-space-16) * 2.5); }
+.am-acc-to { font-weight: var(--md-sys-typescale-emphasized-body-large-weight); }
+:is(.am-acc-w1, .am-acc-w2, .am-acc-amount) { color: var(--md-sys-color-on-surface-variant); }
+.am-acc-code { font-variant-numeric: tabular-nums; }
+.am-acc-why { inline-size: 34%; white-space: normal !important; color: var(--md-sys-color-on-surface-variant); }
+#acc-table [data-off="true"] :is(.am-acc-to, .am-acc-code) { color: var(--md-sys-color-on-surface-variant); font-weight: var(--md-sys-typescale-body-medium-weight); }
+#acc-table .am-acc-part > td { height: var(--s4-space-8); color: var(--md-sys-color-on-surface-variant); }
+.am-acc-part > .am-acc-text { padding-inline-start: var(--s4-space-6) !important; }
+.am-acc-part > .am-acc-to { font-weight: var(--md-sys-typescale-body-medium-weight); }
+@container am-acc (width < 1030px) { .am-acc-w1 { display: none; } }
+@container am-acc (width < 1400px) { .am-acc-w2 { display: none; } }
+@container am-acc (width < 900px) { .am-acc-amount { display: none; } }
+
+/* the open invoice */
+.am-acc-detail { min-block-size: 0; min-inline-size: 0; }
+@container s4-app (width >= 1100px) { .am-acc-body[data-open] { grid-template-columns: minmax(0, 1fr) clamp(calc(var(--s4-space-16) * 5.5), 34%, calc(var(--s4-space-16) * 8)); } }
+@container s4-app (width >= 2100px) { .am-acc-body[data-open] { grid-template-columns: minmax(0, 6fr) minmax(0, 7fr); } }
+@container s4-app (width < 1100px) { .am-acc-body[data-open] > .am-acc-frame { display: none; } }
+.am-acc-reason { display: flex; gap: var(--s4-space-2); --s4-icon-size: var(--s4-size-icon-small); }
+.am-acc-reason .s4-icon { flex: none; margin-block-start: var(--s4-space-hairline); }
+#acc-work > * { flex: none; }
+#acc-work .am-warn { margin: 0; }
+.am-acc-amounts { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: end; gap: var(--s4-space-3); }
+#acc-work :is(#acc-amount, [id^="acc-s-amount"]) { text-align: end; font-variant-numeric: tabular-nums; }
+.am-acc-part-head { display: flex; align-items: center; gap: var(--s4-space-3); }
+.am-acc-options { display: flex; flex-direction: column; gap: var(--s4-space-hairline); }
+.am-acc-option { display: flex; align-items: flex-start; gap: var(--s4-space-3); inline-size: 100%; padding: var(--s4-space-2) var(--s4-space-3); border: 0; border-radius: var(--md-sys-shape-corner-medium); background: none; color: inherit; font: inherit; text-align: start; cursor: default; --s4-icon-size: var(--s4-size-icon-small); }
+.am-acc-option b { display: block; font-size: var(--md-sys-typescale-body-large-size); font-weight: var(--md-sys-typescale-emphasized-body-large-weight); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.am-acc-option small { display: block; color: var(--md-sys-color-on-surface-variant); font-size: var(--md-sys-typescale-body-medium-size); }
+.am-acc-option > .s4-icon { margin-block-start: var(--s4-space-hairline); visibility: hidden; }
+.am-acc-option:hover { background: color-mix(in srgb, currentColor 6%, transparent); }
+.am-acc-option[aria-pressed="true"] { background: color-mix(in srgb, currentColor 10%, transparent); }
+.am-acc-option[aria-pressed="true"] > .s4-icon { visibility: visible; }
+.am-acc-option:focus-visible { outline: var(--s4-focus-ring-width) solid var(--s4-focus-ring-color); outline-offset: var(--s4-focus-ring-offset); }
+.am-acc-parts.s4-pane { gap: 0; }
+.am-acc-one { display: flex; flex-direction: column; gap: var(--s4-space-2); padding-block: var(--s4-space-1); }
+.am-acc-one + .am-acc-one { border-block-start: var(--s4-size-divider) solid var(--md-sys-color-outline-variant); }
+.am-acc-fold { display: flex; align-items: center; gap: var(--s4-space-3); inline-size: 100%; padding: var(--s4-space-2) var(--s4-space-1); border: 0; border-radius: var(--md-sys-shape-corner-medium); background: none; color: inherit; font: inherit; text-align: start; cursor: default; font-variant-numeric: tabular-nums; --s4-icon-size: var(--s4-size-icon-small); }
+.am-acc-fold b { display: block; font-weight: var(--md-sys-typescale-emphasized-body-large-weight); }
+.am-acc-fold small { display: block; color: var(--md-sys-color-on-surface-variant); font-size: var(--md-sys-typescale-body-medium-size); }
+.am-acc-fold:hover { background: color-mix(in srgb, currentColor 5%, transparent); }
+.am-acc-fold:focus-visible { outline: var(--s4-focus-ring-width) solid var(--s4-focus-ring-color); }
+.am-acc-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4-space-2); }
+.am-acc-tools > p { font-variant-numeric: tabular-nums; }
+.am-acc-type { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto; gap: var(--s4-space-2); align-items: center; }
+.am-acc-split { display: flex; flex-direction: column; gap: var(--s4-space-2); }
+.am-acc-split-line { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 5fr) minmax(0, 4fr) auto; gap: var(--s4-space-1); align-items: center; }
+.am-acc-problem { color: var(--md-sys-color-error); }
+.am-acc-problem:empty { display: none; }

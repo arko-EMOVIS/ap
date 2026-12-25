@@ -1031,9 +1031,13 @@ class Workspace:
 
     def accrual(self, month: str) -> Accrual:
         """The month's accrual as it is now. The first time after a refresh it takes a while."""
+        return self.accrual_page(month)[0]
+
+    def accrual_page(self, month: str) -> tuple[Accrual, dict[str, Any]]:
+        """And what the person chose in it."""
         inputs = self._accrual_inputs()
         try:
-            return self.accruals.month(month, inputs)
+            return self.accruals.month(month, inputs), self.accruals.chosen(month, inputs)
         except APError:
             raise
         except OSError as exc:  # a refresh is replacing the copies at this moment
