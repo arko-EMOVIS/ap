@@ -177,6 +177,7 @@ class Job:
     box: bool = False
     target: Path | None = None  # the folder it goes to; None: it stays
     goes: str = ""  # that folder in words
+    rename_to: str = ""  # the name it gets, in the folder it is in; empty: it keeps its own
     stop: str = ""  # blocked, and why
     checks: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
@@ -187,6 +188,12 @@ class Job:
     line: str = ""  # what a person selects another PDF for
     doubt: bool = False  # never ticked from the start, not even when selected by hand
     to_vendor: bool = False  # it goes to a vendor's folder, which a person can select
+
+    @property
+    def ends_at(self) -> Path:
+        """Where the PDF is once this is done."""
+        path = self.found.path
+        return (self.target or path.parent) / (self.rename_to or path.name)
 
     @property
     def stamps(self) -> bool:

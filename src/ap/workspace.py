@@ -41,6 +41,7 @@ from ap.model import (
     MoveRow,
     PdfChoice,
     ReminderList,
+    RenameRow,
     Review,
     RunInfo,
     Snapshot,
@@ -49,6 +50,7 @@ from ap.model import (
 from ap.po_months import by_month
 from ap.progress import Progress, posted_days
 from ap.reminders import ReminderStore, build_list, for_later, name_key, said_now, starts_unticked
+from ap.renaming import Row
 from ap.stamping import PREFIX, Ask, Done, Stamper
 
 log = logging.getLogger(__name__)
@@ -162,6 +164,7 @@ class Workspace:
         self.activity.undoers.update(mark=self._undo_mark, line=self._undo_line)
         self.stamper = Stamper(self.folders, self.activity, cache / "stamps", sleep=sleep)
         self.activity.undoers.update(stamp=self._undo_stamps, move=self._undo_stamps)
+        self.activity.undoers["rename"] = self._undo_stamps
         # the history itself says what was recorded: marking the act undone is all of it
         self.activity.undoers["assign"] = lambda saved: self.reminder_store.assign(
             str(saved["key"]), str(saved["name"]), str(saved["says"]), str(saved["since"])
@@ -283,6 +286,12 @@ class Workspace:
             with self._lock:
                 paths = self._paths
             files = [f for f in files if f.kind != "move" or paths.get(f.file_id) not in filed]
+        if any(f.kind == "rename" for f in files):  # renamed since the folders were read
+            with self._lock:
+                names = {k: Path(v).name for k, v in self._paths.items()}
+            files = [
+                f for f in files if f.kind != "rename" or names.get(f.file_id) != f.correct_name
+            ]
         paid = recorded.paid(acts, snap.invoices)
         return snap.model_copy(
             update={
@@ -701,6 +710,22 @@ class Workspace:
         self._follow(done.moved)
         return done
 
+    def look_renames(self) -> list[RenameRow]:
+        """What AP would name each misnamed PDF. Changes nothing."""
+        invoices, _ = self._for_stamping()
+        return self.stamper.look_renames(*self._misplaced(), invoices, [*map(Row.of, invoices)])
+
+    def rename(self, key: str, agreed: str) -> Done:
+        """Give one PDF the name the tracker has for it at this moment."""
+        invoices, _ = self._for_stamping()
+        source = self.folders.tracker(self.today())
+        if source is None:
+            raise APError("no_tracker", "The AP tracker was not found in its folder.")
+        rows = [Row.read(r) for r in self.copies.rows_now(source)]
+        done = self.stamper.rename(key, agreed, *self._misplaced(), invoices, rows)
+        self._follow(done.moved)
+        return done
+
     def _undo_stamps(self, saved: dict[str, Any]) -> None:
         self.stamper.undo(saved)
         base = self.folders.root.parent.parent
@@ -715,16 +740,19 @@ class Workspace:
 
     def _just_filed(self, acts: list[Act], read_at: datetime) -> set[str]:
         """PDFs AP filed lately: the tracker does not say so yet, which is no reason to list them
-        as misplaced. And misplaced ones AP moved since the folders were read."""
+        as misplaced. And misplaced ones AP moved since the folders were read. Each is where AP's
+        later moves and renames put it."""
         base, since = self.folders.root.parent.parent, self.now() - FILED
-        return {
-            str(base / f["to"])
-            for act in acts
-            if act.undone is None and act.undo
-            if act.kind == "stamp" and act.at > since or act.kind == "move" and act.at >= read_at
-            for f in act.undo.get("files", ())
-            if f["to"] != f["from"]
-        }
+        filed: set[str] = set()
+        for act in reversed(acts):  # oldest first
+            if act.undone is not None or not act.undo:
+                continue
+            new = act.kind == "stamp" and act.at > since or act.kind == "move" and act.at >= read_at
+            for f in act.undo.get("files", ()):
+                if f["to"] != f["from"] and (new or f["from"] in filed):
+                    filed.discard(f["from"])
+                    filed.add(f["to"])
+        return {str(base / f) for f in filed}
 
     # -- reminders -----------------------------------------------------------------------------
     def reminders(self) -> ReminderList:

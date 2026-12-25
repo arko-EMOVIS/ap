@@ -155,6 +155,46 @@ def test_a_misplaced_pdf_moves_only_when_asked(today, home):
     assert pdfs() == files
 
 
+def test_a_misnamed_pdf_is_renamed_only_when_asked(today, home):
+    page = today
+
+    def pdfs():
+        return sorted(p.relative_to(home.parent.parent) for p in home.parent.parent.rglob("*.pdf"))
+
+    files, option = pdfs(), page.locator("#files-list [role=option]", has_text="Name Differs")
+    page.evaluate("AP.go('files')")
+    option.click()
+    button = page.locator("#files-copy", has_text="Rename PDF")
+    button.wait_for()
+    page.wait_for_function("!document.querySelector('#files-copy').disabled")
+    old = page.locator("#files-work .am-was").inner_text().split("\n")[-1]
+    new = page.locator("#files-work [data-copy-value]").get_attribute("data-copy-value")
+    assert pdfs() == files and old != new and old in [p.name for p in files]
+    assert page.locator("#files-work .am-warn").count() == 0
+    page.wait_for_timeout(500)
+    button.dblclick()
+    page.locator(".s4-snackbar", has_text="Renamed 1 PDF").wait_for()
+    option.wait_for(state="detached")
+    (was,), (now,) = set(files) - set(pdfs()), set(pdfs()) - set(files)
+    assert (was.name, now.name, was.parent) == (old, new, now.parent)
+    page.wait_for_function("!AP.store.refreshing", timeout=30_000)  # it stays away when read again
+    assert option.count() == 0
+    page.locator("#files-foot li", has_text="Renamed").get_by_role("button").click()
+    option.wait_for(timeout=30_000)
+    assert pdfs() == files
+    page.wait_for_function("!AP.store.refreshing", timeout=30_000)
+    option.click()
+    page.wait_for_function("!document.querySelector('#files-copy').disabled")
+    page.wait_for_timeout(500)
+    page.locator("#files-copy", has_text="Rename PDF").click()  # and back from History
+    option.wait_for(state="detached")
+    page.evaluate("AP.go('history')")
+    page.locator("#history [data-act]", has_text="Renamed").first.get_by_role(
+        "button", name="Restore Name").click()
+    page.wait_for_function("AP.store.files().some(f => f.kind === 'rename')", timeout=30_000)
+    assert pdfs() == files
+
+
 def test_the_folders_of_a_misplaced_pdf_open(today):
     page = today
     page.evaluate("""() => { window.shown = [];
