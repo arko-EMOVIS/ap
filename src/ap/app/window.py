@@ -36,6 +36,7 @@ NO_WEBVIEW2 = (
     "AP needs Microsoft Edge WebView2 to draw its window, and it is not on this computer.\n\n"
     'Install "WebView2 Runtime" from Microsoft (or ask IT to), then open AP again.'
 )
+WENT_BACK = "The new version of AP could not start, so the previous one is back. Open AP again."
 FAILED = "AP could not start."
 
 
@@ -236,22 +237,38 @@ def finish(
         sleep(0.1)
 
 
+def _went_back() -> bool:
+    """A new version that cannot start gives its place back to the one before it."""
+    from ap.app.bridge import _build_info
+    from ap.updates import go_back, portable_exe
+
+    try:
+        return go_back(crashlog.local_dir() / "updates", portable_exe(), _build_info()["build"])
+    except Exception:
+        log.exception("Going back failed")
+        return False
+
+
 def open_window(*, framed: bool = False, debug: bool = False, demo: bool = False) -> int:
     """Open the window and block until it closes."""
+    from ap.app.instance import SingleInstance
+
     log_file = crashlog.setup()
+    # one name for both: the demo can switch to the real data, and the other way round
+    one = SingleInstance("AP")
     try:
-        return _open(framed=framed, debug=debug, demo=demo)
+        return _open(one, framed=framed, debug=debug, demo=demo)
     except Exception:
         log.critical("AP could not start", exc_info=True)
+        one.release()  # the message says to open AP again
+        if _went_back():
+            tell(WENT_BACK)
+            return 1
         tell(f"{FAILED}\n\nThe details are in {log_file}." if log_file else FAILED)
         return 1
 
 
-def _open(*, framed: bool, debug: bool, demo: bool) -> int:
-    from ap.app.instance import SingleInstance
-
-    # one name for both: the demo can switch to the real data, and the other way round
-    one = SingleInstance("AP")
+def _open(one: Any, *, framed: bool, debug: bool, demo: bool) -> int:
     if not one.first():
         one.ask_to_show()
         return 0
@@ -280,5 +297,14 @@ def _open(*, framed: bool, debug: bool, demo: bool) -> int:
     widen_server_queue()
     webview.start(**start_options(debug=debug))
     api._close()
-    finish(at_work)
+
+    def end() -> None:  # nothing is being saved any more
+        api._updates.finish(one.release, tell)
+
+    def leave(code: int) -> None:
+        end()
+        os._exit(code)
+
+    finish(at_work, leave=leave)
+    end()
     return 0

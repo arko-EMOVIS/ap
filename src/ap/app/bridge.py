@@ -33,8 +33,10 @@ from ap.app.bridge_export import ExportApi
 from ap.app.bridge_metrics import MetricsApi
 from ap.app.bridge_reminders import RemindersApi
 from ap.app.bridge_stamping import StampingApi
+from ap.app.bridge_updates import UpdatesApi
 from ap.errors import APError
 from ap.io.safe import WriteArea, is_inside
+from ap.updates import Updater, portable_exe
 from ap.workspace import Engine, Workspace, run_engine
 
 log = logging.getLogger(__name__)
@@ -165,7 +167,7 @@ def _pick_workbook(window: Any, start: Path | None) -> Path | None:
     return Path(picked if isinstance(picked, str) else picked[0])
 
 
-class Api(ActivityApi, ExportApi, MetricsApi, RemindersApi, StampingApi):
+class Api(ActivityApi, ExportApi, MetricsApi, RemindersApi, StampingApi, UpdatesApi):
     """Exposed to the page as ``window.pywebview.api``. ``window.py`` makes it, attaches the
     window, and starts the watch for changed files. Everything after ``demo`` is for tests."""
 
@@ -186,6 +188,7 @@ class Api(ActivityApi, ExportApi, MetricsApi, RemindersApi, StampingApi):
         today: Callable[[], date] = date.today,
         now: Callable[[], datetime] = lambda: datetime.now().astimezone(),
         sleep: Callable[[float], None] = time.sleep,
+        updates: Updater | None = None,
     ) -> None:
         self._frameless = frameless
         self._demo = demo
@@ -209,6 +212,13 @@ class Api(ActivityApi, ExportApi, MetricsApi, RemindersApi, StampingApi):
         self._maximized = False
         self._turns = Turns()
         self._page_spoke = False  # the page reached Python
+        self._updates = updates or Updater(
+            self._local / "updates", _build_info()["build"], exe=portable_exe()
+        )
+        self._updates.opened = self._page_is_alive
+        self._updates._tell = lambda status: self._window and events.emit(
+            self._window, "update", status
+        )
         self._stop = threading.Event()
         self._watcher: threading.Thread | None = None
 
@@ -216,6 +226,7 @@ class Api(ActivityApi, ExportApi, MetricsApi, RemindersApi, StampingApi):
     def _attach(self, window: Any) -> None:
         self._window = window
         self._watch()
+        self._updates.watch()
 
     def _set_frameless(self, frameless: bool) -> None:
         """Whether the page draws the title bar (nativeframe says so before the page loads)."""
@@ -246,6 +257,7 @@ class Api(ActivityApi, ExportApi, MetricsApi, RemindersApi, StampingApi):
     def _close(self) -> None:
         """Stop the watch (the window closed)."""
         self._stop.set()
+        self._updates.close()
 
     # -- the workspaces --------------------------------------------------------------------------
     def _make(self, root: Path, cache: Path, *, demo: bool) -> Workspace:
@@ -341,7 +353,9 @@ class Api(ActivityApi, ExportApi, MetricsApi, RemindersApi, StampingApi):
     # -- about the app and its window -------------------------------------------------------------
     @_api
     def app_info(self) -> dict[str, Any]:
-        self._page_spoke = True
+        if not self._page_spoke:
+            self._page_spoke = True
+            self._updates.it_opened()
         return {
             "version": __version__,
             **_build_info(),

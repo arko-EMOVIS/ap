@@ -300,3 +300,4 @@ p.am-next { color: var(--md-sys-color-on-surface-variant); }
 [data-slot]:empty, tr.am-slot:has([data-slot]:empty) { display: none; }
 .s4-table tr.am-slot, .s4-table tr.am-slot:hover { background: none; }
 .s4-table tr.am-slot > td { padding: 0; block-size: 0; border: 0; }
+#key-form { align-items: end; }
