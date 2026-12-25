@@ -74,10 +74,11 @@ class Sheet(Book):
 class Desk(Door):
     before = after = staticmethod(lambda book: None)
 
-    def enter(self, cell, value):
+    def enter(self, cell, value, ready=lambda: None):
         book = self.books[0]
         self.before(book)
         book.ask()
+        ready()
         r, c = cell.at
         book.wrote.append((cell.address, value))
         book.rows[r][c] = book.takes(value)
@@ -327,7 +328,7 @@ class Hands:
 
     def __init__(self, into, comes=True, down=0):
         self.into, self.comes, self.down = into, comes, down
-        self.window, self.clip, self.did = self.AP, None, []
+        self.window, self.clip, self.did, self.cells = self.AP, None, [], True
 
     def front(self):
         return self.window
@@ -336,6 +337,9 @@ class Hands:
         if self.comes or hwnd == self.AP:
             self.window = hwnd
         return self.window == hwnd
+
+    def in_cells(self, hwnd):
+        return self.cells
 
     def held(self):
         self.down -= 1
@@ -374,10 +378,11 @@ class Grid:
         book = Look(FullName=WEB, Windows=Look(Item=lambda n: Look(Hwnd=Hands.EXCEL)))
         self.sheet = Look(Name="AP Invoices", Parent=book)
         self.cell = Cell(Address="$F$3", Worksheet=self.sheet, Application=self.app)
-        self.goes_to = self.cell
+        self.goes_to, self.tabs = self.cell, 1
 
     def goto(self, cell, scroll):
-        self.app._values.update(ActiveCell=self.goes_to, Selection=self.goes_to)
+        tabs = Look(SelectedSheets=Look(Count=self.tabs))
+        self.app._values.update(ActiveWindow=tabs, ActiveCell=self.goes_to, Selection=self.goes_to)
 
     def into(self, text):
         self.new = [self.takes(text)]
@@ -409,10 +414,13 @@ def test_a_value_is_pasted_and_ap_is_in_front_again():
     assert grid.value == "0077" and keys.did[-1] == "'0077" and keys.clip == "4599000001"
 
 
-@pytest.mark.parametrize("wrong", ["front", "keys", "cell", "tab", "book", "several"])
+@pytest.mark.parametrize("wrong", [
+    "front", "keys", "cell", "tab", "book", "several", "grouped", "comment",
+])  # fmt: skip
 def test_no_key_is_pressed_when_something_is_not_as_expected(wrong):
     grid = Grid()
     keys = Hands(grid.into, comes=wrong != "front", down=10**6 if wrong == "keys" else 0)
+    grid.tabs, keys.cells = 1 + (wrong == "grouped"), wrong != "comment"
     book = Look(FullName=WEB + "x") if wrong == "book" else grid.sheet.Parent
     tab = Look(Name="Other" if wrong == "tab" else "AP Invoices", Parent=book)
     place = {"cell": "$F$4", "several": "$F$3:$F$9"}.get(wrong, "$F$3")
@@ -434,8 +442,48 @@ def test_someone_clicks_another_window_at_the_last_moment():
 
 def test_a_paste_excel_ignores_is_not_called_done():
     grid = Grid(takes=lambda text: "No")
-    with pytest.raises(TimeoutError):
+    with pytest.raises(excel.KeySent):
         enter(grid, Hands(grid.into), "Yes")
+
+
+@pytest.mark.parametrize("text", ["PR 2099000001", "4599000001/ ", "4599000001-PA", "2026-12-28"])
+def test_what_excel_could_split_is_typed(text):
+    grid = Grid(takes=lambda t: t)
+    keys = Hands(grid.into)
+    enter(grid, keys, text)
+    assert keys.did == [text] and keys.clip is None and grid.value == text
+
+
+def test_changed_or_sorted_while_excel_comes_to_the_front():
+    grid = Grid()
+    keys = Hands(grid.into)
+
+    def moved():
+        raise excel.NotTyped("moved")
+
+    with pytest.raises(excel.NotTyped):
+        excel.type_in(keys, grid.cell, "Yes", moved, **clocked())
+    keys.copy = lambda text: setattr(grid, "value", "Partial")
+    with pytest.raises(excel.NotTyped):
+        enter(grid, keys, "Yes")
+    assert keys.did == [] and grid.value == "Partial"
+
+    book = Sheet()
+    door = Desk(book)
+    door.before = lambda book: book.rows[2].__setitem__(5, "Partial")
+    assert refused(door).code == "not_typed" and book.wrote == [] and book.cell("F3") == "Partial"
+
+
+def test_a_paste_that_is_late_is_not_called_unchanged():
+    book, door = Sheet(), Desk()
+    door.books = [book]
+
+    def late(book):
+        book.rows[2][5] = "No"
+        raise excel.KeySent
+
+    door.after = late
+    assert isinstance(refused(door), NotConfirmed)
 
 
 def test_nothing_typed_is_said_and_a_cell_with_lines_is_left():

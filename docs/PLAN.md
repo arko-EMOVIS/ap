@@ -87,7 +87,7 @@ Record in SAP, and both dates in Invoice Filing. It finds the row the same way, 
 
 - enters nothing if the tracker is closed, read-only or protected, Excel is busy, the row or column is hidden, the cell has a
   formula, it no longer holds what AP read, the row's amount or dates differ, or the tracker has the invoice twice; and says which. The value is already there: it only marks the change done.
-- writes the old value in the history first, selects the cell, brings Excel to the front, checks both, pastes the value with Ctrl+V as a
+- writes the old value in the history first, selects the cell, brings Excel to the front, checks both, pastes the value with Ctrl+V (or types it, when Excel could split it over two cells) as a
   person would (Excel's automation would empty Excel's Undo), reads the cell back, goes back to AP, and puts the old one back if Excel made
   something else of it. If Excel does not answer, it says that it is not confirmed.
 - never saves. With AutoSave on, Excel does; without it, AP reminds the person.
