@@ -29,6 +29,9 @@ log = logging.getLogger(__name__)
 
 NAME = "ap-accrual.json"
 MONTH = re.compile(r"20\d\d-(0[1-9]|1[0-2])")
+# what the row said when the person chose, and where in the row that is
+FACTS = {"number": "number", "vendor": "vendor", "amount_was": "amount", "gr_was": "gr",
+         "currency_was": "currency", "credits_was": "credits"}  # fmt: skip
 NEVER = datetime(1970, 1, 1, tzinfo=UTC)
 
 
@@ -47,8 +50,8 @@ class Kept(M):
 
 
 def said(choice: AccrualChoice) -> dict[str, Any]:
-    """The choice without its empty fields and without which invoice it is about."""
-    out = choice.model_dump(mode="json", exclude={"number", "vendor", "amount_was"})
+    """The choice without its empty fields and without what the row said."""
+    out = choice.model_dump(mode="json", exclude=set(FACTS))
     return {k: v for k, v in out.items() if v is not None and v not in ({}, [])}
 
 
@@ -63,7 +66,7 @@ def _kept(raw: Any) -> Kept | None:
 def _written(one: Kept) -> dict[str, Any]:
     out = one.model_dump(mode="json")
     facts = {k: v for k, v in out["choice"].items()
-             if k in ("number", "vendor", "amount_was") and v is not None}  # fmt: skip
+             if k in FACTS and v is not None}  # fmt: skip
     return {**out, "choice": {} if one.empty else {**said(one.choice), **facts}}
 
 
@@ -111,7 +114,7 @@ class AccrualStore:
             out[month] = {k: v for k, v in found.items() if v is not None}
         return out
 
-    def put(self, month: str, key: str, new: Kept, only: Kept | None | str = "any") -> None:
+    def put(self, month: str, key: str, new: Kept, only: Any = "any") -> None:
         """``only``: what has to be there now (None: nothing), or the change is refused."""
         if not MONTH.fullmatch(month):
             raise APError("invalid_input", "That month is not valid.")
@@ -124,7 +127,7 @@ class AccrualStore:
             old = _kept(entries[key]) if key in entries else None
             if key in entries and old is None:
                 self._odd(raw, entries.pop(key))
-            if only != "any" and _same(old) != _same(only):
+            if only != "any" and not same(old, only):
                 raise APError("changed", "It changed again since, so nothing was undone.")
             # later than what it replaces, also when that came from a PC whose clock is ahead
             at = max(self.now().astimezone(UTC), (old.at if old else NEVER) + timedelta(seconds=1))
@@ -143,8 +146,11 @@ class AccrualStore:
         return [*self.doc.kept, *([self.doc.problem] if self.doc.problem else [])]
 
 
-def _same(one: Any) -> dict[str, Any]:
-    return said(one.choice) if isinstance(one, Kept) else {}
+def same(a: Kept | None, b: Kept | None) -> bool:
+    """Both say the same, also about the row they were chosen for. Empty is as if never chosen."""
+    if a is None or a.empty or b is None or b.empty:
+        return (a is None or a.empty) and (b is None or b.empty)
+    return a.choice == b.choice
 
 
 def earlier(months: dict[str, dict[str, Kept]], before: str) -> list[EarlierAccrual]:

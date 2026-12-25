@@ -218,6 +218,42 @@ def test_undo_keeps_what_another_window_chose_since(desk, inputs, make, clock):
     assert desk.store.load()[M][ID].choice.amount == 7
 
 
+def now(world) -> Inputs:
+    read = world.input()
+    return Inputs(read, invoices=review(read, lambda _: None).invoices)
+
+
+def test_a_choice_keeps_what_the_row_said(desk, inputs):
+    desk.choose(M, ID, {"amount": 400}, inputs)
+    c = desk.store.load()[M][ID].choice
+    r = row(desk, inputs)
+    assert (c.number, c.vendor, c.amount_was, c.gr_was, c.currency_was, c.credits_was) == (
+        r.number, r.vendor, r.amount, r.gr, r.currency, r.credits)  # fmt: skip
+    assert None not in (c.gr_was, c.credits_was, c.currency_was)
+
+
+@pytest.mark.parametrize("change", [
+    {"amount": 400}, {"lines": [{"amount": 600, "coding": {"gl": GL, "cost": WBS}},
+                                {"amount": 400, "coding": {"gl": GL2, "cost": CC}}]},
+])  # fmt: skip
+def test_a_gr_after_a_typed_amount_is_check_until_a_person_looks(desk, inputs, world, change):
+    desk.choose(M, ID, change, inputs)
+    world.pos.clear()
+    order(world, A, 1000.0, wbs=WBS, received=300.0)
+    world.gr(A, 300.0)
+    later = now(world)
+    r = row(desk, later)
+    assert (r.gr, r.to_accrue, r.match) == (300, 700, "Check")
+    assert any("when you chose" in n for n in r.notes)
+    desk.choose(M, ID, {"on": False}, later)  # a tick says nothing about the amount
+    assert row(desk, later).match == "Check"
+    act = desk.choose(M, ID, {"amount": 400}, later)  # the same amount, said again
+    r = row(desk, later)
+    assert (r.to_accrue, r.match) == (400, "Matched") and not any("chose" in n for n in r.notes)
+    desk.activity.undo(act.id)
+    assert row(desk, later).match == "Check"
+
+
 def test_the_next_month_offers_the_coding(desk, inputs):
     desk.choose("2026-12", ID, {"coding": {"gl": GL2, "cost": CC}}, inputs)
     later = row(desk, inputs, "2027-01")

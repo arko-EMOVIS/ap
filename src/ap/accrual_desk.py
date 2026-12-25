@@ -18,7 +18,7 @@ from typing import Any
 from ap.accrual import _Month
 from ap.accrual_coding import coding_of, cost_of
 from ap.accrual_model import Accrual, AccrualChoice, AccrualCoding, AccrualRow, ChosenLine
-from ap.accrual_store import MONTH, AccrualStore, Kept, earlier, said
+from ap.accrual_store import FACTS, MONTH, AccrualStore, Kept, earlier, said, same
 from ap.activity import Activity
 from ap.duplicates import plain_number
 from ap.engine.loading import load_exports, load_tracker
@@ -38,7 +38,6 @@ NAMES = ("January February March April May June July August September October No
          "December").split()  # fmt: skip
 SIGNS = {"USD": "$", "CAD": "CAD$", "EUR": "€", "GBP": "£", "MXN": "MXN$"}
 CODE = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._/-]{0,39}")
-FACTS = ("number", "vendor", "amount_was")
 
 
 def default_month(today: date) -> str:
@@ -222,16 +221,19 @@ class AccrualDesk:
     ) -> tuple[AccrualChoice, str]:
         """The new choice, and what was done in words."""
         new, cur = old.model_copy(deep=True), now.currency
+        seen = {was: getattr(now, name) for was, name in FACTS.items()}
+        if row is None:  # not in the month's list: its GR is not known
+            seen |= {"gr_was": None, "credits_was": None}
         if new.number is None:
-            new.number, new.vendor, new.amount_was = now.number, now.vendor, now.amount
+            new = new.model_copy(update=seen)
         if set(change) == {"on"} and isinstance(change["on"], bool):
             new.on = change["on"]
             return new, "included" if new.on else "left out"
         if row is None:
             raise APError("not_found", "Add the invoice to the accrual first.")
-        if _moved(old, now):  # typed for another amount: not used any more
+        if _moved(old, now):  # typed for another amount, GR or currency: not used any more
             new.amount, new.lines, new.net = None, [], {}
-        new.amount_was = now.amount
+        new = new.model_copy(update=seen)
         keys = {x.key for x in row.lines} | {k for x in row.lines for k in x.netted}
         if set(change) == {"amount"}:
             value = change["amount"]
@@ -306,7 +308,7 @@ class AccrualDesk:
         made = Kept.model_validate(saved.get("made"))
         with self._choosing:
             now = self.store.load().get(month, {}).get(invoice)
-            if now is not None and said(now.choice) == (said(before.choice) if before else {}):
+            if same(now, before):
                 return  # it is as it was already
             put = before or Kept(at=self.store.now(), company=made.company)
             self.store.put(month, invoice, put, only=made)
@@ -323,8 +325,12 @@ def coded(c: AccrualCoding) -> str:
 
 
 def _moved(choice: AccrualChoice, now: AccrualRow) -> bool:
-    was = choice.amount_was
-    return was is not None and now.amount is not None and abs(was - now.amount) >= CENT
+    """What a typed amount or split was about is not so any more (as in ``ap.accrual``)."""
+    for name in ("amount_was", "gr_was", "credits_was"):
+        was, today = getattr(choice, name), getattr(now, FACTS[name])
+        if was is not None and (today is None or abs(was - today) >= CENT):
+            return True
+    return choice.currency_was not in (None, now.currency)
 
 
 def other_invoice(choice: AccrualChoice, now: AccrualRow) -> bool:

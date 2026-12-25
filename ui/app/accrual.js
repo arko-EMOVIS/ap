@@ -22,6 +22,9 @@
   function toCheck(r) { return r.on && lines(r).some(function (x) { return x.match !== 'Matched'; }); }
   function row(id) { return A && A.rows.filter(function (r) { return r.id === id; })[0]; }
   function mine(r) { return chosen[r.id] || {}; }
+  /* a typed amount or a split that still counts: AP does not use one from before the invoice or its GR changed */
+  function typedNow(r) { var m = mine(r); return m.amount != null && Math.abs(m.amount - r.to_accrue) < CENT; }
+  function byHand(r) { return r.lines.some(function (x) { return /^you\|/.test(x.key); }); }
 
   /* ---------- which rows ---------- */
   var SHOW = { on: function (r) { return r.on || !r.left_out; }, check: toCheck, out: function (r) { return !!r.left_out && r.left_out !== 'elsewhere'; } };
@@ -80,12 +83,12 @@
       var is = !!x.coding && code(o.coding) === now;
       return h`<button class="am-acc-option" type="button" aria-pressed="${String(is)}" data-acc-code="${n}" data-at="${all.indexOf(o)}">${AP.icon('check')}<span class="am-grow"><b>${said(o.coding)}</b><small>${is ? x.reason : o.reason}</small></span></button>`;
     })}</div>` : h`<p class="am-muted">${x.reason}</p>`}${all.length && !x.coding ? h`<p class="am-warn">${AP.icon('warning')}<span>${x.reason}</span></p>` : ''}
-      ${other === x.key ? h`<div class="am-acc-type">${field('acc-gl', 'GL', '')}${field('acc-cost', 'WBS or Cost Center', '')}<button class="s4-button" type="button" id="acc-use" data-acc-use="${n}">Use</button></div>` :
-        h`<div class="am-acc-tools">${open ? '' : small('Show All ' + all.length, h`data-acc-more="${k}"`)}${small('Other Coding', h`data-acc-other="${x.key}"`, 'edit')}${r.lines.length > 1 ? '' : small('Split Amount', h`id="acc-split"`)}${own(r, x) ? small('Restore', h`data-acc-restore="${n}"`, 'undo') : ''}${x.amount < 0 && r.lines.length > 1 && !(mine(r).lines || []).length ? small('Net Against Another Line', h`data-acc-net="${x.key}"`) : ''}</div><div data-slot="${'acc net ' + x.key}"></div>`}
+      ${other && other.key === x.key ? h`<div class="am-acc-type">${field('acc-gl', 'GL', other.gl)}${field('acc-cost', 'WBS or Cost Center', other.cost)}<button class="s4-button" type="button" id="acc-use" data-acc-use="${n}">Use</button></div>` :
+        h`<div class="am-acc-tools">${open ? '' : small('Show All ' + all.length, h`data-acc-more="${k}"`)}${small('Other Coding', h`data-acc-other="${x.key}"`, 'edit')}${r.lines.length > 1 ? '' : small('Split Amount', h`id="acc-split"`)}${own(r, x) ? small('Restore', h`data-acc-restore="${n}"`, 'undo') : ''}${x.amount < 0 && r.lines.length > 1 && !byHand(r) ? small('Net Against Another Line', h`data-acc-net="${x.key}"`) : ''}</div><div data-slot="${'acc net ' + x.key}"></div>`}
       ${x.netted.map(function (one) { return h`<p class="am-muted">Another line is netted here. <button class="am-link" type="button" data-acc-apart="${one}">Separate</button></p>`; })}`;
   }
   function amountOf(r) {
-    var m = mine(r), typed = m.amount != null, bits = r.amount == null ? [] : ['Invoice ' + num(r.amount)];
+    var typed = typedNow(r), bits = r.amount == null ? [] : ['Invoice ' + num(r.amount)];
     if (r.credits) bits.push('credit memos ' + num(r.credits)); if (r.gr) bits.push((r.gr < 0 ? 'GR reversed ' : 'GR in SAP ') + num(Math.abs(r.gr)));
     if (typed) bits.push('entered by you');
     return h`<div class="am-acc-amounts">${field('acc-amount', 'To Accrue', typedAmount != null ? typedAmount : num(r.to_accrue).replace(/^\((.*)\)$/, '-$1'), wrong ? h`data-error="${wrong}"` : '')}<p class="am-muted">${bits.join(', ')}${typed ? h` <button class="am-link" type="button" id="acc-amount-back">Restore</button>` : ''}</p></div>`;
@@ -105,12 +108,12 @@
     return h`<div class="am-acc-one"><button class="am-acc-fold" type="button" aria-expanded="${String(open)}" id="${'acc-fold-' + n}" data-acc-fold="${n}">${AP.icon(open ? 'chevron-up' : 'chevron-down')}<span class="am-grow"><b>${x.label || 'Line ' + (n + 1)}</b><small>${[x.coding ? said(x.coding) : 'No coding', x.gr ? 'billed ' + num(x.billed) + ', GR in SAP ' + num(x.gr) : ''].filter(Boolean).join(', ')}</small></span>${x.match === 'Matched' ? '' : AP.status(x.match, HIDE[x.match])}<span class="s4-num">${num(x.amount)}</span></button>${open ? coding(r, x, n) : ''}</div>`;
   }
   function detail(r) {
-    var some = r.lines, many = some.length > 1, byHand = (mine(r).lines || []).length > 0;
+    var some = r.lines, many = some.length > 1;
     return h`<header class="am-head"><div class="am-grow"><h2 class="s4-headline-small">${r.vendor}</h2><p class="am-muted">${[r.number, AP.date(r.invoice_date), r.prpo && r.prpo !== 'No' ? r.prpo : '', r.description].filter(Boolean).join(', ')}</p></div><button class="s4-icon-button" type="button" id="acc-close" aria-label="Close" data-tooltip="Close">${AP.icon('close')}</button></header>
       ${r.reason ? h`<p class="am-acc-reason">${AP.icon('info')}<span>${r.reason}</span></p>` : ''}
       ${r.notes.map(function (t) { return /check/i.test(t) ? h`<p class="am-warn">${AP.icon('warning')}<span>${t}</span></p>` : h`<p class="am-acc-reason">${AP.icon('info')}<span>${t}</span></p>`; })}
       <section class="s4-pane" aria-label="Amount">${amountOf(r)}</section>
-      ${split && split.id === r.id ? splitForm() : byHand ? h`<section class="s4-pane" aria-label="Split"><h3 class="s4-pane-title">Split</h3><dl class="s4-dl">${some.map(function (x) { return h`<div class="s4-dl-row"><dt>${x.coding ? said(x.coding) : 'No coding'}</dt><dd>${num(x.amount)}</dd></div>`; })}</dl><div class="am-acc-tools">${small('Edit Split', h`id="acc-split"`, 'edit')}${small('Remove Split', h`id="acc-unsplit"`)}</div></section>` :
+      ${split && split.id === r.id ? splitForm() : byHand(r) ? h`<section class="s4-pane" aria-label="Split"><h3 class="s4-pane-title">Split</h3><dl class="s4-dl">${some.map(function (x) { return h`<div class="s4-dl-row"><dt>${x.coding ? said(x.coding) : 'No coding'}</dt><dd>${num(x.amount)}</dd></div>`; })}</dl><div class="am-acc-tools">${small('Edit Split', h`id="acc-split"`, 'edit')}${small('Remove Split', h`id="acc-unsplit"`)}</div></section>` :
         h`${many ? h`<section class="s4-pane am-acc-parts" aria-label="Lines">${some.map(function (x, n) { return part(r, x, n); })}</section>` : h`<section class="s4-pane" aria-label="Coding"><div class="am-acc-part-head"><h3 class="s4-pane-title am-grow">Coding</h3>${some[0].match === 'Matched' ? '' : AP.status(some[0].match, HIDE[some[0].match])}</div>${coding(r, some[0], 0)}</section>`}${many && !r.shared ? h`<div class="am-acc-tools">${small('Split Amount', h`id="acc-split"`)}</div>` : ''}`}
       <div class="am-buttons">${P.pdfButton(fileOf(r))}${r.id.indexOf('new|') === 0 ? '' : h`<button class="s4-button" data-variant="tonal" data-color="neutral" type="button" data-page-open="invoice" data-page-id="${r.id}">View Invoice</button>`}<button class="s4-button" data-variant="tonal" data-color="neutral" type="button" id="acc-toggle">${r.on ? 'Leave Out' : 'Include'}${AP.kbd('Space')}</button></div>`;
   }
@@ -118,9 +121,9 @@
   /* ---------- drawing ---------- */
   /* what is being typed, and the row the keys are on, stay where they are */
   function paint(el, html) {
-    var a = document.activeElement, id = el.contains(a) ? a.id || (a.closest('.am-acc-row') || {}).id : '', from = id && a.selectionStart, to = id && a.selectionEnd, value = id && a.value;
+    var a = document.activeElement, id = el.contains(a) ? a.id || (a.closest('.am-acc-row') || {}).id : '', from = id && a.selectionStart, to = id && a.selectionEnd;
     if (!AP.draw(el, html) || !id) return; var b = $(id); if (!b) return;
-    if (value != null && b.value !== value && b.type === 'text') b.value = value; b.focus({ preventScroll: true });
+    b.focus({ preventScroll: true });
     if (from != null && b.setSelectionRange && b.type === 'text') b.setSelectionRange(from, to);
   }
   function render() {
@@ -183,7 +186,7 @@
   function put(n, value) { var r = row(at), x = r.lines[n]; other = null; choose(r.id, r.lines.length === 1 ? { coding: value } : { part: x.key, coding: value }); }
   function restore(n) { var r = row(at), x = r.lines[n], m = mine(r); choose(r.id, m.parts && m.parts[x.key] ? { part: x.key, coding: null } : { coding: null }); }
   function use(n) {
-    var gl = $('acc-gl').value.trim(), c = $('acc-cost').value.trim(), r = row(at), x = r.lines[n]; if (!gl) { $('acc-gl').focus(); return AP.say('Enter a GL.'); }
+    var gl = other.gl.trim(), c = other.cost.trim(), r = row(at), x = r.lines[n]; if (!gl) { $('acc-gl').focus(); return AP.say('Enter a GL.'); }
     var value = { gl: gl, cost: c };
     choose(r.id, r.lines.length === 1 ? { coding: value } : { part: x.key, coding: value }, function (error) { if (error) AP.say(error); else other = null; });
   }
@@ -195,9 +198,9 @@
     choose(r.id, { amount: v });
   }
   function startSplit() {
-    var r = row(at), byHand = (mine(r).lines || []).length;
+    var r = row(at);
     function line(x) { return { gl: x.coding ? x.coding.gl : '', cost: cost(x.coding), amount: num(x.amount).replace(/^\((.*)\)$/, '-$1') }; }
-    split = { id: r.id, lines: byHand || r.lines.length > 1 ? r.lines.map(line) : [line(r.lines[0]), { gl: '', cost: '', amount: '' }], problem: '' };
+    split = { id: r.id, lines: byHand(r) || r.lines.length > 1 ? r.lines.map(line) : [line(r.lines[0]), { gl: '', cost: '', amount: '' }], problem: '' };
     render(); var f = $('acc-s-amount-0'); f.focus(); f.select();
   }
   function saveSplit() {
@@ -232,9 +235,9 @@
     else if (!r) return;
     else if (b.id === 'acc-close') close();
     else if (b.id === 'acc-toggle') tick(at);
-    else if (d.accCode != null) { var x = r.lines[+d.accCode], o = options(r, x)[+d.at]; if (!x.coding || code(o.coding) !== code(x.coding)) put(+d.accCode, o.coding); }
+    else if (d.accCode != null) { var x = r.lines[+d.accCode], o = options(r, x)[+d.at]; if (!x.coding || x.match !== 'Matched' || code(o.coding) !== code(x.coding)) put(+d.accCode, o.coding); }
     else if (d.accFold != null) { spread[r.id + r.lines[+d.accFold].key] = b.getAttribute('aria-expanded') !== 'true'; render(); }
-    else if (d.accOther != null) { other = d.accOther; render(); $('acc-gl').focus(); }
+    else if (d.accOther != null) { other = { key: d.accOther, gl: '', cost: '' }; render(); $('acc-gl').focus(); }
     else if (d.accUse != null) use(+d.accUse);
     else if (d.accRestore != null) restore(+d.accRestore);
     else if (d.accMore != null) { more[d.accMore] = true; render(); }
@@ -254,7 +257,13 @@
   work.addEventListener('input', function (e) {
     var m = /^acc-s-(gl|cost|amount)-(\d+)$/.exec(e.target.id);
     if (m && split) { split.lines[+m[2]][m[1]] = e.target.value; split.problem = ''; AP.draw($('acc-s-left'), splitLeft()); $('acc-s-problem').textContent = ''; }
+    else if (other && e.target.id === 'acc-gl') other.gl = e.target.value; else if (other && e.target.id === 'acc-cost') other.cost = e.target.value;
     else if (e.target.id === 'acc-amount') typedAmount = e.target.value;
+  });
+  /* the last empty amount of a split takes what is left */
+  work.addEventListener('focusin', function (e) {
+    var m = /^acc-s-amount-(\d+)$/.exec(e.target.id), n; if (!m || !split || e.target.value || Math.abs(n = left()) < CENT) return;
+    split.lines[+m[1]].amount = e.target.value = AP.plain(n); e.target.select(); AP.draw($('acc-s-left'), splitLeft());
   });
   work.addEventListener('change', function (e) { if (e.target.id === 'acc-amount' && typedAmount != null) amount(e.target); });
   work.addEventListener('keydown', function (e) {
@@ -270,9 +279,9 @@
     else if (key === 'Escape' && opened) { e.preventDefault(); close(); }
     else if (e.repeat || !at) return;
     else if (key === 'u') { e.preventDefault(); S.undo(); }
-    else if (key === ' ' && free) { e.preventDefault(); tick(at); }
-    else if (key === 'Enter' && free) { e.preventDefault(); if (opened) close(); else open(at); }
-  });
+    else if (key === ' ' && free) { e.preventDefault(); e.stopPropagation(); tick(at); }
+    else if (key === 'Enter' && free) { e.preventDefault(); e.stopPropagation(); if (opened) close(); else open(at); }
+  }, true);                                          /* before Orion, which makes a click of Enter on a row */
 
   side = P.side($('acc-side'));
   AP.accrualView = { month: function () { return month; } };
