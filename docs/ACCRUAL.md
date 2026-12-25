@@ -22,7 +22,8 @@ One table by company, with totals per company and currency, never added across c
 
 ## Which invoices, and how much
 - Ticked: in the tracker, not N/A, no Date Recorded, invoice date up to the last day of the month. Credit memos too, as negative amounts.
-- **To accrue = the invoice without GST and QST, less the GR already in SAP for it.** US sales tax stays in. What has a GR is already a cost in SAP;
+- **To accrue = the invoice with its taxes (GST and QST too), less the GR already in SAP for it.*. A GR has no GST or QST, so those stay to accrue.
+  What has a GR is already a cost in SAP;
   accruing it again counts it twice. So a full GR starts without a tick, a partial one accrues the rest.
 - Without a tick, with the reason: recorded after the month's end, for a later month (the rule in Reminders), entered twice, no
   readable amount or currency, saved in New Invoices but not in the tracker yet.
@@ -83,12 +84,10 @@ Pieces 2 to 4 are arithmetic: tests first, then an independent review. Compare w
 **Tests:** each row of the tables above on the made-up company; totals equal the lines to the cent; nothing with a full GR is ticked; a WBS of
 another company is never Matched; currencies are never added; a missing GL export changes no other answer.
 
-## Questions for Arko
-1. Leave out what already has a GR in SAP? **Pick:** yes, accrue only the rest. The skill does this only for the cloud invoice, so please confirm.
-2. Accrue 1320 invoices without GST and QST? **Pick:** yes.
-3. A recorded date after the month's end: was it in the books of that month? **Pick:** left out, one tick to add it.
-4. Small negative lines from rounded GRs: keep or net? **Pick:** keep on their own coding.
-5. Does accounting need a fixed Excel layout? **Pick:** the columns above; send one accepted file if there is one.
-6. Words or percentages for how sure? **Pick:** words.
-7. Will you still download the GL exports each month? **Pick:** start without them, add them if too many rows are Check or No Match.
-8. A place in the sidebar all month? **Pick:** yes, without a count.
+## Answers (Arko, December 25, 2026)
+1. What already has a GR is left out; only the rest is accrued.
+2. 1320 invoices are accrued **with** GST and QST.
+3. Recorded after the month's end: left out, one tick adds it.
+
+Claude's reading, not confirmed: small negative lines stay on their own coding; the columns above; words, not percentages; no GL exports at first; in the
+sidebar all month without a count; when the whole net amount has a GR, only GST and QST are left, and the invoice starts without a tick.
