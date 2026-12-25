@@ -94,7 +94,7 @@ and the save; Undo after a stamp or move refuses; no formula column in any copie
 `src/ap/msg.py` reads an email (with `olefile`, BSD license), `src/ap/invoice_text.py` what a PDF prints, `src/ap/new_invoices.py` makes the
 fields, marks and file name, and `src/ap/inbox.py` reads the folder in the background and keeps what it read on the PC. `src/ap/saving.py` holds Save, Undo, what was typed
 or put aside, and `ap-new-invoices.json`. Piece 4 had two file-safety reviews; Save and Undo were
-then made simpler, and that is not reviewed yet.
+then made simpler and reviewed again: no file lost, replaced or wrongly moved.
 The screen is `ui/app/new.js` with `src/ap/app/bridge_new_invoices.py`; `src/ap/tracker_row.py` makes the row for the tracker. The email folder is chosen
 on the screen or in Settings, Folder, and kept in the app's own settings on this computer. The made-up company has such a folder (`ap.demo.emails`).
 
