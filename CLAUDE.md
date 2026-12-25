@@ -21,7 +21,8 @@ Read `docs/STATUS.md` before changing anything, and update it when a decision or
 
 If a task seems to need one broken, leave that part, ask Arko, and carry on with the rest.
 
-1. **The app writes only in its data folder** (`AP Matching Data`) and its own cache. **One exception, only when a person
+1. **The app writes only in its data folder** (`AP Matching Data`) and its own cache, and replaces its own exe with an update it checked
+   (`src/ap/updates.py`). **One exception, only when a person
    clicks:** it adds the SAP number they gave to that invoice's PDF and moves that PDF to its next folder, or moves a
    misplaced PDF to the folder the tracker says, or renames a misnamed PDF, in its folder, to the tracker's
    File Name. It never changes what the PDF already holds, never replaces another file and never deletes one. It never writes, saves, renames, moves or deletes the tracker, an SAP export or anything else in the AP
