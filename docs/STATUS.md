@@ -51,6 +51,10 @@ Start here. The documents of the first app and the agent before it were deleted 
   - Stray, doubled and non-breaking spaces in a heading do not matter (`src/ap/headings.py`), in the tracker, the exports and Go to Cell.
   The daily run's script needs the same rules (all but the Reminders ones).
 
+- **New Invoices and Accrual are drafted, not built** (December 25, 2026): `docs/NEW_INVOICES.md` and `docs/ACCRUAL.md`, with pictures sent to Arko. Their
+  questions wait for an answer. Payments due and vendor statements are dropped (Arko).
+- **Two workbooks** (Arko, December 25, 2026): a redesigned Accounts Payable workbook that only Arko types in (AP and the daily run only read it), and
+  AP Matching as a backup made on request. Update Cell therefore no longer fits.
 - **Reading invoices stays as it is** (Arko, December 25, 2026): the daily run opens a PDF only when SAP does not settle the match. No
   wider reading or OCR. The `ap-matching` skill now has a second agent check new changes against SAP before saving (on 14
   test lines it accepted none of the 7 wrong ones).
