@@ -286,3 +286,11 @@ def test_the_vendor_in_a_name():
     ):
         said = named(name)
         assert (said.vendor, said.number) == (vendor, number)
+
+
+def test_a_path_too_long_for_windows_stays(make, root, monkeypatch):
+    ws = make(("Halden Fiber", "recorded"))
+    monkeypatch.setattr("ap.moving.LONGEST", 60)
+    before, (move,) = tree(root), ws.look_moves({})
+    assert move.state == "blocked" and "too long" in move.why[0]
+    assert not ws.move([move.id], {}).acts and tree(root) == before

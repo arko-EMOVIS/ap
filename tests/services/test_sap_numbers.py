@@ -74,7 +74,7 @@ def numbers(path: Path) -> tuple[str, ...]:
 @pytest.fixture
 def place(root, monkeypatch):
     """The folders by the short names people use."""
-    for module in ("ap.sap_numbers", "ap.io.invoice_pdfs"):  # the tests' own folders are deep
+    for module in ("ap.sap_numbers", "ap.moving", "ap.io.invoice_pdfs"):  # these are deep
         monkeypatch.setattr(f"{module}.LONGEST", 1000)
     tech = root.parent.parent / "1279 - Tech" / "Accounts Payable"
     invoice_pdf(root / NOT_RECORDED / f"{HALDEN}.pdf", "Halden Fiber", "77120", "$1,200.00")
@@ -1030,7 +1030,7 @@ def test_a_stop_while_filing_is_settled_at_the_next_look(place, ready, root, mon
     with pytest.raises(Closed):
         ws.stamp(ask, [row.id])
     monkeypatch.undo()
-    for module in ("ap.sap_numbers", "ap.io.invoice_pdfs"):
+    for module in ("ap.sap_numbers", "ap.moving", "ap.io.invoice_pdfs"):
         monkeypatch.setattr(f"{module}.LONGEST", 1000)
     again = ready()
     assert again.snapshot().recorded == {}
