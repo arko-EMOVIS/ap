@@ -84,7 +84,7 @@ select nothing. Never save, never change a filter; if a filter hides the row, sa
 Record in SAP, and both dates in Invoice Filing. It finds the row the same way, then:
 
 - enters nothing if the tracker is closed, read-only or protected, Excel is busy, the row or column is hidden, the cell has a
-  formula, or it no longer holds what AP read; and says which. The value is already there: it only marks the change done.
+  formula, it no longer holds what AP read, the row's amount or dates differ, or the tracker has the invoice twice; and says which. The value is already there: it only marks the change done.
 - writes the old value in the history first, enters the value, reads the cell back, and puts the old one back if Excel made
   something else of it. If Excel does not answer, it says that it is not confirmed.
 - never saves. With AutoSave on, Excel does; without it, AP reminds the person.

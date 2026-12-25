@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import threading
+
 import pytest
 from openpyxl import load_workbook
 
@@ -140,3 +142,27 @@ def test_the_buttons_fit_at_every_window_size(today, width):
         const r = box.getBoundingClientRect().right;
         return Math.max(...[...box.children].map(b => b.getBoundingClientRect().right - r)); }""")
     assert over <= 0.5
+
+
+def test_excel_that_hangs_frees_the_page_and_says_so_when_it_answers(app, book, page):
+    page.clock.install()
+    ready(app, page)
+    page.wait_for_function("!AP.store.refreshing", timeout=30_000)
+    c = page.evaluate(SINGLE)
+    gate = threading.Event()
+    app.api._door = lambda: Slow(book, gate)
+    opened(page, c)
+    page.locator("#today-update").click()
+    page.get_by_text("Updating").wait_for()
+    page.clock.fast_forward(26_000)
+    page.get_by_text("Excel does not answer. Check the cell in the tracker.").wait_for()
+    page.wait_for_function("AP.store.saving === 0")
+    gate.set()
+    page.locator(".s4-snackbar", has_text="Excel answered: updated").wait_for()
+    page.wait_for_function("k => AP.store.marks[k]", arg=c["key"])
+
+
+def Slow(book, gate):
+    desk = Desk(book)
+    desk.before = lambda b: gate.wait(20)
+    return desk

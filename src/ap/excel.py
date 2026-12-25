@@ -407,7 +407,12 @@ def go_to_cell(
 
 ENTERED = ("PR/PO", "GR", "Date Recorded", "Payment Date")
 DATES = ("Date Recorded", "Payment Date")
+REFUSED = "Excel did not accept the value. Finish editing in Excel, or enter it by hand."
 UNSURE = "Excel did not confirm it. Check the cell in the tracker."
+
+
+class NotTaken(ExcelBusy):
+    """Excel answered every question, and turned the value itself away."""
 
 
 class NotConfirmed(APError):
@@ -438,14 +443,16 @@ def exactly(a: Any, b: Any) -> bool:
 
 
 def _to_change(
-    door: ExcelDoor, target: Target, invoice: Invoice, field: str, twins: Sequence[Invoice]
+    door: ExcelDoor, target: Target, invoice: Invoice, field: str
 ) -> tuple[Any, Any, Held]:
-    """The workbook, the cell and what it holds, or why AP may not change it."""
+    """The workbook, the cell and what it holds, or why AP may not change it. An invoice that the
+    open tracker has twice is refused: to select the wrong row is harmless, to change it is not."""
     wb = _open_tracker(door, target)
     if bool(wb.ReadOnly):
         raise APError("read_only", "The tracker is open read-only, so AP cannot update it.")
     ws = _sheet(wb)
-    spot = find_spot(ws, invoice, field, twins)
+    spot = find_spot(ws, invoice, field)
+    _as_read(ws, spot.row, invoice)
     cell = ws.Range(spot.cell)
     if bool(cell.EntireRow.Hidden):
         raise APError(
@@ -464,50 +471,102 @@ def _to_change(
     return wb, cell, Held(spot.cell, raw, cell_text(cell.Value))
 
 
-def _look(door: ExcelDoor, target: Target, invoice: Invoice, field: str, twins) -> Held:
-    return _to_change(door, target, invoice, field, twins)[2]
+def _as_read(ws: Any, row: int, invoice: Invoice) -> None:
+    """The row's amount and dates are what AP read, or it may be another row by now. What AP cannot
+    read as an amount or a date says nothing."""
+    names: list[str] = []
+    for texts in ws.Range(f"A1:{column_letter(HEADER_COLS)}{HEADER_ROWS}").Value:
+        names = [" ".join(cell_text(v).split()) for v in texts]
+        if "Invoice #" in names and "PR/PO" in names:
+            break
+    for name, attr, form in TELL_FIRST:
+        if name not in names:
+            continue
+        has = _column(ws, names.index(name) + 1, row, row)[0]
+        if has is None or isinstance(has, str):
+            continue
+        read = getattr(invoice, attr)
+        if attr == "amount":  # half a cent can be rounded either way
+            alike = abs(float(has) - float(read)) < 0.01
+        else:
+            alike = form(has) == form(read)
+        if not alike:
+            raise APError(
+                "row_changed",
+                f"Row {row} has another {name.lower()} than AP read. Nothing was updated. "
+                "Save the tracker and refresh.",
+            )
 
 
 def _put(
-    door: ExcelDoor, target: Target, invoice: Invoice, field: str, twins: Sequence[Invoice],
-    was: Any, value: Any, back: bool, tried: list[bool], again: Callable[..., Any],
+    door: ExcelDoor, target: Target, invoice: Invoice, field: str,
+    was: Any, value: Any, back: bool, still: Callable[[], None], tried: list[bool],
+    again: Callable[..., Any],
 ) -> dict[str, Any]:  # fmt: skip
-    wb, cell, held = _to_change(door, target, invoice, field, twins)
+    wb, cell, held = _to_change(door, target, invoice, field)
     if not exactly(held.raw, was):
         raise APError(
             "cell_changed", f"{held.cell} was changed a moment ago. Nothing was updated. Try again."
         )
-    if find_spot(_sheet(wb), invoice, field, twins).cell != held.cell:  # sorted this very moment
+    if find_spot(_sheet(wb), invoice, field).cell != held.cell:  # sorted this very moment
         raise ExcelBusy
+    still()
     try:
-        door.enter(cell, "" if value is None else value)
-    except ExcelBusy:
-        raise  # Excel turned it away: nothing was entered
+        door.enter(cell, _typing(value))
+    except ExcelBusy:  # Excel turned it away: nothing was entered
+        raise NotTaken from None
     except Exception:
-        tried.append(True)  # it may have been
-        raise
+        log.warning("Excel answered the update with an error\n%s", traceback.format_exc())
+        tried.append(True)  # it may have been entered
+        if again(lambda: exactly(cell.Value2, was)):
+            raise APError(
+                "not_taken", f"Excel did not accept the value. {held.cell} is unchanged."
+            ) from None
     tried.append(True)
 
-    def took() -> bool:
-        if back:
-            return exactly(cell.Value2, value)
-        return reads_as(cell.Value, field) == reads_as(value, field)
+    if back:
+        if _put_back(door, cell, value, again, typed=True):
+            return _entered(wb, cell, held.cell)
+    else:
+        wanted = date.fromisoformat(value) if field in DATES else value
+        if again(lambda: reads_as(cell.Value, field) == reads_as(wanted, field)):
+            return _entered(wb, cell, held.cell)
+    # Excel made something else of it
+    if not _put_back(door, cell, was, again):
+        raise NotConfirmed(f"Excel changed what AP entered in {held.cell}. Check the cell.")
+    raise APError(
+        "not_taken", f"Excel did not keep the value in {held.cell}, so AP left it as it was."
+    )
 
-    if field in DATES and not back:
-        value = date.fromisoformat(value)
-    if not again(took):
-        # Excel made something else of it. A text that looks like a number needs its apostrophe
-        if back and isinstance(value, str):
-            again(lambda: door.enter(cell, "'" + value))
-            if again(took):
-                return _entered(wb, cell, held.cell)
-        again(lambda: door.enter(cell, "" if was is None else was))
-        if not again(lambda: exactly(cell.Value2, was)):
-            raise NotConfirmed(f"Excel changed what AP entered in {held.cell}. Check the cell.")
-        raise APError(
-            "not_taken", f"Excel did not keep the value in {held.cell}, so AP put the old one back."
-        )
-    return _entered(wb, cell, held.cell)
+
+def _typing(raw: Any) -> Any:
+    """What to type for this content. A text that would become a formula needs its apostrophe."""
+    if isinstance(raw, str) and raw[:1] in ("=", "+", "-", "@"):
+        return "'" + raw
+    return "" if raw is None else raw
+
+
+def _put_back(
+    door: ExcelDoor, cell: Any, raw: Any, again: Callable[..., Any], *, typed: bool = False
+) -> bool:
+    """The cell holds what was there before. ``typed``: it was entered once already. A text that
+    looks like a number needs its apostrophe; a number in a cell formatted as text comes back as
+    the same digits, which is as near as Excel lets it."""
+    if not typed:
+        again(lambda: door.enter(cell, _typing(raw)))
+    if again(lambda: exactly(cell.Value2, raw)):
+        return True
+    if isinstance(raw, str):
+        again(lambda: door.enter(cell, "'" + raw))
+        return bool(again(lambda: exactly(cell.Value2, raw)))
+    return bool(again(lambda: is_back(cell.Value2, raw)))
+
+
+def is_back(now: Any, before: Any) -> bool:
+    """The cell has its old content, or for a number in a cell formatted as text the same digits."""
+    return exactly(now, before) or (
+        isinstance(now, str) and not isinstance(before, str) and plain(now) == plain(before) != ""
+    )
 
 
 def _entered(wb: Any, cell: Any, name: str) -> dict[str, Any]:
@@ -530,10 +589,13 @@ def _patiently(
     """Do it, and again for a few seconds while Excel is busy. Once something was entered it never
     starts over. Errors come out as plain ones, without Excel's objects in them (see ``_try``)."""
 
+    refused: list[bool] = []
+
     def one() -> tuple[bool, Any]:
         try:
             return True, work()
-        except ExcelBusy:
+        except ExcelBusy as exc:
+            refused[:] = [isinstance(exc, NotTaken)]
             return bool(tried), (NotConfirmed, UNSURE) if tried else None
         except NotConfirmed as exc:
             return True, (NotConfirmed, exc.message)
@@ -551,14 +613,14 @@ def _patiently(
                 break
             sleep(0.25)
     if not over:
-        raise APError("excel_busy", BUSY)
+        raise APError("excel_busy", REFUSED if refused == [True] else BUSY)
     if isinstance(got, tuple):
         raise got[0](*got[1:])
     return got
 
 
 def look(
-    door: ExcelDoor, target: Target, invoice: Invoice, field: str, twins: Sequence[Invoice] = (),
+    door: ExcelDoor, target: Target, invoice: Invoice, field: str,
     *, patience: float = 3.0, sleep: Callable[[float], None] = time.sleep,
     clock: Callable[[], float] = time.monotonic,
 ) -> Held:  # fmt: skip
@@ -566,17 +628,19 @@ def look(
     if field not in ENTERED:
         raise APError("invalid_input", "AP does not update that column.")
     return _patiently(
-        door, lambda: _look(door, target, invoice, field, twins), [], patience, sleep, clock)
+        door, lambda: _to_change(door, target, invoice, field)[2], [], patience, sleep, clock)
 
 
 def put(
-    door: ExcelDoor, target: Target, invoice: Invoice, field: str, twins: Sequence[Invoice] = (),
-    *, was: Any, value: Any, back: bool = False, patience: float = 3.0,
+    door: ExcelDoor, target: Target, invoice: Invoice, field: str,
+    *, was: Any, value: Any, back: bool = False, still: Callable[[], None] = lambda: None,
+    patience: float = 3.0,
     sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.monotonic,
 ) -> dict[str, Any]:  # fmt: skip
     """Enter ``value`` if the cell still holds exactly ``was``, and read it back. ``value`` is what
     a person would type; a date is ``2026-12-28``, which Excel reads as a date in every language.
-    With ``back`` it is the raw content that was there before.
+    With ``back`` it is the raw content that was there before. ``still`` is asked at the last
+    moment, and raises when the person no longer wants it.
 
     ``NotConfirmed``: something was entered and AP cannot say what the cell holds. Any other
     ``APError``: the cell holds what it held."""
@@ -601,7 +665,7 @@ def put(
     return _patiently(
         door,
         lambda: _put(
-            door, target, invoice, field, twins, was, value, back, tried, again),
+            door, target, invoice, field, was, value, back, still, tried, again),
         tried, patience, sleep, clock,
     )  # fmt: skip
 
@@ -759,7 +823,12 @@ class ComDoor:  # pragma: no cover - needs Windows and Excel
     def enter(self, cell: Any, value: Any) -> None:
         """Type ``value`` in one cell, as pasting its text does."""
         com = cell._obj
-        _asking(lambda: setattr(com, "Value", value))
+        try:
+            com.Value = value
+        except Exception as exc:  # not _asking: here an AttributeError can hide a lost connection
+            if busy_error(exc):
+                raise ExcelBusy from exc
+            raise
 
     def to_front(self, workbook: Any) -> bool:
         try:

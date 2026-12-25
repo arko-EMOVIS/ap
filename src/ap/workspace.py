@@ -15,7 +15,8 @@ import math
 import re
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -115,6 +116,8 @@ def _without(state: dict[str, Any], keys: set[str]) -> dict[str, Any]:
     ]
     return {**state, "wrong_keys": left, "feedback": feedback}
 
+
+TOO_LATE = 20.0  # seconds: the page gives up on Excel a little later
 
 _SAID = {
     "done": ("done", "Marked done"),
@@ -641,7 +644,34 @@ class Workspace:
     def _enter(self, invoice_id: str, *args: Any) -> tuple[dict[str, Any], Act | None]:
         if self.enterer is None:
             raise APError("not_available", excel.NOT_WINDOWS)
-        return self.enterer.enter(*self.invoice_and_twins(invoice_id), *args)
+        invoice = self.invoice(invoice_id)
+        if len(self._same_number(invoice.number, invoice.vendor_id)) != 1:
+            raise APError(
+                "not_unique",
+                f"The tracker has invoice {invoice.number} from {invoice.vendor} more than once. "
+                "Use Go to Cell and enter it by hand.",
+            )
+        return self.enterer.enter(invoice, *args)
+
+    def _same_number(self, number: str, vendor_id: str) -> list[Invoice]:
+        """Every row with that number and vendor: their changes share one mark."""
+        with self._lock:
+            snap = self._snapshot
+        want = (excel.plain(number), excel.plain(vendor_id))
+        return [
+            i for i in (snap.invoices if snap else ())
+            if (excel.plain(i.number), excel.plain(i.vendor_id)) == want
+        ]  # fmt: skip
+
+    @contextmanager
+    def _one_entry(self) -> Iterator[None]:
+        """One cell at a time. When Excel hangs, the next one does not hang with it."""
+        if not self._entering.acquire(timeout=5):
+            raise APError("excel_busy", excel.BUSY)
+        try:
+            yield
+        finally:
+            self._entering.release()
 
     def update_cell(self, key: str) -> tuple[dict[str, Any], Mark, Act]:
         """Enter one of Today's changes in the tracker and mark it done. Only a change on AP's own
@@ -651,8 +681,25 @@ class Workspace:
         c = next((c for c in snap.changes if c.key == key), None) if snap else None
         if c is None:
             raise APError("not_found", "That change is not on the list anymore. Refresh.")
-        with self._entering:
-            got, act = self._enter(c.invoice_id, c.field, c.now, c.to, key)
+        with self._one_entry():
+            mine, end = self.marks.load().get(key), self.clock() + TOO_LATE
+
+            def newer() -> Mark | None:
+                """What the person said of it while Excel took its time."""
+                now = self.marks.load().get(key)
+                return now if now and now != mine else None
+
+            def still() -> None:
+                if newer():
+                    raise APError("changed", "It was marked in the meantime. Nothing was updated.")
+                if self.clock() > end:
+                    raise APError("excel_busy", "Excel took too long. Nothing was updated.")
+
+            got, act = self._enter(c.invoice_id, c.field, c.now, c.to, key, still)
+            if said := newer():  # it stays as they said
+                if act is None:
+                    raise APError("changed", "It was marked in the meantime.")
+                return got, said, act
             if act is None:
                 return got, *self.mark(key, "done", "")
             try:
@@ -671,22 +718,31 @@ class Workspace:
         if not have or field == "Date Recorded" and not have.sap:
             raise APError("not_found", "AP has no date to enter for that invoice. Refresh.")
         day = have.at.astimezone().date() if field == "Date Recorded" else have.day
-        with self._entering:
+        with self._one_entry():
             return self._enter(invoice_id, field, "", day.isoformat())
 
     def _undo_cell(self, saved: dict[str, Any]) -> None:
         """The old value back in the tracker, then the change back on the list."""
-        with self._lock:
-            invoices = list(self._snapshot.invoices) if self._snapshot else []
-        whose = recorded.find(saved["facts"], saved["invoice"], invoices)
-        if not whose:
-            raise APError("not_found", "AP does not find that invoice in the tracker. Refresh.")
+        was = saved["facts"]
+        rows = self._same_number(was["number"], was["vendor_id"])
+        now = recorded.facts(rows[0]) if len(rows) == 1 else {}
+        if any(now.get(name) != was.get(name) for name in ("amount", "date", "received")):
+            raise APError(
+                "not_unique",
+                f"AP is not sure which row of the tracker invoice {was['number']} is now. "
+                "Correct the cell in the tracker.",
+            )
         if self.enterer is None:
             raise APError("not_available", excel.NOT_WINDOWS)
-        with self._entering:
-            self.enterer.undo(saved, *self.invoice_and_twins(whose))
+        with self._one_entry():
+            self.enterer.undo(saved, rows[0])
             if saved.get("mark"):
-                self._undo_mark(saved["mark"])
+                try:
+                    self._undo_mark(saved["mark"])
+                except APError as exc:
+                    if exc.code != "changed":
+                        raise
+                    # marked again since: the cell is back, and the newer mark stays
 
     # -- Record in SAP -------------------------------------------------------------------------
     def set_recorded(self, invoice_id: str, yes: bool = True) -> Act | None:

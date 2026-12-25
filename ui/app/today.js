@@ -119,7 +119,8 @@
   /* ---------- update: AP enters the value ---------- */
   /* AP enters only what is on its list now, with the value written the tracker's way */
   var busy = false;
-  function ours(c) { return !!S.change[c.key]; }
+  /* an invoice the tracker has twice is entered by hand: its rows share their keys */
+  function ours(c) { return !!S.change[c.key] && !S.inv[c.key.split('|').slice(0, 2).join('|') + '|2']; }
   function update() {
     var x = item(), c = x && x.changes[line]; if (!c || !ours(c) || going || leaving || q.held() || Date.now() - settledAt < SLOW) return;
     var id = q.current, name = x.inv.vendor + ' ' + x.inv.number, cell = P.cell(c, x.inv);

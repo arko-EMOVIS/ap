@@ -29,6 +29,7 @@ def facts(invoice: Invoice) -> dict[str, Any]:
         "amount": invoice.amount,
         "date": invoice.invoice_date.isoformat() if invoice.invoice_date else "",
         "file": invoice.file_name,
+        "received": invoice.received.isoformat() if invoice.received else "",
     }
 
 

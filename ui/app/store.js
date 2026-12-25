@@ -96,13 +96,27 @@
   /* AP enters the new value in the open tracker and marks the change done. The mark shows only when take() is called, so the
      item can leave the list first. The promise gives the answer, or the error */
   S.updateCell = function (key) {
-    return AP.api.update_cell(key).then(function (r) {
+    function came(r) {
       if (!AP.isError(r)) r.take = function () {
         S.marks[key] = r.mark; S.acked[key] = true; S.mine[key] = { mark: r.mark, saved: Date.now() }; AP.emit('data'); return r.act;
       };
       return r;
-    });
+    }
+    return AP.api.update_cell(key).then(came);
   };
+  /* Excel can hang, on a question of its own perhaps: the page, and Undo, do not wait for ever. When the answer comes after
+     all, AP says so */
+  var EXCEL = 25000;
+  function inTime(p) {
+    return new Promise(function (done, fail) {
+      var late = false, t = setTimeout(function () { late = true; done({ error: { code: 'not_confirmed', message: 'Excel does not answer. Check the cell in the tracker.' } }); }, EXCEL);
+      p.then(function (r) {
+        clearTimeout(t); if (!late) return done(r);
+        S.readActs(); S.reload();
+        if (!AP.isError(r) && !r.already) AP.say('Excel answered: updated ' + r.cell, 'Undo', function () { S.undo(r.act); });
+      }, function (e) { clearTimeout(t); fail(e); });
+    });
+  }
   /* the mark an act made, also when it came with an updated cell */
   S.markOf = function (a) { var u = a.undo || {}; return u.do === 'mark' ? u.key : u.do === 'cell' && u.mark ? u.mark.key : ''; };
   /* put an item back that was marked before, however long ago */
@@ -194,7 +208,8 @@
     AP.api[m] = function () {
       var a = Array.prototype.slice.call(arguments);
       if (m === 'set_mark') a = [a[0], a[1], a[2] || '', [page, turn++]]; else if (m === 'clear_mark') a = [a[0], [page, turn++]];
-      return queue(call.apply(null, a).then(function (r) { S.readActs(); return r; }));
+      var p = call.apply(null, a); if (m.indexOf('update_') === 0) p = inTime(p);
+      return queue(p.then(function (r) { S.readActs(); return r; }));
     };
   });
   /* Undo one act. With none named: the last thing done, all of it when one press did several. What it changed comes back

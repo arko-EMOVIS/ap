@@ -11,6 +11,8 @@ Start here. The documents of the first app and the agent before it were deleted 
   Excel, with Undo (`docs/PLAN.md` section 3). It stays off `main`, so out of the released AP Beta, until Arko has tried it on Sample
   Data with real Excel. Not proven: real Excel, and a tracker that several people have open at once. Claude's readings, not
   confirmed: a hidden row is not updated until the filter is cleared; a date is entered only in an empty cell.
+  The independent review found two ways to reach the wrong row, both with an invoice that is in the tracker twice: AP now refuses those
+  and leaves them to Go to Cell. Its other faults are fixed with tests.
 - **Move PDF (Arko, December 24, 2026), replaces 7B:** File Issues moves a misplaced PDF to the folder the tracker says, one or all
   the certain ones, with Undo in the list and in History (`src/ap/moving.py`, hard rule 1 changed for it). Claude's readings, not
   confirmed: a PDF is not in "all" when it carries a SAP number and the tracker says Pending, a payment number and the tracker says

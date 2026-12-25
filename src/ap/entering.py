@@ -7,7 +7,7 @@ there before anything changes, so there is no update without an Undo.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from contextlib import AbstractContextManager
 from datetime import date
 from typing import Any
@@ -23,7 +23,10 @@ UseExcel = Callable[[], AbstractContextManager[tuple[excel.ExcelDoor, excel.Targ
 
 def _shown(text: str, field: str) -> str:
     if field in excel.DATES and text[:4].isdigit() and text[4:5] == "-":
-        day = date.fromisoformat(text[:10])
+        try:
+            day = date.fromisoformat(text[:10])
+        except ValueError:
+            return text
         return f"{day.month}/{day.day}/{day.year}"
     return text or "blank"
 
@@ -35,13 +38,13 @@ class Enterer:
         self.use, self.activity, self.sleep = use, activity, sleep
 
     def enter(
-        self, invoice: Invoice, twins: Sequence[Invoice], field: str, reads: str, value: str,
-        key: str = "",
+        self, invoice: Invoice, field: str, reads: str, value: str,
+        key: str = "", still: Callable[[], None] = lambda: None,
     ) -> tuple[dict[str, Any], Act | None]:  # fmt: skip
         """``reads`` is what AP read in the cell, ``value`` what goes in. ``key`` is the change this
         settles. No act: the cell had the value already."""
         with self.use() as (door, target):
-            held = excel.look(door, target, invoice, field, twins, sleep=self.sleep)
+            held = excel.look(door, target, invoice, field, sleep=self.sleep)
             wanted = date.fromisoformat(value) if field in excel.DATES else value
             if excel.reads_as(held.raw, field) == excel.reads_as(wanted, field):
                 return {"cell": held.cell, "saves": True, "already": True}, None
@@ -63,8 +66,8 @@ class Enterer:
             act = self.activity.add(KIND, f"Updated {held.cell}: {says}", saved, must=True)
             try:
                 got = excel.put(
-                    door, target, invoice, field, twins,
-                    was=held.raw, value=value, sleep=self.sleep,
+                    door, target, invoice, field,
+                    was=held.raw, value=value, still=still, sleep=self.sleep,
                 )  # fmt: skip
             except excel.NotConfirmed:
                 self.activity.amend(act, f"Not confirmed: {held.cell}, {says}", saved)
@@ -74,12 +77,12 @@ class Enterer:
                 raise
             return {**got, "already": False}, act
 
-    def undo(self, saved: dict[str, Any], invoice: Invoice, twins: Sequence[Invoice]) -> None:
+    def undo(self, saved: dict[str, Any], invoice: Invoice) -> None:
         """Put back what was there, unless the cell holds something else by now."""
         field, before = saved["field"], saved["before"]
         with self.use() as (door, target):
-            held = excel.look(door, target, invoice, field, twins, sleep=self.sleep)
-            if excel.exactly(held.raw, before):
+            held = excel.look(door, target, invoice, field, sleep=self.sleep)
+            if excel.is_back(held.raw, before):
                 return  # it is there already: never entered, or closed without saving
             value = saved["value"]
             wanted = date.fromisoformat(value) if field in excel.DATES else value
@@ -90,6 +93,6 @@ class Enterer:
                     "Correct it in the tracker.",
                 )
             excel.put(
-                door, target, invoice, field, twins,
+                door, target, invoice, field,
                 was=held.raw, value=before, back=True, sleep=self.sleep,
             )  # fmt: skip

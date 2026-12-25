@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import datetime
+from datetime import date, datetime
 
 import pytest
 
@@ -13,7 +13,10 @@ from ap.errors import APError
 from ap.excel import NotConfirmed, Target, look, put
 
 from .test_bridge import failed, make_api, refreshed  # noqa: F401 - a fixture
-from .test_excel import FOLDER, ROWS, TRACKER, WEB, Book, Door, Look, excel_col, invoice
+from .test_excel import FOLDER, TRACKER, WEB, Book, Door, Look, excel_col, invoice
+from .test_excel import ROWS as DATED
+
+ROWS = [[None, *r[1:]] for r in DATED]  # the day received has tests of its own
 
 
 def typed(value):
@@ -177,14 +180,51 @@ def test_busy_before_and_after():
 
 
 def test_excel_broke_off_in_the_middle():
-    book, door = Sheet(), Desk()
-    door.books = (book,)
+    """AP asks the cell what became of it, and says so when that fails too."""
 
     def gone(b):
         raise OSError("The remote procedure call failed")
 
-    door.after = gone
+    book, door = Sheet(), Desk()
+    door.books, door.after = (book,), gone
+    assert do(door)["cell"] == "F3" and len(book.wrote) == 1  # it did go in
+    book, door.after, door.before = Sheet(), lambda b: None, gone
+    door.books = (book,)
+    assert refused(door).code == "not_taken" and book.cell("F3") == "No"
+
+    def dead(b):
+        b.busy = 10_000
+        gone(b)
+
+    book, door.after, door.before = Sheet(), dead, lambda b: None
+    door.books = (book,)
     assert isinstance(refused(door), NotConfirmed) and len(book.wrote) == 1
+
+
+def test_excel_turns_only_the_value_away():
+    book, door = Sheet(), Desk()
+    door.books = (book,)
+
+    def no(b):
+        raise excel.ExcelBusy
+
+    door.before = no
+    got = refused(door)
+    assert got.code == "excel_busy" and "did not accept" in got.message and book.wrote == []
+
+
+def test_the_row_must_be_the_one_ap_read():
+    rows = [[datetime(2020, 1, 1), *r[1:]] for r in ROWS]
+    book = Sheet(rows=rows)
+    inv = invoice().model_copy(update={"received": date(2026, 12, 1)})
+    assert refused(Desk(book), inv=inv).code == "row_changed" and book.wrote == []
+    book.rows[2][0] = datetime(2026, 12, 1)
+    assert do(Desk(book), inv=inv)["cell"] == "F3"
+
+
+def test_an_invoice_the_open_tracker_has_twice_is_not_changed():
+    book = Sheet(rows=[*ROWS, ROWS[0]])
+    assert refused(Desk(book)).code == "not_unique" and book.wrote == []
 
 
 def test_sorted_between_the_look_and_the_click():
@@ -225,6 +265,30 @@ def test_back_is_exactly_what_was_there(before):
     do(Desk(book), was=before, value="Partial")
     do(Desk(book), was="Partial", value=before, back=True)
     assert book.cell("F3") == before and type(book.cell("F3")) is type(before)
+
+
+def test_a_number_in_a_cell_formatted_as_text_goes_back_as_the_same_digits():
+    rows = [list(r) for r in ROWS]
+    book = Sheet(rows=rows, takes=lambda v: str(int(v)) if type(v) is float else v or None)
+    do(Desk(book), field="PR/PO", was=4599000001.0, value="4599000009")
+    do(Desk(book), field="PR/PO", was="4599000009", value=4599000001.0, back=True)
+    assert book.cell("E3") == "4599000001"
+
+
+def test_a_text_that_looks_like_a_formula_goes_back_as_text():
+    rows = [list(r) for r in ROWS]
+    rows[0][5] = "Yes"
+    book = Sheet(rows=rows)
+    do(Desk(book), was="Yes", value="-PA", back=True)
+    assert book.wrote[0] == ("F3", "'-PA") and book.cell("F3") == "-PA"
+
+
+def test_the_old_text_goes_back_with_its_zeros_after_a_value_excel_changed():
+    rows = [list(r) for r in ROWS]
+    rows[0][5] = "0077"
+    book = Sheet(rows=rows, takes=lambda v: "Oui" if v == "Yes" else typed(v))
+    assert refused(Desk(book), was="0077").code == "not_taken"
+    assert book.cell("F3") == "0077"
 
 
 HEAD_DATES = ["Date Received", "Vendor ID", "Vendor Name", "Invoice #", "PR/PO", "GR",
@@ -388,3 +452,116 @@ def test_putting_the_mark_back_by_hand_keeps_the_way_back_to_the_cell(make_api):
     assert book.cell("F3") == c["now"]
 
 
+
+
+def swap(api, invoices):
+    ws = api._current()
+    ws._snapshot = ws._snapshot.model_copy(update={"invoices": invoices})
+
+
+def test_an_invoice_the_tracker_has_twice_is_entered_by_hand(make_api):  # noqa: F811
+    api, book, _, c = world(make_api)
+    was = list(api._current()._snapshot.invoices)
+    one = next(i for i in was if i.id == c["invoice_id"])
+    swap(api, [*was, one.model_copy(update={"id": one.id + "|2", "row": one.row + 1})])
+    assert failed(api.update_cell(c["key"])) == "not_unique"
+    assert book.wrote == [] and acts(api) == []
+
+
+def test_undo_never_picks_another_row(make_api):  # noqa: F811
+    api, book, _, c = world(make_api)
+    act = api.update_cell(c["key"])["act"]
+    was = list(api._current()._snapshot.invoices)
+    one = next(i for i in was if i.id == c["invoice_id"])
+    rest = [i for i in was if i is not one]
+    n = len(book.wrote)
+    for change in ({"amount": one.amount + 1}, {"received": None}, {"invoice_date": None}):
+        swap(api, [*rest, one.model_copy(update=change)])
+        assert failed(api.undo_act(act)) == "not_unique"
+    swap(api, [*was, one.model_copy(update={"id": one.id + "|2"})])
+    assert failed(api.undo_act(act)) == "not_unique"
+    swap(api, rest)
+    assert failed(api.undo_act(act)) == "not_unique"
+    assert len(book.wrote) == n and acts(api)[0]["undone"] is None
+    swap(api, was)
+    assert api.undo_act(act)["act"]["undone"]
+
+
+def test_undo_finishes_when_the_change_was_dismissed_since(make_api):  # noqa: F811
+    api, book, _, c = world(make_api)
+    act = api.update_cell(c["key"])["act"]
+    api.clear_mark(c["key"])
+    api.set_mark(c["key"], "wrong", "")
+    assert api.undo_act(act)["act"]["undone"] and book.cell("F3") == c["now"]
+    assert api.snapshot()["snapshot"]["marks"][c["key"]]["status"] == "wrong"
+
+
+def test_one_that_hangs_does_not_hold_the_next(make_api, monkeypatch):  # noqa: F811
+    api, book, _, c = world(make_api)
+    ws = api._current()
+    real = ws._entering
+
+    class Held:
+        def acquire(self, timeout):
+            return False
+
+    ws._entering = Held()
+    assert failed(api.update_cell(c["key"])) == "excel_busy" and book.wrote == []
+    ws._entering = real
+
+
+def test_words_in_a_date_cell_are_said_as_they_are():
+    from ap.entering import _shown
+
+    assert _shown("2026-Q4 run", "Payment Date") == "2026-Q4 run"
+
+
+def test_what_the_person_said_while_excel_hung_stands(make_api):  # noqa: F811
+    api, book, desk, c = world(make_api)
+    marks = api._current().marks
+
+    def dismiss(b):
+        marks.set(c["key"], "wrong", "not ours", "", None)
+
+    desk.after = dismiss  # during the write: the cell is updated, the mark is theirs
+    got = api.update_cell(c["key"])
+    assert (got["mark"]["status"], got["mark"]["note"]) == ("wrong", "not ours")
+    assert book.cell("F3") == c["to"]
+    desk.after = lambda b: None
+    assert api.undo_act(got["act"])["act"]["undone"] and book.cell("F3") == c["now"]
+    assert marks.load()[c["key"]].note == "not ours"
+
+
+def test_dismissed_or_too_late_just_before_the_write(make_api, monkeypatch):  # noqa: F811
+    api, book, desk, c = world(make_api)
+    ws, real = api._current(), excel.find_spot
+    now = [0.0]
+    monkeypatch.setattr(ws, "clock", lambda: now[0])
+
+    def slow(*a, **k):
+        now[0] += 60
+        return real(*a, **k)
+
+    monkeypatch.setattr(excel, "find_spot", slow)
+    assert failed(api.update_cell(c["key"])) == "excel_busy" and book.wrote == []
+
+    def dismissed(*a, **k):
+        ws.marks.set(c["key"], "wrong", "x", "", None)
+        return real(*a, **k)
+
+    monkeypatch.setattr(excel, "find_spot", dismissed)
+    assert failed(api.update_cell(c["key"])) == "changed" and book.wrote == []
+
+
+def test_half_a_cent_is_not_another_amount():
+    head = ["Amount", "Vendor ID", "Vendor Name", "Invoice #", "PR/PO", "GR", "File Name"]
+    rows = [[2.675, *r[1:]] for r in ROWS]
+    one = invoice().model_copy(update={"amount": 2.67})
+    assert do(Desk(Sheet(rows=rows, head=head)), inv=one)["cell"] == "F3"
+    other = one.model_copy(update={"amount": 2.60})
+    assert refused(Desk(Sheet(rows=rows, head=head)), inv=other).code == "row_changed"
+
+
+def test_digits_that_came_back_as_text_are_back():
+    assert excel.is_back("4599000001", 4599000001.0)
+    assert not excel.is_back("77", "0077") and not excel.is_back("", 5.0)
