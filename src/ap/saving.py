@@ -32,9 +32,9 @@ from ap.duplicates import plain_number
 from ap.errors import APError
 from ap.folders import Folders, _dirs
 from ap.inbox import Inbox, read_pdf_of
-from ap.io.invoice_pdfs import InvoicePdfs, digest, digest_of, taken_by
+from ap.io.invoice_pdfs import LONGEST, InvoicePdfs, digest, digest_of, taken_by
 from ap.io.jsondoc import JsonDoc
-from ap.io.safe import WriteArea, open_shared
+from ap.io.safe import WriteArea, open_shared, process_lock
 from ap.listing import STAGE_NAMES, words
 from ap.model import Act, FileIssue, Invoice, M
 from ap.msg import clean
@@ -48,7 +48,6 @@ log = logging.getLogger(__name__)
 NAME = "ap-new-invoices.json"
 REMOVED = "Removed Copies"
 KIND = "save"
-OPEN = "Not finished: "  # before the text of a save until its copy is there
 FIRST = datetime(1970, 1, 1, tzinfo=UTC)
 LATE = timedelta(days=3)
 MONEY = ("amount", "tax", "gst", "qst")
@@ -63,7 +62,7 @@ class Copy(M):
     path: str  # from the folder that holds the companies
     company: str
     sha: str  # of the copy as AP made it
-    size: int
+    size: int | None = None  # None: from before AP wrote it down
     source: str  # the PDF in the email
     email: str
     pages: list[int] = []  # empty: all of them
@@ -185,22 +184,8 @@ class SavedStore:
     def copies(self) -> dict[str, list[Copy]]:
         return {k: self._copies(v) for k, v in self.load().items()}
 
-    def find(self, key: str, copy_id: str) -> Copy | None:
-        """None only when the record is surely gone."""
-        raw = self.doc.read()
-        problem = self.doc.problem
-        self._merge_conflicts(raw)
-        entry = raw["items"].get(key, {})
-        if _understood(entry):
-            if copy := next((c for c in self._copies(entry) if c.id == copy_id), None):
-                return copy
-            left = [c for c in entry.get("copies", []) if isinstance(c, dict)]
-            if copy_id in entry.get("removed", []) or not (
-                problem or any(c.get("id") == copy_id for c in left)
-            ):
-                return None
-        raise APError("not_possible", "AP could not read its record of this copy, so nothing was "
-                      "changed.")  # fmt: skip
+    def was_removed(self, key: str, copy_id: str) -> bool:
+        return copy_id in self.load().get(key, {}).get("removed", [])
 
     def change(self, key: str, edit: Callable[[dict[str, Any]], None]) -> None:
         def one(raw: dict[str, Any]) -> bool:
@@ -234,16 +219,18 @@ class SavedStore:
     def add(self, key: str, copy: Copy) -> None:
         def edit(entry: dict[str, Any]) -> None:
             entry["copies"].append(copy.model_dump(mode="json"))
-            entry["removed"] = [x for x in entry["removed"] if x != copy.id]  # put back
 
         self.change(key, edit)
 
     def remove(self, key: str, copy_id: str) -> None:
+        """Also for a copy this file does not have yet: its record can still sync."""
+
         def edit(entry: dict[str, Any]) -> None:
             entry["copies"] = [
                 c for c in entry["copies"] if not isinstance(c, dict) or c.get("id") != copy_id
             ]
-            entry["removed"].append(copy_id)
+            if copy_id not in entry["removed"]:
+                entry["removed"].append(copy_id)
 
         self.change(key, edit)
 
@@ -268,10 +255,15 @@ class Desk:
         self.now, self.sleep = now, sleep
         self.store = SavedStore(area, folders.data, backups, now=now)
         self.pdfs = pdfs
+        self._lock_file = backups / "saving.lock"
         self.emails: Path | None = None  # the email folder, once it is chosen
         self._base = folders.root.parent.parent
         self._values: dict[str, dict[str, Value]] = {}  # the fields as last shown, by item
         self._digests: dict[Path, tuple[int, int, str]] = {}  # size, time, content
+
+    def _only_one(self) -> Any:
+        """One AP window on this PC at a time saves or undoes."""
+        return process_lock(self._lock_file, "Another AP window is saving. Try again in a moment.")
 
     # -- the list --------------------------------------------------------------------------------
     def folders_to_save(self) -> dict[str, Path]:
@@ -337,7 +329,7 @@ class Desk:
     def _as_made(self, path: Path, copy: Copy) -> bool:
         try:
             st = path.stat()
-            if st.st_size != copy.size:
+            if copy.size not in (None, st.st_size):
                 return False
             known = self._digests.get(path)
             if known is None or known[:2] != (st.st_size, st.st_mtime_ns):
@@ -383,7 +375,7 @@ class Desk:
         if folder is None:
             raise APError("no_folder", f"The folder for new invoices of {code} was not found. "
                           "Is OneDrive running?")  # fmt: skip
-        with self.pdfs.one:
+        with self.pdfs.one, self._only_one():
             return self._save(item, code, folder / item.file_name)
 
     def _save(self, item: NewInvoice, code: str, target: Path) -> SavedCopy:
@@ -402,23 +394,40 @@ class Desk:
             self.store.add(item.id, copy)
             return self._said(copy)
         text = f"Saved {item.vendor.value} {item.number.value} to {code}, Not Recorded"
-        undo = {"do": KIND, "key": copy.id, "item": item.id, "path": copy.path, "sha": copy.sha}
-        # the Undo is written down first: without one, nothing is saved
-        act = self.activity.add(KIND, OPEN + text, {**undo, "open": True}, must=True)
-        copy.act = act.id
+        undo = {"do": KIND, "key": copy.id, "item": item.id, "path": copy.path, "sha": copy.sha,
+                "size": copy.size}  # fmt: skip
         try:
-            self.store.add(item.id, copy)
             self.pdfs.create(target, data)
-        except (APError, OSError) as exc:
+        except OSError as exc:
             log.warning("a copy was not saved", exc_info=True)
-            self.activity.amend(act, f"Not done: {text}", None)
-            self._forget(item.id, copy.id)
-            if isinstance(exc, APError):
-                raise
             raise APError("not_saved", "The copy could not be saved. Is there room on the disk, "
                           "and is OneDrive running?") from exc  # fmt: skip
-        self.activity.amend(act, text, undo)
+        # nothing is written down before the file is there: AP closed here leaves only a PDF that
+        # the next Save finds
+        act = None
+        try:
+            act = self.activity.add(KIND, text, undo, must=True)
+            copy.act = act.id
+            self.store.add(item.id, copy)
+        except (APError, OSError) as exc:
+            log.warning("a copy was saved but not written down", exc_info=True)
+            self._back_out(item.id, copy, target, act)
+            why = exc.message if isinstance(exc, APError) else "AP could not write it down."
+            raise APError("not_saved", f"The copy was not saved. {why}") from exc
         return self._said(copy)
+
+    def _back_out(self, item: str, copy: Copy, target: Path, act: Act | None) -> None:
+        """Takes the copy just made out again, because AP could not write it down."""
+        try:
+            self._take_out(target, copy.id, copy.sha)
+        except (APError, OSError) as exc:
+            log.exception("a copy that was not written down could not be taken out")
+            how = "Undo it in History." if act else "It has no Undo: move it by hand if needed."
+            raise APError("half_saved", f"{target.name} is in the folder, but AP could not write "
+                          f"that down. {how}") from exc  # fmt: skip
+        if act is not None:
+            self.activity.amend(act, f"Not done: {act.text}", None)
+        self._forget(item, copy.id)
 
     def _pdf(self, item: NewInvoice) -> bytes:
         """Its bytes from one of its emails, exactly those that were read."""
@@ -459,79 +468,50 @@ class Desk:
                          act=copy.act)  # fmt: skip
 
     def _forget(self, item: str, copy: str) -> None:
-        """The record of a copy that is not there. Without it nothing is lost: only a copy whose
-        file is there counts."""
+        """The record of a copy that was taken out. When it stays, nothing is lost: only a copy
+        whose file is there counts."""
         try:
             self.store.remove(item, copy)
         except (APError, OSError):
             log.warning("a copy that is gone is still written down", exc_info=True)
 
-    def settle(self, acts: Iterable[Act]) -> bool:
-        """AP was closed or stopped while it saved: say what became of each copy it had written
-        down. True when something was settled."""
-        if not any(_open(a) for a in acts) or not self.pdfs.one.acquire(blocking=False):
-            return False
-        out: list[Act] = []
-        try:
-            for act in filter(_open, self.activity.load()):  # as they are now that none is saving
-                undo = {k: v for k, v in act.undo.items() if k != "open"}
-                text = act.text.removeprefix(OPEN)
-                try:
-                    item, key = str(undo["item"]), str(undo["key"])
-                    path = self.pdfs.check(self._base / str(undo["path"]))
-                    if not path.parent.is_dir():
-                        continue  # OneDrive is away: the next time
-                    kept = self.store.find(item, key)
-                    if kept is None or digest_of(path) != kept.sha:
-                        text, undo = f"Not done: {text}", None
-                        if kept is not None:
-                            self.store.remove(item, key)
-                except (APError, OSError, KeyError):
-                    continue  # it cannot be read now
-                out.append(act.model_copy(update={"text": text, "undo": undo}))
-            if out:
-                self.activity.amend_all(out)
-        finally:
-            self.pdfs.one.release()
-        return bool(out)
-
     # -- Undo ------------------------------------------------------------------------------------
+    def _removed(self, path: Path, key: str) -> Path:
+        """Where Undo puts this copy. Its key is in the name, so that AP knows it again."""
+        folder, end = self.folders.data / REMOVED, f" ({key}).pdf"
+        room = max(LONGEST - len(str(folder)) - 1 - len(end), 0)
+        return folder / (path.stem[:room] + end)
+
+    def _take_out(self, path: Path, key: str, sha: str) -> None:
+        self.area.make_folder(self.folders.data / REMOVED)
+        self.pdfs.take_out(path, self._removed(path, key), sha)
+
     def undo(self, saved: dict[str, Any]) -> None:
         """Moves the copy to the data folder, only while it is where AP put it and as AP made it.
-        Its record goes first: once that is gone, this Undo touches no file ever again."""
-        path = self.pdfs.check(self._base / str(saved["path"]))
-        item, key = str(saved["item"]), str(saved["key"])
-        with self.pdfs.one:
-            copy = self.store.find(item, key)
-            if copy is None:
-                return  # it was undone, and AP was closed before it could write that down
-            there = digest_of(path)
-            if there is None:
-                raise APError("changed", f"{path.name} is not where AP saved it, so nothing was "
-                              "undone.")  # fmt: skip
-            if there != copy.sha:
-                raise APError("changed", f"{path.name} changed in the meantime, so nothing was "
-                              "undone.")  # fmt: skip
-            folder = self.area.make_folder(self.folders.data / REMOVED)
-            self.store.remove(item, key)
-            try:
-                self.pdfs.take_out(path, folder, copy.sha)
-            except (APError, OSError) as exc:
-                log.warning("a copy was not taken out", exc_info=True)
-                code, why = "file_busy", f"{path.name} could not be moved."
-                if isinstance(exc, APError):
-                    code, why = exc.code, exc.message
+        What the history holds is enough for it: the record can be older, or not there yet."""
+        path = self.pdfs.check(self._base / str(saved.get("path")))
+        item, key, sha = (str(saved.get(name)) for name in ("item", "key", "sha"))
+        if not re.fullmatch(r"[0-9a-f]{16}", key):
+            raise APError("not_possible", "That cannot be undone.")
+        with self.pdfs.one, self._only_one():
+            if self.store.was_removed(item, key):  # what is there now is from a later save
+                raise APError("changed", "This was undone already.")
+            if digest_of(self._removed(path, key)) != sha:
+                there = digest_of(path)
+                if there is None:
+                    raise APError("changed", f"{path.name} is not where AP saved it, so nothing "
+                                  "was undone. It was moved, or OneDrive is still "
+                                  "syncing.")  # fmt: skip
+                if there != sha:
+                    raise APError("changed", f"{path.name} changed in the meantime, so nothing "
+                                  "was undone.")  # fmt: skip
                 try:
-                    self.store.add(item, copy)
-                    why += " Nothing was undone."
-                except (APError, OSError):
-                    log.exception("the record of a copy was not put back")
-                    why += " It is still there, but AP lost its record of it: move it by hand."
-                raise APError(code, why) from exc
-
-
-def _open(act: Act) -> bool:
-    return act.kind == KIND and act.undone is None and bool((act.undo or {}).get("open"))
+                    self._take_out(path, key, sha)
+                except OSError as exc:
+                    raise APError("file_busy", f"{path.name} could not be moved, so nothing was "
+                                  "undone.") from exc  # fmt: skip
+            # else AP was closed right after it moved this copy: only the record is left to do
+            self._forget(item, key)
 
 
 def _values(item: NewInvoice) -> dict[str, Value]:

@@ -312,8 +312,7 @@ class Workspace:
             return None
         marks, acts = self.current_marks(), self.activity.load()
         ref_notes = self.settings.load().notes
-        settled = [self.stamper.settle(acts), self.desk.settle(acts)]
-        if any(settled):
+        if self.stamper.settle(acts):
             acts = self.activity.load()
         notes = [*self.marks.warnings, *self.lines.warnings, *self.history.warnings,
                  *self.progress.warnings, *self.activity.warnings, *self.settings.warnings,

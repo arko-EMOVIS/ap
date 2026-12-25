@@ -163,22 +163,13 @@ class InvoicePdfs:
             with contextlib.suppress(OSError):  # after an error; otherwise it has its name
                 temp.unlink()
 
-    def take_out(self, path: Path, folder: Path, sha: str) -> Path:
-        """Move a copy AP made to a folder in AP's data folder, only while it is still these
-        bytes. A second one there gets " (2)"."""
+    def take_out(self, path: Path, target: Path, sha: str) -> None:
+        """Move a copy AP made to a free name in AP's data folder, only while it is still these
+        bytes."""
         self.check(path)
-        if not sha or not is_inside(folder, self.folders.data):
+        if not sha or not is_inside(target, self.folders.data):
             raise ValueError("only to AP's own data folder")
-        room = LONGEST - len(str(folder)) - len("/ (99).pdf")
-        for n in range(1, 100):
-            target = folder / f"{path.stem[:room]}{'' if n == 1 else f' ({n})'}.pdf"
-            try:
-                self._go(path, target, sha)
-                return target
-            except APError as exc:
-                if exc.code != "taken":
-                    raise
-        raise APError("taken", f"Too many copies of {path.name} were removed before.")
+        self._go(path, target, sha)
 
     def _go(self, source: Path, target: Path, sha: str, busy: str = "") -> None:
         if len(str(target)) > LONGEST:
