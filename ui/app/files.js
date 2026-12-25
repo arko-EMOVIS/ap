@@ -143,9 +143,19 @@
     });
   }
   function start() { var f = get(q.current), m = f && main(f); if (!m) return; if (m[2]) act(m[2], m[1]); else if (moves[f.key]) move([moves[f.key]]); }
+  /* recorded invoices without their GST or QST in the tracker: nothing to do in a hurry, so they are folded, at the very foot */
+  function untaxed() {
+    var el = AP.$('files-taxes'), all = S.untaxed();
+    if (!el.firstChild) el.innerHTML = '<button class="s4-button" data-variant="text" data-color="neutral" type="button" data-expand="files-taxes-list"></button><div class="s4-expand" id="files-taxes-list" hidden><div class="s4-expand-body"></div></div>';
+    el.hidden = !all.length; el.firstChild.textContent = all.length + ' Recorded Without GST or QST';
+    AP.draw(el.querySelector('.s4-expand-body'), h`<ul class="s4-list" data-style="segmented" aria-label="Recorded without GST or QST">${all.map(function (m) {
+      var i = S.inv[m.invoice_id]; return h`<li><button class="s4-list-item" type="button" data-page-open="invoice" data-page-id="${i.id}"><span class="s4-list-content"><span class="s4-list-headline">${i.vendor}</span><span class="s4-list-supporting">${i.number}, ${m.text}</span></span></button></li>`;
+    })}</ul>`);
+    return all.length;
+  }
   function render() {
     q.render();
-    var none = !list().length, el = AP.$('files-finished'), past = foot();
+    var none = !list().length, el = AP.$('files-finished'), past = foot() + untaxed();
     AP.$('files-split').toggleAttribute('data-alone', none && !past); AP.$('files-work').closest('.am-duo').hidden = none; el.hidden = !none;
     if (none) AP.draw(el, h`<div class="am-finish am-done"><div><h2 class="s4-display-small">No File Issues</h2><p>File names and folders match the tracker.</p></div></div>`);
     if (wanted && Date.now() - wantedAt > 8000) wanted = '';
