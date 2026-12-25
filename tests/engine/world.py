@@ -164,7 +164,8 @@ class World:
         wb = openpyxl.Workbook()
         ws = wb.active
         ws.title = "AP Invoices"
-        more = [h for h in ("GL", "WBS/Cost Center") if any(h in r for r in self.invoices)]
+        used = {h for r in self.invoices for h in r}
+        more = [h for h in ("GL", "WBS/Cost Center") if h in used and h not in HEADER]
         ws.append(HEADER + more)
         for r in self.invoices:
             ws.append([r.get(h) for h in HEADER + more])
