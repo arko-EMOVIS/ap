@@ -339,3 +339,32 @@ def test_a_pdf_is_selected_for_a_number_ap_cannot_place(app, page, lines):
     page.get_by_role("button", name="Change PDF").wait_for()
     page.locator("#sap-run").click()
     page.locator(".s4-snackbar", has_text="Filed 1 invoice").wait_for()
+
+
+def test_two_payments_of_one_invoice(app, page):
+    ready(app, page)
+    page.wait_for_function("!AP.store.refreshing", timeout=30_000)
+    snap = app.api.snapshot()["snapshot"]
+    osprey = next(i for i in snap["invoices"] if i["stage"] == "to_pay" and i["company"] == "1391"
+                  and i["vendor"] == "Osprey Insurance")  # fmt: skip
+    part = round(osprey["amount"] - 1000, 2)
+    put(page, f"{paid(1, part, osprey['vendor'])}\n{paid(2, 1000, osprey['vendor'])}")
+    page.locator('#sap-company [value="1391"]').click()
+    first, second = page.locator(".am-pay").nth(0), page.locator(".am-pay").nth(1)
+    first.get_by_text("Together with payment 1599000002").wait_for()
+    quiet(page)
+    first.locator("[data-hint]").click()  # one press selects it for both
+    for one in (first, second):
+        one.locator(".s4-status", has_text="Matched").wait_for()
+    quiet(page)
+    assert "File 1 Invoice" in page.locator("#sap-run").inner_text()
+    second.locator("input:checked").locator("xpath=..").click()
+    first.locator(".s4-status", has_text="$1,000.00 Over").wait_for()
+    quiet(page)
+    second.locator("tr", has_text=osprey["number"]).locator(".s4-checkbox").click()
+    first.locator(".s4-status", has_text="Matched").wait_for()
+    quiet(page)
+    page.locator("#sap-run").click()
+    page.locator(".s4-snackbar", has_text="Filed 1 invoice").wait_for()
+    stamp = fillsign.look(folder(app, osprey["number"]).read_bytes()).stamp.numbers
+    assert stamp[1:] == ("1599000001", "1599000002")
