@@ -172,18 +172,25 @@ def test_nor_one_that_only_the_pdf_has(world):
     assert row(month(world, today=D(2027, 1, 5)), "9001").to_accrue == 950
 
 
-@pytest.mark.parametrize("why", ["later", "paid", "unticked"])
+@pytest.mark.parametrize("why", ["later", "paid"])
 def test_a_credit_memo_stays_when_its_invoice_is_not_accrued(world, why):
     cloud(world, got_a=0, credit=50.0, tracker_credit=True)
-    choices = {}
     if why == "later":
         world.invoices[0]["Invoice Date"] = D(2027, 1, 2)
-    elif why == "paid":
-        world.invoices[0]["Payment Date"] = D(2026, 12, 10)
     else:
-        choices = {key("9001", NIMBUS): AccrualChoice(on=False)}
-    c = row(month(world, choices=choices, today=D(2027, 1, 5)), "9002")
+        world.invoices[0]["Payment Date"] = D(2026, 12, 10)
+    c = row(month(world, today=D(2027, 1, 5)), "9002")
     assert (c.on, c.left_out, c.to_accrue) == (True, None, -50)
+
+
+def test_a_credit_memo_goes_with_the_invoice_that_a_person_unticks(world):
+    cloud(world, got_a=0, credit=50.0, tracker_credit=True)
+    out = month(world, choices={key("9001", NIMBUS): AccrualChoice(on=False)})
+    c = row(out, "9002")
+    assert (c.on, c.left_out, out.totals) == (False, "taken_off", [])
+    assert c.reason == "It belongs to invoice 9001, which has it in its parts and is not ticked."
+    both = {key("9001", NIMBUS): AccrualChoice(on=False), c.id: AccrualChoice(on=True)}
+    assert row(month(world, choices=both), "9002").on
 
 
 def test_a_credit_memo_of_a_fully_received_invoice_is_not_accrued(world):
@@ -252,6 +259,79 @@ def test_the_gr_of_the_copy_is_the_invoices(world):
     world.inv("INV-770077", 1000, A)
     by = {r.row: r for r in month(world).rows}
     assert (by[3].on, by[3].left_out, by[3].gr) == (False, "full_gr", 1000)
+
+
+def test_a_gr_without_a_name_goes_from_an_unreadable_copy_to_the_row_that_counts(world):
+    order(world, value=5000, received=1000)
+    world.gr(A, 1000, ref="DELIVERY NOTE")
+    world.inv("INV-770077", 1000, A, date=None)
+    world.inv("INV-770077", 1000, A)
+    world.inv("INV-880088", 800, A)
+    by = {r.row: r for r in month(world).rows}
+    assert (by[3].left_out, by[3].gr, by[4].gr) == ("full_gr", 1000, 0)
+
+
+@pytest.mark.parametrize("copies", [1, 2, 3])
+def test_a_copy_makes_no_gr_sure(world, copies):
+    order(world, value=5000, received=700)
+    world.gr(A, 700, ref="DELIVERY NOTE")
+    for _ in range(copies):
+        world.inv("INV-770077", 1000, A)
+    world.inv("INV-880088", 800, A)
+    out = month(world)
+    said = (f"PO {A} has $700.00 of GR that AP cannot give to one invoice. It is not taken off. "
+            "Check whether it is for this one.")  # fmt: skip
+    for r in out.rows:
+        if r.on:
+            assert (r.gr, r.notes.count(said)) == (0, 1)
+        else:
+            assert (r.left_out, r.gr, r.notes) == ("twice", 0, [])
+    assert [r.on for r in out.rows].count(True) == 2
+
+
+def test_nor_does_a_row_with_the_same_number_and_another_amount(world):
+    order(world, value=5000, received=700)
+    world.gr(A, 700, ref="DELIVERY NOTE")
+    for number, amount in (("INV-770077", 1000), ("INV-770077", 900), ("INV-880088", 800)):
+        world.inv(number, amount, A)
+    for r in month(world).rows:
+        assert (r.on, r.gr) == (True, 0) and any("cannot give to one" in n for n in r.notes)
+
+
+def test_a_gr_that_is_only_likely_keeps_its_note_with_a_copy(world):
+    order(world, value=5000, received=700)
+    world.gr(A, 700, ref="DELIVERY NOTE")
+    world.inv("INV-770077", 1000, A)
+    alone = row(month(world), "INV-770077")
+    world.inv("INV-770077", 1000, A)
+    first, copy = month(world).rows
+    assert (first.gr, first.notes, first.match) == (alone.gr, alone.notes, alone.match)
+    assert first.gr == 700 and first.notes
+    assert (copy.on, copy.notes) == (False, [])
+
+
+def test_a_copy_does_not_say_that_the_gr_is_not_taken_off(world):
+    order(world, received=1000)
+    world.gr(A, 1000, ref="INV-770077")
+    world.inv("INV-770077", 1000, A, "Yes")
+    world.inv("INV-770077", 1000, A, "Yes")
+    first, copy = month(world).rows
+    assert (first.gr, copy.left_out, copy.notes) == (1000, "twice", [])
+
+
+@pytest.mark.parametrize(("other", "copy"), [(1000.5, True), (996, True), (1010, False)])
+def test_amounts_within_the_tolerance_are_one_invoice(world, other, copy):
+    order(world)
+    world.inv("INV-770077", 1000, A)
+    world.inv("INV-770077", other, A)
+    by = {r.row: r for r in month(world).rows}
+    assert (by[2].on, by[3].on) == (True, not copy)
+    if copy:
+        said = ("Row 2 has the same vendor and invoice number, and almost the same amount: "
+                "$1,000.00.")  # fmt: skip
+        assert (by[3].left_out, by[3].reason, by[2].notes) == ("twice", said, [])
+    else:
+        assert "with another amount" in by[3].notes[0]
 
 
 # -- 6: what a person typed, and what it was about ---------------------------------------------
