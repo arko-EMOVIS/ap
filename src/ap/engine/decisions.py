@@ -126,8 +126,7 @@ class Decision:
     @property
     def is_pending(self) -> bool:
         """Pending, or that but for its vendor: its PR, PO and GR are looked for."""
-        waits = self.no_vendor and self.item.row["_cell"].kind != "na"
-        return self.status == "Pending" or waits
+        return self.status == "Pending" or self.no_vendor and not self.item.row["_matched"]
 
     def note(self, *kinds: str) -> Note | None:
         return next((n for k in kinds for n in self.notes if n.kind == k), None)
@@ -686,7 +685,7 @@ def _needs_a_guess(w: _Working) -> bool:
     name this invoice."""
     item = w.item
     a = item.alloc.get(item.pos[0]) if len(item.pos) == 1 else None
-    if w.row["_status"] != "Ready to Record" or not a or a["credit"] or not item.guess_mates:
+    if not w.row["_matched"] or not a or a["credit"] or not item.guess_mates:
         return False
     if a["takes"] - a["gr_before"] <= tolerance(a["takes"]):
         return False

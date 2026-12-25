@@ -449,3 +449,31 @@ def test_a_person_waits_with_it():
     assert [(w.missing, w.why) for w in p.waiting] == [("VENDOR", "")]
     assert (p.no_po, p.no_gr) == (0, 0)
     assert next(s for s in m.stages if s.stage == "vendor_setup").count == 1
+
+
+def test_what_came_without_a_po_did_not_come_with_one_once_it_has_an_id():
+    raw = empty()
+    x = inv(1, "vendor_setup", prpo="No", gr="No", received=TODAY, flags=["No PO"])
+    x = x.model_copy(update={"id": "A-1|", "number": "A-1", "vendor_id": ""})
+    look(raw, [x])
+    done = {"id": "A-1|7", "vendor_id": "7", "stage": "waiting_gr", "prpo": PO, "flags": []}
+    look(raw, [x.model_copy(update=done)], day(-1))
+    assert set(raw["invoices"]) == {"A-1|7"} and raw["invoices"]["A-1|7"]["had"] == "no"
+    for more in ({"vendor": "Halden Fiber Inc."}, {}):  # another spelling; the same day
+        raw = empty()
+        look(raw, [x])
+        look(raw, [x.model_copy(update={**done, **more})])
+        assert raw["invoices"]["A-1|7"]["had"] == "unsure"
+
+
+@pytest.mark.parametrize("first", ["one", "two"])
+def test_with_two_of_a_number_nobody_knows_which_came_without(first):
+    raw = empty()
+    x = inv(1, "vendor_setup", prpo="No", gr="No", received=TODAY, flags=["No PO"])
+    x = x.model_copy(update={"id": "A-1|", "number": "A-1", "vendor_id": ""})
+    y = x.model_copy(update={"id": "A-1||2", "vendor": "Yonder Tiles"})
+    look(raw, [x] if first == "one" else [x, y])
+    done = {"id": "A-1|7", "vendor_id": "7", "stage": "waiting_gr", "prpo": PO, "flags": []}
+    look(raw, [x.model_copy(update=done), y.model_copy(update={"id": "A-1|"})], day(-1))
+    assert raw["invoices"]["A-1|7"]["had"] == "unsure"
+    assert raw["invoices"]["A-1|"]["had"] == "unsure"

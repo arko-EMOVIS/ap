@@ -969,3 +969,44 @@ def test_a_vendor_to_set_up_with_nobody_to_ask_or_a_credit_memo():
 def test_settings_from_before_the_vendor_text_still_load():
     old = ReminderSettings().model_dump(exclude={"vendor_heading", "vendor_request"})
     assert ReminderSettings.model_validate(old) == ReminderSettings()
+
+
+def two(first="", second=None):
+    """A-1 of Halden Fiber, and of Yonder Tiles when there are two."""
+    out = [inv("A-1", id=f"A-1|{first}", vendor_id=first)]
+    if second is not None:
+        same = second == first
+        out.append(inv("A-1", id=f"A-1|{second}" + "|2" * same, vendor_id=second, vendor="Yonder"))
+    return out
+
+
+def test_choices_follow_the_invoice_to_its_vendor_id(store, folder):
+    store.about(two())
+    store.assign("A-1|", "Marcus Hale")
+    store.set_ticks(["A-1|"], False)
+    store.about(two("7"))
+    got = store.load()
+    assert got.ticks == {"A-1|7": False} and got.assigned == {"A-1|7": "Marcus Hale"}
+    assert store.assign("A-1|7", "")["name"] == "Marcus Hale"  # taken back, and it stays so
+    assert not store.load().assigned
+    store.assign("A-1|", "Elena Voss")  # Undo of something from before it had an ID
+    assert store.load().assigned == {"A-1|7": "Elena Voss"}
+
+
+def test_the_second_of_two_does_not_get_the_choices_of_the_first(store, folder):
+    store.about(two("", ""))
+    store.set_ticks(["A-1|"], False)
+    store.assign("A-1|", "Marcus Hale")
+    assert store.load().assigned == {"A-1|": "Marcus Hale"}
+    store.about(two("7", ""))
+    assert not store.load().ticks and not store.load().assigned
+    store.assign("A-1|", "Elena Voss")
+    assert store.load().assigned == {"A-1|": "Elena Voss"}
+
+
+def test_a_choice_from_before_vendors_were_kept_is_for_neither_of_two(store):
+    store.set_ticks(["A-1|"], False)
+    store.about(two("7", ""))
+    assert not store.load().ticks
+    store.about(two("7"))
+    assert store.load().ticks == {"A-1|7": False}

@@ -24,6 +24,7 @@ from pydantic import ValidationError
 
 from ap import claude_run, excel, folders, listing, metrics, recorded, sources
 from ap.activity import Activity
+from ap.blank_id import carried, ids_now, key_now
 from ap.duplicates import find_duplicates, not_dismissed
 from ap.errors import APError
 from ap.export_check import Counts
@@ -166,9 +167,7 @@ class Workspace:
         self.activity.undoers.update(stamp=self._undo_stamps, move=self._undo_stamps)
         self.activity.undoers["rename"] = self._undo_stamps
         # the history itself says what was recorded: marking the act undone is all of it
-        self.activity.undoers["assign"] = lambda saved: self.reminder_store.assign(
-            str(saved["key"]), str(saved["name"]), str(saved["says"]), str(saved["since"])
-        )
+        self.activity.undoers["assign"] = self._undo_assign
         self.activity.undoers[recorded.KIND] = lambda saved: None
         self.reminder_store = ReminderStore(self.area, self.folders.data, backups, now=now)
         self.copies = sources.Copies(self.area, cache, sleep)
@@ -239,13 +238,31 @@ class Workspace:
         marks = self.marks.load(workbook)
         for key in self.marks.still_wrong(old):
             marks.setdefault(key, Mark(status="wrong", at=LONG_AGO))
-        return marks
+        return carried(marks, self._ids_now())
+
+    def _ids_now(self) -> dict[str, str]:
+        with self._lock:
+            snap = self._snapshot
+        return ids_now((i.number, i.vendor_id) for i in snap.invoices) if snap else {}
 
     def clear_mark(self, key: str) -> None:
+        for one in [key, *self._from_before(key)]:
+            with self._lock:
+                typed = self._workbook_marks.get(one) if isinstance(one, str) else None
+            self.marks.clear(one, typed.mark if typed else None)
+            self.activity.taken_back(one)
+
+    def _from_before(self, key: Any) -> list[str]:
+        """The same item's key from before its vendor had an ID, when something is kept there."""
+        if not isinstance(key, str) or key.count("|") < 3:
+            return []
+        number, _, rest = key.split("|", 2)
+        old = f"{number}||{rest}"
+        if old == key or key_now(old, self._ids_now()) != key:
+            return []
         with self._lock:
-            typed = self._workbook_marks.get(key) if isinstance(key, str) else None
-        self.marks.clear(key, typed.mark if typed else None)
-        self.activity.taken_back(key)
+            known = {*self._workbook_marks, *self._old_wrong}
+        return [old] if old in known or old in self.marks.load() else []
 
     def give_line(self, fields: Any) -> LineRule:
         """Saves whose a line is. Not a PR that became several POs: nobody can tell which."""
@@ -757,12 +774,25 @@ class Workspace:
     # -- reminders -----------------------------------------------------------------------------
     def reminders(self) -> ReminderList:
         """The list as it is now: made fresh, so a tick or a send shows at once."""
+        snap = self._about()
         saved = self.reminder_store.load()
-        out = build_list(self.snapshot(), saved, self.today(), self.now())
+        out = build_list(snap, saved, self.today(), self.now())
         return out.model_copy(update={"warnings": self.reminder_store.warnings})
 
-    def set_ticks(self, ids: list[str], on: bool) -> None:
+    def _about(self) -> Snapshot | None:
+        """The snapshot, once the reminders know which invoices the tracker has now."""
         snap = self.snapshot()
+        self.reminder_store.about(snap.invoices if snap else [])
+        return snap
+
+    def _undo_assign(self, saved: dict[str, Any]) -> None:
+        self._about()
+        self.reminder_store.assign(
+            str(saved["key"]), str(saved["name"]), str(saved["says"]), str(saved["since"])
+        )
+
+    def set_ticks(self, ids: list[str], on: bool) -> None:
+        snap = self._about()
         done = [i.id for i in snap.invoices if i.stage in ("to_pay", "paid")] if snap else []
         self.reminder_store.set_ticks(
             ids, on, done, starts_unticked(snap), self._billed(), for_later(snap)

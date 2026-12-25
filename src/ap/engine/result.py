@@ -7,6 +7,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+from ap.blank_id import key_now
 from ap.model import (
     Coding,
     EngineInput,
@@ -203,7 +204,10 @@ def build(inp: EngineInput, run: Run, say: Callable[[str], None] = lambda _: Non
     say("Putting it together")
     ctx, m = run.ctx, run.match
     ev = Evidence(m, run.ids)
-    maker = ChangeMaker(ctx, ev, ctx.tracker.letters, run.ids, inp.claude_suggestions)
+    offered = inp.claude_suggestions
+    if offered is not None:
+        offered = [key_now(k, ctx.ids_now) for k in offered]
+    maker = ChangeMaker(ctx, ev, ctx.tracker.letters, run.ids, offered)
     asked = maker.all(m.decisions, m.gr_sugs)
     for d in m.decisions:
         _hide_held(d, asked)

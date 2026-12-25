@@ -54,7 +54,12 @@ Start here. The documents of the first app and the agent before it were deleted 
   Claude's readings, not confirmed:
   - The Requestor is asked, once for the whole invoice, also on a shared one. Its PO and GR are asked for once the vendor is set up.
   - A blank Vendor ID always counts, also on an employee expense and with PR/PO N/A.
-  - A credit memo with a Date Recorded counts as recorded, whatever its Vendor ID. A credit memo without one is not asked about.
+  - With a Date Recorded it is never Vendor Setup, also a credit memo. That Status with a Date Recorded counts as Recorded; a blank
+    Vendor ID with one keeps its Status. Paid without a Date Recorded is not recorded. A credit memo is not asked about.
+  - One that would be Ready to Record but for its vendor (a PR or PO and GR = Yes, or PR/PO N/A) keeps its GR and its place as a Ready to
+    Record one does. It is never shown as ready.
+  - Marks and reminder choices made while the ID was blank count for the invoice once it has an ID, when one row has that invoice number.
+    Metrics: one that came without a PO stays so, or is not known (`src/ap/blank_id.py`).
   - Its GR = Yes can still be a sure change when the PO number and the vendor name agree. It then stays in Vendor Setup.
   - An invoice for a later month, or one whose amount AP cannot read, starts unticked here too.
   - The email text is new: Arko has not seen it.

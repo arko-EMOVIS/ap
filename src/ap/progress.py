@@ -19,6 +19,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal, NamedTuple
 
+from ap.blank_id import ids_now, key_now
 from ap.errors import APError
 from ap.io.jsondoc import JsonDoc
 from ap.io.safe import WriteArea, open_shared
@@ -254,7 +255,17 @@ def note_down(
     raw["days"] = [d.isoformat() for d in sorted(looked) if d >= today - KEEP]
 
     have = raw["invoices"]
-    for i in single(invoices):
+    ids = ids_now((i.number, i.vendor_id) for i in invoices)
+    moved = {key_now(k, ids): k for k in have if key_now(k, ids) not in have}
+    for new, old in moved.items():  # its vendor has an ID now
+        have[new] = have.pop(old)
+    alone = single(invoices)
+    mine = {i.id for i in alone}
+    for i in invoices:
+        if i.number.strip() and not i.vendor_id.strip() and i.id not in mine and needs_po(i):
+            # two with this number and no Vendor ID: only that AP saw one is known
+            have.setdefault(f"{i.number.strip()}|", {"seen": today.isoformat(), "had": "unsure"})
+    for i in alone:
         if not needs_po(i):
             continue
         x, ours = have.get(i.id), _seen(have.get(i.id))
@@ -267,7 +278,9 @@ def note_down(
         same = ours is not None and (ours.received, ours.vendor) == (i.received, _vendor(i))
         if not same:
             # new, or not the invoice the record was about: then its first day is not known
-            first_day = ours is None or ours.seen == today
+            # nor when AP saw it, or another one of this number, before the vendor had an ID
+            before = i.id in moved or i.vendor_id.strip() and f"{i.number.strip()}|" in have
+            first_day = (ours is None or ours.seen == today) and not before
             x = have[i.id] = {
                 "seen": today.isoformat(),
                 "had": had_order(i) if first_day else "unsure",

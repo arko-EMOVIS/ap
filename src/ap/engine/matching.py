@@ -25,7 +25,7 @@ from .claims import (
 from .context import Context, Item, Note, Split
 from .decisions import Decision, decide
 from .lines import give_lines
-from .loading import WAITING
+from .loading import VENDOR_SETUP, WAITING
 from .notation import update_key
 from .references import is_credit_for, is_placeholder, names, names_another, plain
 from .shared import shared_period, split_cloud_invoices, split_from_sheet
@@ -338,7 +338,7 @@ def _order(item: Item):
     is only a guess, or that is entered a second time, never goes before the others."""
     r = item.row
     return (
-        r["_status"] != "Ready to Record",
+        not r["_matched"],
         item.twin is not None,
         item.typo_guess,
         as_date(r.get("Invoice Date")) or dt.date.max,
@@ -402,7 +402,8 @@ def _takers(ctx: Context, items: list[Item], credit: dict[int, float], lines) ->
         base = {
             "row": row,
             "number": item.number,
-            "ready": r["_status"] == "Ready to Record",
+            "ready": r["_matched"],
+            "no_vendor": r["_status"] == VENDOR_SETUP,
             "twin": item.twin,
             "date": None if item.typo_guess else as_date(r.get("Invoice Date")),
             "refused": update_key(item.number, cell_text(r.get("Vendor ID")), "GR", "Yes")
@@ -509,7 +510,7 @@ def _share_out(ctx: Context, items: dict[int, Item]) -> None:
     """Gives each invoice its GR and value, PO by PO."""
     for item in items.values():
         # a PO of another vendor or currency is no place to wait, unless a person matched it
-        sure = item.row["_status"] == "Ready to Record"
+        sure = item.row["_matched"]
         item.waits_on = [po for po in item.pos if po in ctx.po and (sure or ctx.fits(po, item.row))]
         if item.booked:
             item.waits_on = []

@@ -189,3 +189,59 @@ def test_its_pdf_stays_in_pending(world, status):
     world.inv("A-1001", 1000, status=status, file="Halden Fiber Inv. A-1001", **NEW)
     world.pdf("/1391/Pending", "Halden Fiber Inv. A-1001.pdf")
     assert [f for f in world.run().files if "wrong" in f.kind.lower()] == []
+
+
+# -- a person matched it already --------------------
+@pytest.mark.parametrize("how", [{"status": "Vendor Setup"}, {}, {"status": "Pending"}])
+@pytest.mark.parametrize("blank", [True, False])
+def test_one_that_only_misses_its_vendor_keeps_its_gr(world, how, blank):
+    """As a Ready to Record one does: the older invoice does not take it."""
+    if not blank and how.get("status") != "Vendor Setup":
+        return
+    world.po(PO, 3000, 1000)
+    world.gr(PO, 1000)
+    kw = NEW if blank else {}
+    a = world.inv("A-1001", 500, str(PO), "Yes", date=dt.date(2026, 10, 17), **how, **kw)
+    world.inv("B-2002", 1000, str(PO), date=dt.date(2026, 10, 14))
+    rev = world.run()
+    assert not [c for c in rev.changes if c.row == a]
+    assert not [c for c in rev.changes if c.sure and c.to == "Yes"]
+    assert invoice(rev, "A-1001").stage == "vendor_setup"
+    assert "Ready to Record" not in str([i.findings for i in rev.invoices])
+
+
+# -- recorded is recorded --------------------
+@pytest.mark.parametrize("amount", [1000, -1000])
+def test_a_date_recorded_is_never_vendor_setup(world, amount):
+    received(world)
+    same = dict(prpo=str(PO), gr="Yes", recorded=OLD)
+    world.inv("A-1001", amount, status="Vendor Setup", **same, **NEW)
+    world.inv("B-2002", amount, status="Vendor Setup", **same)
+    world.inv("C-3003", amount, status="Ready to Record", **same, **NEW)
+    world.inv("D-4004", amount, status="Pending", **same, **NEW)
+    rev = world.run()
+    assert [invoice(rev, n).stage for n in ("A-1001", "B-2002")] == ["to_pay", "to_pay"]
+    assert "vendor_setup" not in {i.stage for i in rev.invoices}
+
+
+def test_paid_without_a_date_recorded_still_needs_its_vendor(world):
+    world.inv("A-1001", 1000, status="Vendor Setup", paid=OLD, **NEW)
+    assert invoice(world.run(), "A-1001").stage == "vendor_setup"
+
+
+# -- what was said before the vendor had an ID --------------------
+def test_wrong_still_counts_once_the_vendor_has_an_id(world):
+    received(world)
+    world.inv("A-1001", 1000, str(PO))
+    world.mark("A-1001||GR|YES", "wrong")
+    assert not world.run().changes
+    world.marks, world.state["wrong_keys"] = {}, ["A-1001||GR|YES"]
+    assert not world.run().changes
+
+
+def test_wrong_for_one_of_two_is_for_neither_with_an_id(world):
+    received(world)
+    world.inv("A-1001", 1000, str(PO))
+    world.inv("A-1001", 70, "N/A", "N/A", vendor=None, name="Yonder Tiles")
+    world.mark("A-1001||GR|YES", "wrong")
+    assert change(world.run(), "GR").to == "Yes"
