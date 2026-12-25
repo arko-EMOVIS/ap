@@ -1,7 +1,8 @@
 """Python to page: ``AP.emit(name, payload)`` run in the window.
 
 The events are ``progress``, ``snapshot``, ``refresh_failed``, ``reminder_progress``,
-``taxes`` (PDFs read in the background) and ``window``.
+``taxes`` (PDFs read in the background), ``new_invoices`` (emails read in the background) and
+``window``.
 """
 
 from __future__ import annotations

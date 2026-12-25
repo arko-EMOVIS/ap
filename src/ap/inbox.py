@@ -265,6 +265,21 @@ class Inbox:
                     if x["email"] in self._emails]  # fmt: skip
         return {p.id for m in here for p in m.pdfs}
 
+    def files_with(self, pdf: str) -> list[str]:
+        """The emails in the folder that have this PDF, by name."""
+        with self._lock:
+            return [n for n, x in self._files.items()
+                    if (m := self._emails.get(x["email"])) and any(p.id == pdf for p in m.pdfs)]
+
+    def has(self, file: str) -> bool:
+        """An email that was found in the folder."""
+        with self._lock:
+            return file in self._files or file in self._busy
+
+    def pdf_name(self, pdf: str) -> str:
+        with self._lock:
+            return next((p.name for m in self._emails.values() for p in m.pdfs if p.id == pdf), "")
+
     # -- for the page ----------------------------------------------------------------------------
     def review(
         self, known: Known, typed: Mapping[str, Mapping[str, Value]] | None = None

@@ -31,7 +31,7 @@ from ap.errors import APError
 from ap.export_check import Counts
 from ap.folders import Folders
 from ap.history import History
-from ap.inbox import Inbox
+from ap.inbox import Inbox, read_pdf_of
 from ap.io.safe import WriteArea, read_steady
 from ap.lines import LineStore, check
 from ap.marks import LONG_AGO, MarkStore, Typed
@@ -907,6 +907,91 @@ class Workspace:
         if item is None:
             raise APError("not_found", "AP does not know that PDF. Refresh, then try again.")
         return self.desk.save(item, name, company)
+
+    def _known_now(self) -> Any:
+        with self._lock:
+            known = self._known
+        if known is None:
+            self.new_invoices()  # makes it, or says that AP is not ready
+        with self._lock:
+            if self._known is None:  # a refresh ended in this moment
+                raise APError("not_ready", "AP is reading the tracker. Try again in a moment.")
+            return self._known
+
+    def new_invoices_page(self) -> dict[str, Any]:
+        """What New Invoices shows: the list, and the tracker's row of what was saved."""
+        from ap.tracker_row import make_row, read_columns
+
+        found = self.new_invoices()
+        found.items = [i for i in found.items if i.state != "done"]
+        known = self._known_now()
+        rows: dict[str, Any] = {}
+        problem = ""
+        saved = [i for i in found.items if i.state == "enter"]
+        if saved:
+            with self._lock:
+                read_from = self._read_from
+            kept = {c.id: c for some in self.desk.store.copies().values() for c in some}
+            try:
+                assert read_from is not None
+                columns = read_columns(read_from[0])
+                for i in saved:
+                    if copy := kept.get(i.saved[0].id):
+                        rows[i.id] = make_row(copy.values, known, columns).model_dump(mode="json")
+            except APError as exc:
+                rows, problem = {}, exc.message
+        return {
+            "list": found.model_dump(mode="json"),
+            "rows": rows,
+            "row_problem": problem,
+            "companies": [
+                {"code": c, "name": known.companies.get(c, c)} for c in folders.COMPANIES
+            ],
+            "folders": {c: f"{c}, {p.name}" for c, p in self.desk.folders_to_save().items()},
+        }
+
+    def new_choices(self) -> dict[str, Any]:
+        """The vendors, people, POs and PRs to select from."""
+        from ap.tracker_row import choices
+
+        return choices(self._known_now())
+
+    def type_new(self, item_id: str, values: dict[str, Any]) -> None:
+        """What a person entered in one or more fields; None puts back what AP found. Another
+        vendor takes the ID that belonged to the one before with it."""
+        if "vendor" in values and "vendor_id" not in values:
+            values = {**values, "vendor_id": None}
+        checked = {f: v if v is None else saving.typed_value(f, v) for f, v in values.items()}
+        for field, value in checked.items():
+            self.desk.type(item_id, field, value)
+
+    def _email_of(self, pdf: str) -> Path:
+        files = self.inbox.files_with(pdf)
+        if self.desk.emails is None or not files:
+            raise APError("not_found", "The email of this PDF is not in the folder any more.")
+        return self._email(files[0])
+
+    def _email(self, file: str) -> Path:
+        """An email of the folder, to open it. Only names AP found there."""
+        folder = self.desk.emails
+        if folder is None or not self.inbox.has(file) or not (folder / file).is_file():
+            raise APError("not_found", "The email is not in the folder any more.")
+        return folder / file
+
+    def email_path(self, *, file: str = "", pdf: str = "") -> Path:
+        return self._email_of(pdf) if pdf else self._email(file)
+
+    def new_pdf_place(self, pdf: str) -> Path:
+        """Where to show a new invoice's PDF: the copy AP saved, or else its email."""
+        copies = self.desk.store.copies().get(pdf, [])
+        there = [p for c in copies if (p := self.folders.root.parent.parent / c.path).is_file()]
+        return there[0] if there else self._email_of(pdf)
+
+    def new_pdf(self, pdf: str) -> tuple[str, bytes]:
+        """The PDF as it is in its email."""
+        email = self._email_of(pdf)
+        data = read_pdf_of(email.parent, email.name, pdf, self.sleep)
+        return self.inbox.pdf_name(pdf), data
 
     # -- reminders -----------------------------------------------------------------------------
     def reminders(self) -> ReminderList:

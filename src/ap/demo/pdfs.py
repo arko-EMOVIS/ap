@@ -31,7 +31,7 @@ def _title(spec: PdfSpec) -> str:
 
 def _header(page, spec: PdfSpec, style: int, ink) -> float:
     r = spec.row
-    day = f"{r.invoice_date:%B} {r.invoice_date.day}, {r.invoice_date.year}"
+    day = spec.dated or f"{r.invoice_date:%B} {r.invoice_date.day}, {r.invoice_date.year}"
     facts = [f"Invoice Number: {r.number}", f"Invoice Date: {day}", f"Currency: {r.currency}"]
     address = f"{100 + VENDORS.get(spec.vendor, 0) % 800} Sample Way, Exampleville"
     if style == 0:  # letterhead left, facts right

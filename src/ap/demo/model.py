@@ -126,6 +126,7 @@ class PdfSpec:
     vendor: str
     pages: int = 1
     printed_po: str = ""
+    dated: str = ""  # how the invoice date is printed, when not in words
     original: str = ""  # a cloud credit memo names the invoice it corrects
     accounts: list[tuple[str, str, float]] = field(default_factory=list)  # cloud invoices
 
