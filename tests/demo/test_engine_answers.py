@@ -63,3 +63,26 @@ def test_shared_invoices(review):
     shared = {s.invoice_id.split("|")[0]: s for s in review.shared}
     assert len(shared["5990001234"].shares) == 5
     assert len(shared["BC-2211"].shares) == 3
+
+
+def test_what_is_typed_in_sap_comes_from_the_tracker(review):
+    ready = {i.number: i for i in review.invoices if i.record and i.record.ready}
+    assert all(i.record is None for i in review.invoices if i.stage in ("to_pay", "paid", "na"))
+    trip, french = ready["CT-60411"], ready["FT-2208"]
+    # one that is not ready has it too, for when a person records it anyway
+    waits = [i for i in review.invoices if i.stage == "waiting_gr"]
+    assert waits and all(i.record and not i.record.ready for i in waits)
+    assert trip.record.model_dump() == {
+        "ready": True,
+        "pos": [], "gl": ["625100"], "cost": ["13910100"], "taxes": [],
+        "missing": [], "filed": False,
+        "tax_parts": [], "coding": [], "unlisted": [],
+    }  # fmt: skip
+    assert [(t.kind, t.gl, t.amount) for t in french.record.tax_parts] == [
+        ("GST", "44990001", 50.00), ("QST", "44990002", 99.75),
+    ]  # fmt: skip
+    assert all(i.record.coding or i.record.unlisted for i in ready.values() if i.record.pos)
+    assert french.record.gl == ["622600", "622700"]
+    assert french.record.taxes == [("GST", 50.00), ("QST", 99.75)]
+    assert french.record.cost == ["13200300", "1320-160004"]
+    assert any(i.record.pos and i.record.gl for i in ready.values())  # a PO and a GL

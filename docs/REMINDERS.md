@@ -4,8 +4,9 @@ Decided by Arko on December 22, 2026 (`docs/STATUS.md`, 61 to 65). The shapes ar
 
 ## Reminders
 
-It works like Arko's reminder workbook: **the full list of pending invoices, by person, each with a checkbox and the
-tracker's Notes; untick what to skip; then go through the people one by one and send.**
+**One list of people, everything ticked, one press.** Each person is a row (tick, name, what they owe, total) that
+opens in place with their invoices, each with its own tick and the tracker's Notes. "Open N in Outlook" opens the
+email of every ticked person; "Open Only This One" opens one. Ticking never re-sorts or strikes anything through.
 
 - **What is missing** (from the tracker's PR/PO and GR cells, on rows whose stage is `no_po`, `approval` or `waiting_gr`):
   1. PR/PO blank, "No", any words without a number ("TBD"), or ending in "/": `PO`. The "/" (partly covered) wins over a
@@ -16,7 +17,7 @@ tracker's Notes; untick what to skip; then go through the people one by one and 
      invoice is only AP's guess takes nothing off. One as big as the invoice: no GR is needed, so the row starts unticked.
 - **Who:** the Requestor. On a shared invoice each person who still has a GR to post, with their part. No requestor,
   several requestors, a credit memo, or a waiting invoice whose cells ask for nothing (a GR of Partial): `check`, never in
-  an email. No pending invoice is ever left out silently. These go to `check` too:
+  an email unless a person assigns it to somebody (*Assign Person*). No pending invoice is ever left out silently. These go to `check` too:
   - the later rows of an invoice that is in the tracker twice, until its warning is dismissed;
   - what a shared invoice has beyond its parts (an account without a PO, a part marked Wrong), with the amount;
   - a shared invoice whose people all posted while the tracker still waits.
@@ -25,24 +26,31 @@ tracker's Notes; untick what to skip; then go through the people one by one and 
   for a new PO because of it.
 - **The tracker first** (Arko, December 22, 2026: "there should be a pop up or reminder or something to tell me to update
   the spreadsheet"): while a sure change is open in Today for an invoice here, also one left out as pending approval, a
-  bar above the list says for how many and leads to Today. Review and Send, or a person's arrow, asks once for the same
+  bar above the list says for how many and leads to Today. Opening an email asks once for the same
   invoices ("Update the tracker first?") and never blocks. Marked Done or Wrong in Today, an invoice no longer counts.
 - **A tick is remembered** until it is changed (`ap-reminders.json`), so a skipped invoice stays skipped tomorrow. A tick
   counts against "already in SAP" only when it was made while the row showed that.
-- **Days between reminders (2) is a warning, never a block.** Arko may remind once a day.
+- **Already opened:** a person's row says so when an email was opened for them today, or two or more times in the last
+  seven days. It never blocks and never says "sent". Each press is also a line in History. This replaces the days
+  between reminders (Claude's reading, not confirmed; the saved number still loads).
 - **CC manager:** a click per person; the directory holds the manager and whether to always copy.
-- **No email preview** (Arko): one person's screen shows the same information in the app's own look. The email itself is
-  seen in Outlook.
+- **Email Text** (Settings): the words of the email, with placeholders like `{FirstName}`. An unknown one stays as
+  typed and is said under its box. An empty box leaves its line out, except the subject, which goes back to the
+  original. The example beside it is the only preview.
 - **The room on a PO** is the engine's (`PurchaseOrder.room`, without closed lines), not value less received.
 - **Sending:** Open in Outlook (classic, COM) shows a finished message with the PDFs attached. A person presses Send.
-  AP never sends. It counts as sent when it is found in Sent Items, or when the person says so. A person's
-  word is about the last message AP opened for them (30 days), never an older one.
+  AP never sends and does not follow what happens after. One person failing (no address, Outlook) does not stop the
+  others. Sent entries saved by earlier versions count as opened.
 - **Import** adds what is missing. It never overwrites what a person typed or brings back a person removed in AP.
 - **One message per person**, all their pending invoices: Missing PO, Pending Approval, Missing GR, then a table for
   each shared invoice (layout A: months side by side, the PO on every line, PDF pages, GR in SAP, GR to post, the
   amount per PO, "Needs a new PO").
-- **Wording is approved** (`src/ap/message.py`). A change is shown to Arko first. People *submit* a PO.
+- **Wording is approved** (`src/ap/message.py`). The original text is changed only after Arko sees it; he can edit his own
+  copy in Settings. People *submit* a PO.
 - `ap-reminders.json`, written only by the app: `{version, people, ticks, settings, log}`.
+
+Claude's reading, not confirmed: an invoice the rules start unticked (already in SAP, a PO not enough, and so on)
+is left alone by the Everyone tick and a person's tick, unless it is all that is left; it is ticked one at a time.
 
 ## Line reassignment
 

@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import datetime as dt
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from ap.model import (
+    Coding,
     EngineInput,
     FileIssue,
     GrDoc,
@@ -15,13 +17,15 @@ from ap.model import (
     PurchaseOrder,
     PurchaseRequest,
     Queued,
+    Recording,
     Review,
     Share,
     SharedInvoice,
     ShareLine,
+    TaxPart,
 )
 
-from .audit import KINDS, Audit, audit_pdfs
+from .audit import KINDS, Audit, Pdf, audit_pdfs
 from .candidates import _cancelled, replacements
 from .changes import Asked, ChangeMaker
 from .claims import LEANS, SUGGESTED
@@ -306,6 +310,62 @@ def _title_flag(f: str) -> str:
     )
 
 
+_NOTHING = {"", "N/A", "NA", "NO", "NONE", "-", "TBD"}
+
+
+def _several(v) -> list[str]:
+    """The values of a GL or WBS/Cost Center cell, written with slashes between them. The first GL
+    goes with the first cost center, and so on: one that comes twice stays twice, and one that is
+    N/A stays as "". A comma only counts with a space after it: it can be inside a number."""
+    text = re.sub(r"(?<![^\s/,;])N/A(?![^\s/,;])", "NA", cell_text(v).strip(), flags=re.I)
+    parts = [" ".join(p.split()) for p in re.split(r"[/;\n]|,\s", text.strip("/;, \n"))]
+    parts = ["" if p.upper() in _NOTHING else p for p in parts]
+    return parts if any(parts) else []
+
+
+def _codings(number: str, po: dict) -> list[Coding]:
+    """The coding of each line of a PO; lines with the same one are together."""
+    out: dict[tuple, Coding] = {}
+    for x in po["lines"]:
+        what = x["gl"], x["wbs"], x["cost_center"]
+        if any(what):
+            one = out.setdefault(
+                what, Coding(po=number, lines=[], gl=what[0], wbs=what[1], cost_center=what[2])
+            )
+            if x["line"] not in one.lines:
+                one.lines.append(x["line"])
+    return list(out.values())
+
+
+def _recording(
+    r: dict, pdf: Pdf | None, pos: dict[str, dict] | None = None, tax_gl: dict | None = None
+) -> Recording | None:
+    currency = cell_text(r.get("Currency")).strip()
+    if r["_status"] not in ("Pending", "Ready to Record") or not r["_ours"]:
+        return None
+    pos, tax_gl = pos or {}, tax_gl or {}
+    numbers = unique(r["_cell"].pos)
+    gl, cost = _several(r.get("GL")), _several(r.get("WBS/Cost Center"))
+    coding = [c for n in numbers if n in pos for c in _codings(n, pos[n])]
+    unlisted = [n for n in numbers if n not in pos]
+    taxed = str(r.get("_cc")) == "1320" and currency.upper() == "CAD"
+    return Recording(
+        ready=r["_status"] == "Ready to Record",
+        pos=numbers,
+        gl=gl,
+        cost=cost,
+        taxes=[(t, money(r.get(t))) for t in ("Tax", "GST", "QST") if money(r.get(t))],
+        missing=["currency"] * (not currency) + ["amount"] * no_amount(r),
+        filed=pdf is not None and pdf.stage != "not_recorded",
+        tax_parts=[
+            TaxPart(kind=t, gl=tax_gl.get(t, ""), amount=money(r.get(t)))
+            for t in ("GST", "QST") if taxed and money(r.get(t))
+        ],
+        coding=coding,
+        unlisted=unlisted,
+    )  # fmt: skip
+
+
 def _invoices(run: Run, asked: Asked) -> list[Invoice]:
     by_row = {d.row: d for d in run.match.decisions}
     shared = {p.item.row["_row"] for led in run.ledgers for p in led.parts}
@@ -347,7 +407,7 @@ def _invoices(run: Run, asked: Asked) -> list[Invoice]:
                 number=cell_text(r.get("Invoice #")).strip(),
                 invoice_date=as_date(r.get("Invoice Date")),
                 received=as_date(r.get("Date Received")),
-                currency=(cell_text(r.get("Currency")) or "USD").upper(),
+                currency=(cell_text(r.get("Currency")).strip() or "USD").upper(),
                 amount=money(r.get("Amount")),
                 net=r["_net"],
                 requestor=cell_text(r.get("Requestor")).strip(),
@@ -369,6 +429,7 @@ def _invoices(run: Run, asked: Asked) -> list[Invoice]:
                 po_numbers=numbers,
                 shared=r["_row"] in shared,
                 doubt=run.ctx.doubt_on(r["_row"]),
+                record=_recording(r, pdf, run.ctx.ex.po, run.ctx.setup.tax_gl),
             )
         )
     return out

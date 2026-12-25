@@ -16,13 +16,14 @@ import re
 import threading
 import time
 from collections.abc import Callable
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 from pydantic import ValidationError
 
-from ap import claude_run, excel, folders, listing, metrics, sources
+from ap import claude_run, excel, folders, listing, metrics, recorded, sources
+from ap.activity import Activity
 from ap.duplicates import find_duplicates, not_dismissed
 from ap.errors import APError
 from ap.export_check import Counts
@@ -31,13 +32,29 @@ from ap.history import History
 from ap.io.safe import WriteArea, read_steady
 from ap.lines import LineStore, check
 from ap.marks import LONG_AGO, MarkStore, Typed
-from ap.model import EngineInput, Invoice, LineRule, Mark, ReminderList, Review, RunInfo, Snapshot
-from ap.reminders import ReminderStore, build_list, starts_unticked
+from ap.model import (
+    Act,
+    EngineInput,
+    Invoice,
+    LineRule,
+    Mark,
+    MoveRow,
+    PdfChoice,
+    ReminderList,
+    Review,
+    RunInfo,
+    Snapshot,
+    Stamping,
+)
+from ap.po_months import by_month
+from ap.progress import Progress, posted_days
+from ap.reminders import ReminderStore, build_list, name_key, said_now, starts_unticked
+from ap.stamping import PREFIX, Ask, Done, Stamper
 
 log = logging.getLogger(__name__)
 
 Engine = Callable[[EngineInput, Callable[[str], None]], Review]
-CACHE_VERSION = 4
+CACHE_VERSION = 5
 STEPS = (
     "Reading the tracker",
     "Reading the SAP exports",
@@ -46,6 +63,7 @@ STEPS = (
     "Matching",
     "Finishing",
 )
+FILED = timedelta(days=7)  # a PDF AP filed is not called misplaced this long
 MIN_BETWEEN = 60.0  # seconds between refreshes AP starts by itself
 AFTER_FAILURE = 300.0  # and after one that failed, while nothing changed
 LATER = "later-"  # a paid invoice's PDF: looked for when the person opens it
@@ -97,6 +115,24 @@ def _without(state: dict[str, Any], keys: set[str]) -> dict[str, Any]:
     return {**state, "wrong_keys": left, "feedback": feedback}
 
 
+_SAID = {
+    "done": ("done", "Marked done"),
+    "wrong": ("wrong", "Dismissed"),
+    "emailed": ("mark", "Marked emailed"),
+}
+
+
+def _later_id(i: Invoice) -> str:
+    return LATER + hashlib.sha256(i.id.encode()).hexdigest()[:24]
+
+
+def _later(i: Invoice) -> Invoice:
+    """With an id to ask for its PDF with, when that is not in a folder a refresh reads."""
+    if i.file_id or not (i.file_name or i.number):
+        return i
+    return i.model_copy(update={"file_id": _later_id(i)})
+
+
 class Workspace:
     def __init__(
         self,
@@ -121,10 +157,21 @@ class Workspace:
         self.marks = MarkStore(self.area, self.folders.data, backups, now=now)
         self.lines = LineStore(self.area, self.folders.data, backups, now=now)
         self.history = History(self.area, self.folders.data, backups, now=now)
+        self.progress = Progress(self.area, self.folders.data, backups, now=now)
+        self.activity = Activity(self.area, self.folders.data, backups, now=now)
+        self.activity.undoers.update(mark=self._undo_mark, line=self._undo_line)
+        self.stamper = Stamper(self.folders, self.activity, cache / "stamps", sleep=sleep)
+        self.activity.undoers.update(stamp=self._undo_stamps, move=self._undo_stamps)
+        # the history itself says what was recorded: marking the act undone is all of it
+        self.activity.undoers["assign"] = lambda saved: self.reminder_store.assign(
+            str(saved["key"]), str(saved["name"]), str(saved["says"]), str(saved["since"])
+        )
+        self.activity.undoers[recorded.KIND] = lambda saved: None
         self.reminder_store = ReminderStore(self.area, self.folders.data, backups, now=now)
         self.copies = sources.Copies(self.area, cache, sleep)
         self.counts = Counts(self.area, cache / "export-counts.json")
         self._lock = threading.RLock()  # the fields below
+        self._recording = threading.Lock()
         self._running: threading.Thread | None = None
         self._snapshot: Snapshot | None = None
         self._paths: dict[str, str] = {}
@@ -195,6 +242,7 @@ class Workspace:
         with self._lock:
             typed = self._workbook_marks.get(key) if isinstance(key, str) else None
         self.marks.clear(key, typed.mark if typed else None)
+        self.activity.taken_back(key)
 
     def give_line(self, fields: Any) -> LineRule:
         """Saves whose a line is. Not a PR that became several POs: nobody can tell which."""
@@ -204,7 +252,17 @@ class Workspace:
             from ap.engine.lines import became  # pandas comes with it, so only when needed
 
             raise APError("invalid_input", became(ref, pos))
-        return self.lines.add(fields)
+        rule = self.lines.add(fields)
+        when = f"invoice {rule.invoice}" if rule.invoice else "from now on"
+        self.activity.add(
+            "line",
+            f"Reassigned the {rule.item} line to {rule.person}, {when}",
+            {"do": "line", "rule": rule.model_dump(mode="json")},
+        )
+        return rule
+
+    def _undo_line(self, saved: dict[str, Any]) -> None:
+        self.lines.remove(saved.get("rule"))
 
     def snapshot(self) -> Snapshot | None:
         """The last result with the marks as they are now."""
@@ -212,15 +270,29 @@ class Workspace:
             snap = self._snapshot
         if snap is None:
             return None
-        marks = self.current_marks()
-        notes = [*self.marks.warnings, *self.lines.warnings, *self.history.warnings]
+        marks, acts = self.current_marks(), self.activity.load()
+        if self.stamper.settle(acts):
+            acts = self.activity.load()
+        notes = [*self.marks.warnings, *self.lines.warnings, *self.history.warnings,
+                 *self.progress.warnings, *self.activity.warnings]
         warnings = list(dict.fromkeys([*notes, *snap.run.warnings]))
         run = snap.run.model_copy(update={"warnings": warnings, "demo": self.demo})
+        files = snap.files
+        filed = self._just_filed(acts, snap.run.refreshed_at)
+        if filed and any(f.kind == "move" for f in files):
+            with self._lock:
+                paths = self._paths
+            files = [f for f in files if f.kind != "move" or paths.get(f.file_id) not in filed]
+        paid = recorded.paid(acts, snap.invoices)
         return snap.model_copy(
             update={
+                "invoices": [_later(i) if i.id in paid else i for i in snap.invoices],
+                "files": files,
                 "marks": marks,
                 "run": run,
                 "duplicates": not_dismissed(snap.duplicates, marks),
+                "recorded": recorded.waiting(acts, snap.invoices),
+                "paid": paid,
             }
         )
 
@@ -391,6 +463,8 @@ class Workspace:
             notes.append(f"{bad} amounts could not be read and show as 0. Check them in Excel.")
         invoices = [self._with_file(i) for i in review.invoices]
         days = self.history.save_day(metrics.day_entry(invoices, review.held, today))
+        posted = posted_days(review.pos, review.shared)
+        seen = self.progress.save(invoices, posted, today, fresh=exports.fresh)
         snap = Snapshot(
             run=RunInfo(
                 today=today,
@@ -406,8 +480,14 @@ class Workspace:
             ),
             **{name: getattr(review, name) for name in _FROM_REVIEW},
             invoices=invoices,
+            pos=[
+                p.model_copy(update={"by_month": by_month(p, invoices, today, review.prs)})
+                for p in review.pos
+            ],
             duplicates=find_duplicates(invoices),
-            metrics=metrics.make_metrics(invoices, today, days),
+            metrics=metrics.make_metrics(
+                invoices, today, days, seen, posted, review.shared, review.pos
+            ),
         )
         with self._lock:
             self._snapshot = snap
@@ -423,11 +503,7 @@ class Workspace:
     @staticmethod
     def _with_file(i: Invoice) -> Invoice:
         """A paid invoice's PDF is looked for only when asked: it still gets an id to ask with."""
-        if i.stage != "paid" or i.file_id or not (i.file_name or i.number):
-            return i
-        return i.model_copy(
-            update={"file_id": LATER + hashlib.sha256(i.id.encode()).hexdigest()[:24]}
-        )
+        return _later(i) if i.stage == "paid" else i
 
     # -- noticing changes ----------------------------------------------------------------------
     def signature(self) -> Any:
@@ -474,7 +550,45 @@ class Workspace:
 
     # -- marks -------------------------------------------------------------------------------
     def set_mark(self, key: str, status: str, note: str) -> Mark:
-        return self.marks.set(key, status, note, self._label(key), self._billed().get(key))
+        return self.mark(key, status, note)[0]
+
+    def mark(self, key: str, status: str, note: str) -> tuple[Mark, Act]:
+        label = self._label(key)
+        before, typed = None, None
+        if isinstance(key, str):
+            before, typed = self.current_marks().get(key), self._typed(key)
+        mark = self.marks.set(key, status, note, label, self._billed().get(key))
+        kind, said = _SAID.get(status, ("mark", "Marked"))
+        saved = {"do": "mark", "key": key, "status": mark.status, "note": mark.note}
+        if typed is not None:
+            saved["typed"] = [typed.status, typed.note]  # in the workbook at that moment
+        if before is not None:
+            saved["before"] = before.model_dump(mode="json")
+        return mark, self.activity.add(kind, f"{said}: {label or key.replace('|', ' ')}", saved)
+
+    def _undo_mark(self, saved: dict[str, Any]) -> None:
+        """Put the mark back as it was, unless AP's mark is another one by now. A mark typed in the
+        workbook since stays."""
+        key, made = saved["key"], (saved["status"], saved["note"])
+        own = self.marks.load().get(key)
+        if own is None:
+            return  # taken back already
+        old = Mark.model_validate(saved["before"]) if saved.get("before") else None
+        if old and (own.status, own.note) == (old.status, old.note) != made:
+            return
+        typed = self._typed(key)
+        since = typed is not None and [typed.status, typed.note] != saved.get("typed")
+        if old and not since:
+            self.marks.set(key, old.status, old.note, old.label, old.amount, only=made)
+            return
+        same = typed is not None and typed.status == saved["status"]
+        self.marks.clear(key, typed if same else None, only=made, leave=None if same else typed)
+
+    def _typed(self, key: str) -> Mark | None:
+        """What the AP Matching workbook says about the item."""
+        with self._lock:
+            typed = self._workbook_marks.get(key)
+        return typed.mark if typed else None
 
     def _billed(self) -> dict[str, float]:
         """What each person's part of a shared invoice is, by its mark key."""
@@ -512,6 +626,106 @@ class Workspace:
                 return c.label
         return ""
 
+    # -- Record in SAP -------------------------------------------------------------------------
+    def set_recorded(self, invoice_id: str, yes: bool = True) -> Act | None:
+        """A person recorded the invoice in SAP, or says it is not recorded after all. AP writes
+        down that they said so, nothing else. None: it did not count as recorded anyway."""
+        invoice = self.invoice(invoice_id)
+        if invoice.record is None:
+            raise APError("not_ready", "The tracker has this invoice as recorded already.")
+        if not invoice.number:  # nothing to know it by later
+            raise APError("no_number", "The tracker has no invoice number for it. Enter it first.")
+        with self._recording:
+            acts = self.activity.load()
+            have = recorded.waiting(acts, self.snapshot().invoices).get(invoice_id)
+            if yes and have:  # a second click
+                return next(act for act in acts if act.id == have.act)
+            if not yes and not have:
+                return None
+            what, undo = recorded.said(invoice, yes), recorded.undo_of(invoice, yes)
+            return self.activity.add(recorded.KIND, what, undo, must=True)
+
+    def issue_folder(self, key: str) -> Path:
+        """The folder a misplaced or missing PDF belongs in, to show it."""
+        with self._lock:
+            snap = self._snapshot
+        issue = next((f for f in (snap.files if snap else ()) if f.key == key), None)
+        if issue is None:
+            raise APError("not_found", "AP does not know that file. Refresh, then try again.")
+        path = Path(issue.correct_folder)
+        if not (issue.correct_folder and path.is_dir() and self.folders.owns(path)):
+            raise APError("not_found", "The folder was not found. Is OneDrive running?")
+        if listing.VENDOR_FILES in path.name.lower():  # the vendor's own folder, when it is sure
+            inv = next((i for i in snap.invoices if i.id == issue.invoice_id), None)
+            if inv is not None:
+                known = claude_run.load_setup(self.folders, self.sleep)[0].vendor_folders
+                own = path / known.get(inv.company, {}).get(inv.vendor, inv.vendor)
+                if own.parent == path and own.is_dir():
+                    return own
+        return path
+
+    # -- Stamp and Move ------------------------------------------------------------------------
+    def _for_stamping(self) -> tuple[list[Invoice], Any]:
+        with self._lock:
+            snap = self._snapshot
+        if snap is None:
+            raise APError("not_ready", "AP is still reading the tracker. Try again in a moment.")
+        return snap.invoices, claude_run.load_setup(self.folders, self.sleep)[0]
+
+    def stamp_look(self, ask: Ask) -> Stamping:
+        return self.stamper.look(ask, *self._for_stamping())
+
+    def stamp_pdfs(self) -> list[PdfChoice]:
+        return self.stamper.pdf_names(*self._for_stamping())
+
+    def stamp_folders(self, company: str) -> list[str]:
+        return self.stamper.vendor_folders(company, self._for_stamping()[1])
+
+    def stamp(self, ask: Ask, ids: list[str]) -> Done:
+        done = self.stamper.run(ask, ids, *self._for_stamping())
+        self._follow(done.moved)
+        return done
+
+    def _misplaced(self) -> tuple[list[Any], dict[str, str]]:
+        snap = self.snapshot()
+        with self._lock:
+            return (snap.files if snap else []), dict(self._paths)
+
+    def look_moves(self, into: dict[str, str]) -> list[MoveRow]:
+        """What AP would do with each misplaced PDF. Changes nothing."""
+        return self.stamper.look_moves(*self._misplaced(), into, *self._for_stamping())
+
+    def move(self, ids: list[str], into: dict[str, str]) -> Done:
+        """Move misplaced PDFs to where the tracker says they belong."""
+        done = self.stamper.move(ids, *self._misplaced(), into, *self._for_stamping())
+        self._follow(done.moved)
+        return done
+
+    def _undo_stamps(self, saved: dict[str, Any]) -> None:
+        self.stamper.undo(saved)
+        base = self.folders.root.parent.parent
+        self._follow({base / f["to"]: base / f["from"] for f in saved["files"]})
+
+    def _follow(self, moved: dict[Path, Path]) -> None:
+        """The PDFs on screen are found where they are now, before the next refresh."""
+        places = {str(a): str(b) for a, b in moved.items() if a != b}
+        with self._lock:
+            self._paths = {k: places.get(v, v) for k, v in self._paths.items()}
+            self._found = {}
+
+    def _just_filed(self, acts: list[Act], read_at: datetime) -> set[str]:
+        """PDFs AP filed lately: the tracker does not say so yet, which is no reason to list them
+        as misplaced. And misplaced ones AP moved since the folders were read."""
+        base, since = self.folders.root.parent.parent, self.now() - FILED
+        return {
+            str(base / f["to"])
+            for act in acts
+            if act.undone is None and act.undo
+            if act.kind == "stamp" and act.at > since or act.kind == "move" and act.at >= read_at
+            for f in act.undo.get("files", ())
+            if f["to"] != f["from"]
+        }
+
     # -- reminders -----------------------------------------------------------------------------
     def reminders(self) -> ReminderList:
         """The list as it is now: made fresh, so a tick or a send shows at once."""
@@ -523,6 +737,24 @@ class Workspace:
         snap = self.snapshot()
         done = [i.id for i in snap.invoices if i.stage in ("to_pay", "paid")] if snap else []
         self.reminder_store.set_ticks(ids, on, done, starts_unticked(snap), self._billed())
+
+    def assign_reminder(self, row_id: str, name: str) -> Act | None:
+        """A person says who is asked about an invoice; no name: the tracker's requestor again."""
+        now = self.reminders()
+        rows = [*now.check, *(r for p in now.people for r in p.rows)]
+        row = next((r for r in rows if r.id == row_id), None)
+        if row is None:
+            raise APError("not_found", "This invoice is no longer in Reminders.")
+        says = said_now(self.snapshot()).get(row_id, "") if name else ""
+        before = self.reminder_store.assign(row_id, name, says)
+        if name_key(before["name"]) == name_key(name):
+            return None
+        inv = self.invoice(row.invoice_id)
+        text = f"Assigned {inv.vendor} {inv.number} to {name}" if name else (
+            f"Removed the assignment of {inv.vendor} {inv.number}"
+        )  # fmt: skip
+        undo = {"do": "assign", "key": row_id, **before}
+        return self.activity.add("assign", text, undo)
 
     # -- files -----------------------------------------------------------------------------------
     def invoice_and_twins(self, invoice_id: str) -> tuple[Invoice, list[Invoice]]:
@@ -549,6 +781,11 @@ class Workspace:
     def pdf_path(self, file_id: str) -> Path:
         """The PDF an id stands for. Only ids AP handed out work, and only for a PDF inside the
         AP folders."""
+        if file_id.startswith(PREFIX):
+            path = self.stamper.path(file_id)
+            if path is None:
+                raise APError("not_found", "AP does not know that PDF. Look at the lines again.")
+            return path
         with self._lock:
             listed = self._paths.get(file_id)
             found = self._found.get(file_id)
@@ -558,7 +795,9 @@ class Workspace:
         elif found is not None and found.is_file():
             path = found
         elif file_id.startswith(LATER):
-            inv = next((i for i in (snap.invoices if snap else ()) if i.file_id == file_id), None)
+            inv = next(
+                (i for i in (snap.invoices if snap else ()) if _later_id(i) == file_id), None
+            )
             if inv is None:
                 raise APError("not_found", "AP does not know that PDF. Refresh, then try again.")
             hit = listing.find_paid_pdf(
@@ -583,6 +822,8 @@ class Workspace:
         return path
 
     def pdf(self, file_id: str) -> tuple[str, bytes]:
+        if file_id.startswith(PREFIX) and (shown := self.stamper.shown(file_id)):
+            return shown[0].name, shown[1]
         path = self.pdf_path(file_id)
         if path.stat().st_size > PDF_MAX:
             raise APError("too_large", "This PDF is too large to show here. Open it instead.")
@@ -596,4 +837,4 @@ class Workspace:
         return path.name, data
 
 
-_FROM_REVIEW = ("changes", "checked", "pos", "prs", "split_prs", "files", "shared", "news")
+_FROM_REVIEW = ("changes", "checked", "prs", "split_prs", "files", "shared", "news")

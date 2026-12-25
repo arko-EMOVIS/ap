@@ -1,8 +1,26 @@
 # Status
 
-Start here. Older history: `docs/archive/`.
+Start here. The documents of the first app and the agent before it were deleted on 24 December 2026
+(Arko's OK); git history has them, up to commit `6a43a72`.
 
-## Now (December 22, 2026)
+## Now (December 25, 2026)
+
+- **Arko starts using AP for real on Monday, December 28, 2026.** The released AP Beta is the redesigned app from the merge of PR 113
+  on. Never tried: real PDFs and Acrobat, real payment lines, several emails in Outlook, two screens with different scaling.
+- **Move PDF (Arko, December 24, 2026), replaces 7B:** File Issues moves a misplaced PDF to the folder the tracker says, one or all
+  the certain ones, with Undo in the list and in History (`src/ap/moving.py`, hard rule 1 changed for it). Claude's readings, not
+  confirmed: a PDF is not in "all" when it carries a SAP number and the tracker says Pending, a payment number and the tracker says
+  Recorded, no number and the tracker says Paid, or when two invoices use it, its name differs from the
+  tracker, it looks partly paid, or only its vendor folder looks odd. Two PDFs of one invoice in wrong folders are never moved. The
+  independent review found eight faults, no lost PDF among them; all are fixed with tests. Open: moving without a click.
+- **Credit memos are written "[Vendor] Cr. [number]"** in SAP from now on (Arko, December 24, 2026). AP reads both, and a file
+  name may say either.
+- **The daily run writes only the app's files** (Arko, December 24, 2026: "completely replace the AP matching spreadsheet. But keep it
+  as a manual export option"). It starts from the last `ap-results.json`; on the made-up company that gave the same answers as starting from the
+  workbook. Two ways to a spreadsheet: *Export to Excel*, *All Screens* in AP (`AP Review.xlsx`), or asking Claude for the AP Matching
+  spreadsheet. Marks belong in the app: Claude no longer reads those typed in the workbook.
+
+### Before that (December 23, 2026)
 
 The helper app is on `main`: engine, services, six screens, the made-up company, and AP Beta (one file, remade on every
 merge). Arko did a dry run with the real files; the app and the `ap-matching` skill agreed on every change.
@@ -17,14 +35,145 @@ merge). Arko did a dry run with the real files; the app and the `ap-matching` sk
   confirmed in `docs/REMINDERS.md`.
 - **Tried by Arko on Windows:** Go to Cell (also with filters and sorting), the title bar double-click, and Reminders with
   Outlook. After that try: the list never moves when something is unticked, the tracker comes first in Reminders (a bar
-  and a question), the window itself cannot scroll, dragging a maximized window makes it small, and the window buttons
-  are soft pills.
-- **Not proven yet:** on real Windows, that dragging, the new buttons, the Excel export, and OneDrive files that are only
-  in the cloud. The scroll bar over the title bar was never seen in a test; the page is now unable to show one.
+  and a question), and the window itself cannot scroll.
+- **Not proven yet:** on real Windows, the Excel export and OneDrive files that are only in the cloud.
+
+### The redesign round (December 23, 2026)
+
+Arko tried AP Beta 148 and is not happy with how it looks and works. Agreed: pictures first, Arko corrects them, then
+one build. Until then no long test rounds.
+
+- **Title bar:** the window is an ordinary Windows window now, and Windows gives its title bar to the page
+  (`src/ap/app/nativeframe.py`), so dragging, snapping and double-click are Windows' own. The window buttons are Orion's.
+  The test with a real mouse (`tests/platform/test_native_window.py`) has not run yet: GitHub's Actions minutes for
+  December are used up. Under Wine the page does reach the top edge. Arko has not tried it yet.
+- **While the minutes are used up:** `packaging/portable_folder.py` packs AP for Windows on any computer, as a zip with
+  `Open AP.bat`. It proves nothing on Windows by itself, so nothing merges on it alone.
+- **Design questions** go to Arko in the chat, with one picture per option, named "Option 1A - …". No quiz page.
+- **Chosen by Arko on December 23, 2026:** `docs/REDESIGN.md`, with the contract for the build. The build is on the branch `claude/zen-meitner-b4a709`.
+- **SAP Numbers, built and reviewed twice:** paste the lines from SAP; AP stamps the invoice PDFs and moves them, as the
+  `apply-sap-number` skill does, with Undo (`src/ap/sap_lines.py`, `sap_numbers.py`, `fillsign.py`, `stamping.py`,
+  `io/invoice_pdfs.py`, `ui/app/sap.js`). Arko approved changing hard rules 1 and 4 for it on December 23, 2026. Never used on
+  real Windows or real PDFs. The first file-safety review (December 23, 2026) found no way to harm a PDF, but doubtful payments
+  that were ticked from the start; those are now a tick or refused. The second review, of the fixes, found two
+  more (a recorded line for another company's PDF; a PDF somebody changed meanwhile blocked Undo), fixed with tests. With
+  amounts made to collide on purpose, the second review still found about 1 in 200 ticked payments wrong: the preview stays the check. Left as it is: a stamp that is filled in is not checked for clear space. Claude's readings, not confirmed: a doubt (other vendor or date, number not on the PDF, partly
+  paid, a guessed vendor folder, a payment date a few days off, another amount, a digital signature) starts without a tick; a PDF AP filed is not listed as
+  misplaced for 7 days, so the tracker can catch up; other names of a vendor's folder go in `ap-setup.json` (`vendor_folders`).
+- **Scheduled run:** Arko asked for task instructions that use the test version of the skill. That one run writes both
+  `AP Matching.xlsx` and the app's `ap-results.json`, so the older task is paused while it runs.
+- **The zip did not open on Arko's computer (December 23, 2026):** Windows marks a downloaded zip's files and .NET then refuses
+  pythonnet's DLL. `portable_folder.py` now adds `pythonw.exe.config` with `loadFromRemoteSources`; Arko also ticks Unblock on
+  the zip. It opened with AP Test 3.
+- **First try of the redesign (December 23, 2026):** `today.css` did not load once on Arko's computer (cause unknown), so the page
+  now asks again for a file that did not arrive and says so in `ap.log`. Fixed too: after an invoice with two changes, Done and
+  its key were dead for a second, longer when pressed again; Help and the last PDF button in a small window.
+- **The company's GitHub (December 23, 2026):** Arko said not to worry about it. Nothing was copied; the work stays here.
+- **GitHub Actions run only when asked (December 23, 2026):** label `windows` or `try-app` on the PR, and pushes to `main`.
+- **Export:** saves "Today.xlsx" and so on in the folder its window shows, and replaces its own earlier file. Claude's reading, not
+  confirmed: a file AP did not make, or one whose values someone changed since, is never replaced; AP asks for another name.
+- **Metrics:** SAP does not say when a PO was made, so AP writes down each day what it sees (`ap-progress.json`): "PO Before the
+  Invoice" and "Days to a PO" count from the first day on. After an independent review, what is not proven counts for nobody:
+  an invoice first seen over 7 days after it came, days AP was not opened, days with old SAP exports, a PO to confirm or too
+  small. Claude's readings, not confirmed: people are ordered by invoices with no PO now, then no GR, then the oldest; a PR
+  counts as "before the invoice"; credit memos are left out of People; red is over 30 days, or under 50%.
+- **Reminders, Claude's readings, not confirmed:** an invoice that needs a tracker change first starts unticked, and ticking a person
+  leaves it so; the "already opened" note replaces the days between reminders; "Put Back the Original Text" keeps the signature.
+- **Built and joined, tried by nobody on Windows yet (December 23, 2026):** every screen, reviewed once, the review's faults fixed.
+  Arko has the Windows zip. To try first: drag the title bar to the top, text size, Export while the file is open in Excel,
+  several reminder emails at once in Outlook. The Windows tests passed the same day (dragging, maximizing, snapping, stamping
+  made-up PDFs, closing) and made AP-Beta.exe from `6a43a72`, then again from `a872497`; merge when Arko's own try of it is good. The title bar code
+  had its independent review the same day. Fixed: window buttons cut off with large text, the wrong start size on a scaled
+  screen, AP staying open unseen after closing, no way to move or close a window whose page did not come up, and marks that
+  waited for each other. Then, December 24: the top edge resizes the window (a Windows test drags it), a CC or contact box
+  is kept when AP closes while it is typed in, and small layout fixes on every screen. Left as it is: no Snap menu over
+  Maximize (Win+Z and Win+arrows work), and text a little soft on a second monitor with another scaling.
+- **Record in SAP, built (December 24, 2026), option 1A:** the list, the PDF, and numbered copy boxes. Arko's words: the order is
+  company, invoice date, number, amount, currency, description ("[Vendor Name] Inv. [Invoice #]"), then PO(s), then GL and cost
+  center or WBS, each if there is one; batches by company, then with or without a PO, "as those are entered using different
+  t-codes"; after a batch the SAP lines are pasted and AP stamps and moves. Several GLs or cost centers are written with slashes
+  in the tracker, "and it's always one or the other for cost center or WBS, unless it's multiple". Posting stays with the person
+  (rule 4). "Recorded" is an act in the history, not a mark, so the daily run and the skill see nothing new.
+  Claude's readings, not confirmed: an invoice with a PO and a GL goes under With PO; as many GLs as cost centers go line by
+  line (GL 1, its cost center, GL 2, ...); tax is said under the vendor's name and has no box; a credit memo's amount is copied without
+  the minus; Date Recorded for the tracker is the day Recorded was pressed.
+  Arko, trying it (December 24, 2026): groups by company, with a PO, then without; inside a group by vendor name, invoice date, invoice
+  number. More of their notes to come; one new exe for all of them.
+  An independent review the same day found nine faults, all fixed with a test each: "Recorded" now knows the invoice by its number,
+  vendor, amount, date and PDF name, not by its place among repeats; a blank currency or unreadable amount gives no box; a stamp counts
+  for the invoice the pasted line names, not the one that names the PDF; a PDF past Pending is warned about; *Not Recorded* also
+  works after the stamp (the PDF keeps it). Not covered: a PDF still in Pending that already carries a SAP number is not noticed.
+- **Payments, one workflow, professional names (December 24, 2026), built; names chosen by Arko: Invoice Filing, with File Issues as a tab in it; the button is "File 3 Invoices":**
+  1. Invoice Filing (was SAP Numbers) has one box. Pasted 5500 lines are recorded invoices, 1500 lines are payments; when both are
+     pasted the invoices come first. For payments the person picks the company and ticks the invoices each payment covers. AP selects
+     only what matches to the cent in one way; the person's own selection is stamped as it is, with "Short" or "Over" beside it.
+  2. Recorded or paid in the app: the invoice stays listed under Update Tracker until the tracker has the date.
+  3. Every action can be taken back from its own row (Record in SAP, Invoice Filing, the invoice's page, History), whatever came after it. A PDF's own stamps come off newest first: the payment, then the SAP number.
+  4. Record in SAP: an invoice with a PO shows the PO's coding from SAP, never the tracker's; the list has an order menu.
+  5. No casual wording in the app ("please don't literally take my words"), and requests are fitted into what is there.
+  6. Interface review (Arko: a copy box for a folder "makes zero sense", the app "needs a serious UI review"): every element must have a use for
+     the person looking at it. File Issues opens folders instead of copying them; a fact is said once on a screen (no GR, no email
+     address, update the tracker first); a PO bar is drawn only when it has parts to compare.
+  7. The independent review of payments found nine faults, no lost PDF among them; all are fixed with tests. A suggestion that AP cannot file, or
+     that is not the only answer, is offered and never selected.
+  Confirmed by Arko (December 24, 2026): Date Recorded is the day Mark as Recorded was pressed; red in Metrics is over 30 days or
+  under 50%; an invoice SAP is ahead of the tracker on starts unselected in Reminders. Reversed payments will not be pasted, so
+  the sign of a payment is ignored.
+  Claude's readings, not confirmed: a payment lists invoices whose tracker payment date is empty or within 7 days; a similar vendor name with the exact amount is selected; 10% withheld is offered, not selected.
+- **AP suggests, the person can always select something else (Arko, December 24, 2026), a principle for the whole app:** "we need to be
+  able to handle exceptions and allow some level of letting the user select stuff that doesn't fit the exact criteria. Like more
+  suggestions picked by default but still able to select other items." One picker (`ui/app/elements/picker.js`) for all of it:
+  1. Invoice Filing: any tracker invoice for a payment (*Find Invoice*), any PDF in Pending or Recorded for a number AP cannot place
+     (*Select PDF*, *Change PDF*), any existing vendor folder (*Select Folder*). A line with only a SAP number is accepted. What does not fit is
+     said beside it. Hard stops stay: another number already on the PDF, one PDF for two numbers, a file of that name in the folder.
+  2. Record in SAP: *Add Invoice* (also *Record in SAP* on an invoice's page) for any open invoice, with a warning when the tracker does not have it
+     as Ready to Record. An added one stays until AP closes; one marked as recorded stays like any other.
+  3. Reminders: *Assign Person* on what Needs Review; kept in `ap-reminders.json` (`assigned`), with *Unassign* there and in History.
+  4. A credit memo in Record in SAP says "Record as a Credit Memo"; its amount is copied without the minus sign.
+  5. "Wrong" is **Dismiss** in the app ("gentler word"), key X (W still works). The stored mark and the workbook of the skill still say Wrong.
+  An independent review (December 24, 2026) found six faults, no lost PDF among them; all fixed with tests: a selected PDF whose name the tracker has
+  on another invoice is said; a selected PDF is still known after it is filed, and its number goes on no second PDF; an invoice moved to another
+  payment stays there; assigning a person never overrides a warning that comes later, and Undo leaves the ticks as they were.
+  A second review, of those fixes, found nine more, all fixed: a SAP number AP put on one PDF is refused on another also when AP picks the PDF;
+  when the first PDF was renamed, deleted or cannot be read, that is said and the row starts without a tick. Only numbers AP itself put on
+  are compared: one added in Acrobat on another PDF is not noticed.
+  Claude's reading, not confirmed: the description copied for a credit memo is still "Vendor Inv. Number".
+- **Arko's notes from trying Record in SAP and SAP Numbers, built (December 24, 2026):**
+  1. Record in SAP has plain copy boxes: "no need, just having the copy boxes there is enough". Claude's reading, not confirmed: the
+     numbers, the lasting copied marks and Enter copying the next box went too; a box only flashes when copied.
+  2. With a PO: "Coding on the PO", the GL and the WBS or cost center of its lines from the Purchase Order list, for manual
+     adjustments. Lines with the same coding are shown once; a note says when the tracker's GL, WBS or cost center is not on the PO.
+     The tracker's own boxes stay "just in case". A number with a dash is a WBS, any other a cost center.
+  3. CAD invoices of 1320 with GST or QST in the tracker, with or without a PO: each with its GL and amount to copy. The GLs are
+     `tax_gl` in `ap-setup.json`, not in git.
+  4. Without a PO the second box is the Vendor ID; Record in SAP warns when the tracker has none.
+  5. The list: vendor and amount, then the invoice number as easy to read, with the date small beside it. No days.
+  6. SAP Numbers: a 1280 payment 10% less than the invoice (withheld) is matched, always without a tick ("yes indeed").
+  7. SAP Numbers: the skill's vendor folder names are `vendor_folders` in `ap-setup.json`, not in git.
+  8. SAP Numbers: a person can pick the stamp's spot on page 1 and make it white. AP now says before Stamp is pressed when it finds no
+     clear space. Claude's readings, not confirmed: white goes with a spot the person picked; a stamp that is filled in later keeps
+     its place and color; a stamp nobody could see (white on white) is refused; AP does not stop a spot that covers text.
+  An independent review the same day found nine faults, none that harms a PDF, all fixed with a test each or by hand: turned pages showed
+  unturned in the viewer (so a spot landed elsewhere), a person's untick was lost after a spot change, and pages that are turned and
+  cropped could not be stamped. Every stamp is now tried during the look, with its later payment number too.
+  To do in the skills next time they change: `ap-matching` does not know `left_typed` in `ap-marks.json`; `apply-sap-number` writes a
+  white stamp again in black when it fills it in.
+- **Acting on an item, Claude's readings, not confirmed:** several possible POs for one cell are separate items, marked one by one; D marks
+  every change on the invoice and W lets the person pick; when a refresh takes the open item away, keys and Done wait a moment;
+  a PO with more invoiced than received stays under Not Enough, but AP does not ask for another PO.
+- **Arko on the Windows zip (December 23, 2026):** "everything looks great honestly". Two asks, both built the same day:
+  - Metrics: "I am more looking for charts and dashboard than sentences. Preferably metrics for things on one screen". One screen of
+    charts now, no tabs; a name opens that person's page, with the sentences only in Copy Summary.
+  - Purchase Orders: "maybe integrating months?" A PO shows its invoices by month, and how many more months it covers. SAP's exports
+    name no service month, so a month is the month of the invoice's date. Claude's reading, not confirmed: "covers about N more
+    months" is only said for a PO billed about monthly for about the same (within 20%, the newest month too), when every open
+    invoice on it is taken off and fits, no month is missing, and a month with several bills is over. Others only show the months;
+    a PO with an undated invoice shows none. An independent review found ten ways the first version misled; each has a test.
+- **Later:** help with recording in SAP: Ready to Record rows with copy boxes beside the PDF.
 
 ## Decisions
 
-Numbering carries on from the first app (1 to 55 are in `docs/archive/app_v1/STATUS_app_v1.md`; 55 is the pivot).
+Numbering carries on from the first app (1 to 55 were in the first app's status file, now only in git history; 55 is the pivot).
 
 56. **The helper app is approved to build** (Arko, December 22, 2026).
     - Today "looks good in terms of functionality". The mockup is not definitive: improve visuals and anything else.
@@ -43,7 +192,7 @@ Numbering carries on from the first app (1 to 55 are in `docs/archive/app_v1/STA
     - No spreadsheet look: a "tracker row" strip on Today was rejected ("pretty ugly"). The change is a two-tone bar,
       old value on light, new value on dark (version C): "That's the type of design I like. Creative, nice!"
     - Liked: the invoice, PO and GR match line, the PO bar, the PDF beside the proof.
-    - The joined two-tone shape is only for one value becoming another (the change card, from/to on Files). Used as
+    - The joined two-tone shape is only for one value becoming another (the change card, a file's name in File Issues). Used as
       decoration on Nothing to Change it "just looks weird", "went too far": that screen is plain.
     - Any new visual piece is shown to Arko before it is settled.
 
@@ -59,8 +208,7 @@ Numbering carries on from the first app (1 to 55 are in `docs/archive/app_v1/STA
       invoice only.
     - Facts update on Refresh; a new suggestion waits for Claude's next run. This settles decision 57.
     - The updated `ap-matching` skill is installed before the app is used, so both follow the same rules.
-    - Real amounts in the older documents (`docs/archive/`): replace them later, not now. The past stays useful during the
-      transition.
+    - The older documents with real amounts are out of the repo (24 December 2026).
 
 60. **Who gets a GR that is not clearly for one invoice** (Arko, December 22, 2026; they left the first two to Claude).
     - The only invoice waiting on a PO, and a GR larger than it: a suggestion, not a sure Yes.
@@ -140,4 +288,4 @@ Numbering carries on from the first app (1 to 55 are in `docs/archive/app_v1/STA
 
 ## Open questions for Arko
 
-None.
+1. Should misplaced PDFs move by themselves, without a click? Claude's pick: not yet; use Move N PDFs for some weeks first.

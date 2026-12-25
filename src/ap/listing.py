@@ -24,7 +24,7 @@ VENDOR_FILES = "vendors' files"
 VISA = "visa"
 DULL = {"inc", "llc", "the", "and", "services", "service", "group"}
 HOUSE_NAME = re.compile(
-    r"^(?P<vendor>.+?)\s+Inv(?:\.|oice)?(?:\s+no\.)?\s+(?P<inv>\S+)\s+"
+    r"^(?P<vendor>.+?)\s+(?:Inv(?:\.|oice)?|Cr\.)(?:\s+no\.)?\s+(?P<inv>\S+)\s+"
     r"\d{1,2}-\d{1,2}-\d{2,4}\s+.+$",
     re.I,
 )
@@ -134,10 +134,17 @@ def list_pdfs(folders: Folders, paid: Iterable[PaidRow] = ()) -> Listing:
 
 
 def find_paid_pdf(
-    folders: Folders, company: str, vendor: str, number: str, file_name: str
+    folders: Folders,
+    company: str,
+    vendor: str,
+    number: str,
+    file_name: str,
+    *,
+    own_only: bool = False,
 ) -> Path | None:
     """One paid invoice's PDF, looked for when the person asks for it: first in the vendor's own
-    folder, then in the company's other vendor folders. None unless exactly one name fits best."""
+    folder, then (not ``own_only``) in the company's other vendor folders. None unless exactly one
+    name fits best."""
     ap = folders.companies().get(company)
     if ap is None:
         return None
@@ -146,7 +153,7 @@ def find_paid_pdf(
     stages = [d for d in _dirs(ap) if any(s in d.name.lower() for s in STAGE_NAMES)]
     rest = [f for f in all_folders if f not in own]
     want, inv = stem(file_name), alnum(number)
-    for group in (own, stages + rest):
+    for group in (own,) if own_only else (own, stages + rest):
         near: list[Path] = []
         for folder in group:
             for path in _walk(folder, []):

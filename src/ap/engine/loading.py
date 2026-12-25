@@ -288,6 +288,7 @@ def _index_pos(df: pd.DataFrame, receipts: dict[str, list[Receipt]]) -> dict[str
                     "status": cell_text(r["Status of document"]),
                     "wbs": cell_text(r.get("WBS Element")),
                     "cost_center": cell_text(r.get("Cost Center")),
+                    "gl": cell_text(r.get("G/L Account")),
                 }
             )
         lines.sort(key=lambda x: x["line"])

@@ -1,0 +1,52 @@
+/* Metrics: one screen of charts. Orion's tokens only; prefix am-. */
+.am-metrics { container: am-metrics / inline-size; }
+.am-dash { flex: 1 1 0; min-block-size: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--s4-space-3); padding-block-end: var(--s4-space-4); }
+.am-dash > .s4-pane { --s4-pane-padding: var(--s4-space-4); display: flex; flex-direction: column; gap: var(--s4-space-3); min-inline-size: 0; }
+.am-dash-top { display: flex; flex-direction: column; gap: var(--s4-space-3); }
+.am-dash-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s4-space-3); }
+.am-dash-head > h2 { margin: 0; }
+.am-dash-head > .am-note { white-space: nowrap; }
+.am-dash-none { margin: 0; }
+.am-dash-key { margin: 0; }
+:is(.am-dash, .am-page) .s4-stat-row { --s4-stat-min: 0px; }
+:is(.am-dash, .am-page) .s4-stat-value { white-space: nowrap; font-size: var(--md-sys-typescale-headline-medium-size); line-height: var(--md-sys-typescale-headline-medium-line-height); }
+@container am-metrics (width < 1150px) {   /* seven numbers side by side */
+  :is(.am-dash, .am-page) .s4-stat-value { font-size: var(--md-sys-typescale-title-large-size); line-height: var(--md-sys-typescale-title-large-line-height); }
+  :is(.am-dash, .am-page) .s4-stat-label { font-size: var(--md-sys-typescale-body-small-size); white-space: nowrap; letter-spacing: 0; }
+}
+#person-work .am-table :is(tbody td, tbody th) { padding-block: var(--s4-space-2); }
+
+/* bars lying down: a name, its bar, the number */
+.am-bars { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: fit-content(45%) minmax(0, 1fr) auto; column-gap: var(--s4-space-3); row-gap: var(--s4-space-2); grid-auto-rows: minmax(min-content, max-content); align-content: start; font-variant-numeric: tabular-nums; }
+.am-bars > li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; }
+.am-bars-name { overflow-wrap: anywhere; }
+.am-bars-track { display: flex; gap: calc(var(--s4-space-1) / 2); block-size: 100%; min-block-size: var(--s4-space-5); max-block-size: var(--s4-space-8); }
+.am-bars-track > i { min-inline-size: var(--s4-space-1); border-radius: var(--md-sys-shape-corner-extra-small); background: var(--md-sys-color-on-surface-variant); }
+.am-bars-track > i[data-kind="PO"], .am-bars > li[data-low="true"] .am-bars-track > i, .am-dash-key > li[data-kind="PO"]::before { background: var(--md-sys-color-error); }
+.am-bars-track > i[data-kind="PA"], .am-dash-key > li[data-kind="PA"]::before { background: var(--md-sys-color-outline-variant); }
+.am-bars-track > i[data-kind="GR"], .am-dash-key > li[data-kind="GR"]::before { background: var(--md-sys-color-inverse-surface); }
+.am-bars-value { display: flex; align-items: baseline; gap: var(--s4-space-2); white-space: nowrap; }
+.am-bars-value > b { min-inline-size: var(--s4-space-8); text-align: end; }
+.am-bars-value small { font-size: var(--md-sys-typescale-body-small-size); color: var(--md-sys-color-on-surface-variant); }
+.am-bars-value .am-old { color: var(--md-sys-color-error); }
+.am-bars > li[data-low="true"] .am-bars-value > b { color: var(--md-sys-color-error); }
+
+@container am-metrics (width >= 700px) {
+  .am-dash { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .am-dash > :is(.am-dash-top, .am-dash-6) { grid-column: 1 / -1; }
+}
+@container am-metrics (width >= 1200px) {
+  .am-dash { grid-template-columns: repeat(12, minmax(0, 1fr)); }
+  .am-dash > .s4-pane { grid-column: span 3; }
+  .am-dash > .am-dash-top { grid-column: 1 / -1; }
+  .am-dash > .am-dash-6 { grid-column: span 6; }
+}
+/* all of it at once where the window is tall enough. Orion's charts are as tall as their width allows, so the people get the
+   rest: their rows grow into it, and a long list scrolls in its own pane */
+@media (height >= 860px) {
+  @container am-metrics (width >= 1200px) {
+    .am-dash { grid-template-rows: auto minmax(calc(var(--s4-space-16) * 3), 1fr) auto; align-content: stretch; }
+    .am-dash > .am-dash-people { min-block-size: 0; }
+    .am-dash-people > .am-bars { flex: 1 1 0; min-block-size: 0; overflow-y: auto; scrollbar-width: thin; grid-auto-rows: minmax(min-content, var(--s4-space-12)); }
+  }
+}

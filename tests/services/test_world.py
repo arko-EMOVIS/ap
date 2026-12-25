@@ -63,5 +63,6 @@ def test_the_made_up_world(tmp_path):
     assert {k.replace("\\", "/") for k in changed} == {
         "AP Matching Data/ap-marks.json",
         "AP Matching Data/ap-history.json",
+        "AP Matching Data/ap-progress.json",
     }
     assert all("AP Matching Data" in k for k in set(after) - set(before))

@@ -24,7 +24,7 @@
   }
   function bytes(b64) { var s = atob(b64), a = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; }
   function complain(r) { if (AP.isError(r)) AP.say(r.error.message); }
-  var TITLES = { not_found: 'PDF Not Found', pdf_missing: 'PDF Not Found', cloud_only: 'Still in the Cloud' };
+  var TITLES = { not_found: 'PDF Not Found', pdf_missing: 'PDF Not Found', cloud_only: 'Not Downloaded' };
   function esc(t) { return String(t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   /* the viewer is its own pane: only .am-viewer-pages scrolls. Scroll that element by hand (never scrollIntoView, which
      would also move the hidden-overflow panes around it) so that `el` lands `place` ('start' or 'center') in the pane */
@@ -51,14 +51,14 @@
         '<button class="s4-button" type="button" value="width" aria-pressed="true">Fit Width</button>' +
         '<button class="s4-button" type="button" value="page">Fit Page</button>' +
       '</div>' +
-      '<span class="am-viewer-wide">' + button('rotate', 'redo', 'Rotate the View') + '</span>' +
+      '<span class="am-viewer-wide">' + button('rotate', 'redo', 'Rotate View') + '</span>' +
       '<span class="am-viewer-grow"></span>' +
       '<span class="am-viewer-hits am-viewer-wide" aria-live="polite"></span>' +
       '<div class="s4-search am-viewer-wide" role="search"><span class="s4-icon" data-icon="search"></span>' +
         '<input class="s4-search-input" type="search" placeholder="Find in This PDF" aria-label="Find in this PDF" data-act="search">' +
       '</div>' +
-      '<span class="am-viewer-small">' + button('large', 'window-maximize', 'Open Large') + '</span>' +
-      button('folder', 'folder', 'Show in Folder') + button('external', 'export', 'Open in Your PDF App') +
+      '<span class="am-viewer-small">' + button('large', 'window-maximize', 'Expand') + '</span>' +
+      button('folder', 'folder', 'Show in Folder') + button('external', 'export', 'Open in PDF App') +
     '</div>' +
     '<div class="am-viewer-pages" tabindex="0" role="region" aria-label="Pages"></div>';
 
@@ -134,7 +134,7 @@
     return Promise.all([source, pdfjs()]).then(function (res) {
       if (token !== v.token) return;
       var r = res[0], lib = res[1];
-      if (AP.isError(r)) return v.broken(TITLES[r.error.code] || 'This PDF Can’t Be Shown', r.error.message, r.error.code);
+      if (AP.isError(r)) return v.broken(TITLES[r.error.code] || 'PDF Cannot Be Displayed', r.error.message, r.error.code);
       return lib.getDocument({ data: r.data, standardFontDataUrl: base() + 'standard_fonts/', wasmUrl: base() + 'wasm/', isEvalSupported: false, enableXfa: false }).promise
         .then(function (doc) {
           if (token !== v.token) return;
@@ -144,15 +144,15 @@
             if (v.search.value.trim()) v.highlight(false);
             return v.whenIdle(); }, function () {
             /* another PDF was shown meanwhile and this one was closed ("Transport destroyed"): nothing to say */
-            if (token === v.token) v.broken('This PDF Can’t Be Shown', 'It may be damaged. Try it in your PDF app.');
+            if (token === v.token) v.broken('PDF Cannot Be Displayed', 'It may be damaged. Try it in your PDF app.');
           });
         }, function (e) {
           if (token !== v.token) return;
           var pw = e && e.name === 'PasswordException';
-          v.broken(pw ? 'This PDF Has a Password' : 'This PDF Can’t Be Shown', pw ? 'Open it in your PDF app to type the password.' : 'It may be damaged. Try it in your PDF app.');
+          v.broken(pw ? 'Password Protected' : 'PDF Cannot Be Displayed', pw ? 'Open it in your PDF app to type the password.' : 'It may be damaged. Try it in your PDF app.');
         });
     }, function () {
-      if (token === v.token) v.broken('The Viewer Didn’t Start', 'Restart AP, then try again.');
+      if (token === v.token) v.broken('Viewer Unavailable', 'Restart AP, then try again.');
     });
   };
 
@@ -167,7 +167,7 @@
     this.setEnabled(false);
     this.state('<div class="s4-empty am-viewer-state"><span class="s4-empty-icon"><span class="s4-icon" data-icon="' + (code === 'cloud_only' ? 'cloud' : 'document') + '"></span></span>' +
       '<h3 class="s4-empty-title">' + esc(title) + '</h3><p class="s4-empty-text">' + esc(text) + '</p><div class="s4-row">' +
-      (TITLES[code] === TITLES.not_found ? '' : '<button class="s4-button" data-variant="tonal" data-color="neutral" type="button" data-broken="external">Open in Your PDF App</button>') +
+      (TITLES[code] === TITLES.not_found ? '' : '<button class="s4-button" data-variant="tonal" data-color="neutral" type="button" data-broken="external">Open in PDF App</button>') +
       '<button class="s4-button" data-variant="text" data-color="neutral" type="button" data-broken="again">Try Again</button></div></div>', false);
     var v = this;
     this.area.querySelectorAll('[data-broken]').forEach(function (b) {
@@ -178,7 +178,7 @@
   /* the scale for the zoom mode, from the first page (invoices are one size throughout) */
   Viewer.prototype.scaleFor = function (mode) {
     var p = this.pages[0]; if (!p) return CSS_UNITS;
-    var vp = p.getViewport({ scale: 1, rotation: this.rotation });
+    var vp = p.getViewport({ scale: 1, rotation: turned(p, this.rotation) });
     var cs = getComputedStyle(this.area), padX = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight), padY = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
     var w = this.area.clientWidth - padX;
     if (mode === 'width') return Math.max(MIN_ZOOM, Math.min(w / vp.width, MAX_FIT * CSS_UNITS));
@@ -251,7 +251,7 @@
     v.scale = v.scaleFor(v.mode);
     v.zoomText.textContent = Math.round(v.scale / CSS_UNITS * 100) + '%';
     v.pageEls.forEach(function (box, i) {
-      var vp = v.pages[i].getViewport({ scale: v.scale, rotation: v.rotation }), s = box._ap;
+      var vp = v.pages[i].getViewport({ scale: v.scale, rotation: turned(v.pages[i], v.rotation) }), s = box._ap;
       var w = Math.floor(vp.width), h = Math.floor(vp.height);
       box.style.width = w + 'px'; box.style.height = h + 'px';
       box.style.setProperty('--total-scale-factor', String(v.scale));
@@ -294,6 +294,8 @@
     v.pump();
   };
 
+  /* PDF.js takes the whole turn: the page's own (/Rotate) and what the person added */
+  function turned(page, more) { return (page.rotate + more) % 360; }
   function stale(v, s) { return !s.canvas || s.scale !== v.scale || s.rot !== v.rotation || s.dpr !== (window.devicePixelRatio || 1); }
 
   /* decide what to draw, cancel what is no longer wanted, drop what is far */
@@ -325,7 +327,7 @@
 
   Viewer.prototype.draw = function (i) {
     var v = this, box = v.pageEls[i], s = box._ap, scale = v.scale, rot = v.rotation, gen = v.gen, lib = loaded;
-    var dpr = window.devicePixelRatio || 1, vp = v.pages[i].getViewport({ scale: scale, rotation: rot });
+    var dpr = window.devicePixelRatio || 1, vp = v.pages[i].getViewport({ scale: scale, rotation: turned(v.pages[i], rot) });
     var px = Math.floor(vp.width * dpr) * Math.floor(vp.height * dpr);
     var out = px > MAX_PIXELS ? dpr * Math.sqrt(MAX_PIXELS / px) : dpr;     /* a huge zoom never asks for a huge canvas */
     var canvas = document.createElement('canvas');
@@ -408,6 +410,48 @@
   };
 
   Viewer.prototype.rotate = function () { if (!this.doc) return; this.rotation = (this.rotation + 90) % 360; return this.relayout(); };
+
+  /* choose a spot on page 1 for a stamp: it follows the pointer, a click (or the arrows and Enter) sets it, Escape stops.
+     o: { fileId, lines, size: [width, height] in points, white, at: [x, y] or null, done(x, y), stop() }. The spot is the
+     stamp's top left corner, in points of the page as it is seen. Returns { white(on), end() }. */
+  Viewer.prototype.pick = function (o) {
+    var v = this, over = false, ghost, cover, sizes, at = o.at ? o.at.slice() : null, pt = 1;
+    function page() { var p = v.pages[0].getViewport({ scale: 1, rotation: turned(v.pages[0], 0) }); return [p.width, p.height]; }
+    function put(x, y) {
+      var p = page(); pt = v.pageEls[0].clientWidth / p[0];
+      at = [Math.max(1, Math.min(x, p[0] - o.size[0] - 1)), Math.max(1, Math.min(y, p[1] - o.size[1] - 1))];
+      ghost.style.left = at[0] * pt + 'px'; ghost.style.top = at[1] * pt + 'px';
+      ghost.style.width = o.size[0] * pt + 'px'; ghost.style.height = o.size[1] * pt + 'px'; ghost.style.fontSize = 12 * pt + 'px';
+    }
+    function from(e) { var r = v.pageEls[0].getBoundingClientRect(); pt = r.width / page()[0]; put((e.clientX - r.left) / pt - o.size[0] / 2, (e.clientY - r.top) / pt - o.size[1] / 2); }
+    function end() { if (over) return; over = true; v.picking = false; if (sizes) sizes.disconnect(); document.removeEventListener('keydown', key, true); if (cover) cover.remove(); }
+    function set() { var x = at[0], y = at[1]; end(); o.done(x, y); }
+    function key(e) {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); end(); o.stop(); return; }
+      if (!cover || e.ctrlKey || e.altKey || e.metaKey || e.target.closest('button, input, textarea')) return;
+      var d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key], n = e.shiftKey ? 20 : 2;
+      if (d) put(at[0] + d[0] * n, at[1] + d[1] * n); else if (e.key !== 'Enter') return;
+      e.preventDefault(); e.stopPropagation(); if (!d) set();
+    }
+    document.addEventListener('keydown', key, true); v.picking = true;
+    v.load(o.fileId).then(function () {
+      if (over) return;
+      if (!v.pageEls.length || v.fileId !== o.fileId) { end(); o.stop(); return; }
+      if (v.rotation) { v.rotation = 0; v.relayout(); }
+      v.go(1);
+      cover = document.createElement('div'); cover.className = 'am-viewer-pick'; cover.setAttribute('data-s4-skip', '');
+      ghost = document.createElement('div'); ghost.className = 'am-stamp-ghost'; ghost.textContent = o.lines.join('\n'); ghost.toggleAttribute('data-white', !!o.white);
+      cover.appendChild(ghost); v.pageEls[0].appendChild(cover);
+      if (at) put(at[0], at[1]); else put(5, 5);
+      cover.addEventListener('pointermove', from);
+      cover.addEventListener('click', function (e) { from(e); set(); });
+      /* the window changes size: the stamp stays on its spot, and a page that is no longer on screen ends it */
+      sizes = new ResizeObserver(function () { if (over) return; if (v.pageEls[0].clientWidth) put(at[0], at[1]); else { end(); o.stop(); } });
+      sizes.observe(v.pageEls[0]);
+      v.area.focus({ preventScroll: true });
+    });
+    return { white: function (on) { o.white = on; if (ghost) ghost.toggleAttribute('data-white', on); }, end: end };
+  };
 
   Viewer.prototype.find = function () { this.search.focus(); this.search.select(); };
 

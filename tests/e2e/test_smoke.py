@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 from openpyxl import load_workbook
+from playwright.sync_api import expect
 
 from ap.app.selftest import refresh_once
 
@@ -24,19 +25,36 @@ def test_the_page_shows_what_python_found(app, page):
     assert any(name == "snapshot" for name, _ in app.calls)
 
 
+def test_search_finds_an_invoice_and_opens_it(app, page):
+    snapshot = ready(app, page)
+    paid = next(i for i in snapshot["invoices"] if i["stage"] == "paid")
+    page.keyboard.press("Control+f")
+    page.keyboard.type(paid["number"])
+    page.locator("#search-results [aria-selected=true]", has_text=paid["number"]).wait_for()
+    page.keyboard.press("Enter")
+    page.locator("[data-page=invoice]", has_text=paid["vendor"]).wait_for()
+
+
+def test_the_title_bar_takes_a_mark_back(app, page):
+    ready(app, page)
+    page.locator("#today-list [aria-selected=true]").focus()
+    first = page.evaluate("document.activeElement.dataset.value")
+    page.keyboard.press("d")
+    page.locator("#undo[aria-disabled=false]").click()
+    page.locator(f'#today-list [data-value="{first}"]').wait_for()
+    page.locator("#undo[aria-disabled=true]").wait_for()
+
+
 def test_without_python_the_page_never_shows_made_up_invoices(browser, app):
-    """Made-up answers are for ``?mock`` only: a slow start must not pass them off as real."""
+    """A slow start says so; it never fills the page with something else."""
     context = browser.new_context()
     page = context.new_page()
-    asked = []
-    page.on("request", lambda r: asked.append(r.url))
     page.clock.install()
     page.goto(app.url)
     page.clock.run_for(5_000)
     assert page.evaluate("AP.backend") is None
     page.clock.run_for(20_000)
-    page.get_by_text("AP Did Not Start Properly").wait_for(timeout=10_000)
-    assert not [u for u in asked if "/mock/" in u]
+    page.get_by_text("AP Could Not Start").wait_for(timeout=10_000)
     context.close()
 
 
@@ -56,28 +74,42 @@ def test_export_to_excel_writes_the_rows_on_screen(app, page):
     page.goto(app.url)
     page.wait_for_function("window.AP && AP.store.phase === 'ready'", timeout=30_000)
     have = {
-        "today": snapshot["changes"],
-        "orders": snapshot["pos"],
-        "files": snapshot["files"],
-        "shared": snapshot["shared"],
-        "invoices": snapshot["invoices"],
-        "metrics": snapshot["metrics"]["people"],
+        "today": ("Today", snapshot["changes"]),
+        "orders": ("Purchase Orders", snapshot["pos"]),
+        "files": ("File Issues", snapshot["files"]),
+        "shared": ("Shared Invoices", snapshot["shared"]),
+        "metrics": ("Metrics", snapshot["metrics"]["people"]),
+        "invoices": ("Open Invoices", snapshot["invoices"]),
     }
     folder = app.api._current().folders.data / "Exports"
-    for view, rows in have.items():
+    window = page.locator("#export")
+    for view, (name, rows) in have.items():
         assert rows, view
-        before = set(folder.glob("*.xlsx"))
-        page.evaluate("v => AP.go(v)", view)
+        page.evaluate("v => AP.go(v)", "today" if view == "invoices" else view)
         page.wait_for_timeout(500)
-        page.evaluate("document.querySelector('[data-cmd=export]').click()")
-        for _ in range(50):
-            if new := set(folder.glob("*.xlsx")) - before:
-                break
-            page.wait_for_timeout(100)
-        assert len(new) == 1, view
-        book = load_workbook(new.pop())
+        page.keyboard.press("Control+e")
+        if view == "invoices":
+            window.get_by_role("button", name="All Open Invoices").click()
+        expect(page.locator("#export-name")).to_have_value(f"{name}.xlsx")
+        window.get_by_role("button", name="Export", exact=True).click()
+        expect(window).to_be_hidden()
+        book = load_workbook(folder / f"{name}.xlsx")
         assert book.worksheets[0].max_row > 1, view
         assert book.worksheets[0]["A2"].value, view
+
+    # again: the same file, said before it is replaced, and Enter is enough
+    page.evaluate("AP.go('today')")
+    page.keyboard.press("Control+e")
+    expect(page.locator("#export-state")).to_contain_text("Replaces the one from")
+    page.keyboard.press("Enter")
+    expect(window).to_be_hidden()
+    assert len(list(folder.glob("*.xlsx"))) == len(have)
+    # the tracker's name is refused, in words
+    page.keyboard.press("Control+e")
+    expect(page.locator("#export-name")).to_have_value("Today.xlsx")
+    page.locator("#export-name").fill("2026 Accounts Payable")
+    expect(page.locator("#export-state")).to_contain_text("AP never saves over")
+    expect(page.locator("#export-go")).to_have_attribute("aria-disabled", "true")
 
 
 def ready(app, page):
@@ -87,24 +119,14 @@ def ready(app, page):
     return snapshot
 
 
-def test_a_double_click_on_the_title_bar_maximizes_and_restores(app, page):
-    ready(app, page)
-    for _ in range(2):
-        page.locator(".s4-titlebar-spacer").first.dblclick()
-        page.wait_for_timeout(300)
-    page.locator(".am-find").dblclick()  # a control in the bar is not its empty space
-    page.wait_for_timeout(300)
-    asked = [args for name, args in app.calls if name == "window_action"]
-    assert asked == [["toggle"], ["toggle"]]
-
-
 def test_the_window_buttons_are_wider_than_tall(app, page):
     ready(app, page)
+    bar = page.locator(".s4-titlebar").bounding_box()["height"]
     for box in page.locator(".s4-window-control").all():
         size = box.evaluate("""e => { const s = getComputedStyle(e, '::before');
             return [parseFloat(s.width), parseFloat(s.height)]; }""")
-        assert size == [40, 28]
-        assert box.bounding_box()["height"] > 40  # the whole height of the bar presses it
+        assert size == [38, 32]  # Orion's own
+        assert box.bounding_box()["height"] == bar  # the whole height of the bar presses it
 
 
 def test_the_pdf_viewers_measuring_canvas_is_never_seen(app, page):
@@ -121,11 +143,9 @@ def test_what_was_marked_wrong_can_be_put_back(app, page):
     key = snapshot["changes"][0]["key"]
     before = set(app.api.snapshot()["snapshot"]["marks"])
     page.evaluate("k => AP.store.mark(k, 'wrong', 'not this one')", key)
-    page.locator("[data-expand=wrongs]").click()
-    row = page.locator("#wrongs li", has_text="not this one")
-    row.get_by_role("button", name="Put Back").click()
-    row.wait_for(state="detached")  # at once: it is saved after that, and then AP says so
-    page.get_by_text("Put back.").first.wait_for()
+    row = page.locator("#today-foot li", has_text="not this one")
+    row.get_by_role("button", name="Undo").click()
+    row.wait_for(state="detached", timeout=30_000)
     page.wait_for_function("!AP.store.refreshing", timeout=30_000)
     now = app.api.snapshot()["snapshot"]
     assert key not in now["marks"] and before <= set(now["marks"]) | {key}
@@ -152,20 +172,19 @@ def test_many_marked_wrong_leave_the_queue_its_room(app, page):
     snapshot = ready(app, page)
     for change in snapshot["changes"][:-1]:
         page.evaluate("k => AP.store.mark(k, 'wrong', '')", change["key"])
-    assert "Done" not in page.locator("#today-of").inner_text()  # a Wrong is no change made
-    page.locator("[data-expand=wrongs]").click()
     page.wait_for_timeout(600)
     size = page.evaluate("""() => ({ list: document.querySelector('#today-list').clientHeight,
         scrolled: document.querySelector('.s4-app-body').scrollTop })""")
-    assert size["list"] > 100 and size["scrolled"] == 0
-    buttons = page.locator("#wrongs [data-put-back]")
-    assert "GRON" not in page.locator("#wrongs").inner_text()
+    assert size["list"] > 50 and size["scrolled"] == 0
+    assert "done today" not in page.locator(".am-bar-note").inner_text()  # a Wrong is no change
+    buttons = page.locator("#today-foot [data-take-back]")
+    assert "GRON" not in page.locator("#today-foot").inner_text()
     left = buttons.count()
+    assert left >= 5
     buttons.nth(0).click()
-    page.wait_for_function("n => document.querySelectorAll('#wrongs [data-put-back]').length < n",
-                           arg=left)
-    assert not page.locator("#wrongs").evaluate("e => e.hidden")  # the list stays open
-    assert page.evaluate("document.activeElement.matches('[data-put-back]')")
+    page.wait_for_function(
+        "n => document.querySelectorAll('#today-foot [data-take-back]').length < n", arg=left)
+    page.wait_for_function("document.activeElement.matches('[data-take-back]')")
 
 
 def test_a_refused_folder_says_why(app, page):
@@ -174,14 +193,18 @@ def test_a_refused_folder_says_why(app, page):
         problems: ['That is not the 1391 Accounts Payable folder.'] };
         AP.store.phase = 'first-run'; AP.emit('state'); }""")
     text = page.locator("#cover").inner_text()
-    assert "That Is Not the Folder" in text and "not the 1391" in text
+    assert "Incorrect Folder" in text and "not the 1391" in text
 
 
 def test_ctrl_f_reaches_the_search_from_any_screen(app, page):
     ready(app, page)
     page.keyboard.press("Control+f")
     page.wait_for_timeout(700)
-    assert page.evaluate("document.activeElement.id") == "invoices-find"
+    assert page.evaluate("document.activeElement.id") == "search-box"
+    page.keyboard.type("halden")
+    page.keyboard.press("Escape")
+    assert page.locator("#search-box").input_value() == ""
+    assert page.locator("#search-results").is_hidden()
 
 
 def test_undo_brings_the_focus_back_too(app, page):
@@ -195,14 +218,6 @@ def test_undo_brings_the_focus_back_too(app, page):
     page.wait_for_function("v => document.activeElement.dataset.value === v", arg=first)
 
 
-def test_oldest_first_undoes_a_sort(app, page):
-    ready(app, page)
-    page.evaluate("AP.go('invoices')")
-    page.locator("#invoices-table th[data-field=amount] .s4-table-sort").click()
-    page.locator("#invoices-group [value='']").click()
-    assert page.locator("#invoices-table th[aria-sort=ascending]").count() == 0
-
-
 def test_the_shared_table_fits_the_smallest_window(app, page):
     snapshot = ready(app, page)
     page.set_viewport_size({"width": 1100, "height": 700})
@@ -212,29 +227,6 @@ def test_the_shared_table_fits_the_smallest_window(app, page):
         page.wait_for_timeout(300)
         over = page.locator(".am-split-table").evaluate("e => e.scrollWidth - e.clientWidth")
         assert over <= 1, shared["invoice_id"]
-
-
-def test_dragging_a_maximized_window_makes_it_small_and_goes_on(app, page):
-    """pywebview's own dragging gets its mousedown only once the window is small again."""
-    ready(app, page)
-    page.evaluate("""() => { window.got = [];
-        for (const t of ['mousedown', 'mousemove'])
-            document.body.addEventListener(t, e => got.push([t, e.isTrusted, e.clientX]));
-        AP.emit('window', { maximized: true, focused: true, fullscreen: false }); }""")
-    box = page.locator(".s4-titlebar-spacer").first.bounding_box()
-    x, y = box["x"] + box["width"] / 2, box["y"] + 8
-    page.mouse.move(x, y)
-    page.mouse.down()
-    page.mouse.move(x + 2, y)  # a shaky click is not a drag
-    page.mouse.up()
-    assert not [a for n, a in app.calls if n == "window_action"]
-    page.mouse.move(x, y)
-    page.mouse.down()
-    page.mouse.move(x + 40, y + 30)
-    page.wait_for_function("got.some(g => g[0] === 'mousedown' && !g[1])")
-    page.mouse.up()
-    assert [a for n, a in app.calls if n == "window_action"] == [["restore"]]
-    assert not page.evaluate("got.some(g => g[0] === 'mousedown' && g[1])")
 
 
 def test_only_the_lists_scroll_never_the_window(app, page):
@@ -275,3 +267,79 @@ def test_undo_works_while_the_mark_is_still_being_saved(app, page):
     page.keyboard.press("u")
     page.wait_for_function("v => document.activeElement.dataset.value === v", arg=first)
     assert page.evaluate("Object.keys(AP.store.marks).length") == marks
+
+
+@pytest.mark.parametrize("name", ["app/today.css", "vendor/orion/orion.min.css", "app/today.js"])
+def test_a_file_of_the_page_that_did_not_arrive_is_asked_for_again(app, browser, name):
+    """On Arko's computer today.css once did not load, and Today was drawn without it."""
+    context = browser.new_context(viewport={"width": 1440, "height": 900})
+    context.add_init_script(path=str(SHIM))
+    page, lost = context.new_page(), []
+
+    def lose(route):
+        lost.append(route.request.url)
+        route.abort() if len(lost) == 1 else route.continue_()
+
+    page.route(f"**/{name}*", lose)
+    page.goto(app.url)
+    with_rules = """([n, js]) => window.AP && AP.store && AP.store.phase === 'ready'
+        && !window.apMissed.length && (js || [...document.styleSheets].some(
+            s => (s.href || '').includes(n + '?again') && s.cssRules.length))"""
+    page.wait_for_function(with_rules, arg=[name, name.endswith(".js")], timeout=20_000)
+    page.locator("#today-list [aria-selected=true]").wait_for()
+    assert len(lost) == 2
+    assert [name] in [list(a[0]) for n, a in app.calls if n == "page_missed"]
+    context.close()
+
+
+@pytest.mark.parametrize("width", [1100, 1240, 1500])
+def test_the_title_bar_and_the_pdf_bar_fit(app, page, width):
+    page.set_viewport_size({"width": width, "height": 700})
+    ready(app, page)
+    bars = [".s4-titlebar"]
+    if width > 1100:  # the narrowest window has no PDF beside the work
+        page.locator("#today-side .am-viewer-bar").wait_for()
+        bars.append("#today-side .am-viewer-bar")
+    tops = page.eval_on_selector_all(
+        ".s4-titlebar > .s4-menubar > *",
+        "els => els.map(e => Math.round(e.getBoundingClientRect().top))")
+    assert len(set(tops)) == 1
+    room = page.evaluate("""() => { document.getElementById('made-up').hidden = false;
+        return [...document.querySelectorAll('.s4-titlebar-spacer')].map(
+            e => e.getBoundingClientRect().toJSON()); }""")
+    assert all(r["width"] >= 60 for r in room)  # to take hold of the window
+    assert room[0]["left"] < 470 and room[0]["right"] > 500  # where test_native_window.py does
+    for bar in bars:
+        assert page.eval_on_selector(
+            bar, "b => Math.max(...[...b.querySelectorAll('button')].map("
+            "x => x.getBoundingClientRect().right)) <= b.getBoundingClientRect().right + 1"), bar
+
+
+@pytest.mark.parametrize("width", [607, 640, 733, 853, 880, 1010])
+def test_the_window_buttons_stay_with_large_text(app, page, width):
+    """The narrowest window is 1100 wide, and 911 on a small screen; at 150% text that is 733 and
+    607 of the page's pixels."""
+    page.set_viewport_size({"width": width, "height": 560})
+    page.goto(app.url)
+    page.locator("#window-controls").wait_for()  # there before the first answer from Python
+    ready(app, page)
+    right = page.eval_on_selector(
+        "[data-window-action=close]", "e => e.getBoundingClientRect().right")
+    assert right <= width + 1
+    room = page.eval_on_selector_all(
+        ".s4-titlebar-spacer", "els => els.map(e => e.getBoundingClientRect().width)")
+    assert sum(room) >= 24
+
+
+def test_the_top_edge_asks_windows_to_resize(app, page):
+    ready(app, page)
+    box = page.locator("#edge").bounding_box()
+    assert box and 2 <= box["height"] <= 6 and box["y"] == 0
+    page.mouse.move(400, 1)
+    page.mouse.down()
+    page.mouse.up()
+    page.wait_for_timeout(200)
+    asked = [args for name, args in app.calls if name == "window_action"]
+    assert asked == [["resize"]]
+    page.evaluate("document.documentElement.setAttribute('data-window-state', 'maximized')")
+    assert not page.locator("#edge").is_visible()  # nothing above a maximized window

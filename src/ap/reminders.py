@@ -58,6 +58,13 @@ WATCHED = timedelta(days=30)  # how long an opened message is looked for in Sent
 KEEP_TICKS = timedelta(days=90)
 TEXT_MAX = 200
 SETTING_TEXT_MAX = 1000
+EMAIL_TEXT_MAX = 2000
+ONE_LINE = ("subject", "po_heading", "pa_heading", "gr_heading")
+EMAIL_TEXT = (
+    *ONE_LINE, "greeting", "intro", "attached", "po_request", "po_partly", "po_more",
+    "pa_request", "gr_request", "gr_deadline", "contact", "contact_people", "closing",
+)  # fmt: skip
+RECENT = timedelta(days=6)  # "already opened" counts today and the six days before
 
 
 # -- what is missing ----------------------------------------------------------------------------
@@ -171,6 +178,8 @@ class Saved:
     # ticked although the row had a reason to stay out: only then the tick counts against one
     insisted: set[str] = field(default_factory=set)
     amounts: dict[str, float] = field(default_factory=dict)  # billed when a part was ticked
+    assigned: dict[str, str] = field(default_factory=dict)  # by row, whom a person chose to ask
+    agreed: dict[str, str] = field(default_factory=dict)  # by row, what it said when they chose
     settings: ReminderSettings = field(default_factory=ReminderSettings)
     log: list[Sent] = field(default_factory=list)
 
@@ -193,13 +202,20 @@ def build_list(snapshot: Snapshot | None, saved: Saved, today: date, now: dateti
 
     for who, credit, row in _rows(snapshot) if snapshot else ():
         row.last_sent = sends.get(row.id)
+        agreed = False
+        if given := saved.assigned.get(row.id):
+            # their choice counts against what the row said then, not against a later warning
+            who, credit, row.assigned = given, False, True
+            agreed = saved.agreed.get(row.id) == _says(row)
+            row.on = row.on or agreed
+        row.held = not row.on
         if row.update:
             to_update[row.invoice_id] = None
         if who is None:
             row.on = False
             check.append(row)
             continue
-        if row.missing == "PA" and not saved.settings.pending_approval:
+        if row.missing == "PA" and not agreed and not saved.settings.pending_approval:
             left_out += 1
             continue
         key = name_key(who)
@@ -208,7 +224,7 @@ def build_list(snapshot: Snapshot | None, saved: Saved, today: date, now: dateti
             reason = "A credit memo."
         elif key in ("", "n/a", "no", name_key(NO_OWNER)):
             reason = "Nobody to ask: no requestor."
-        elif key not in directory and _several(who):
+        elif key not in directory and not row.assigned and _several(who):
             reason = f"Several people: {' '.join(who.split())}."
         if reason:
             row.on, row.warning = False, " ".join(filter(None, (reason, row.warning)))
@@ -235,6 +251,14 @@ def build_list(snapshot: Snapshot | None, saved: Saved, today: date, now: dateti
             opened = None
         probably = [_when(e.probably) for e in waiting if e.probably and _when(e.opened) == opened]
         ago = (today - last.astimezone(now.tzinfo).date()).days if last else None
+        # "sent" without "opened": the old workbook's entries, and copies sent by hand
+        opens = [
+            at
+            for e in saved.log
+            if name_key(e.name) == key and (at := _when(e.opened or e.sent)) != LONG_AGO
+            if at <= now + timedelta(days=1)
+            and at.astimezone(now.tzinfo).date() >= today - RECENT
+        ]
         people.append(
             ReminderPerson(
                 person=person,
@@ -244,6 +268,7 @@ def build_list(snapshot: Snapshot | None, saved: Saved, today: date, now: dateti
                 opened=opened,
                 probably_sent=max(probably, default=None),
                 problem=_problem(person),
+                opens=sorted(opens),
             )
         )
 
@@ -274,6 +299,15 @@ def _problem(person: Person) -> str:
 def starts_unticked(snapshot: Snapshot | None) -> set[str]:
     """The rows with a reason to stay out of the email, whatever a person ticked."""
     return {row.id for _, _, row in _rows(snapshot) if not row.on} if snapshot else set()
+
+
+def _says(row: ReminderRow) -> str:
+    return f"{row.missing}|{row.warning}"
+
+
+def said_now(snapshot: Snapshot | None) -> dict[str, str]:
+    """By row, what it is missing and why it is held back, for a person who assigns it."""
+    return {row.id: _says(row) for _, _, row in _rows(snapshot)} if snapshot else {}
 
 
 def _entered_again(snapshot: Snapshot) -> set[str]:
@@ -308,8 +342,8 @@ def _nobody_asked(i: Invoice, shares: list[Share], wrong: set[str]) -> ReminderR
     start = f"{i.number}|{i.vendor_id}|GRREQ|"
     dropped = any(k.startswith(start) and k not in here for k in wrong)
     unknown = any(f.startswith("No PO is known") for f in i.findings)
-    reasons = ["a part was marked Wrong"] * dropped + ["an account has no PO in AP"] * unknown
-    why = " and ".join(reasons) or "a part was marked Wrong, or has no PO"
+    reasons = ["a part was dismissed"] * dropped + ["an account has no PO in AP"] * unknown
+    why = " and ".join(reasons) or "a part was dismissed, or has no PO"
     why = f"{why[0].upper()}{why[1:]}."
     warning = f"Nobody is asked for {fmt(gap, i.currency)} of this invoice. {why}"
     return _check_row(i, f"{warning} Check Shared Invoices.", id=f"{i.id}|CHECK", amount=gap)
@@ -442,7 +476,7 @@ def _share_row(i: Invoice, share: Share, snapshot: Snapshot, changes: list[Chang
     elif any(c.sure and c.field == "GR" and c.to.upper() in ("YES", "N/A") for c in changes):
         on, warning, update = False, "The GR is in SAP. Update the tracker first.", True
     elif mark and mark.status == "wrong":
-        on, warning = False, "You marked this GR request Wrong."
+        on, warning = False, "You dismissed this GR request."
     elif mark and mark.status == "done":
         on, warning = False, "You marked this GR request Done. SAP does not show the GR yet."
     elif missing == "GR" and _absent(share, snapshot):
@@ -506,19 +540,29 @@ def clean_settings(s: ReminderSettings) -> ReminderSettings:
     signature = s.signature.replace("\r\n", "\n").strip()
     if len(signature) > SETTING_TEXT_MAX or not signature.replace("\n", "").isprintable():
         raise APError("invalid_input", "The signature is too long, or has odd characters.")
-    return ReminderSettings(
-        sender=clean_email(s.sender, "The sender"),
-        cc="; ".join(clean_email(x, "The CC address") for x in cc.split(";") if x.strip()),
-        days_between=s.days_between,
-        gr_deadline_day=s.gr_deadline_day,
-        pending_approval=s.pending_approval,
-        contacts=[clean_person(p) for p in s.contacts],
-        signature=signature,
+    return s.model_copy(
+        update={
+            **{name: _clean_text(name, getattr(s, name)) for name in EMAIL_TEXT},
+            "sender": clean_email(s.sender, "The sender"),
+            "cc": "; ".join(clean_email(x, "The CC address") for x in cc.split(";") if x.strip()),
+            "contacts": [clean_person(p) for p in s.contacts],
+            "signature": signature,
+        }
     )
 
 
+def _clean_text(name: str, value: str) -> str:
+    value = value.replace("\r\n", "\n").strip()
+    lines = value if name in ONE_LINE else value.replace("\n", "")
+    if len(value) > EMAIL_TEXT_MAX or not lines.replace("\t", "").isprintable():
+        raise APError("invalid_input", "That email text is too long, or has odd characters.")
+    return value
+
+
 # -- the file ------------------------------------------------------------------------------------
-SECTIONS = {"people": dict, "removed": dict, "ticks": dict, "settings": dict, "log": list}
+SECTIONS = {
+    "people": dict, "removed": dict, "ticks": dict, "assigned": dict, "settings": dict, "log": list,
+}  # fmt: skip
 
 
 class _Doc(JsonDoc):
@@ -541,6 +585,11 @@ class _Doc(JsonDoc):
 
 def _at(value: Any) -> datetime:
     return _when(value.get("at")) if isinstance(value, dict) else LONG_AGO
+
+
+def _since(given: Any) -> datetime:
+    """When an invoice was given to its person. Undo goes back to an earlier one, saved later."""
+    return _when(given.get("since") or given.get("at")) if isinstance(given, dict) else LONG_AGO
 
 
 def _set_at(settings: dict[str, Any], name: str) -> datetime:
@@ -602,10 +651,11 @@ class ReminderStore:
                     raw["people"].pop(key, None)
                     raw["removed"][key] = at
                     changed = True
-            for key, value in other["ticks"].items():
-                if _at(value) > _at(raw["ticks"].get(key)):
-                    raw["ticks"][key] = value
-                    changed = True
+            for part in ("ticks", "assigned"):
+                for key, value in other[part].items():
+                    if _at(value) > _at(raw[part].get(key)):
+                        raw[part][key] = value
+                        changed = True
             for name in ReminderSettings.model_fields:
                 at = _set_at(other["settings"], name)
                 if at > _set_at(raw["settings"], name):
@@ -632,12 +682,22 @@ class ReminderStore:
             except (ValidationError, AttributeError):
                 self._odd += 1
         for key, value in raw["ticks"].items():
+            given = raw["assigned"].get(key)
+            if isinstance(given, dict) and given.get("name") and _since(given) > _at(value):
+                continue  # ticked before it was given to somebody else
             if isinstance(value, dict) and isinstance(value.get("on"), bool):
                 out.ticks[key] = value["on"]
                 if value.get("insisted") is True:
                     out.insisted.add(key)
                 if isinstance(value.get("amount"), int | float):
                     out.amounts[key] = value["amount"]
+            else:
+                self._odd += 1
+        for key, value in raw["assigned"].items():
+            if isinstance(value, dict) and isinstance(value.get("name"), str):
+                if value["name"].strip():
+                    out.assigned[key] = value["name"]
+                    out.agreed[key] = str(value.get("says") or "")
             else:
                 self._odd += 1
         out.settings, odd = self._settings(raw)
@@ -750,16 +810,38 @@ class ReminderStore:
         def change(raw: dict[str, Any]) -> bool:
             ticks = raw["ticks"]
             for key in ids:
-                at = self._stamp(_at(ticks.get(key)))
+                at = self._stamp(_at(ticks.get(key)), _since(raw["assigned"].get(key)))
                 ticks[key] = {"on": on, "insisted": on and key in out, "at": at}
                 if key in amounts:
                     ticks[key]["amount"] = amounts[key]
-            for key in [k for k in ticks if k.split("|GRREQ|")[0] in done]:
-                if _at(ticks[key]) < self.now() - KEEP_TICKS:
-                    del ticks[key]
+            for part in (ticks, raw["assigned"]):
+                for key in [k for k in part if k.split("|GRREQ|")[0] in done]:
+                    if _at(part[key]) < self.now() - KEEP_TICKS:
+                        del part[key]
             return bool(ids)
 
         self._update(change)
+
+    def assign(
+        self, row_id: str, name: str, says: str = "", since: str = ""
+    ) -> dict[str, str]:
+        """Whom to ask about an invoice, instead of the tracker's requestor. ``says``: what the
+        row said then (``said_now``). ``since``: for Undo. Gives all three as they were."""
+        name, before = clean_line(name, "The name"), {"name": "", "says": "", "since": ""}
+
+        def change(raw: dict[str, Any]) -> bool:
+            had = raw["assigned"].get(row_id)
+            if isinstance(had, dict):
+                before.update({k: str(had.get(k) or "") for k in before})
+                before["since"] = before["since"] or str(had.get("at") or "")
+            if before["name"] == name:
+                return False
+            at = self._stamp(_at(had), _at(raw["ticks"].get(row_id)))
+            raw["assigned"][row_id] = {"name": name, "says": says, "since": since or at, "at": at}
+            return True
+
+        self._update(change)
+        return before
 
     @staticmethod
     def _put_setting(raw: dict[str, Any], name: str, value: Any, at: str) -> None:

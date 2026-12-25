@@ -5,9 +5,11 @@
   var S = AP.store = {
     info: {}, setup: null, snap: null, marks: {}, inv: {}, po: {}, pr: {}, change: {},
     phase: 'starting',          /* starting, first-run, loading, ready, failed (no data at all), lost (no Python) */
-    refreshing: false, step: null, error: '', acked: {}, mine: {}, began: 0
+    refreshing: false, step: null, error: '', acked: {}, mine: {}, rec: {}, began: 0
   };
   S.OPEN = ['no_po', 'approval', 'waiting_gr', 'ready', 'to_pay'];
+  /* where it is now, also when the tracker does not have its date yet */
+  S.stage = function (i) { return S.snap.paid[i.id] ? 'paid' : S.snap.recorded[i.id] && i.record ? 'to_pay' : i.stage; };
   S.STAGE = { no_po: 'No PO', approval: 'In Approval', waiting_gr: 'Waiting for GR', ready: 'Ready to Record', to_pay: 'To Be Paid', paid: 'Paid', na: 'Not Tracked' };
 
   function index(list, by) { var o = {}; list.forEach(function (x) { o[x[by]] = x; }); return o; }
@@ -19,6 +21,12 @@
       var x = S.mine[k];
       if (x.saved && (x.saved < S.began || Date.now() - x.saved > 10000)) { delete S.mine[k]; return; }
       if (x.mark) { S.marks[k] = x.mark; S.acked[k] = true; } else delete S.marks[k];
+    });
+    /* the same for what was just recorded in SAP */
+    Object.keys(S.rec).forEach(function (id) {
+      var x = S.rec[id];
+      var known = x.entry.act && Object.keys(snap.recorded).some(function (k) { return snap.recorded[k].act === x.entry.act; });
+      if (known || x.saved && (x.saved < S.began || Date.now() - x.saved > 10000)) delete S.rec[id]; else if (!snap.recorded[id]) snap.recorded[id] = x.entry;
     });
     S.inv = index(snap.invoices, 'id'); S.po = index(snap.pos, 'number'); S.pr = index(snap.prs, 'number'); S.change = index(snap.changes, 'key');
     /* SAP writes vendor names in capitals; the tracker's spelling is the one people read */
@@ -44,7 +52,7 @@
   S.load = function () {
     return AP.api.snapshot().then(function (r) {
       if (r.snapshot) { take(r.snapshot); AP.emit('data'); } else S.phase = 'loading';
-      S.refreshing = !!r.refreshing; AP.emit('state');
+      S.readActs(); S.refreshing = !!r.refreshing; AP.emit('state');
       if (!S.refreshing) return S.refresh(true);
     });
   };
@@ -61,7 +69,7 @@
   AP.on('snapshot', function (p) {
     var quiet = S.quiet !== false;
     S.refreshing = false; S.quiet = true; S.step = null;
-    take(p.snapshot); AP.emit('data'); AP.emit('state');
+    take(p.snapshot); AP.emit('data'); AP.emit('state'); S.readActs();
     if (!quiet) AP.emit('fresh');
     if (S.again) { S.again = false; S.refresh(true); }
   });
@@ -82,22 +90,135 @@
       if (AP.isError(r)) { if (S.mine[key] === mine) { delete S.mine[key]; if (before) S.marks[key] = before; else delete S.marks[key]; delete S.acked[key]; } AP.emit('data'); AP.say(r.error.message); return false; }
       mine.saved = Date.now();
       if (r.mark && S.mine[key] === mine) S.marks[key] = mine.mark = r.mark;
-      return true;
+      return r.act || true;
     });
   };
-  /* Undo. `back` is the mark there was before, when there was one */
-  S.unmark = function (key, back) {
+  /* put an item back that was marked before, however long ago */
+  S.unmark = function (key) {
     var now = S.marks[key];
-    if (back) S.marks[key] = back; else delete S.marks[key];
-    delete S.acked[key];
-    var mine = S.mine[key] = { mark: back || null, saved: 0 };
+    delete S.marks[key]; delete S.acked[key];
+    var mine = S.mine[key] = { mark: null, saved: 0 };
     AP.emit('data');
-    return (back ? AP.api.set_mark(key, back.status, back.note || '') : AP.api.clear_mark(key)).then(function (r) {
+    return AP.api.clear_mark(key).then(function (r) {
       if (AP.isError(r)) { if (S.mine[key] === mine) { delete S.mine[key]; if (now) S.marks[key] = now; } AP.emit('data'); AP.say(r.error.message); return false; }
       mine.saved = Date.now();
       return true;
     });
   };
+  /* a person recorded it in SAP. AP only remembers that; the promise gives the act for Undo, or false */
+  S.setRecorded = function (id) {
+    var entry = { at: S.today + 'T' + new Date().toTimeString().slice(0, 8), act: '', sap: '' }, mine = S.rec[id] = { entry: entry, saved: 0 };
+    S.snap.recorded[id] = entry; AP.emit('data');
+    return AP.api.set_recorded(id).then(function (r) {
+      if (AP.isError(r)) { if (S.rec[id] === mine) { delete S.rec[id]; delete S.snap.recorded[id]; } AP.emit('data'); AP.say(r.error.message); return false; }
+      mine.saved = Date.now(); entry.act = r.act;
+      return r.act;
+    });
+  };
+  /* not recorded after all, also when a number is on its PDF */
+  S.notRecorded = function (id) {
+    delete S.rec[id];
+    return AP.api.set_recorded(id, false).then(function (r) {
+      if (AP.isError(r)) { AP.say(r.error.message); return ''; }
+      return S.reload().then(function () { return r.act; });
+    });
+  };
+  /* ---------- the way back to something that was done, from the thing itself ---------- */
+  /* the invoice an act is about, while it is still there */
+  S.actInvoice = function (a) {
+    var u = a.undo || {}, best = '';
+    if (!S.snap || !a.undo) return '';
+    if (u.do === 'recorded') return S.inv[u.key] ? u.key : '';
+    if (u.do === 'stamp' || u.do === 'move') return (u.files || []).length === 1 && S.inv[u.files[0].invoice] ? u.files[0].invoice : '';
+    if (u.do === 'mark') Object.keys(S.inv).forEach(function (id) { if (String(u.key).indexOf(id + '|') === 0 && id.length > best.length) best = id; });
+    return best;
+  };
+  /* what still stands of what the person did with an invoice, newest first. Of two acts on one thing, only the newer counts */
+  S.did = function (id) {
+    var seen = {};
+    return S.acts.filter(function (a) {
+      if (a.undone || !a.undo || S.actInvoice(a) !== id || a.undo.not) return false;
+      if (a.kind === 'recorded' && !S.snap.recorded[id]) return false;
+      var k = a.undo.do === 'stamp' || a.undo.do === 'move' ? a.id : a.undo.do + a.undo.key; if (seen[k]) return false;
+      return seen[k] = true;
+    });
+  };
+  S.BACK = { done: 'Reopen', wrong: 'Reopen', recorded: 'Mark as Not Recorded', stamp: 'Remove Stamp', move: 'Move Back', assign: 'Unassign' };
+  S.takeBack = function (a) {
+    var id = a.undo && a.undo.key, r = a.kind === 'recorded' && S.snap.recorded[id];
+    if (!r || !r.sap) return S.undo(a.id);
+    return S.notRecorded(id).then(function (act) {
+      if (act) AP.say('Not recorded. Its SAP number is still on the PDF.', 'Undo', function () { S.undo(act); });
+      return act;
+    });
+  };
+  /* what Python knows now, without reading the files again */
+  S.reload = function () { return AP.api.snapshot().then(function (r) { if (r && r.snapshot) { take(r.snapshot); AP.emit('data'); } }); };
+  /* ---------- what was done, and taking it back (src/ap/activity.py) ---------- */
+  S.acts = [];
+  S.readActs = function () { return AP.api.activity().then(function (r) { if (!AP.isError(r)) { S.acts = r.acts; AP.emit('acts'); } }); };
+  /* what one press did, while more than one of it still stands */
+  S.batchOf = function (a) { var b = a && a.batch ? S.acts.filter(function (x) { return x.batch === a.batch && x.undo && !x.undone; }) : []; return b.length > 1 ? b : []; };
+  S.saysAll = function (acts) {
+    var v = acts.map(function (a) { return a.text.indexOf('Stamped and filed') === 0 ? 'Filed' : a.text.split(' ')[0]; });
+    return (v.every(function (x) { return x === v[0]; }) ? v[0] : 'Filed') + ' ' + acts.length + ' invoices';
+  };
+  S.lastAct = function () { return S.acts.filter(function (a) { return a.undo && !a.undone; })[0] || null; };
+  /* what is being saved now, so Undo never takes back the one before it */
+  var saving = Promise.resolve();
+  S.saving = 0;
+  function queue(p) {
+    function over() { S.saving -= 1; }
+    S.saving += 1; p.then(over, over);
+    saving = Promise.all([saving, p]).then(function () {}, function () {}); return p;
+  }
+  /* Python runs calls side by side: marks are numbered, so it saves them in the order they were made. They all go to
+     Python at once, so closing AP loses none */
+  var page = String(Date.now()) + Math.random(), turn = 0;
+  S.queue = queue;
+  ['set_mark', 'clear_mark', 'assign_line', 'remove_line_rule', 'export_excel', 'open_reminders', 'set_recorded', 'assign_reminder'].forEach(function (m) {
+    var call = AP.api[m];
+    AP.api[m] = function () {
+      var a = Array.prototype.slice.call(arguments);
+      if (m === 'set_mark') a = [a[0], a[1], a[2] || '', [page, turn++]]; else if (m === 'clear_mark') a = [a[0], [page, turn++]];
+      return queue(call.apply(null, a).then(function (r) { S.readActs(); return r; }));
+    };
+  });
+  /* Undo one act. With none named: the last thing done, all of it when one press did several. What it changed comes back
+     from Python */
+  function undone(acts, text) {
+    acts.forEach(function (act) {
+      var undo = act.undo || {};
+      if (undo.do === 'mark') { delete S.mine[undo.key]; delete S.acked[undo.key]; }
+      if (undo.do === 'recorded') delete S.rec[undo.key];
+    });
+    AP.say(text);
+    acts.forEach(function (act) { AP.emit('undone', act); });
+    return Promise.all([S.readActs(), S.reload()]).then(function () {
+      if (acts.some(function (act) { var d = (act.undo || {}).do; return d !== 'recorded' && (d !== 'mark' || act.kind === 'wrong'); })) S.recheck();
+      return true;
+    });
+  }
+  function together(batch) {
+    return AP.api.undo_batch(batch).then(function (r) {
+      if (AP.isError(r)) { AP.say(r.error.message); return false; }
+      if (!r.acts.length) { AP.say(r.failed[0] || 'Undone already'); return false; }
+      return undone(r.acts, (r.acts.length > 1 ? 'Undone: ' + S.saysAll(r.acts) : 'Undone: ' + r.acts[0].text) + (r.failed.length ? '. Not undone: ' + r.failed.join(' ') : ''));
+    });
+  }
+  S.undo = function (id) {
+    AP.unsay();
+    return queue(saving.then(S.readActs).then(function () {
+      var act = id ? { id: id } : S.lastAct();
+      if (!act) return false;
+      if (!id && S.batchOf(act).length) return together(act.batch);
+      return AP.api.undo_act(act.id).then(function (r) {
+        if (AP.isError(r)) { AP.say(r.error.message); return false; }
+        return undone([r.act], 'Undone: ' + r.act.text);
+      });
+    }));
+  };
+  S.undoBatch = function (batch) { AP.unsay(); return queue(saving.then(function () { return together(batch); })); };
   S.field = function (key) { var p = key.split('|'); return p[p.length - 2]; };
   /* the new value a change's key names, as a person writes it: the key itself is in capitals and without spaces */
   S.said = function (key) {

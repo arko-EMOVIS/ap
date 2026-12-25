@@ -13,7 +13,13 @@ import shutil
 from pathlib import Path
 
 from ap.demo.data import write_data
-from ap.demo.filler import build_history, build_open, build_other_companies, build_recorded
+from ap.demo.filler import (
+    build_history,
+    build_open,
+    build_other_companies,
+    build_ready,
+    build_recorded,
+)
 from ap.demo.model import COMPANIES, PdfSpec, World, status_of
 from ap.demo.pdfs import write_pdfs
 from ap.demo.sap import write_exports
@@ -56,6 +62,7 @@ def describe_world(today: dt.date) -> World:
     build_recorded(w)
     build_history(w, HISTORY)
     build_other_companies(w)
+    build_ready(w)
     return w
 
 

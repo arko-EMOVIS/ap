@@ -120,6 +120,28 @@ def build_open(w: World) -> None:
         add(c, cur, vendor, text, net, p.number, "Yes", ago=w.rng.randrange(3, 28), person=who)
 
 
+def build_ready(w: World) -> None:
+    """Ready to record without a PO: a GL and a cost center or WBS. Some with a PO have them too."""
+    rows = [  # company, vendor, number, days ago, amount, taxes, what, GL, cost center or WBS
+        (1391, "Copperline Travel", "CT-60411", 16, 1284.60, {}, "Rail tickets", 625100,
+         "13910100"),
+        (1391, "Osprey Insurance", "OI-7730", 11, 2150.00, {}, "Certificate fee", 616000,
+         "13910200"),
+        (1279, "Kestrel Couriers", "KC-31877", 13, 96.35, {"tax": 6.35}, "Overnight parcels",
+         626000, "1279-410001-2"),
+        (1320, "Falconer Translation", "FT-2208", 9, 1149.75, {"gst": 50.00, "qst": 99.75},
+         "Meeting interpreter", "622600/622700", "13200300/1320-160004"),
+    ]
+    for company, vendor, number, ago, amount, taxes, what, gl, cost in rows:
+        row = w.row(company, vendor, number, amount, ago=ago, description=what,
+                    currency="CAD" if company == 1320 else "USD", requestor="Dana Whitlock",
+                    prpo="N/A", gr="N/A", **taxes)
+        row.gl, row.cost = gl, cost
+    both = [r for r in w.rows if status_of(r) == "Ready to Record" and r.prpo != "N/A"]
+    for n, row in enumerate(both[::3]):
+        row.gl, row.cost = 604000 + 100 * (n % 4), f"{row.company}0{100 * (n % 3 + 1)}"
+
+
 def build_recorded(w: World) -> None:
     """Recorded in SAP, waiting to be paid."""
     pick = _Picker(w)
@@ -210,5 +232,5 @@ def check_sizes(w: World) -> dict[str, int]:
     return out
 
 
-__all__ = ["RECORDER", "build_history", "build_open", "build_other_companies", "build_recorded",
-           "check_sizes"]
+__all__ = ["RECORDER", "build_history", "build_open", "build_other_companies", "build_ready",
+           "build_recorded", "check_sizes"]

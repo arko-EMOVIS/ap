@@ -1,27 +1,40 @@
-"""Export to Excel: a new dated workbook in ``AP Matching Data/Exports`` for each view.
+"""Export to Excel: one workbook a view, saved in the folder the person chose.
 
 A clean table to share: black header, light striped rows, real numbers and dates, filters and a
 header that stays put. Text from the tracker, SAP or a PDF is always written as text: a vendor
 name that starts with "=" must never become a formula.
+
+It replaces only a file that AP made and nobody changed since: every export carries a mark and a
+digest of its contents.
 """
 
 from __future__ import annotations
 
+import contextlib
+import hashlib
 import io
+import os
 import re
-from collections.abc import Iterable
+import secrets
+import time
+import unicodedata
+import zipfile
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import date, datetime
+from pathlib import Path
 from typing import Any
 
-from openpyxl import Workbook
+from openpyxl import Workbook, load_workbook
 from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.table import Table, TableStyleInfo
 
 from ap.errors import APError
-from ap.model import Snapshot
+from ap.folders import TRACKER, WORKBOOK
+from ap.io.safe import open_shared, retry_locked
+from ap.model import Period, PurchaseOrder, Snapshot
 
 FONT = "Aptos Narrow"
 BLACK = PatternFill("solid", fgColor="000000")
@@ -38,6 +51,13 @@ PLAIN_MONEY = "#,##0.00_);(#,##0.00)"
 RISKY = ("=", "+", "-", "@", "\t", "\r")
 MAX_TEXT = 32000
 WIDEST = 60
+AUTHOR = "AP"
+MARK = "AP export "  # in the workbook's keywords, followed by its digest
+LARGEST = 50_000_000  # no export is near it; a bigger file is not one of ours
+LONGEST_NAME = 120
+LONGEST_PATH = 259  # what Excel on Windows opens
+ILLEGAL_NAME = re.compile(r'[<>:"/\\|?*]')
+RESERVED = re.compile(r"^(CON|PRN|AUX|NUL|COM[0-9¹²³]|LPT[0-9¹²³])$", re.I)
 
 STAGES = {
     "no_po": "No PO",
@@ -49,13 +69,13 @@ STAGES = {
     "na": "N/A",
 }
 LANES = {
-    "short": "Not Enough",
+    "short": "Insufficient",
     "low": "Running Low",
     "approval": "In Approval",
     "closed_wbs": "Closed Project",
     "ok": "OK",
 }
-MARKS = {"done": "Done", "wrong": "Wrong", "emailed": "Emailed"}
+MARKS = {"done": "Done", "wrong": "Dismissed", "emailed": "Emailed"}
 KINDS = {"move": "Move", "missing": "Missing", "rename": "Rename", "other": "Other"}
 
 
@@ -79,8 +99,18 @@ VIEW_NAMES = {
     "orders": "Purchase Orders",
     "files": "Files",
     "shared": "Shared Invoices",
-    "invoices": "Invoices",
+    "invoices": "Open Invoices",
     "metrics": "Metrics",
+}
+FILE_NAMES = {**VIEW_NAMES, "files": "File Issues", "all": "AP Review"}
+NOUNS = {
+    "today": ("change", "changes"),
+    "orders": ("PO and PR", "POs and PRs"),
+    "files": ("file issue", "file issues"),
+    "shared": ("shared invoice", "shared invoices"),
+    "invoices": ("invoice", "invoices"),
+    "metrics": ("sheet", "sheets"),
+    "all": ("sheet", "sheets"),
 }
 
 
@@ -124,6 +154,11 @@ def _today(s: Snapshot, ids: list[str] | None) -> list[Sheet]:
     return [Sheet("Today", [*heads.split(","), "Your Mark", "Note"], rows)]
 
 
+def _covers(p: PurchaseOrder) -> list:
+    m = p.by_month
+    return [Cash(m.usual, p.currency), m.covers] if m and m.usual else [None, None]
+
+
 def _orders(s: Snapshot, ids: list[str] | None) -> list[Sheet]:
     pos = [
         [
@@ -131,7 +166,8 @@ def _orders(s: Snapshot, ids: list[str] | None) -> list[Sheet]:
             Cash(p.value, p.currency), Cash(p.received, p.currency),
             Cash(p.invoiced, p.currency), Cash(p.open_gr, p.currency),
             Cash(p.left, p.currency), Cash(p.left_after, p.currency),
-            len(p.queue), p.owner, p.delivery_date, p.coding, p.text, p.note,
+            len(p.queue), p.owner, p.delivery_date, *_covers(p),
+            p.coding, p.text, p.note,
         ]
         for p in _pick(s.pos, ids, lambda p: p.number)
     ]  # fmt: skip
@@ -144,7 +180,8 @@ def _orders(s: Snapshot, ids: list[str] | None) -> list[Sheet]:
     ]  # fmt: skip
     po_heads = (
         "PO,Company,Vendor,SAP Status,State,Currency,Value,Received,Invoiced,GR Not Invoiced,"
-        "Left,Left After Waiting,Invoices Waiting,GR Owner,Delivery Date,Coding,Text,Note"
+        "Left,Left After Waiting,Invoices Waiting,GR Owner,Delivery Date,"
+        "Usual Month,More Months Covered,Coding,Text,Note"
     )
     pr_heads = (
         "PR,Company,Vendor,SAP Status,Currency,Value,Owner,Delivery Date,PO,To Convert,Text,Note"
@@ -214,7 +251,29 @@ def _invoices(s: Snapshot, ids: list[str] | None) -> list[Sheet]:
         "Net of GST and QST,Requestor,Description,PR/PO,GR,Stage,Next Step,Waiting On,Days,"
         "Date Recorded,Payment Date,Paid By,Flags,Notes,File Name"
     )
-    return [Sheet("Invoices", heads.split(","), rows)]
+    return [Sheet("Open Invoices", heads.split(","), rows)]
+
+
+def _process(p: Period) -> list[Sheet]:
+    """Who follows the process, and the vendors, over the last 12 months."""
+    people = []
+    for x in p.people:
+        rate = round(100 * x.po_first.yes / x.po_first.of) if x.po_first.of >= 3 else None
+        people.append(
+            [x.name, x.invoices, x.no_po, x.no_gr, x.oldest_days, rate, x.po_first.of,
+             x.to_po.days, x.to_po.of, x.to_gr.days, x.to_gr.of, x.to_record.days, x.to_record.of]
+        )  # fmt: skip
+    heads = (
+        "Person,Invoices,Missing PO,Missing GR,Oldest Days,PO on Receipt %,Invoices Known,"
+        "Days to a PO,PO After Known,Days to a GR,Invoices with a GR,Days to Record,"
+        "Invoices Recorded"
+    )
+    vendors = [[v.name, v.invoices, v.early, v.open, v.no_po, v.oldest_days] for v in p.vendors]
+    vendor_heads = "Vendor,Invoices,Received Without a PO,Open Now,Missing PO,Oldest Days"
+    return [
+        Sheet("People", heads.split(","), people),
+        Sheet("Vendors", vendor_heads.split(","), vendors),
+    ]
 
 
 def _metrics(s: Snapshot, ids: list[str] | None) -> list[Sheet]:
@@ -223,9 +282,9 @@ def _metrics(s: Snapshot, ids: list[str] | None) -> list[Sheet]:
         ("Open by Stage", "Stage", [(STAGES[t.stage], t) for t in m.stages]),
         ("Aging", "Age", [(n.name, n) for n in m.aging]),
         ("Waiting On", "Person", [(n.name, n) for n in m.people]),
-        ("Vendors", "Vendor", [(n.name, n) for n in m.vendors]),
+        ("Most Open", "Vendor", [(n.name, n) for n in m.vendors]),
     ]
-    out = []
+    out = _process(m.periods[0]) if m.periods else []
     for title, first, items in groups:
         currencies = list(dict.fromkeys(a.currency for _, x in items for a in x.amounts))
         rows = []
@@ -250,7 +309,13 @@ def _metrics(s: Snapshot, ids: list[str] | None) -> list[Sheet]:
     return out
 
 
+def _all(s: Snapshot, ids: list[str] | None) -> list[Sheet]:
+    """Every list in one workbook, in the order of the screens. Metrics has its own file."""
+    return [x for view in (_today, _orders, _files, _shared, _invoices) for x in view(s, None)]
+
+
 VIEWS = {
+    "all": _all,
     "today": _today,
     "orders": _orders,
     "files": _files,
@@ -298,8 +363,9 @@ def _width(characters: int) -> int:
     return round(characters * 1.2) + 2
 
 
-def build(sheets: list[Sheet]) -> bytes:
+def _workbook(sheets: list[Sheet], keywords: str) -> bytes:
     wb = Workbook()
+    wb.properties.creator, wb.properties.keywords = AUTHOR, keywords
     wb.remove(wb.active)
     for n, sheet in enumerate(sheets, start=1):
         ws = wb.create_sheet(sheet.title)
@@ -332,11 +398,134 @@ def build(sheets: list[Sheet]) -> bytes:
     return out.getvalue()
 
 
-def make_export(
-    snapshot: Snapshot, view: str, ids: Iterable[str] | None, now: datetime
-) -> tuple[str, bytes]:
-    """The file name to use and the workbook."""
+def build(sheets: list[Sheet]) -> bytes:
+    """The workbook, marked as AP's own."""
+    return _workbook(sheets, MARK + digest(_workbook(sheets, MARK)))
+
+
+@dataclass(frozen=True)
+class Export:
+    """What one view would put in its file."""
+
+    sheets: list[Sheet]
+    count: int
+    noun: str  # "changes", as it reads after the count
+
+
+def make_export(snapshot: Snapshot, view: str, ids: Iterable[str] | None) -> Export:
     if view not in VIEWS:
         raise APError("invalid_input", "AP cannot export that.")
     sheets = VIEWS[view](snapshot, None if ids is None else list(ids))
-    return f"AP {VIEW_NAMES[view]} {now:%Y-%m-%d %H%M}.xlsx", build(sheets)
+    if view == "orders":
+        count = sum(len(s.rows) for s in sheets)
+    elif view == "shared":
+        count = len({tuple(r[:2]) for r in sheets[0].rows})
+    elif view in ("metrics", "all"):
+        count = len(sheets)
+    else:
+        count = len(sheets[0].rows)
+    return Export(sheets, count, NOUNS[view][count != 1])
+
+
+# -- the file --------------------------------------------------------------------------------------
+
+
+def digest(data: bytes) -> str:
+    """A fingerprint of everything a person can change in the workbook. OneDrive adds parts of its
+    own outside ``xl/`` when a file is synced: those do not count."""
+    found = hashlib.sha256()
+    with zipfile.ZipFile(io.BytesIO(data)) as parts:
+        for name in sorted(n for n in parts.namelist() if n.startswith("xl/")):
+            found.update(name.encode() + b"\0" + hashlib.sha256(parts.read(name)).digest())
+    return found.hexdigest()
+
+
+def clean_name(name: str) -> str:
+    """A file name Windows takes, ending in .xlsx."""
+    text = "".join(c for c in str(name) if unicodedata.category(c) not in ("Cc", "Cs", "Cf"))
+    text = ILLEGAL_NAME.sub("-", text).strip()
+    if text.lower().endswith(".xlsx"):
+        text = text[:-5]
+    text = text.lstrip(" .~$")[:LONGEST_NAME].rstrip(" .")
+    if not text.strip("- ."):
+        raise APError("invalid_name", "Give the file a name.")
+    if RESERVED.match(text.split(".")[0].rstrip()):
+        raise APError("invalid_name", f"Windows does not allow the name “{text}”. Choose another.")
+    return f"{text}.xlsx"
+
+
+def saved_before(path: Path) -> float | None:
+    """When AP saved the file that is there now; None: there is none. Raises when that file is
+    not one AP may replace."""
+    name = path.name
+    if TRACKER.match(name) or name.casefold() == WORKBOOK.casefold():
+        raise APError("not_allowed", f"AP never saves over “{name}”. Choose another name.")
+    if len(str(path)) > LONGEST_PATH:
+        raise APError("invalid_name", "The folder and name are too long together. Shorten one.")
+    try:
+        info = path.stat()
+        if not path.is_file():
+            raise APError("not_ours", f"A folder is named “{name}”. Choose another name.")
+        if info.st_size > LARGEST:
+            raise APError("not_ours", _not_ours(name))
+        with open_shared(path) as fh:
+            data = fh.read()
+    except FileNotFoundError:
+        return None
+    except PermissionError as exc:
+        raise APError("file_busy", _busy(name)) from exc
+    except OSError as exc:
+        raise APError(
+            "not_readable", f"AP cannot read “{name}”, so it will not replace it. Rename yours."
+        ) from exc
+    try:
+        book = load_workbook(io.BytesIO(data), read_only=True)
+        author, words = book.properties.creator, str(book.properties.keywords or "")
+        book.close()
+        if author != AUTHOR or not words.startswith(MARK):
+            raise APError("not_ours", _not_ours(name))
+        changed = words != MARK + digest(data)
+    except APError:
+        raise
+    except Exception as exc:  # anything that is not a workbook openpyxl reads
+        raise APError("not_ours", _not_ours(name)) from exc
+    if changed:
+        raise APError(
+            "changed",
+            f"“{name}” was changed after AP saved it. Choose another name to keep the changes.",
+        )
+    return info.st_mtime
+
+
+def _not_ours(name: str) -> str:
+    return f"“{name}” is already there and AP did not make it. Choose another name."
+
+
+def _busy(name: str) -> str:
+    return f"“{name}” is in use. Close it in Excel and try again."
+
+
+def save(path: Path, data: bytes, *, sleep: Callable[[float], None] = time.sleep) -> None:
+    """Put the workbook at ``path`` in one step: the old file or the new one, never half. What is
+    there is looked at again right before it is replaced."""
+    temp = path.with_name(f"~{os.getpid()}.{secrets.token_hex(4)}.tmp")
+
+    def swap() -> None:
+        seen = saved_before(path)
+        if seen != (path.stat().st_mtime if path.exists() else None):  # saved during the check
+            raise APError("changed", f"“{path.name}” changed just now. Try again.")
+        os.replace(temp, path)
+
+    try:
+        with temp.open("xb") as fh:
+            fh.write(data)
+            fh.flush()
+            os.fsync(fh.fileno())
+        retry_locked(swap, _busy(path.name), sleep=sleep)
+    except OSError as exc:
+        raise APError(
+            "export_failed", "AP could not save there. Check the folder, or choose another."
+        ) from exc
+    finally:
+        with contextlib.suppress(OSError):
+            temp.unlink()

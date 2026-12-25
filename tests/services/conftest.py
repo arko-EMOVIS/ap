@@ -11,7 +11,7 @@ import openpyxl
 import pytest
 
 from ap.engine import loading
-from ap.model import Change, EngineInput, Invoice, Review
+from ap.model import Change, EngineInput, Invoice, Recording, Review
 from ap.workspace import Workspace
 
 TODAY = date(2026, 12, 22)
@@ -158,9 +158,12 @@ def fake_engine(inp: EngineInput, progress) -> Review:
             "paid" if v["Payment Date"] else "to_pay" if v["Date Recorded"]
             else "ready" if v["GR"] == "Yes" else "waiting_gr"
         )  # fmt: skip
+        v["Invoice #"], v["File Name"] = v["Invoice #"] or "", v["File Name"] or ""
+        base = f"{v['Invoice #']}|{v['Vendor ID']}"
+        again = sum(i.id.split("|")[:2] == base.split("|") for i in invoices)
         invoices.append(
             Invoice(
-                id=f"{v['Invoice #']}|{v['Vendor ID']}", row=n, company=v["Company"][:4],
+                id=f"{base}|{again + 1}" if again else base, row=n, company=v["Company"][:4],
                 vendor_id=str(v["Vendor ID"]), vendor=v["Vendor Name"], number=str(v["Invoice #"]),
                 invoice_date=day["Invoice Date"], received=day["Date Received"],
                 currency=v["Currency"], amount=v["Amount"], net=v["Amount"],
@@ -169,6 +172,7 @@ def fake_engine(inp: EngineInput, progress) -> Review:
                 days=None if stage == "paid" else (inp.today - day["Date Received"]).days,
                 date_recorded=day["Date Recorded"], payment_date=day["Payment Date"],
                 file_name=v["File Name"], file_id=by_name.get(v["File Name"].lower(), ""),
+                record=Recording(pos=[str(v["PR/PO"])]) if stage == "ready" else None,
             )
         )  # fmt: skip
     change = Change(

@@ -1,0 +1,127 @@
+/* Reminders, People and Emails, and the reminders' own Settings. Orion's tokens only; prefix am-. */
+/* ---------- above the list ---------- */
+.am-rem { container: am-rem / inline-size; }
+.am-rem:not(.am-dir) { display: flex; flex-direction: column; gap: var(--s4-space-3); flex: 1 1 0; min-block-size: 0; }
+.am-rem p { margin: 0; }
+.am-rem-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4-space-2) var(--s4-space-4); }
+.am-rem:not(.am-dir) > .am-rem-bar { padding-inline-start: var(--s4-space-4); }
+.am-rem-all { gap: var(--s4-space-4); white-space: nowrap; }
+.am-rem-bar > .s4-search { flex: 0 1 calc(var(--s4-space-16) * 4); min-inline-size: calc(var(--s4-space-16) * 3); }
+.am-rem-end { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4-space-2); margin-inline-start: auto; font-size: var(--md-sys-typescale-body-medium-size); }
+.am-rem-end > .s4-switch { gap: var(--s4-space-2); margin-inline-end: var(--s4-space-2); font: inherit; white-space: nowrap; }
+.am-rem-notes:not([hidden]) { display: grid; gap: var(--s4-space-1); }
+.am-rem-wrap { flex: 0 1 auto; min-block-size: 0; margin-block-end: var(--s4-space-4); padding-inline: var(--s4-space-2); --s4-table-max-height: none; }
+.am-rem-wrap[hidden] { display: none; }
+.am-rem-behind { display: flex; align-items: center; gap: var(--s4-space-3); padding: var(--s4-space-1) var(--s4-space-2) var(--s4-space-1) var(--s4-space-4); min-block-size: var(--s4-space-10); box-sizing: border-box; border-radius: var(--md-sys-shape-corner-large); background: var(--s4-color-info-container); color: var(--s4-color-on-info-container); font-size: var(--md-sys-typescale-body-medium-size); --s4-icon-size: var(--s4-size-icon-small); }
+.am-rem-behind[data-tone="warning"] { background: var(--s4-color-warning-container); color: var(--s4-color-on-warning-container); padding-block: var(--s4-space-2); }
+.am-rem-behind .s4-button[data-variant="text"] { color: inherit; }
+#behind p { margin: 0; }
+.am-behind { display: grid; gap: var(--s4-space-2); margin: 0; padding: 0; list-style: none; }
+.am-behind span { display: block; color: var(--md-sys-color-on-surface-variant); font-variant-numeric: tabular-nums; }
+
+/* ---------- the people ---------- */
+.am-rem-scroll { flex: 1 1 0; min-block-size: 0; overflow: auto; padding-block-end: var(--s4-space-6); scroll-padding-block: var(--s4-space-4); }
+.am-rem-scroll[hidden] { display: none; }
+.am-per { background: var(--md-sys-color-surface-container-low); border-radius: var(--md-sys-shape-corner-large); margin-block-end: var(--s4-space-2); }
+.am-per-top { display: grid; grid-template-columns: auto minmax(calc(var(--s4-space-16) * 2), 1.1fr) minmax(0, 1.6fr) calc(var(--s4-space-16) * 1.7) minmax(0, 1.4fr) minmax(calc(var(--s4-space-16) * 3.1), 1.2fr) var(--s4-space-16) auto; align-items: center; gap: var(--s4-space-3); min-block-size: var(--s4-space-12); padding: var(--s4-space-1) var(--s4-space-4); border-radius: inherit; cursor: pointer; font-size: var(--md-sys-typescale-body-medium-size); font-variant-numeric: tabular-nums; transition: background-color var(--s4-motion-state); }
+.am-per-top:hover { background: var(--md-sys-color-surface-container); }
+.am-per-top > .s4-checkbox { min-block-size: 0; }
+.am-per-icon { display: flex; justify-content: center; inline-size: var(--s4-space-8); color: var(--md-sys-color-on-surface-variant); --s4-icon-size: var(--s4-size-icon-small); }
+.am-per-name { min-inline-size: 0; padding: var(--s4-space-2) 0; border: 0; border-radius: var(--md-sys-shape-corner-small); background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.am-per-name b { font-size: var(--md-sys-typescale-title-medium-size); line-height: var(--md-sys-typescale-title-medium-line-height); font-weight: var(--md-sys-typescale-emphasized-title-medium-weight); }
+.am-per-name:focus-visible { outline: var(--s4-focus-ring-width) solid var(--s4-focus-ring-color); outline-offset: var(--s4-focus-ring-offset); }
+.am-per-notes { display: flex; flex-wrap: wrap; gap: var(--s4-space-1) var(--s4-space-2); min-inline-size: 0; }
+.am-note-pill { display: inline-flex; align-items: center; gap: var(--s4-space-1); max-inline-size: 100%; padding: var(--s4-space-hairline) var(--s4-space-2); border-radius: var(--md-sys-shape-corner-full); background: var(--md-sys-color-surface-container-highest); font-size: var(--md-sys-typescale-body-small-size); line-height: var(--md-sys-typescale-body-medium-line-height); --s4-icon-size: var(--s4-space-4); }
+.am-note-pill[data-tone="warning"] { background: var(--s4-color-warning-container); color: var(--s4-color-on-warning-container); }
+.am-note-pill[data-tone="info"] { background: var(--s4-color-info-container); color: var(--s4-color-on-info-container); }
+.am-note-pill > .s4-icon { flex: none; }
+.am-per-count, .am-per-total, .am-per-days { text-align: end; }
+.am-per-count, .am-per-days { white-space: nowrap; }
+.am-per-days[data-late="true"], .am-age[data-late="true"] { color: var(--md-sys-color-error); font-weight: var(--md-sys-typescale-emphasized-body-medium-weight); }
+.am-per[data-off="true"] > .am-per-top > :is([data-part="count"], [data-part="owes"], [data-part="days"], .am-per-name) { color: var(--md-sys-color-on-surface-variant); }
+.am-per-chevron { display: flex; color: var(--md-sys-color-on-surface-variant); transition: rotate var(--s4-motion-bend); }
+.am-per[data-open] .am-per-chevron { rotate: 180deg; }
+.am-per-body { display: flex; flex-direction: column; gap: var(--s4-space-2); padding: 0 var(--s4-space-4) var(--s4-space-3); }
+.am-per-body[hidden] { display: none; }
+.am-per-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s4-space-2) var(--s4-space-6); font-size: var(--md-sys-typescale-body-medium-size); }
+.am-per-cc { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4-space-2); }
+.am-per-cc > .s4-switch { gap: var(--s4-space-2); font: inherit; }
+.am-per-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s4-space-2); }
+.am-rem-to { display: flex; flex-wrap: wrap; gap: 0 var(--s4-space-5); margin: 0; }
+.am-rem-to > div, .am-rem-to dd { display: flex; align-items: center; gap: var(--s4-space-2); min-inline-size: 0; }
+.am-rem-to dt { color: var(--md-sys-color-on-surface-variant); }
+.am-rem-to dd { flex-wrap: wrap; margin: 0; overflow-wrap: anywhere; }
+.am-rem-form { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--s4-space-2); }
+.am-rem-form > .s4-text-field { flex: 0 1 calc(var(--s4-space-16) * 5); }
+/* level with the field, under its label's height */
+.am-rem-form > .s4-button { margin-block-start: var(--s4-space-5); }
+
+/* ---------- their invoices ---------- */
+.am-rem-table { table-layout: fixed; inline-size: 100%; min-inline-size: calc(var(--s4-space-16) * 13); font-size: var(--md-sys-typescale-body-medium-size); line-height: var(--md-sys-typescale-body-medium-line-height); --s4-size-table-row: var(--s4-space-10); }
+.am-rem-table tr > :is(th, td) { padding: var(--s4-space-1) var(--s4-space-2); }
+.am-rem-table > tbody > tr > td { font-size: var(--md-sys-typescale-body-medium-size); line-height: var(--md-sys-typescale-body-medium-line-height); overflow-wrap: anywhere; }
+.am-rem-table tr[hidden] { display: none; }
+.am-rem-table col[data-c="tick"] { inline-size: var(--s4-space-12); }
+.am-rem-table col[data-c="vendor"] { inline-size: 20%; }
+.am-rem-table col[data-c="number"] { inline-size: calc(var(--s4-space-16) * 2); }
+.am-rem-table col[data-c="needs"] { inline-size: calc(var(--s4-space-16) * 1.3); }
+.am-rem-table col[data-c="po"] { inline-size: calc(var(--s4-space-16) * 2); }
+.am-rem-table col[data-c="amount"] { inline-size: calc(var(--s4-space-16) * 2); }
+.am-rem-table col[data-c="days"] { inline-size: var(--s4-space-16); }
+.am-rem-table .s4-num + td, .am-rem-table th.s4-num + th { padding-inline-start: var(--s4-space-5); }
+.am-rem-table .s4-checkbox { display: flex; min-block-size: 0; }
+.am-rem-table small { display: block; color: var(--md-sys-color-on-surface-variant); font-size: var(--md-sys-typescale-body-small-size); line-height: var(--md-sys-typescale-body-small-line-height); }
+.am-rem-table .am-po { display: block; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.am-rem-row > td { transition: color var(--s4-motion-state); }
+.am-rem-row[data-on="false"] > td:not(:first-child, .am-rem-note) { color: var(--md-sys-color-on-surface-variant); }
+.am-rem-note > * { margin: 0; }
+.am-rem-note > .am-warn { gap: var(--s4-space-1); --s4-icon-size: var(--s4-space-4); }
+.am-rem-table .am-rem-more > td { border-block-start: 0; padding-block-start: 0; }
+.am-cut { display: block; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+@container am-rem (width < 1100px) {
+  .am-per-top { grid-template-columns: auto minmax(0, 1fr) auto auto auto auto; row-gap: 0; }
+  .am-per-top > :nth-child(3) { grid-column: 2 / -1; grid-row: 2; }
+  .am-per-top > :nth-child(4) { display: none; }
+}
+
+/* ---------- Settings: the reminders' own, and the email's words ---------- */
+.am-settings:has(.am-mail) { grid-template-columns: calc(var(--s4-space-16) * 4) minmax(0, 1fr); }
+.am-mail { display: grid; grid-template-columns: minmax(0, calc(var(--s4-space-16) * 11)) minmax(0, 1fr); gap: var(--s4-space-4); align-items: start; container: am-mail / inline-size; }
+.am-settings .am-mail > .s4-pane { min-inline-size: 0; }
+.am-mail-holes { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4-space-2); position: sticky; inset-block-start: 0; z-index: 2; padding-block: var(--s4-space-2); background: var(--md-sys-color-surface-container-low); }
+.am-mail-field { display: grid; justify-items: start; gap: var(--s4-space-1); }
+.am-mail-field > .s4-text-field { justify-self: stretch; }
+.am-mail-field > [hidden] { display: none; }
+.am-mail-field > p { margin: 0; }
+.am-settings .am-mail-example { position: sticky; inset-block-start: 0; }
+.am-mail-example p { margin: 0; overflow-wrap: anywhere; }
+/* the email is made for a white page, in the dark theme too */
+.am-mail-example iframe { inline-size: 100%; block-size: 60vh; border: 0; border-radius: var(--md-sys-shape-corner-medium); color-scheme: light; }
+.am-set-title { margin: 0; font-size: var(--md-sys-typescale-title-small-size); line-height: var(--md-sys-typescale-title-small-line-height); font-weight: var(--md-sys-typescale-emphasized-title-small-weight); }
+.am-remset .am-line { align-items: center; }
+.am-remset input:not([type="checkbox"]) { min-inline-size: calc(2ch + var(--s4-space-4)); }
+@media (width < 1500px) { .am-mail { grid-template-columns: minmax(0, 1fr); } .am-settings .am-mail-example { position: static; } }
+
+/* ---------- the directory ---------- */
+.am-dir-table { --s4-size-table-row: var(--s4-space-12); table-layout: fixed; inline-size: 100%; min-inline-size: calc(var(--s4-space-16) * 13); }
+.am-dir-table tr > :is(th, td) { padding-inline: var(--s4-space-1); border-block: 0; }
+.am-dir-table tr > th { white-space: nowrap; }
+.am-dir-table .s4-inline-edit { display: grid; grid-template-columns: minmax(0, 1fr); inline-size: 100%; }
+.am-dir-table .s4-inline-edit > input { min-inline-size: 100%; box-sizing: border-box; text-overflow: ellipsis; }
+.am-dir-table col[data-c="name"] { inline-size: 18%; }
+.am-dir-table col[data-c="cc"] { inline-size: calc(var(--s4-space-16) * 1.75); }
+.am-dir-table col[data-c="act"] { inline-size: var(--s4-space-16); }
+.am-dir-table [data-remove] { color: var(--md-sys-color-on-surface-variant); }
+.am-dir-table .s4-inline-edit input::placeholder { color: var(--md-sys-color-on-surface-variant); opacity: 1; }
+.am-dir-table [data-empty="true"] .s4-inline-edit input::placeholder { color: var(--s4-color-warning); }
+.am-dir-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(calc(var(--s4-space-16) * 3), 1fr)); gap: var(--s4-space-3); }
+.am-dir-end { display: flex; align-items: center; gap: var(--s4-space-2); }
+
+/* only the lists inside the window scroll, never the window itself: what is placed outside the flow in a long list
+   (hidden labels, checkboxes) stays inside it as well */
+html, body { block-size: 100%; overflow: hidden; }
+.s4-app[data-window] { position: relative; overflow: clip; }
+
+#rem-behind > .am-rem-behind + .am-rem-behind { margin-block-start: var(--s4-space-2); }
+.am-rem-assign { margin-block-start: var(--s4-space-1); }

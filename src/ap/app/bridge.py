@@ -14,7 +14,6 @@ import base64
 import hashlib
 import logging
 import os
-import re
 import subprocess
 import sys
 import threading
@@ -26,13 +25,16 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, StrictBool, StringConstraints
 
-from ap import __version__, excel, export, folders
-from ap.app import events
-from ap.app.bridge_base import BRIDGE_MARK, _api, error  # noqa: F401 - BRIDGE_MARK: the tests
+from ap import __version__, excel, folders
+from ap.app import events, nativeframe
+from ap.app.bridge_activity import ActivityApi
+from ap.app.bridge_base import BRIDGE_MARK, Turns, _api, error  # noqa: F401 - BRIDGE_MARK: the tests
+from ap.app.bridge_export import ExportApi
+from ap.app.bridge_metrics import MetricsApi
+from ap.app.bridge_reminders import RemindersApi
+from ap.app.bridge_stamping import StampingApi
 from ap.errors import APError
-from ap.io.safe import WriteArea, is_inside, read_steady
-from ap.model import Person
-from ap.reminders import make_message, named_files, new_tag
+from ap.io.safe import WriteArea, is_inside
 from ap.workspace import Engine, Workspace, run_engine
 
 log = logging.getLogger(__name__)
@@ -44,11 +46,23 @@ Text = Annotated[str, StringConstraints(min_length=1, max_length=600)]
 
 
 class _WindowIn(BaseModel):
-    action: Literal["minimize", "maximize", "restore", "toggle", "close"]
+    action: Literal["minimize", "maximize", "restore", "toggle", "close", "resize"]
+
+
+class _MissedIn(BaseModel):
+    files: list[Annotated[str, Field(pattern=r"^[\w./-]{1,100}$")]] = Field(max_length=20)
+
+
+class _ZoomIn(BaseModel):
+    zoom: Literal[90, 100, 110, 125, 150]
 
 
 class _FileIn(BaseModel):
     file: FileId
+
+
+class _KeyIn(BaseModel):
+    key: Text
 
 
 class _MarkIn(BaseModel):
@@ -56,39 +70,18 @@ class _MarkIn(BaseModel):
     status: Literal["done", "wrong", "emailed"]
 
 
+class _RecordedIn(BaseModel):
+    invoice: Text
+    yes: StrictBool = True
+
+
 class _CellIn(BaseModel):
     invoice: Text
     column: Text
 
 
-class _ExportIn(BaseModel):
-    view: Literal["today", "orders", "files", "shared", "invoices", "metrics"]
-    ids: list[Text] | None = Field(default=None, max_length=20000)
-
-
 class _DemoIn(BaseModel):
     on: StrictBool
-
-
-class _PersonIn(BaseModel):
-    person: Person
-    old_name: str = Field(default="", max_length=600)
-
-
-class _NameIn(BaseModel):
-    name: Text
-    cc_manager: StrictBool | None = None
-    sent: StrictBool = True
-    copied: StrictBool = False
-
-
-class _TicksIn(BaseModel):
-    ids: list[Text] = Field(max_length=20000)
-    on: StrictBool
-
-
-class _SettingsIn(BaseModel):
-    settings: dict[str, Any]
 
 
 def _build_info() -> dict[str, str]:
@@ -155,7 +148,24 @@ def _pick_workbook(window: Any, start: Path | None) -> Path | None:
     return Path(picked if isinstance(picked, str) else picked[0])
 
 
-class Api:
+def _pick_workbook(window: Any, start: Path | None) -> Path | None:
+    """Windows' own dialog to choose an Excel workbook."""
+    import webview
+
+    kind = getattr(getattr(webview, "FileDialog", None), "OPEN", None)
+    if kind is None:
+        kind = webview.OPEN_DIALOG
+    picked = window.create_file_dialog(
+        kind,
+        directory=str(start) if start else "",
+        file_types=("Excel Workbooks (*.xlsm;*.xlsx)",),
+    )
+    if not picked:
+        return None
+    return Path(picked if isinstance(picked, str) else picked[0])
+
+
+class Api(ActivityApi, ExportApi, MetricsApi, RemindersApi, StampingApi):
     """Exposed to the page as ``window.pywebview.api``. ``window.py`` makes it, attaches the
     window, and starts the watch for changed files. Everything after ``demo`` is for tests."""
 
@@ -197,7 +207,8 @@ class Api:
         self._dialog = threading.Lock()
         self._window: Any = None
         self._maximized = False
-        self._before_maximize: Callable[[], None] | None = None
+        self._turns = Turns()
+        self._page_spoke = False  # the page reached Python
         self._stop = threading.Event()
         self._watcher: threading.Thread | None = None
 
@@ -205,6 +216,13 @@ class Api:
     def _attach(self, window: Any) -> None:
         self._window = window
         self._watch()
+
+    def _set_frameless(self, frameless: bool) -> None:
+        """Whether the page draws the title bar (nativeframe says so before the page loads)."""
+        self._frameless = frameless
+
+    def _page_is_alive(self) -> bool:
+        return self._page_spoke
 
     def _set_maximized(self, on: bool) -> None:
         self._maximized = on
@@ -323,6 +341,7 @@ class Api:
     # -- about the app and its window -------------------------------------------------------------
     @_api
     def app_info(self) -> dict[str, Any]:
+        self._page_spoke = True
         return {
             "version": __version__,
             **_build_info(),
@@ -330,7 +349,45 @@ class Api:
             "demo": self._demo,
             "orion": _orion_version(),
             "windows": sys.platform == "win32",
+            "zoom": self._zoom(),
+            "native_zoom": self._native_zoom(self._zoom()),
         }
+
+    def _zoom(self) -> int:
+        zoom = self._settings.values.get("zoom")
+        return zoom if zoom in (90, 100, 110, 125, 150) else 100
+
+    def _native_zoom(self, zoom: int) -> bool:
+        """Windows' own zoom of the page. False: the page has to do it itself."""
+        form = getattr(self._window, "native", None)
+        if form is None:
+            return False
+        try:  # pragma: no cover - needs Windows
+            from System import Action  # type: ignore[import-not-found]
+
+            view = form.browser.webview
+
+            def change() -> None:
+                view.ZoomFactor = zoom / 100
+
+            form.Invoke(Action(change))
+            return True
+        except Exception:
+            log.warning("Windows could not change the text size", exc_info=True)
+            return False
+
+    @_api
+    def set_zoom(self, zoom: Any = None) -> dict[str, Any]:
+        """The text size, kept for the next start."""
+        want = _ZoomIn(zoom=zoom).zoom
+        self._settings.save(zoom=want)
+        return {"zoom": want, "native": self._native_zoom(want)}
+
+    @_api
+    def page_missed(self, files: Any = None) -> dict[str, Any]:
+        """The page's own files that did not arrive the first time, for the log."""
+        log.warning("the page had to ask again for: %s", ", ".join(_MissedIn(files=files).files))
+        return {"ok": True}
 
     @_api
     def window_action(self, action: Any = None) -> dict[str, Any]:
@@ -343,13 +400,14 @@ class Api:
         if act == "minimize":
             win.minimize()
         elif act == "maximize":
-            if self._before_maximize is not None:
-                self._before_maximize()
             win.maximize()
             self._maximized = True
         elif act == "restore":
             win.restore()
             self._maximized = False
+        elif act == "resize":  # the person holds the window's top edge
+            if not self._maximized:
+                nativeframe.resize_from_top(win)
         else:
             self._close()
             win.destroy()
@@ -442,15 +500,26 @@ class Api:
         return {"started": self._need().refresh()}
 
     @_api
-    def set_mark(self, key: Any = None, status: Any = None, note: Any = "") -> dict[str, Any]:
-        data = _MarkIn(key=key, status=status)
-        mark = self._need().set_mark(data.key, data.status, note)
-        return {"mark": mark.model_dump(mode="json")}
+    def set_mark(
+        self, key: Any = None, status: Any = None, note: Any = "", turn: Any = None
+    ) -> dict[str, Any]:
+        def work() -> Any:
+            data = _MarkIn(key=key, status=status)
+            return self._need().mark(data.key, data.status, note)
+
+        mark, act = self._turns.run(turn, work)
+        return {"mark": mark.model_dump(mode="json"), "act": act.id}
 
     @_api
-    def clear_mark(self, key: Any = None) -> dict[str, Any]:
-        self._need().clear_mark(key)
+    def clear_mark(self, key: Any = None, turn: Any = None) -> dict[str, Any]:
+        self._turns.run(turn, lambda: self._need().clear_mark(key))
         return {"cleared": True}
+
+    @_api
+    def set_recorded(self, invoice_id: Any = None, yes: Any = True) -> dict[str, Any]:
+        data = _RecordedIn(invoice=invoice_id, yes=yes)
+        act = self._need().set_recorded(data.invoice, data.yes)
+        return {"act": act.id if act else ""}
 
     # -- whose a line of a shared invoice is -------------------------------------------------------
     @_api
@@ -514,204 +583,10 @@ class Api:
     def show_in_folder(self, file_id: Any = None) -> dict[str, Any]:
         return self._opened(self._need().pdf_path(_FileIn(file=file_id).file), self._show_file)
 
-    # -- Export to Excel ---------------------------------------------------------------------------
     @_api
-    def export_excel(self, view: Any = None, ids: Any = None) -> dict[str, Any]:
-        data = _ExportIn(view=view, ids=ids)
-        ws = self._need()
-        snap = ws.snapshot()
-        if snap is None:
-            return error("no_data", "There is nothing to export yet. Refresh first.")
-        name, content = export.make_export(snap, data.view, data.ids, self._now())
-        try:
-            path = ws.area.write_new(ws.folders.data / "Exports" / name, content)
-        except OSError:
-            log.warning("the export could not be written", exc_info=True)
-            return error("export_failed", "The Excel file could not be saved. Try again.")
-        return {"name": path.name, "path": str(path)}
-
-    @_api
-    def open_export(self, name: Any = None) -> dict[str, Any]:
-        if not isinstance(name, str) or not re.fullmatch(r"AP [A-Za-z0-9 ()-]{1,100}\.xlsx", name):
-            return error("invalid_input", "AP does not know that file.")
-        folder = self._need().folders.data / "Exports"
-        path = folder / name
-        if not path.is_file() or not is_inside(path, folder):
-            return error("file_missing", "That Excel file is not in the Exports folder any more.")
-        return self._opened(path, self._open_file)
-
-    # -- reminders ---------------------------------------------------------------------------------
-    @staticmethod
-    def _reminders(ws: Workspace) -> dict[str, Any]:
-        return {"reminders": ws.reminders().model_dump(mode="json")}
-
-    @_api
-    def reminders(self) -> dict[str, Any]:
-        return self._reminders(self._need())
-
-    @_api
-    def save_person(self, person: Any = None, old_name: Any = "") -> dict[str, Any]:
-        data = _PersonIn(person=person, old_name=old_name)
-        ws = self._need()
-        ws.reminder_store.save_person(data.person, data.old_name)
-        return self._reminders(ws)
-
-    @_api
-    def remove_person(self, name: Any = None) -> dict[str, Any]:
-        data = _NameIn(name=name)
-        ws = self._need()
-        ws.reminder_store.remove_person(data.name)
-        return self._reminders(ws)
-
-    @_api
-    def set_ticks(self, ids: Any = None, on: Any = None) -> dict[str, Any]:
-        data = _TicksIn(ids=ids, on=on)
-        ws = self._need()
-        ws.set_ticks(data.ids, data.on)
-        return self._reminders(ws)
-
-    @_api
-    def set_reminder_settings(self, settings: Any = None) -> dict[str, Any]:
-        data = _SettingsIn(settings=settings)
-        ws = self._need()
-        ws.reminder_store.set_settings(data.settings)
-        return self._reminders(ws)
-
-    @_api
-    def reminder_message(self, name: Any = None, cc_manager: Any = None) -> dict[str, Any]:
-        data = _NameIn(name=name, cc_manager=cc_manager)
-        ready = make_message(self._need(), data.name, data.cc_manager)
-        return {"message": ready.message.model_dump(mode="json")}
-
-    # pywebview runs every call on its own thread, so Outlook never holds up the window
-    @_api
-    def open_reminder(self, name: Any = None, cc_manager: Any = None) -> dict[str, Any]:
-        """Show the finished message in Outlook. A person presses Send there; AP never does."""
-        data = _NameIn(name=name, cc_manager=cc_manager)
-        ws = self._need()
-        if ws.demo:
-            return error("demo", "The demo's people are made up, so AP does not open Outlook here.")
-        if not self._outlook_lock.acquire(blocking=False):  # a second click opens no second email
-            return error("outlook_busy", "AP is still busy with Outlook. Try again.")
-        tag = new_tag()
-        place = ws.cache / "attachments" / tag
-        try:
-            ready = make_message(ws, data.name, data.cc_manager)
-            message, person = ready.message, ready.person
-            if not message.row_ids:
-                return error("nothing_ticked", "No invoice is ticked.")
-            if person.problem:
-                return error("no_address", f"{person.person.name}: {person.problem}")
-            from ap import outlook
-
-            files = named_files(ws, ready, place)
-            opened = self._now()
-            outlook.open_message(message, files, tag)
-        finally:
-            ws.area.remove_tree(place)  # Outlook has its own copy by now
-            self._outlook_lock.release()
-        rows = [r for r in person.rows if r.id in message.row_ids]
-        warnings = list(message.warnings)
-        try:
-            ws.reminder_store.log_opened(
-                person.person.name, message.to, message.cc, [r.id for r in rows],
-                list(dict.fromkeys(r.invoice_id for r in rows)), opened,
-                subject=message.subject, entry_id=tag,
-            )  # fmt: skip
-        except APError as exc:
-            warnings.append(
-                f"The message is open, but AP will not notice when it is sent. {exc.message}"
-            )
-        return {"ok": True, "warnings": warnings, **self._reminders(ws)}
-
-    @_api
-    def check_sent(self, background: Any = False) -> dict[str, Any]:
-        """Look in Sent Items for the messages AP opened. ``background``: nobody asked, so a
-        closed or busy Outlook is not an error."""
-        quiet = _DemoIn(on=background).on
-        ws = self._need()
-        store = ws.reminder_store
-        waiting = [] if ws.demo else store.waiting()
-        answer: dict[str, Any] = {"found": 0, "probably": 0, "complete": True, "problems": []}
-        if waiting:
-            from ap import outlook
-
-            sender = store.load().settings.sender
-            if not self._outlook_lock.acquire(timeout=0 if quiet else 5):
-                if quiet:
-                    return {**answer, "complete": False, **self._reminders(ws)}
-                return error("outlook_busy", "AP is still busy with Outlook. Try again.")
-            try:
-                found = outlook.find_sent(
-                    {e.id: e.opened for e in waiting},
-                    mailboxes=[sender] if sender else [],
-                    hints={e.id: (e.to, e.subject) for e in waiting if not e.not_it},
-                )
-            except APError as exc:
-                if not quiet or exc.code not in ("outlook_closed", "outlook_busy"):
-                    raise
-                return {**answer, "complete": False, **self._reminders(ws)}
-            finally:
-                self._outlook_lock.release()
-            for tag, at in found.items():
-                if tag in found.by_address:
-                    store.log_probably(tag, at)
-                else:
-                    store.log_sent(tag, at)
-            answer = {
-                "found": len(found) - len(found.by_address),
-                "probably": len(found.by_address),
-                "complete": found.complete,
-                "problems": found.problems,
-            }
-        return {**answer, **self._reminders(ws)}
-
-    @_api
-    def mark_sent(
-        self, name: Any = None, sent: Any = True, copied: Any = False, cc_manager: Any = None
-    ) -> dict[str, Any]:
-        """``copied``: it was not opened by AP, but copied and pasted into an email by hand."""
-        data = _NameIn(name=name, sent=sent, copied=copied, cc_manager=cc_manager)
-        ws = self._need()
-        if data.sent and data.copied:
-            ready = make_message(ws, data.name, data.cc_manager)
-            rows = [r for r in ready.person.rows if r.id in ready.message.row_ids]
-            if not rows:
-                return error("nothing_ticked", "No invoice is ticked.")
-            ws.reminder_store.log_copied(ready.message, ready.person.person.name, rows)
-        else:
-            ws.reminder_store.mark_sent(data.name, data.sent)
-        return self._reminders(ws)
-
-    @_api
-    def import_reminders(self) -> dict[str, Any]:
-        """Bring in the directory and the history of the old reminder workbook, from a copy."""
-        ws = self._need()
-        if self._window is None:
-            return error("no_window", "There is no window to choose a file in.")
-        if not self._dialog.acquire(blocking=False):
-            return {"cancelled": True}  # the dialog is open already
-        try:
-            start = ws.folders.root
-            picked = self._pick_workbook(self._window, start if start.is_dir() else None)
-        finally:
-            self._dialog.release()
-        if picked is None:
-            return {"cancelled": True}
-        if picked.suffix.lower() not in (".xlsm", ".xlsx"):
-            return error("invalid_input", "Choose an Excel workbook (.xlsm or .xlsx).")
-        from ap.reminder_import import read_workbook
-
-        data, _ = read_steady(picked, "The reminder workbook", sleep=self._sleep)
-        copy = ws.cache / f"reminder workbook{picked.suffix.lower()}"
-        ws.area.write_bytes(copy, data)
-        try:
-            got = read_workbook(copy)
-        finally:
-            ws.area.remove_file(copy)
-        counts = ws.reminder_store.merge_import(got.people, got.sent, got.settings)
-        counts["warnings"] = [*got.warnings, *counts["warnings"]]
-        return {**counts, **self._reminders(ws)}
+    def open_issue_folder(self, key: Any = None) -> dict[str, Any]:
+        """The folder a misplaced or missing PDF belongs in."""
+        return self._opened(self._need().issue_folder(_KeyIn(key=key).key), self._open_file)
 
     # -- the demo ----------------------------------------------------------------------------------
     @_api

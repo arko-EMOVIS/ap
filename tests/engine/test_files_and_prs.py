@@ -99,3 +99,11 @@ def test_news_since_the_last_run(world):
         ("new_invoice", "77121|500101"),
         ("sap", "77120|500101"),
     ]
+
+
+def test_a_credit_memo_may_say_cr_or_inv():
+    from ap.engine.audit import _name_diffs
+
+    old, new = "Halden Fiber Inv. 7 12-1-2026 $5.00.pdf", "Halden Fiber Cr. 7 12-1-2026 $5.00.pdf"
+    assert _name_diffs(new, old) == _name_diffs(old, new) == []
+    assert _name_diffs(new.replace(" 7 ", " 8 "), old)

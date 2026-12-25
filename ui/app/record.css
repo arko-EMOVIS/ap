@@ -1,0 +1,36 @@
+/* Record in SAP: the PDF, and beside it a box to copy for each thing SAP asks for, in its order */
+.am-rec-boxes { display: flex; flex-direction: column; gap: var(--s4-space-1); }
+.am-rec-box.s4-copy { padding-block: var(--s4-space-2); background: var(--md-sys-color-surface-container-low); min-inline-size: 0; }
+.am-rec-box > .s4-copy-value { font-weight: var(--md-sys-typescale-emphasized-body-large-weight); overflow-wrap: anywhere; }
+.am-rec-part { display: flex; flex-direction: column; gap: var(--s4-space-1); }
+.am-rec-part > :is(h3, p) { margin: 0; padding-inline: var(--s4-space-1); }
+.am-rec-part > p { padding-block-end: var(--s4-space-1); }
+.am-rec-part > .am-rec-warn { margin-block-start: var(--s4-space-1); }
+.am-rec-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s4-space-1); }
+.am-rec-po { font-weight: var(--md-sys-typescale-emphasized-body-large-weight); }
+/* in the list, the invoice number reads as easily as the vendor and the amount */
+#record-list .am-rec-no { color: var(--md-sys-color-on-surface); font-size: var(--md-sys-typescale-body-large-size); font-variant-numeric: tabular-nums; }
+#record-list [aria-selected="true"] .am-rec-no { color: inherit; }
+.am-rec-warn { display: flex; align-items: center; gap: var(--s4-space-2); padding: var(--s4-space-2) var(--s4-space-3); border-radius: var(--md-sys-shape-corner-large); background: var(--s4-color-warning-container); color: var(--s4-color-on-warning-container); }
+.am-rec-state > .s4-copy { background: var(--md-sys-color-surface-container-high); }
+#record-end { flex: 0 0 auto; padding-block-end: var(--s4-space-4); }
+#record-end:empty { display: none; }
+#record-end > .s4-button { inline-size: 100%; }
+.am-rec > .am-main { container-type: inline-size; }
+/* the PDF is what a person checks here: it stays beside the boxes in a smaller window than elsewhere */
+@container am-detail (width >= 600px) {
+  .am-rec.am-duo { display: grid; grid-template-rows: minmax(0, 1fr); gap: var(--s4-space-4); block-size: 100%; overflow: hidden; }
+  .am-rec > .am-main { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+  .am-rec > .am-side { min-block-size: 0; padding-block-end: var(--s4-space-4); }
+  .am-rec .am-side-pdf:not([hidden]) { display: flex; flex: 1 1 0; min-block-size: 0; }
+  .am-rec .am-side-none:not([hidden]) { display: grid; place-items: center; flex: 1 1 0; border-radius: var(--s4-shape-pane); background: var(--md-sys-color-surface-container-low); }
+  .am-rec .am-narrow { display: none; }
+  .am-rec.am-duo { grid-template-columns: minmax(0, 1fr) clamp(calc(var(--s4-space-16) * 4.6), 34cqi, calc(var(--s4-space-16) * 7)); }
+  .am-rec > .am-side { grid-area: 1 / 1; }
+  .am-rec > .am-main { grid-area: 1 / 2; }
+}
+/* long coding never pushes the buttons out of sight */
+.am-rec-end { position: sticky; inset-block-end: calc(-1 * var(--s4-space-6)); margin-block-end: calc(-1 * var(--s4-space-6)); z-index: 1; padding-block: var(--s4-space-2) var(--s4-space-4); background: var(--am-page); }
+.am-rec-top { flex-flow: row wrap; justify-content: space-between; padding-block-end: var(--s4-space-1); }
+.am-rec-credit { display: flex; align-items: start; gap: var(--s4-space-3); padding: var(--s4-space-3) var(--s4-space-4); border-radius: var(--md-sys-shape-corner-large); background: var(--s4-color-warning-container); color: var(--s4-color-on-warning-container); }
+.am-rec-credit p { margin: 0; }

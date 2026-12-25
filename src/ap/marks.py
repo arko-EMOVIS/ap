@@ -88,7 +88,7 @@ class Typed:
     carried: bool = False  # an Emailed that the daily run copied from an earlier workbook
 
 
-SAID = {"done": "Done", "wrong": "Wrong", "emailed": "Emailed"}
+SAID = {"done": "Done", "wrong": "Dismissed", "emailed": "Emailed"}
 
 
 def item_name(key: str, *marks: Mark) -> str:
@@ -156,9 +156,10 @@ class MarkStore:
                 if _when(at) > self._latest(raw, key):
                     marks.pop(key, None)
                     self._cleared(raw)[key] = at
-                    typed = other.get("cleared_typed")
-                    if isinstance(typed, dict) and key in typed:
-                        self._cleared(raw, "cleared_typed")[key] = typed[key]
+                    for section in ("cleared_typed", "left_typed"):
+                        typed = other.get(section)
+                        if isinstance(typed, dict) and key in typed:
+                            self._cleared(raw, section)[key] = typed[key]
                     changed = True
         return changed
 
@@ -171,6 +172,7 @@ class MarkStore:
     def _forget_undo(self, raw: dict[str, Any], key: str) -> None:
         self._cleared(raw).pop(key, None)
         self._cleared(raw, "cleared_typed").pop(key, None)
+        self._cleared(raw, "left_typed").pop(key, None)
 
     def _latest(self, raw: dict[str, Any], key: str) -> datetime:
         """When the item was last marked or cleared, as far as the file knows."""
@@ -207,9 +209,13 @@ class MarkStore:
     @staticmethod
     def _taken_back(raw: dict[str, Any], key: str, typed: Typed) -> bool:
         """An Undo in AP covers the workbook's mark only if that mark was there at the time."""
-        cleared = raw.get("cleared")
+        cleared, left = raw.get("cleared"), raw.get("left_typed")
         if not isinstance(cleared, dict) or key not in cleared:
             return False
+        if isinstance(left, dict) and key in left:  # one act was undone, not the workbook's mark
+            seen = raw.get("cleared_typed")
+            seen = seen.get(key) if isinstance(seen, dict) else None
+            return seen == [typed.mark.status, typed.mark.note]
         undone = _when(cleared[key])
         if undone >= _when(typed.mark.at):
             return True
@@ -242,6 +248,9 @@ class MarkStore:
         for key, at in keys.items():
             mark = raw["marks"].get(key)
             wrong = isinstance(mark, dict) and mark.get("status") == "wrong"
+            left = raw.get("left_typed")
+            left = left.get(key) if isinstance(left, dict) else None
+            wrong = wrong or (isinstance(left, list) and left[:1] == ["wrong"])
             said = LONG_AGO if wrong else self._latest(raw, key)
             learned = _when(at) if at else LONG_AGO
             if said == LONG_AGO or said < learned <= now:
@@ -268,8 +277,23 @@ class MarkStore:
         the newest mark has to win."""
         return max(self.now(), self._latest(raw, key) + timedelta(milliseconds=1))
 
+    @staticmethod
+    def _still(raw: dict[str, Any], key: str, only: tuple[str, str] | None) -> None:
+        """``only``: the status and note AP's mark must still have, looked at inside the save."""
+        mark = raw["marks"].get(key)
+        have = (mark.get("status"), mark.get("note")) if isinstance(mark, dict) else None
+        if only is not None and have != only:
+            raise APError("changed", "It was marked again since, so AP left it as it is.")
+
     def set(
-        self, key: str, status: str, note: str = "", label: str = "", amount: float | None = None
+        self,
+        key: str,
+        status: str,
+        note: str = "",
+        label: str = "",
+        amount: float | None = None,
+        *,
+        only: tuple[str, str] | None = None,
     ) -> Mark:
         key = check_key(key)
         note = clean_note(note)
@@ -280,6 +304,7 @@ class MarkStore:
 
         def change(raw: dict[str, Any]) -> bool:
             self._merge_conflicts(raw)
+            self._still(raw, key, only)
             at = self._stamp(raw, key)
             mark = Mark(status=status, note=note, at=at, label=label, amount=amount)
             before = raw["marks"].get(key)
@@ -302,18 +327,31 @@ class MarkStore:
         except APError as exc:
             log.warning("the conflict copies were not merged yet: %s", exc.message)
 
-    def clear(self, key: str, typed: Mark | None = None) -> None:
-        """Undo: take the mark back, also the workbook's ``typed`` one if there is one."""
+    def clear(
+        self,
+        key: str,
+        typed: Mark | None = None,
+        *,
+        only: tuple[str, str] | None = None,
+        leave: Mark | None = None,
+    ) -> None:
+        """Take the mark back, also the workbook's ``typed`` one if there is one. With ``only``
+        just AP's own is meant: a workbook mark that is not ``typed`` stays, also one AP has not
+        read yet. ``leave`` is the one AP knows of."""
         key = check_key(key)
 
         def change(raw: dict[str, Any]) -> bool:
             self._merge_conflicts(raw)
+            self._still(raw, key, only)
             at = self._stamp(raw, key)
             raw["marks"].pop(key, None)
             self._forget_undo(raw, key)
             self._cleared(raw)[key] = at.isoformat()
             if typed is not None:
                 self._cleared(raw, "cleared_typed")[key] = [typed.status, typed.note]
+            if only is not None:
+                kept = [leave.status, leave.note] if leave else True
+                self._cleared(raw, "left_typed")[key] = kept
             return True
 
         self.doc.update(change)
