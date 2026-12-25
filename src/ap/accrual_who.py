@@ -2,7 +2,9 @@
 
 The id of an invoice is its number and vendor ID, with "|2" and so on when a pair repeats, so it
 moves when the tracker is sorted, a row is deleted or a vendor gets its ID. A choice therefore keeps
-what the invoice was, and is looked up by that. When two could be the one, it is used for neither.
+what the invoice was, and is looked up by that. The company, vendor and number are enough when only
+one invoice has them, then and now. Else, and without a number, all that was kept has to be the
+same.
 """
 
 from __future__ import annotations
@@ -52,10 +54,12 @@ def may_be(a: Who, b: Who) -> bool:
 
 
 def _alike(a: Who, b: Who) -> bool:
+    """And everything else that was kept."""
     return (
         abs(a.amount - b.amount) < CENT
         and a.currency == b.currency
         and a.invoice_date == b.invoice_date
+        and a.prpo.strip() == b.prpo.strip()
     )
 
 
@@ -105,9 +109,9 @@ class Invoices:
         fit = [x for x in there if may_be(was, x)]
         if not fit:  # its company or vendor was corrected, or another row has its id now
             return "", [x.id for x in there if x.id == was.id]
-        if len(fit) == 1 and was.alone:
+        if len(fit) == 1 and was.alone and plain_number(was.number):
             return fit[0].id, []
         same = [x for x in fit if _alike(was, x)]
         if len(same) > 1:  # nothing but their place tells them apart
-            same = [x for x in same if (x.id, x.prpo) == (was.id, was.prpo)]
+            same = [x for x in same if x.id == was.id]
         return (same[0].id, []) if same else ("", [x.id for x in fit])

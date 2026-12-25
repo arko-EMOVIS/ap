@@ -133,9 +133,10 @@ def test_earlier_months_give_their_codings(make, clock):
     store.put("2026-10", "a", kept(clock, coding=CODE, on=False))
     store.put("2026-11", "b", kept(clock, amount=3))
     store.put(M, "a", kept(clock, coding=CODE))
-    (one,) = earlier(store.load(), M)
+    some = {m: list(x.values()) for m, x in store.load().items()}
+    (one,) = earlier(some, M)
     assert (one.month, one.number, one.amount, one.lines[0].coding) == ("2026-11", "77", 10, CODE)
-    assert earlier(store.load(), "2026-10") == []
+    assert earlier(some, "2026-10") == []
 
 
 # -- choosing, on the real calculation ------------------------------------------------------------

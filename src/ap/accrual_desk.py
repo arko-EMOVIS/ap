@@ -20,8 +20,9 @@ from ap.accrual import Matched
 from ap.accrual_coding import coding_of, cost_of, worst
 from ap.accrual_model import Accrual, AccrualChoice, AccrualCoding, AccrualRow, ChosenLine
 from ap.accrual_store import FACTS, MONTH, AccrualStore, Kept, Outdated, earlier, said, same
-from ap.accrual_who import Invoices, Who, same_one
+from ap.accrual_who import Invoices, Who, may_be, same_one
 from ap.activity import Activity
+from ap.engine.util import unique
 from ap.errors import APError
 from ap.io.safe import WriteArea
 from ap.model import Act, EngineInput, Invoice, Recorded
@@ -105,8 +106,8 @@ class _Found:
     """The entries of a month, by the ids of now."""
 
     of: dict[str, tuple[str, Kept]] = field(default_factory=dict)  # with its key in the file
-    unsure: dict[str, Kept] = field(default_factory=dict)  # one that may be about this invoice
-    gone: dict[str, Kept] = field(default_factory=dict)
+    unsure: dict[str, tuple[str, Kept]] = field(default_factory=dict)  # may be about this invoice
+    unused: list[Kept] = field(default_factory=list)  # about none, or AP cannot tell which
 
 
 def _find(entries: dict[str, Kept], there: Invoices) -> _Found:
@@ -116,11 +117,43 @@ def _find(entries: dict[str, Kept], there: Invoices) -> _Found:
         if now:
             out.of[now] = key, one
         elif not one.empty:
-            out.unsure |= {k: one for k in maybe}
-            if not maybe:
-                out.gone[f"{one.who.number}|gone|{key}"] = one
-    out.unsure = {k: v for k, v in out.unsure.items() if k not in out.of or out.of[k][1].at < v.at}
+            out.unsure |= {k: (key, one) for k in maybe}
+            out.unused.append(one)
+    out.unsure = {
+        k: x for k, x in out.unsure.items() if k not in out.of or out.of[k][1].at < x[1].at
+    }
     return out
+
+
+def _in_force(entries: dict[str, Kept], there: Invoices) -> list[Kept]:
+    """The entries that no newer one about the same invoice replaced. An invoice of another year is
+    not in the tracker any more."""
+    found = _find(entries, there)
+    now = [one for _, one in found.of.values()]
+    return now + [
+        x for x in found.unused
+        if not any(may_be(x.who, y.who) and y.at > x.at for y in entries.values())
+    ]  # fmt: skip
+
+
+def _what(choice: AccrualChoice, currency: str) -> str:
+    """The choice in words."""
+    out = [] if choice.on is None else ["included" if choice.on else "left out"]
+    if choice.amount is not None:
+        out.append(f"amount {written(choice.amount, currency)}")
+    out += unique(f"coding {coded(c)}" for c in (choice.coding, *choice.parts.values()) if c)
+    if choice.lines:
+        each = [f"{written(x.amount, currency)} on {coded(x.coding)}" for x in choice.lines]
+        out.append(f"split over {', '.join(each)}")
+    return ", ".join(out + ["a line netted against another"] * bool(choice.net))
+
+
+def _not_used(one: Kept) -> str:
+    who = one.who
+    name = f"{who.company} {who.vendor} {who.number or 'without an invoice number'}"
+    name += f", {written(who.amount, who.currency)}"
+    return (f"What you chose for {name} is not used ({_what(one.choice, who.currency)}): AP cannot "
+            "tell which invoice in the tracker it is now.")  # fmt: skip
 
 
 class AccrualDesk:
@@ -142,23 +175,26 @@ class AccrualDesk:
     def page(self, month: str, inputs: Inputs) -> tuple[Accrual, dict[str, dict[str, Any]]]:
         """The month, and what a person chose in it by the ids of now."""
         kept = self.store.load()
-        found = _find(kept.get(month, {}), Invoices(inputs.invoices, inputs.new))
+        there = Invoices(inputs.invoices, inputs.new)
+        found = _find(kept.get(month, {}), there)
         chosen = {k: said(one.choice) for k, (_, one) in found.of.items() if not one.empty}
-        return self._month(month, inputs, kept, found), chosen
+        return self._month(month, inputs, kept, found, there), chosen
 
     def _month(
-        self, month: str, inputs: Inputs, kept: dict[str, dict[str, Kept]], found: _Found
+        self, month: str, inputs: Inputs, kept: dict[str, dict[str, Kept]], found: _Found,
+        there: Invoices,
     ) -> Accrual:
         choices = {k: one.choice for k, (_, one) in found.of.items() if not one.empty}
-        choices |= {k: one.choice for k, one in found.gone.items()}
+        before = {m: _in_force(some, there) for m, some in kept.items() if m < month}
         with self._lock:
             if self._made is None or not _same(self._made.inp, inputs.read):
                 self._made = None  # what was kept is large
                 self._made = Matched(inputs.read)
                 self.matched += 1
-            out = self._made.accrual(month, choices, earlier=earlier(kept, month),
+            out = self._made.accrual(month, choices, earlier=earlier(before, month),
                                      recorded=inputs.recorded, new=inputs.new)  # fmt: skip
-        out.warnings = [*self.store.warnings, *inputs.warnings, *out.warnings]
+        out.warnings = [*self.store.warnings, *inputs.warnings, *out.warnings,
+                        *(_not_used(one) for one in found.unused)]  # fmt: skip
         for row in out.rows:
             if row.id in found.unsure:
                 row.notes.insert(0, UNSURE)
@@ -204,10 +240,14 @@ class AccrualDesk:
     ) -> Act | None:
         kept = self.store.load()
         found = _find(kept.get(month, {}), there)
-        page = self._month(month, inputs, kept, found)
+        page = self._month(month, inputs, kept, found, there)
         row = next((r for r in page.rows if r.id == who.id), None)
         key, before = found.of.get(who.id, (secrets.token_hex(8), None))
         old = before.choice if before else AccrualChoice()
+        if before:
+            before = before.model_copy(update={"who": who})
+        if who.id in found.unsure:  # chosen again: this takes the place of the one AP cannot use
+            key, before = found.unsure[who.id]
         new, text = self._changed(old, change, row, row or _facts(who))
         if said(new) == said(old) and who.id not in found.unsure and (
             not said(new) or all(getattr(new, f) == getattr(old, f) for f in FACTS)
@@ -216,7 +256,8 @@ class AccrualDesk:
 
         def still(entries: dict[str, Kept]) -> bool:
             now = _find(entries, there)
-            return now.of.get(who.id) == found.of.get(who.id)
+            return (now.of.get(who.id), now.unsure.get(who.id)) == (
+                found.of.get(who.id), found.unsure.get(who.id))  # fmt: skip
 
         saved = Kept(at=self.store.now(), who=who, choice=new)
         self.store.put(month, key, saved, still)
@@ -317,8 +358,7 @@ class AccrualDesk:
         """Puts back what was chosen before, while nobody changed it since."""
         month, key = str(saved.get("month")), str(saved.get("entry"))
         made = Kept.model_validate(saved.get("made"))
-        before = Kept.model_validate(saved["before"]) if saved.get("before") else None
-        put = Kept(at=made.at, who=made.who, choice=before.choice if before else AccrualChoice())
+        put = Kept.model_validate(saved.get("before") or {**saved["made"], "choice": {}})
 
         def still(entries: dict[str, Kept]) -> bool:
             now = entries.get(key)

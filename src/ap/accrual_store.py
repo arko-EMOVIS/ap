@@ -155,14 +155,14 @@ def same(a: Kept | None, b: Kept | None) -> bool:
     return a.choice == b.choice
 
 
-def earlier(months: dict[str, dict[str, Kept]], before: str) -> list[EarlierAccrual]:
-    """The codings a person chose in the months before this one. Of an invoice whose parts have
-    several, each of them is offered."""
+def earlier(months: dict[str, list[Kept]], before: str) -> list[EarlierAccrual]:
+    """The codings a person chose in the months before this one (``months``: what counts).
+    Of an invoice whose parts have several, each of them is offered."""
     out = []
-    for month, entries in sorted(months.items()):
+    for month, some in sorted(months.items()):
         if month >= before:
             continue
-        for one in entries.values():
+        for one in some:
             c, who = one.choice, one.who
             if c.on is False or not who.number:
                 continue

@@ -12,8 +12,10 @@ import openpyxl
 import pytest
 
 from ap import accrual_table
-from ap.accrual_desk import AccrualDesk, Inputs
+from ap.accrual_desk import AccrualDesk, Inputs, _in_force
+from ap.accrual_model import AccrualCoding
 from ap.accrual_store import NAME
+from ap.accrual_who import Invoices
 from ap.activity import Activity
 from ap.engine import review
 from ap.errors import APError
@@ -21,6 +23,7 @@ from ap.io.safe import WriteArea
 from ap.new_invoice_model import Field, NewInvoice
 
 from ..engine.world import HALDEN, World
+from .test_accrual import A, B, order
 from .test_accrual_store import M, clock, folder  # noqa: F401
 from .test_bridge_accrual import api, odd, ready, row, template  # noqa: F401
 
@@ -119,6 +122,82 @@ def test_a_click_on_a_row_that_is_another_invoice_by_now_is_refused(desk, world)
     with pytest.raises(APError, match="tracker changed"):
         desk.choose(M, seen.id, {"on": False}, now(world), about)
     assert desk.store.load() == {}
+
+
+def said(desk, inputs, *words) -> bool:
+    return any(all(w in x for w in words) for x in desk.month(M, inputs).warnings)
+
+
+@pytest.mark.parametrize("gone", [0, 1])
+def test_two_alike_rows_on_different_pos(desk, world, gone):
+    order(world, A, 1000.0)
+    order(world, B, 1000.0)
+    world.inv("77", 1000, A)
+    world.inv("77", 1000, B)
+    first = now(world)
+    mine = by(desk, first, prpo=str([A, B][gone]))
+    desk.choose(M, mine.id, {"on": False}, first)
+    del world.invoices[gone]
+    later = now(world)
+    r = by(desk, later, number="77")
+    assert r.on and r.match == "Check" and "cannot tell" in " ".join(r.notes)
+    assert said(desk, later, "77", "left out")
+    act = desk.choose(M, r.id, {"on": False}, later)  # chosen again: that ends it
+    assert not by(desk, later, number="77").on and not said(desk, later, "left out")
+    desk.activity.undo(act.id)
+    assert by(desk, later, number="77").on and said(desk, later, "77", "left out")
+
+
+@pytest.mark.parametrize("change, words", [
+    ({"on": False}, "left out"), ({"on": True}, "included"), ({"amount": 400}, "amount $400.00"),
+    ({"coding": {"gl": "604000", "cost": "12790100"}}, "coding 604000 / 12790100"),
+])  # fmt: skip
+@pytest.mark.parametrize("cell, value", [("Invoice #", "78"), ("Vendor Name", "Orchard Staffing")])
+def test_every_choice_that_fits_no_invoice_is_named(desk, world, change, words, cell, value):
+    world.inv("77", 1000)
+    world.invoices[0]["Vendor ID"] = None
+    first = now(world)
+    act = desk.choose(M, by(desk, first, amount=1000).id, change, first)
+    assert not said(desk, first, "not used")
+    world.invoices[0][cell] = value
+    later = now(world)
+    assert said(desk, later, "Halden Fiber 77", words)
+    assert by(desk, later, amount=1000).to_accrue == 1000
+    desk.activity.undo(act.id)
+    assert not said(desk, later, "not used")
+
+
+def test_a_row_without_a_number_keeps_its_choice_only_when_nothing_changed(desk, world):
+    world.inv(None, 100)
+    first = now(world)
+    desk.choose(M, by(desk, first, amount=100).id, {"on": False}, first)
+    desk.choose(M, by(desk, first, amount=100).id, {"coding": {"gl": "604000", "cost": ""}}, first)
+    world.inv("5", 30)
+    world.invoices.reverse()
+    assert not by(desk, now(world), amount=100).on
+    world.invoices[1]["Invoice #"] = "77"
+    world.inv(None, 250)
+    later = now(world)
+    r = by(desk, later, amount=250)
+    assert r.on and r.lines[0].coding is None
+    assert said(desk, later, "without an invoice number", "$100.00", "left out", "coding 604000")
+
+
+def test_the_next_month_offers_only_the_coding_that_counts(desk, world, make):
+    world.inv("77", 1000)
+    inputs = now(world)
+    one = by(desk, inputs, number="77").id
+    desk.choose(M, one, {"coding": {"gl": "604000", "cost": "12790100"}}, inputs)
+    ((_, old),) = desk.store.load()[M].items()
+    new = old.choice.model_copy(update={"coding": AccrualCoding(gl="616000", wbs="1391-1")})
+    desk.store.put(M, "other", old.model_copy(update={"choice": new}))  # by another window
+    (r,) = [r for r in desk.month("2027-01", inputs).rows if r.number == "77"]
+    offered = [o.coding.gl for o in r.lines[0].options]
+    assert "616000" in offered and "604000" not in offered
+    for there in (inputs.invoices, []):  # also when a new year's tracker does not have it
+        kept = desk.store.load()
+        (x,) = _in_force(kept[M], Invoices(there))
+        assert x.choice.coding.gl == "616000"
 
 
 def saved(number="77") -> NewInvoice:
