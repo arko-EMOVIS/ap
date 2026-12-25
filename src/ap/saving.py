@@ -5,8 +5,10 @@ under the tracker's File Name, when a person clicks (CLAUDE.md, rule 1). It neve
 Undo moves that copy to ``Removed Copies`` in the data folder, only while it is still the file AP
 made. The email is only read.
 
-``{"version": 1, "items": {<id of the PDF>: {"at", "typed": {field: value}, "aside": bool,
-"copies": [Copy], "removed": [id of a copy]}}}``. A copy counts as saved while its file is there.
+``{"version": 1, "items": {<id of the PDF>: {"typed": {field: value}, "aside": bool, "times": {field
+or "aside": when it was typed or emptied}, "copies": [Copy], "removed": [id of a copy]}}}``. A copy
+counts as saved while its file is there. An entry AP does not understand is skipped; when its PDF is
+changed, that entry moves to a list ``odd`` in the same file.
 """
 
 from __future__ import annotations
@@ -17,24 +19,24 @@ import math
 import os
 import re
 import secrets
-import threading
 import time
-from collections.abc import Callable
-from datetime import date, datetime, timedelta
+from collections.abc import Callable, Iterable
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from pydantic import ValidationError
 
 from ap.activity import Activity
+from ap.duplicates import plain_number
 from ap.errors import APError
 from ap.folders import Folders, _dirs
 from ap.inbox import Inbox, read_pdf_of
-from ap.io.invoice_pdfs import InvoicePdfs, digest, taken_by
+from ap.io.invoice_pdfs import InvoicePdfs, digest, digest_of, taken_by
 from ap.io.jsondoc import JsonDoc
 from ap.io.safe import WriteArea, open_shared
-from ap.listing import STAGE_NAMES
-from ap.model import FileIssue, M
+from ap.listing import STAGE_NAMES, words
+from ap.model import Act, FileIssue, Invoice, M
 from ap.msg import clean
 from ap.new_invoice_model import FIELDS, NewInvoice, NewInvoices, SavedCopy, Value
 
@@ -46,6 +48,8 @@ log = logging.getLogger(__name__)
 NAME = "ap-new-invoices.json"
 REMOVED = "Removed Copies"
 KIND = "save"
+OPEN = "Not finished: "  # before the text of a save until its copy is there
+FIRST = datetime(1970, 1, 1, tzinfo=UTC)
 LATE = timedelta(days=3)
 MONEY = ("amount", "tax", "gst", "qst")
 DATES = ("invoice_date", "received")
@@ -59,6 +63,7 @@ class Copy(M):
     path: str  # from the folder that holds the companies
     company: str
     sha: str  # of the copy as AP made it
+    size: int
     source: str  # the PDF in the email
     email: str
     pages: list[int] = []  # empty: all of them
@@ -89,11 +94,26 @@ def typed_value(name: str, value: Any) -> Value:
     return text
 
 
+def _understood(entry: Any) -> bool:
+    """The file is synced and can hold anything: an entry with another shape is not used."""
+    shape = {"typed": dict, "times": dict, "copies": list, "removed": list}
+    return isinstance(entry, dict) and all(
+        isinstance(entry.get(name, kind()), kind) for name, kind in shape.items()
+    )
+
+
+def _time(value: Any) -> datetime:
+    try:
+        when = datetime.fromisoformat(value).astimezone(UTC)
+        return max(when, FIRST) if when.year < 9000 else FIRST
+    except (TypeError, ValueError, OverflowError):
+        return FIRST
+
+
 def _typed(entry: dict[str, Any]) -> dict[str, Value]:
     """What was typed, as far as it can be used: the file is synced, so it is checked again."""
     out = {}
-    typed = entry.get("typed")
-    for name, value in typed.items() if isinstance(typed, dict) else ():
+    for name, value in entry.get("typed", {}).items():
         try:
             out[name] = typed_value(name, value)
         except APError:
@@ -112,62 +132,118 @@ class SavedStore:
     @staticmethod
     def _copies(entry: dict[str, Any]) -> list[Copy]:
         out = []
-        for raw in entry.get("copies") or []:
+        for raw in entry.get("copies", []):
             try:
-                out.append(Copy.model_validate(raw))
-            except ValidationError:
+                copy = Copy.model_validate(raw)
+                out.append(copy.model_copy(update={"at": copy.at.astimezone()}))
+            except (ValidationError, ValueError, OverflowError):
                 log.warning("a saved copy could not be understood")
-        return [c for c in out if c.id not in (entry.get("removed") or [])]
+        return [c for c in out if c.id not in entry.get("removed", [])]
 
     def _merge_conflicts(self, raw: dict[str, Any]) -> None:
-        """What OneDrive's conflict copies have: of what was typed the newer, of copies all."""
+        """What OneDrive's conflict copies have: of each typed field the newer, of copies all."""
         for path in sorted(self.folder.glob("ap-new-invoices-*.json")):
             try:
                 with open_shared(path) as fh:
                     theirs = json.loads(fh.read().decode("utf-8-sig"))["items"].items()
-                for key, other in theirs:
-                    mine = raw["items"].setdefault(key, other)
-                    if mine is other:
-                        continue
-                    newer = max(mine, other, key=lambda x: datetime.fromisoformat(x["at"]))
-                    have = {c["id"] for c in mine["copies"]}
-                    copies = mine["copies"] + [c for c in other["copies"] if c["id"] not in have]
-                    removed = sorted({*mine["removed"], *other["removed"]})
-                    raw["items"][key] = {**newer, "copies": copies, "removed": removed}
             except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
                 log.warning("could not read the conflict copy %s", path.name)
+                continue
+            for key, other in theirs:
+                if not _understood(other):
+                    log.warning("an entry of %s could not be understood", path.name)
+                elif _understood(mine := raw["items"].setdefault(key, {})):
+                    self._merge(mine, other)
+
+    @staticmethod
+    def _merge(mine: dict[str, Any], other: dict[str, Any]) -> None:
+        for name in ("typed", "times", "copies", "removed"):
+            mine.setdefault(name, {} if name in ("typed", "times") else [])
+        times = other.get("times", {})
+        for name in {*other.get("typed", {}), *times}:
+            has = name in mine["typed"] or name in mine["times"]
+            if has and _time(times.get(name)) <= _time(mine["times"].get(name)):
+                continue
+            if name == "aside":
+                mine["aside"] = other.get("aside") is True
+            elif name in other.get("typed", {}):
+                mine["typed"][name] = other["typed"][name]
+            else:
+                mine["typed"].pop(name, None)
+            mine["times"][name] = times.get(name)
+        for name in ("copies", "removed"):
+            mine[name] += [x for x in other.get(name, []) if x not in mine[name]]
 
     def load(self) -> dict[str, dict[str, Any]]:
         raw = self.doc.read()
         self._merge_conflicts(raw)
-        return {k: v for k, v in raw["items"].items() if isinstance(v, dict)}
+        out = {k: v for k, v in raw["items"].items() if _understood(v)}
+        if len(out) < len(raw["items"]):
+            log.warning("%d new invoices could not be understood", len(raw["items"]) - len(out))
+        return out
 
     def copies(self) -> dict[str, list[Copy]]:
         return {k: self._copies(v) for k, v in self.load().items()}
 
+    def find(self, key: str, copy_id: str) -> Copy | None:
+        """None only when the record is surely gone."""
+        raw = self.doc.read()
+        problem = self.doc.problem
+        self._merge_conflicts(raw)
+        entry = raw["items"].get(key, {})
+        if _understood(entry):
+            if copy := next((c for c in self._copies(entry) if c.id == copy_id), None):
+                return copy
+            left = [c for c in entry.get("copies", []) if isinstance(c, dict)]
+            if copy_id in entry.get("removed", []) or not (
+                problem or any(c.get("id") == copy_id for c in left)
+            ):
+                return None
+        raise APError("not_possible", "AP could not read its record of this copy, so nothing was "
+                      "changed.")  # fmt: skip
+
     def change(self, key: str, edit: Callable[[dict[str, Any]], None]) -> None:
         def one(raw: dict[str, Any]) -> bool:
+            if not _understood(raw["items"].get(key, {})):
+                odd = raw.get("odd", [])
+                raw["odd"] = [*(odd if isinstance(odd, list) else [odd]), raw["items"].pop(key)]
             self._merge_conflicts(raw)
             entry = raw["items"].setdefault(key, {})
-            if not isinstance(entry, dict):
-                entry = raw["items"][key] = {}
-            for name, empty in (("typed", {}), ("aside", False), ("copies", []), ("removed", [])):
-                entry.setdefault(name, empty)
+            self._merge(entry, {})
             edit(entry)
-            entry["at"] = self.now().isoformat()
             return True
 
         self.doc.update(one)
 
+    def put(self, key: str, name: str, value: Any) -> None:
+        """A typed field, or "aside". None: what AP found counts again."""
+
+        def edit(entry: dict[str, Any]) -> None:
+            if name == "aside":
+                entry["aside"] = value
+            elif value is None:
+                entry["typed"].pop(name, None)
+            else:
+                entry["typed"][name] = value
+            # later than what it replaces, also when that came from a PC whose clock is ahead
+            after = _time(entry["times"].get(name)) + timedelta(microseconds=1)
+            entry["times"][name] = max(self.now().astimezone(UTC), after).isoformat()
+
+        self.change(key, edit)
+
     def add(self, key: str, copy: Copy) -> None:
-        self.change(key, lambda e: e["copies"].append(copy.model_dump(mode="json")))
+        def edit(entry: dict[str, Any]) -> None:
+            entry["copies"].append(copy.model_dump(mode="json"))
+            entry["removed"] = [x for x in entry["removed"] if x != copy.id]  # put back
+
+        self.change(key, edit)
 
     def remove(self, key: str, copy_id: str) -> None:
         def edit(entry: dict[str, Any]) -> None:
             entry["copies"] = [
                 c for c in entry["copies"] if not isinstance(c, dict) or c.get("id") != copy_id
             ]
-            entry["removed"] = [*entry["removed"], copy_id]
+            entry["removed"].append(copy_id)
 
         self.change(key, edit)
 
@@ -182,17 +258,20 @@ class Desk:
         backups: Path,
         activity: Activity,
         inbox: Inbox,
+        pdfs: InvoicePdfs,
         *,
         now: Callable[[], datetime],
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
+        """``pdfs``: the one the stamper has, so that they take turns."""
         self.folders, self.area, self.activity, self.inbox = folders, area, activity, inbox
         self.now, self.sleep = now, sleep
         self.store = SavedStore(area, folders.data, backups, now=now)
-        self.pdfs = InvoicePdfs(folders, sleep=sleep)
+        self.pdfs = pdfs
         self.emails: Path | None = None  # the email folder, once it is chosen
         self._base = folders.root.parent.parent
-        self._one = threading.Lock()  # one save or Undo after the other
+        self._values: dict[str, dict[str, Value]] = {}  # the fields as last shown, by item
+        self._digests: dict[Path, tuple[int, int, str]] = {}  # size, time, content
 
     # -- the list --------------------------------------------------------------------------------
     def folders_to_save(self) -> dict[str, Path]:
@@ -205,7 +284,9 @@ class Desk:
         return out
 
     def _there(self, copies: list[Copy]) -> list[Copy]:
-        return [c for c in copies if os.path.isfile(self._base / c.path)]
+        """One for each file, the latest."""
+        by_path = {c.path: c for c in copies}
+        return [c for c in by_path.values() if os.path.isfile(self._base / c.path)]
 
     def review(self, known: Known) -> NewInvoices:
         kept = self.store.load()
@@ -226,6 +307,7 @@ class Desk:
                           late=item.state == "enter" and self.now() - c.at > LATE)
                 for c in there
             ]  # fmt: skip
+        self._values = {i.id: _values(i) for i in out.items}
         out.warnings = [*self.warnings, *out.warnings]
         return out
 
@@ -233,30 +315,52 @@ class Desk:
     def warnings(self) -> list[str]:
         return [*self.store.doc.kept, *([self.store.doc.problem] if self.store.doc.problem else [])]
 
-    def waiting(self) -> set[Path]:
-        """The copies that wait for their tracker row, for File Issues. Not one whose email is
-        gone: New Invoices does not show that one any more, so File Issues has to."""
-        here = self.inbox.ids()
-        return {self._base / c.path for k, some in self.store.copies().items() if k in here
-                for c in some}  # fmt: skip
+    def waiting(self, invoices: Iterable[Invoice]) -> set[Path]:
+        """The copies that only wait for their tracker row, for File Issues: AP saved them within
+        the last days, they are as AP made them, and no invoice of the tracker is theirs. Not one
+        whose email is gone: New Invoices does not show that one any more."""
+        here, out = self.inbox.ids(), set()
+        by_number: dict[str, list[Invoice]] = {}
+        for key, entry in self.store.load().items():
+            for c in self.store._copies(entry) if key in here else ():
+                path = self._base / c.path
+                if not c.act or abs(self.now() - c.at) > LATE or not self._as_made(path, c):
+                    continue
+                if not by_number:
+                    for i in invoices:
+                        by_number.setdefault(plain_number(i.number), []).append(i)
+                now = self._values.get(key) or {**c.values, **_typed(entry)}
+                if not any(_is_row(v, by_number) for v in (c.values, now)):
+                    out.add(path)
+        return out
+
+    def _as_made(self, path: Path, copy: Copy) -> bool:
+        try:
+            st = path.stat()
+            if st.st_size != copy.size:
+                return False
+            known = self._digests.get(path)
+            if known is None or known[:2] != (st.st_size, st.st_mtime_ns):
+                with open_shared(path) as fh:
+                    known = st.st_size, st.st_mtime_ns, digest(fh.read())
+                self._digests[path] = known
+            return known[2] == copy.sha
+        except (OSError, ValueError):
+            return False
 
     # -- typing and putting aside ----------------------------------------------------------------
     def type(self, item: str, field: str, value: Any) -> None:
         """``value``: what the person entered, or None for what AP found."""
-        value = None if value is None else typed_value(field, value)
-
-        def edit(entry: dict[str, Any]) -> None:
-            entry["typed"].pop(field, None)
-            if value is not None:
-                entry["typed"][field] = value
-
+        if field not in FIELDS:
+            raise APError("invalid_input", "AP does not know that field.")
         self._known(item)
-        self.store.change(item, edit)
+        self.store.put(item, field, None if value is None else typed_value(field, value))
+        self._values.pop(item, None)
 
     def put_aside(self, item: str, yes: bool = True) -> None:
         """Not an invoice, or Put Back."""
         self._known(item)
-        self.store.change(item, lambda entry: entry.update(aside=bool(yes)))
+        self.store.put(item, "aside", bool(yes))
 
     def _known(self, item: str) -> None:
         if item not in self.inbox.ids():
@@ -279,7 +383,7 @@ class Desk:
         if folder is None:
             raise APError("no_folder", f"The folder for new invoices of {code} was not found. "
                           "Is OneDrive running?")  # fmt: skip
-        with self._one:
+        with self.pdfs.one:
             return self._save(item, code, folder / item.file_name)
 
     def _save(self, item: NewInvoice, code: str, target: Path) -> SavedCopy:
@@ -291,8 +395,8 @@ class Desk:
         data = self._pdf(item)
         copy = Copy(
             id=secrets.token_hex(8), at=self.now(), path=target.relative_to(self._base).as_posix(),
-            company=code, sha=digest(data), source=item.id, email=item.emails[0].file,
-            values={name: getattr(item, name).value for name in FIELDS},
+            company=code, sha=digest(data), size=len(data), source=item.id,
+            email=item.emails[0].file, values=_values(item),
         )  # fmt: skip
         if self._is_there(target, copy.sha):
             self.store.add(item.id, copy)
@@ -300,7 +404,7 @@ class Desk:
         text = f"Saved {item.vendor.value} {item.number.value} to {code}, Not Recorded"
         undo = {"do": KIND, "key": copy.id, "item": item.id, "path": copy.path, "sha": copy.sha}
         # the Undo is written down first: without one, nothing is saved
-        act = self.activity.add(KIND, f"Not finished: {text}", {**undo, "open": True}, must=True)
+        act = self.activity.add(KIND, OPEN + text, {**undo, "open": True}, must=True)
         copy.act = act.id
         try:
             self.store.add(item.id, copy)
@@ -362,24 +466,92 @@ class Desk:
         except (APError, OSError):
             log.warning("a copy that is gone is still written down", exc_info=True)
 
+    def settle(self, acts: Iterable[Act]) -> bool:
+        """AP was closed or stopped while it saved: say what became of each copy it had written
+        down. True when something was settled."""
+        if not any(_open(a) for a in acts) or not self.pdfs.one.acquire(blocking=False):
+            return False
+        out: list[Act] = []
+        try:
+            for act in filter(_open, self.activity.load()):  # as they are now that none is saving
+                undo = {k: v for k, v in act.undo.items() if k != "open"}
+                text = act.text.removeprefix(OPEN)
+                try:
+                    item, key = str(undo["item"]), str(undo["key"])
+                    path = self.pdfs.check(self._base / str(undo["path"]))
+                    if not path.parent.is_dir():
+                        continue  # OneDrive is away: the next time
+                    kept = self.store.find(item, key)
+                    if kept is None or digest_of(path) != kept.sha:
+                        text, undo = f"Not done: {text}", None
+                        if kept is not None:
+                            self.store.remove(item, key)
+                except (APError, OSError, KeyError):
+                    continue  # it cannot be read now
+                out.append(act.model_copy(update={"text": text, "undo": undo}))
+            if out:
+                self.activity.amend_all(out)
+        finally:
+            self.pdfs.one.release()
+        return bool(out)
+
     # -- Undo ------------------------------------------------------------------------------------
     def undo(self, saved: dict[str, Any]) -> None:
-        """Moves the copy to the data folder, only while it is where AP put it and as AP made it."""
+        """Moves the copy to the data folder, only while it is where AP put it and as AP made it.
+        Its record goes first: once that is gone, this Undo touches no file ever again."""
         path = self.pdfs.check(self._base / str(saved["path"]))
-        with self._one:
-            if not os.path.isfile(path):
-                # AP can have been closed before the copy was there: then there is none to move
-                if not (saved.get("open") and path.parent.is_dir()):
-                    raise APError("changed", f"{path.name} is not where AP saved it, so nothing "
-                                  "was undone.")  # fmt: skip
-            else:
-                folder = self.area.make_folder(self.folders.data / REMOVED)
+        item, key = str(saved["item"]), str(saved["key"])
+        with self.pdfs.one:
+            copy = self.store.find(item, key)
+            if copy is None:
+                return  # it was undone, and AP was closed before it could write that down
+            there = digest_of(path)
+            if there is None:
+                raise APError("changed", f"{path.name} is not where AP saved it, so nothing was "
+                              "undone.")  # fmt: skip
+            if there != copy.sha:
+                raise APError("changed", f"{path.name} changed in the meantime, so nothing was "
+                              "undone.")  # fmt: skip
+            folder = self.area.make_folder(self.folders.data / REMOVED)
+            self.store.remove(item, key)
+            try:
+                self.pdfs.take_out(path, folder, copy.sha)
+            except (APError, OSError) as exc:
+                log.warning("a copy was not taken out", exc_info=True)
+                code, why = "file_busy", f"{path.name} could not be moved."
+                if isinstance(exc, APError):
+                    code, why = exc.code, exc.message
                 try:
-                    self.pdfs.take_out(path, folder, str(saved["sha"]))
-                except OSError as exc:
-                    raise APError("file_busy", f"{path.name} could not be moved. Try again in a "
-                                  "moment.") from exc  # fmt: skip
-            self._forget(str(saved["item"]), str(saved["key"]))
+                    self.store.add(item, copy)
+                    why += " Nothing was undone."
+                except (APError, OSError):
+                    log.exception("the record of a copy was not put back")
+                    why += " It is still there, but AP lost its record of it: move it by hand."
+                raise APError(code, why) from exc
+
+
+def _open(act: Act) -> bool:
+    return act.kind == KIND and act.undone is None and bool((act.undo or {}).get("open"))
+
+
+def _values(item: NewInvoice) -> dict[str, Value]:
+    return {name: getattr(item, name).value for name in FIELDS}
+
+
+def _is_row(values: dict[str, Value], by_number: dict[str, list[Invoice]]) -> bool:
+    """The tracker has this number of this vendor. An invoice and its credit memo can share one."""
+    number, vendor = plain_number(str(values.get("number") or "")), values.get("vendor")
+    vid, amount = str(values.get("vendor_id") or ""), values.get("amount")
+
+    def same_vendor(i: Invoice) -> bool:  # when the names cannot tell, it may be
+        mine, theirs = words(vendor), words(i.vendor)
+        return bool((vid and vid == i.vendor_id) or not mine or not theirs or mine & theirs)
+
+    return any(
+        same_vendor(i)
+        and not (isinstance(amount, float | int) and amount * i.amount < 0)
+        for i in (by_number.get(number, ()) if number else ())
+    )
 
 
 def without_waiting(

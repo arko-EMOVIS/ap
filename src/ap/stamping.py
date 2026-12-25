@@ -10,7 +10,6 @@ back what it finds changed.
 from __future__ import annotations
 
 import logging
-import threading
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -20,8 +19,7 @@ from ap import fillsign, moving, recorded, renaming
 from ap.activity import Activity
 from ap.errors import APError
 from ap.folders import Folders
-from ap.io.invoice_pdfs import InvoicePdfs, digest
-from ap.io.safe import open_shared
+from ap.io.invoice_pdfs import InvoicePdfs, digest, digest_of
 from ap.model import (
     Act,
     FileIssue,
@@ -83,7 +81,7 @@ class Stamper:
         self._base = folders.root.parent.parent  # what the paths in the history start from
         self._shown: dict[bool, dict[str, Job]] = {}  # for payments, and for recorded invoices
         self._look = {True: 0, False: 0}
-        self._one = threading.Lock()
+        self._one = self.pdfs.one
 
     def _jobs(self, ask: Ask, invoices: Iterable[Invoice], setup: Setup) -> Plan:
         planner = Planner(
@@ -375,7 +373,7 @@ class Stamper:
                 f = {k: v for k, v in act.undo["files"][0].items() if k != "open"}
                 try:
                     old, new = self._place(f["from"]), self._place(f["to"])
-                    at_old, at_new = _digest_of(old), _digest_of(new)
+                    at_old, at_new = digest_of(old), digest_of(new)
                 except (APError, OSError):
                     continue  # it cannot be read now: the next time
                 text, undo = act.text, {**act.undo, "files": [f]}
@@ -418,11 +416,11 @@ class Stamper:
         try:
             old, new = self._place(f["from"]), self._place(f["to"])
             if not stamped and f["before"] != f["after"]:
-                return f["after"] not in (_digest_of(old), _digest_of(new))
+                return f["after"] not in (digest_of(old), digest_of(new))
             if f["before"] == f["after"]:  # only its place: another copy may hold the taken name
                 return old.is_file()
-            return _digest_of(old) == f["before"] and (
-                new == old or _digest_of(new) not in (f["before"], f["after"])
+            return digest_of(old) == f["before"] and (
+                new == old or digest_of(new) not in (f["before"], f["after"])
             )
         except (APError, OSError):
             return False
@@ -485,8 +483,8 @@ class Stamper:
     def _back(self, f: dict[str, Any]) -> Callable[[], None]:
         old, new = self._place(f["from"]), self._place(f["to"])
         size, before, after = int(f["size"]), str(f["before"]), str(f["after"])
-        at_old = _digest_of(old)
-        at_new = at_old if new == old else _digest_of(new)
+        at_old = digest_of(old)
+        at_new = at_old if new == old else digest_of(new)
         if new != old and at_new == before != after and at_old is None:
             return lambda: None  # AP stamps before it moves: a person moved this one
         if new != old and at_new in (before, after):
@@ -516,16 +514,6 @@ class Stamper:
 
     def _place(self, rel: str) -> Path:
         return self.pdfs.check(self._base / str(rel))
-
-
-def _digest_of(path: Path) -> str | None:
-    try:
-        with open_shared(path) as fh:
-            return digest(fh.read())
-    except (FileNotFoundError, NotADirectoryError):
-        return None
-    except OSError as exc:
-        raise APError("file_busy", f"{path.name} is open somewhere. Close it first.") from exc
 
 
 def _open(act: Act) -> bool:

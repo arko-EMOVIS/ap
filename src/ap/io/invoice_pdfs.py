@@ -16,6 +16,7 @@ import hashlib
 import os
 import secrets
 import sys
+import threading
 import time
 import unicodedata
 from collections.abc import Callable
@@ -31,6 +32,16 @@ LONGEST = 259  # characters in a path that every Windows program can open
 
 def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+def digest_of(path: Path) -> str | None:
+    try:
+        with open_shared(path) as fh:
+            return digest(fh.read())
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    except OSError as exc:
+        raise APError("file_busy", f"{path.name} is open somewhere. Close it first.") from exc
 
 
 def _plain(name: str) -> str:
@@ -53,6 +64,7 @@ class InvoicePdfs:
     def __init__(self, folders: Folders, *, sleep: Callable[[float], None] = time.sleep) -> None:
         self.folders = folders
         self.sleep = sleep
+        self.one = threading.Lock()  # held while AP changes something: stamping, saving, Undo
 
     def check(self, path: Path) -> Path:
         """``path`` is a PDF in one of the invoice folders, and not by way of a link."""

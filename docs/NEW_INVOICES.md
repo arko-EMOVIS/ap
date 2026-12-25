@@ -28,7 +28,7 @@ A place in the sidebar, **New Invoices**, under Today, with the layout of Record
 - **File name:** the tracker's File Name formula, with `\ / : * ? " < > |` as a dash, plus `.pdf`. Vendor, number, date, currency and amount are needed.
 - **One click saves one copy** in the company's `Vendors' Invoices Not Recorded In SAP`. Undo moves that copy to `Removed Copies` in the
   data folder, only while it is still the file AP made: not after a stamp, a move or an edit.
-- While a saved invoice waits for its row, File Issues does not report its PDF. After 3 days New Invoices says it is still not in the tracker.
+- While a saved invoice waits for its row, File Issues does not report its PDF. After 3 days both say it is still not in the tracker.
 
 ## The row for the tracker
 AP copies the columns from Date Received to Paid By, as text with tabs, and leaves empty what it does not know. PR/PO is `No` when there is none; `N/A` only when the person says no
@@ -93,7 +93,7 @@ and the save; Undo after a stamp or move refuses; no formula column in any copie
 **State (December 25, 2026):** pieces 2, 3 and 4 are built and tested with made-up emails and PDFs only, never on real ones. No screen shows them yet.
 `src/ap/msg.py` reads an email (with `olefile`, BSD license), `src/ap/invoice_text.py` what a PDF prints, `src/ap/new_invoices.py` makes the
 fields, marks and file name, and `src/ap/inbox.py` reads the folder in the background and keeps what it read on the PC. `src/ap/saving.py` holds Save, Undo, what was typed
-or put aside, and `ap-new-invoices.json`. Piece 4 still needs its independent file-safety review. Nothing sets the email folder yet (Settings, piece 5).
+or put aside, and `ap-new-invoices.json`. Piece 4 had its independent file-safety review; the seven faults it found are fixed (the fixes are not reviewed yet). Nothing sets the email folder yet (Settings, piece 5).
 
 **How it reads, not confirmed by Arko:**
 - `12/1/2026` can be December 1 or January 12. Unless another date on the PDF shows the order, both are offered. With dots the day comes first.
@@ -107,7 +107,8 @@ or put aside, and `ap-new-invoices.json`. Piece 4 still needs its independent fi
   file name says invoice.
 - "Similar number" means that the shorter one has 4 characters or more. A credit memo and its invoice with one number are no duplicate.
 - One saved copy per PDF: with another name or company after the save, Undo comes first. A copy found already there has no Undo: AP did not make it.
-- File Issues reports a saved PDF again when its email is no longer in the folder, because New Invoices does not list it then.
+- File Issues stays quiet about a saved PDF for 3 days at most, and only while it is as AP saved it, its email is in the folder, and the tracker
+  has no invoice of that vendor with its number.
 - An invoice typed or put aside is known by the content of its PDF, so the same PDF in a later email stays put aside.
 - "Inv." or "Cr." in the file name follows the newest credit memo in the tracker.
 
