@@ -5,7 +5,7 @@ Built (December 25, 2026): which invoices, how much, their coding and shared inv
 Undo (`src/ap/accrual_store.py`, `src/ap/accrual_desk.py`), Copy Table and Export (`src/ap/accrual_table.py`, `src/ap/export.py`). No GL exports
 yet. Not tried: real data, and pasting into real Excel.
 
-**Needs Arko's OK before release:** the new file `ap-accrual.json` in the data folder (hard rule 2 names every file the app writes).
+Arko approved the new file `ap-accrual.json` (hard rule 2) on December 25, 2026.
 
 At month end: the invoices that are not recorded in SAP, each with a GL and a WBS or cost center, ready as an Excel file or to paste. It does what
 the `ap-accrual` skill does, from what AP already reads. AP posts nothing in SAP (hard rule 4).
