@@ -46,7 +46,7 @@ def folder(root) -> Path:
 @pytest.fixture
 def open_ws(make_ws, emails, root, monkeypatch):
     save_tracker(root / "2026 Accounts Payable.xlsx", IN_USD)
-    for module in ("ap.new_invoices", "ap.io.invoice_pdfs"):  # the tests' folders are deep
+    for module in ("ap.new_invoices", "ap.saving", "ap.io.invoice_pdfs"):  # these are deep
         monkeypatch.setattr(f"{module}.LONGEST", 1000)
 
     def make(**kw):
@@ -90,6 +90,11 @@ def undo(ws):
     return ws.activity.undo(next(a for a in ws.activity.load() if a.undo).id)
 
 
+def removed(ws) -> list[Path]:
+    folder = ws.folders.data / REMOVED
+    return sorted(folder.iterdir()) if folder.is_dir() else []
+
+
 def test_save_and_undo(ws, folder, emails, root):
     before, mail = tree(root.parent), (tree(emails), (emails / "one.msg").read_bytes())
     one = item(ws)
@@ -101,17 +106,15 @@ def test_save_and_undo(ws, folder, emails, root):
     one = item(ws)
     assert one.state == "enter" and [c.act for c in one.saved] == [done.act]
     (act,) = ws.activity.load()
-    assert act.text == "Saved Halden Fiber HF-1001 to 1391, Not Recorded" and "open" not in act.undo
+    assert act.text == "Saved Halden Fiber HF-1001 to 1391, Not Recorded"
     undo(ws)
     assert not (folder / SAVED).exists()
-    assert (ws.folders.data / REMOVED / SAVED).read_bytes() == PAPER
+    assert [p.read_bytes() for p in removed(ws)] == [PAPER]
     assert item(ws).state == "to_save" and item(ws).saved == []
     assert (tree(emails), (emails / "one.msg").read_bytes()) == mail
     save(ws)  # and again: the second removed copy does not replace the first
     undo(ws)
-    assert sorted(p.name for p in (ws.folders.data / REMOVED).iterdir()) == [
-        SAVED[:-4] + " (2).pdf", SAVED
-    ]  # fmt: skip
+    assert len(removed(ws)) == 2 and all(p.stem.startswith(SAVED[:-4]) for p in removed(ws))
 
 
 def test_the_record_holds_what_the_row_needs(ws):
@@ -202,7 +205,7 @@ def test_the_disk_is_full_only_for_the_copy(ws, folder, monkeypatch):
 
     monkeypatch.setattr(invoice_pdfs.InvoicePdfs, "create", full)
     refused(ws, folder, "room on the disk", code="not_saved")
-    assert ws.activity.load()[0].text.startswith("Not done: ")
+    assert not ws.activity.load()
 
 
 def test_onedrive_holds_the_folder(ws, folder, monkeypatch):
@@ -235,7 +238,8 @@ def test_no_undo_no_save(ws, folder, monkeypatch):
         raise APError("file_busy", "in use")
 
     monkeypatch.setattr(ws.activity.doc, "update", broken)
-    refused(ws, folder, "no Undo")
+    refused(ws, folder, "not saved", "no Undo")
+    assert [p.read_bytes() for p in removed(ws)] == [PAPER]
 
 
 def test_the_record_cannot_be_written(ws, folder, monkeypatch):
@@ -243,7 +247,27 @@ def test_the_record_cannot_be_written(ws, folder, monkeypatch):
         raise APError("file_busy", "The file with your new invoices is in use.")
 
     monkeypatch.setattr(ws.desk.store.doc, "update", broken)
-    refused(ws, folder, "in use")
+    refused(ws, folder, "not saved", "in use")
+    assert ws.activity.load()[0].text.startswith("Not done: ")
+    assert [p.read_bytes() for p in removed(ws)] == [PAPER]
+
+
+@pytest.mark.parametrize("doc, how", [("activity", "no Undo"), ("store", "Undo it in History")])
+def test_neither_written_down_nor_taken_out(ws, folder, monkeypatch, doc, how):
+    def broken(*a):
+        raise APError("file_busy", "in use")
+
+    with monkeypatch.context() as m:
+        m.setattr((ws.activity if doc == "activity" else ws.desk.store).doc, "update", broken)
+        m.setattr(invoice_pdfs.InvoicePdfs, "take_out", broken)
+        with pytest.raises(APError, match=how):
+            save(ws)
+    assert (folder / SAVED).read_bytes() == PAPER
+    if doc == "store":
+        undo(ws)
+        assert not (folder / SAVED).exists()
+    else:
+        assert not ws.activity.load() and save(ws).act == ""
 
 
 def test_the_email_changed_or_is_gone(ws, folder, emails):
@@ -349,93 +373,144 @@ def closed_in(monkeypatch, owner, name, after=False):
     return lambda: monkeypatch.setattr(owner, name, was)
 
 
-@pytest.mark.parametrize("made", [False, True])
-def test_ap_was_closed_while_it_saved(ws, open_ws, folder, monkeypatch, made):
-    mend = closed_in(monkeypatch, invoice_pdfs.InvoicePdfs, "create", after=made)
+@pytest.mark.parametrize("step, after", [
+    ("create", False), ("create", True), ("act", True), ("record", True),
+])  # fmt: skip
+def test_ap_was_closed_while_it_saved(ws, open_ws, folder, monkeypatch, step, after):
+    where = {"create": (invoice_pdfs.InvoicePdfs, "create"), "act": (ws.activity, "add"),
+             "record": (ws.desk.store, "add")}[step]  # fmt: skip
+    mend = closed_in(monkeypatch, *where, after=after)
     with pytest.raises(Closed):
         save(ws)
     mend()
     again = open_ws()
     again.snapshot()
-    (act,) = again.activity.load()
-    said = "Saved Halden Fiber HF-1001 to 1391, Not Recorded"
-    if made:
-        assert act.text == said and "open" not in act.undo and item(again).state == "enter"
+    written = step in ("act", "record")
+    assert len(again.activity.load()) == written  # never an act without its file
+    save(again)
+    assert (folder / SAVED).read_bytes() == PAPER and len(item(again).saved) == 1
+    assert item(again).state == "enter"
+    if step != "create" or not after:
         undo(again)
-        assert not (folder / SAVED).exists()
-    else:
-        assert act.text == f"Not done: {said}" and act.undo is None
-        assert item(again).state == "to_save"
-        save(again)
-        assert len(item(again).saved) == 1
+        assert not (folder / SAVED).exists() and len(removed(again)) == 1
+        assert item(again).saved == []
 
 
-def test_an_open_save_waits_while_the_folder_is_away(ws, open_ws, folder, monkeypatch):
-    mend = closed_in(monkeypatch, invoice_pdfs.InvoicePdfs, "create", after=True)
+@pytest.mark.parametrize("step", ["move", "moved", "record", "mark"])
+def test_ap_was_closed_during_undo(ws, open_ws, folder, monkeypatch, step):
+    save(ws)
+    where = {"move": (invoice_pdfs.InvoicePdfs, "take_out"), "record": (ws.desk.store, "remove"),
+             "moved": (invoice_pdfs.InvoicePdfs, "take_out"), "mark": (ws.activity, "_mark")}
+    mend = closed_in(monkeypatch, *where[step], after=step == "moved")
     with pytest.raises(Closed):
-        save(ws)
+        undo(ws)
     mend()
-    away = folder.rename(folder.with_name("Elsewhere"))
-    ws.snapshot()
-    (act,) = ws.activity.load()
-    assert act.undo["open"]
-    away.rename(folder)
-    ws.snapshot()
-    assert "open" not in ws.activity.load()[0].undo
+    again = open_ws()
+    (old,) = again.activity.load()
+    assert old.undone is None and (folder / SAVED).exists() == (step == "move")
+    if step == "mark":
+        with pytest.raises(APError, match="undone already"):
+            again.activity.undo(old.id)
+    else:
+        assert again.activity.undo(old.id).undone
+    assert not (folder / SAVED).exists() and len(removed(again)) == 1
+    assert again.desk.store.was_removed(item(again).id, old.undo["key"])
 
 
-@pytest.mark.parametrize("still_open", [False, True])
-def test_undo_of_a_copy_that_is_gone_is_no_success(ws, folder, monkeypatch, still_open):
+@pytest.mark.parametrize("step", ["moved", "mark"])
+def test_a_later_save_is_not_taken_by_the_old_undo(ws, folder, monkeypatch, step):
+    save(ws)
+    where = (ws.activity, "_mark") if step == "mark" else (ws.desk.store, "remove")
+    mend = closed_in(monkeypatch, *where)
+    with pytest.raises(Closed):
+        undo(ws)
+    mend()
+    (old,) = ws.activity.load()
+    save(ws)
+    if step == "mark":
+        with pytest.raises(APError, match="undone already"):
+            ws.desk.undo(old.undo)
+    else:
+        ws.desk.undo(old.undo)
+    assert (folder / SAVED).read_bytes() == PAPER and item(ws).state == "enter"
+    undo(ws)  # the newest: its own
+    assert not (folder / SAVED).exists() and len(removed(ws)) == 2
+
+
+def test_undo_of_a_copy_that_is_gone_is_no_success(ws, folder):
+    save(ws)
+    undo(ws)  # the same content is in Removed Copies, but from an earlier save
     save(ws)
     (folder / SAVED).unlink()
-    (act,) = ws.activity.load()
-    if still_open:
-        ws.activity.amend(act, act.text, {**act.undo, "open": True})
     with pytest.raises(APError, match="not where AP saved it"):
         undo(ws)
     assert ws.activity.load()[0].undone is None
 
 
-def test_ap_was_closed_during_undo(ws, folder, monkeypatch):
+def test_undo_with_an_older_record(ws, folder):
+    """The history of another PC is here already, its ap-new-invoices.json not yet."""
+    ws.desk.type(item(ws).id, "requestor", "Ann")
+    path = ws.folders.data / NAME
+    older = path.read_text("utf-8")
     save(ws)
-    mend = closed_in(monkeypatch, ws.activity, "_mark")
-    with pytest.raises(Closed):
-        undo(ws)
-    mend()
-    old = ws.activity.load()[0]
-    assert not (folder / SAVED).exists() and old.undone is None
-    save(ws)  # the old one must not take this copy
-    assert ws.activity.undo(old.id).undone
-    assert (folder / SAVED).read_bytes() == PAPER and item(ws).state == "enter"
-    undo_new = next(a for a in ws.activity.load() if not a.undone)
-    assert ws.activity.undo(undo_new.id).undone and not (folder / SAVED).exists()
+    newer = path.read_text("utf-8")
+    path.write_text(older, "utf-8")
+    undo(ws)
+    assert not (folder / SAVED).exists() and len(removed(ws)) == 1
+    (path.with_name("ap-new-invoices-PC2.json")).write_text(newer, "utf-8")  # it comes later
+    (folder / SAVED).write_bytes(PAPER)
+    assert item(ws).saved == [] and item(ws).requestor.value == "Ann"
 
 
-def test_undo_that_cannot_move_puts_its_record_back(ws, folder, monkeypatch):
+def test_undo_that_cannot_move(ws, folder, monkeypatch):
     save(ws)
-    was = invoice_pdfs.InvoicePdfs.take_out
 
     def held(self, *a):
         raise APError("file_busy", "It is open somewhere.")
 
-    monkeypatch.setattr(invoice_pdfs.InvoicePdfs, "take_out", held)
-    with pytest.raises(APError, match="open somewhere. Nothing was undone."):
-        undo(ws)
+    with monkeypatch.context() as m:
+        m.setattr(invoice_pdfs.InvoicePdfs, "take_out", held)
+        with pytest.raises(APError, match="open somewhere"):
+            undo(ws)
     assert (folder / SAVED).exists() and len(item(ws).saved) == 1
-    monkeypatch.setattr(invoice_pdfs.InvoicePdfs, "take_out", was)
     undo(ws)
     assert not (folder / SAVED).exists() and item(ws).saved == []
 
 
-def test_undo_moves_nothing_when_the_record_cannot_be_written(ws, folder, monkeypatch):
+@pytest.mark.parametrize("how", ["locked", "odd", "gone"])
+def test_undo_does_not_need_the_record(ws, folder, monkeypatch, how):
     save(ws)
+    path = ws.folders.data / NAME
 
     def broken(change):
         raise APError("file_busy", "in use")
 
-    monkeypatch.setattr(ws.desk.store.doc, "update", broken)
-    with pytest.raises(APError, match="in use"):
-        undo(ws)
+    if how == "locked":
+        monkeypatch.setattr(ws.desk.store.doc, "update", broken)
+    elif how == "odd":
+        path.write_text(json.dumps({"version": 1, "items": {item(ws).id: 5}}), "utf-8")
+    else:
+        path.unlink()
+    undo(ws)
+    assert not (folder / SAVED).exists() and len(removed(ws)) == 1
+    assert item(ws).saved == [] and item(ws).state == "to_save"
+
+
+def test_a_record_without_the_size(ws, folder):
+    save(ws)
+    path = ws.folders.data / NAME
+    raw = json.loads(path.read_text("utf-8"))
+    del raw["items"][item(ws).id]["copies"][0]["size"]
+    path.write_text(json.dumps(raw), "utf-8")
+    assert len(item(ws).saved) == 1 and ws.desk.waiting([]) == {folder / SAVED}
+
+
+@pytest.mark.parametrize("key", ["../../x", "", None])
+def test_undo_with_an_odd_key(ws, folder, key):
+    save(ws)
+    (act,) = ws.activity.load()
+    with pytest.raises(APError, match="cannot be undone"):
+        ws.desk.undo({**act.undo, "key": key})
     assert (folder / SAVED).exists()
 
 
@@ -552,21 +627,6 @@ def test_odd_entries_are_skipped_and_kept(ws, folder, odd, theirs):
     if not theirs and (not isinstance(odd, dict) or "requestor" not in odd.get("typed", {})):
         raw = json.loads(path.read_text("utf-8"))
         assert raw["items"]["other"] == odd and raw["odd"] == [odd]
-    undo(ws)
-    assert not (folder / SAVED).exists()
-
-
-def test_undo_waits_for_a_record_that_cannot_be_read(ws, folder):
-    save(ws)
-    path = ws.folders.data / NAME
-    whole = path.read_text("utf-8")
-    raw = json.loads(whole)
-    raw["items"][item(ws).id]["copies"][0]["size"] = "much"
-    path.write_text(json.dumps(raw), "utf-8")
-    with pytest.raises(APError, match="could not read its record"):
-        undo(ws)
-    assert (folder / SAVED).exists() and ws.activity.load()[0].undone is None
-    path.write_text(whole, "utf-8")
     undo(ws)
     assert not (folder / SAVED).exists()
 

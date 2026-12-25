@@ -93,7 +93,8 @@ and the save; Undo after a stamp or move refuses; no formula column in any copie
 **State (December 25, 2026):** pieces 2, 3 and 4 are built and tested with made-up emails and PDFs only, never on real ones. No screen shows them yet.
 `src/ap/msg.py` reads an email (with `olefile`, BSD license), `src/ap/invoice_text.py` what a PDF prints, `src/ap/new_invoices.py` makes the
 fields, marks and file name, and `src/ap/inbox.py` reads the folder in the background and keeps what it read on the PC. `src/ap/saving.py` holds Save, Undo, what was typed
-or put aside, and `ap-new-invoices.json`. Piece 4 had its independent file-safety review; the seven faults it found are fixed (the fixes are not reviewed yet). Nothing sets the email folder yet (Settings, piece 5).
+or put aside, and `ap-new-invoices.json`. Piece 4 had two file-safety reviews; Save and Undo were
+then made simpler, and that is not reviewed yet. Nothing sets the email folder yet (Settings, piece 5).
 
 **How it reads, not confirmed by Arko:**
 - `12/1/2026` can be December 1 or January 12. Unless another date on the PDF shows the order, both are offered. With dots the day comes first.
@@ -107,6 +108,9 @@ or put aside, and `ap-new-invoices.json`. Piece 4 had its independent file-safet
   file name says invoice.
 - "Similar number" means that the shorter one has 4 characters or more. A credit memo and its invoice with one number are no duplicate.
 - One saved copy per PDF: with another name or company after the save, Undo comes first. A copy found already there has no Undo: AP did not make it.
+- An identical PDF that someone puts by hand where AP's copy was is taken for AP's copy, also by Undo.
+- AP writes a save down only once its file is there. If AP is closed in between, the PDF stays without an Undo, and the next Save finds it.
+- In `Removed Copies` a PDF's name ends with a code, by which AP knows a copy it moved.
 - File Issues stays quiet about a saved PDF for 3 days at most, and only while it is as AP saved it, its email is in the folder, and the tracker
   has no invoice of that vendor with its number.
 - An invoice typed or put aside is known by the content of its PDF, so the same PDF in a later email stays put aside.
