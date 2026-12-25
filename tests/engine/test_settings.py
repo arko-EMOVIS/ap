@@ -121,6 +121,18 @@ def test_nothing_takes_the_place_of_a_noted_replacement(world, noted):
     assert "note" in invoice(rev, "77120").next_step
 
 
+def test_a_noted_pr_stops_the_replacement_of_a_suggested_po(world):
+    """No number in the tracker: the vendor's PO is on a closed project, and PR became PO2."""
+    closed_world(world)
+    world.inv("77120", 3960, "No")
+    before = world.run()
+    assert [c for c in before.changes if c.to == str(PO2)]
+    world.setup.notes = [note(PR, about="PR")]
+    rev = world.run()
+    assert shown(rev) < shown(before) and WHY in says(rev)
+    assert not [c for c in rev.changes if c.sure or c.to == str(PO2)]
+
+
 def test_a_noted_replacement_that_the_tracker_has_is_used(world):
     closed_world(world)
     world.inv("77120", 3960, f"{PO}/ {PO2}")

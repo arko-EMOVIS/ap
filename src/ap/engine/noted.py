@@ -20,11 +20,13 @@ def stop_noted(ctx: Context, d: Decision, gr_sugs: dict[int, list[Candidate]]) -
     if not ctx.noted:
         return
     r = d.item.row
-    # a PR with a note that is printed on the invoice speaks for the PO it became
+    # a PR with a note speaks for the PO it became, when the PR is what is printed on the invoice or
+    # what replaces a PO on a closed WBS
+    instead = {c.ref for c in d.candidates if any(w.startswith("it replaces PO") for w in c.why)}
     by_pr = {
-        po: pr for pr in d.item.pdf_refs if pr in ctx.pr and ctx.stops(pr, r)
+        po: pr for pr in ctx.noted if pr in ctx.pr and ctx.stops(pr, r)
         for po in ctx.pr[pr]["pos"]
-        if po not in d.item.row["_cell"].pos
+        if (pr in d.item.pdf_refs or po in instead) and po not in r["_cell"].pos
     }  # fmt: skip
 
     def note_on(ref: str) -> str:
