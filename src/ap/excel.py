@@ -1,7 +1,8 @@
 """Go to Cell: select an invoice's cell in the tracker the person has open in Excel (PLAN §3).
 
-It only looks and selects. It never writes a cell, saves, closes, or changes a filter: the only
-Excel calls here read a property, read a block of values, or are ``Application.Goto``.
+It only looks and selects. It never writes a cell, saves or closes: the only Excel calls here read
+a property, read a block of values, or are ``Application.Goto``. One thing more, when a filter hides
+the row a person asked for: that table's filter is cleared, which changes no cell and no sorting.
 
 The row is found again every time, by the invoice number, the vendor ID and the vendor name,
 because rows move when people sort. When the tracker has the invoice twice, the amount, the dates
@@ -70,6 +71,8 @@ class ExcelDoor(Protocol):
     def workbooks(self) -> list[Any]: ...
 
     def protected(self) -> list[str]: ...  # full names of files open in Protected View
+
+    def clear_filter(self, cell: Any) -> bool: ...  # its table's filter; False: none on
 
     def to_front(self, workbook: Any) -> bool: ...
 
@@ -340,16 +343,21 @@ def go_to(
     cell = ws.Range(spot.cell)
     hidden_row = bool(cell.EntireRow.Hidden)
     hidden_col = bool(cell.EntireColumn.Hidden)
+    cleared = hidden_row and door.clear_filter(cell)
+    if cleared:
+        hidden_row = bool(cell.EntireRow.Hidden)
     wb.Application.Goto(cell, False)
     front = door.to_front(wb)
     if hidden_row:
-        text = f"Cell {spot.cell} is selected, but a filter hides row {spot.row}."
+        text = f"Cell {spot.cell} is selected, but row {spot.row} is hidden."
     elif hidden_col:
         text = f"Cell {spot.cell} is selected, but its column is hidden."
     elif not front:
         text = f"Cell {spot.cell} is selected. Switch to Excel to see it."
     else:
         text = f"Cell {spot.cell} is selected."
+    if cleared:
+        text += " AP cleared the filter" + ("." if hidden_row else " that hid it.")
     if bool(wb.ReadOnly):
         text += " The tracker is open read-only, so changes to it cannot be saved."
     return {"ok": True, "cell": spot.cell, "hidden": hidden_row or hidden_col, "message": text}
@@ -467,6 +475,24 @@ def _asking(fn: Callable[[], Any]) -> Any:
         raise
 
 
+def clear_filter(cell: Any) -> bool:
+    """Show all rows of the table the cell is in, or of the sheet's own filter. The filter buttons,
+    the sorting and every other table stay. It is outside ``_Guarded`` so the guard can go on
+    refusing ``AutoFilter`` and ``ShowAllData`` everywhere else. Excel refusing it (a protected
+    sheet) is no error: the row stays hidden, and AP says so."""
+    raw = cell._obj if isinstance(cell, _Guarded) else cell
+    try:
+        table = raw.ListObject
+        kept = (table if table is not None else raw.Worksheet).AutoFilter
+        if kept is None or not kept.FilterMode:
+            return False
+        kept.ShowAllData()
+    except Exception:
+        log.info("Excel did not clear the filter", exc_info=True)
+        return False
+    return True
+
+
 class ComDoor:  # pragma: no cover - needs Windows and Excel
     """Excel through COM. Every running Excel is found through Windows' Running Object Table,
     where each open workbook is listed by its path or web address."""
@@ -488,6 +514,9 @@ class ComDoor:  # pragma: no cover - needs Windows and Excel
 
             gc.collect()  # let go of Excel's objects before COM closes on this thread
             pythoncom.CoUninitialize()
+
+    def clear_filter(self, cell: Any) -> bool:
+        return clear_filter(cell)
 
     def _applications(self) -> list[Any]:
         import pythoncom

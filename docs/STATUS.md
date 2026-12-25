@@ -21,6 +21,9 @@ Start here. The documents of the first app and the agent before it were deleted 
   spreadsheet. Marks belong in the app: Claude no longer reads those typed in the workbook.
 
 - **Next, when Arko says so:** one settings file that AP writes and the skill reads, `docs/SETTINGS.md`. Nothing of it is built.
+- **Go to Cell clears a filter that hides the row** (Arko, December 25, 2026: "integrated into the go to the cell button"). Only that
+  table's filter, only when it hides the row, and AP says so. Not tried with real Excel. The change may reach others who have the
+  tracker open, and Excel may forget its own Undo steps.
 - **Reading invoices stays as it is** (Arko, December 25, 2026): the daily run opens a PDF only when SAP does not settle the match. No
   wider reading or OCR. The `ap-matching` skill now has a second agent check new changes against SAP before saving (on 14
   test lines it accepted none of the 7 wrong ones).

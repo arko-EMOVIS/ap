@@ -46,6 +46,15 @@ class Look:
         raise AssertionError(f"Go to Cell wrote {name}")
 
 
+class Row:
+    def __init__(self, book, row):
+        self._book, self._row = book, row
+
+    @property
+    def Hidden(self):
+        return self._row in self._book.hidden or self._row in self._book.filtered
+
+
 class Book:
     """One open workbook and the Excel it is in."""
 
@@ -55,6 +64,8 @@ class Book:
         self.busy = 0  # how many calls Excel turns away first
         self.calls = 0
         self.hidden = hidden
+        self.filtered = ()  # the rows a filter hides
+        self.cleared = 0
         width = len(head)
         used = Look(
             Row=1, Column=1, Rows=Look(Count=len(self.rows)), Columns=Look(Count=width)
@@ -88,9 +99,14 @@ class Book:
         return Look(
             Value=value,
             address=address,
-            EntireRow=Look(Hidden=r1 in self.hidden),
+            EntireRow=Row(self, r1),
             EntireColumn=Look(Hidden=m[1] in self.hidden),
         )
+
+    def clear_filter(self):
+        on, self.filtered = bool(self.filtered), ()
+        self.cleared += on
+        return on
 
     def goto(self, cell, scroll):
         self.ask()
@@ -119,6 +135,9 @@ class Door:
 
     def protected(self):
         return self._protected
+
+    def clear_filter(self, cell):
+        return any(b.clear_filter() for b in self.books)
 
     def to_front(self, workbook):
         self.in_front.append(workbook)
@@ -193,10 +212,48 @@ def test_twice_in_the_tracker_selects_nothing():
     assert got[0] == "not_unique" and "rows 7, 8" in got[1] and book.selected == []
 
 
-def test_a_filter_that_hides_the_row_is_said_and_left():
+def test_a_filter_that_hides_the_row_is_cleared():
+    book = Book()
+    book.filtered = (3, 4)
+    got = go(Door(book))
+    assert got["ok"] and not got["hidden"] and book.selected == ["F3"] and book.cleared == 1
+    assert got["message"] == "Cell F3 is selected. AP cleared the filter that hid it."
+
+
+def test_a_filter_that_does_not_hide_the_row_stays():
+    book = Book()
+    book.filtered = (4,)
+    assert go(Door(book))["message"] == "Cell F3 is selected." and book.cleared == 0
+    # nor is it touched when no row is chosen
+    book.filtered = (7, 8)
+    code(Door(book), invoice("5", "900004", "Nimbus Cloud"))
+    assert book.cleared == 0
+
+
+def test_a_row_somebody_hid_by_hand_is_said():
     got = go(Door(Book(hidden=(3,))))
-    assert got["hidden"] and "a filter hides row 3" in got["message"]
+    assert got["hidden"] and got["message"] == "Cell F3 is selected, but row 3 is hidden."
     assert go(Door(Book(hidden=("F",))))["message"].endswith("its column is hidden.")
+
+
+class Filter:
+    def __init__(self, on=True, refuses=False):
+        self.FilterMode, self.refuses, self.shown = on, refuses, 0
+
+    def ShowAllData(self):
+        if self.refuses:
+            raise RuntimeError("protected")
+        self.shown += 1
+
+
+def test_only_the_tables_own_filter_is_cleared():
+    table, sheet = Filter(), Filter()
+    inside = Look(ListObject=Look(AutoFilter=table), Worksheet=Look(AutoFilter=sheet))
+    assert excel.clear_filter(excel._Guarded(inside)) and (table.shown, sheet.shown) == (1, 0)
+    outside = Look(ListObject=None, Worksheet=Look(AutoFilter=sheet))
+    assert excel.clear_filter(outside) and sheet.shown == 1
+    for f in (None, Filter(on=False), Filter(refuses=True)):
+        assert not excel.clear_filter(Look(ListObject=Look(AutoFilter=f)))
 
 
 def test_busy_for_a_moment_and_for_long():
