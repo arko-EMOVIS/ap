@@ -12,7 +12,7 @@ import calendar
 import datetime as dt
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from ap.accrual_coding import Finder, Found, Need, worst
 from ap.accrual_model import (
@@ -58,7 +58,11 @@ from ap.future_month import future_month
 from ap.model import EngineInput, Invoice, Recorded, Review
 from ap.new_invoice_model import NewInvoice
 
+MEMO = ", credit memo "  # in the name of a cloud invoice's line, before the credit memo's number
 WHOLE, TAXES, REST, GAP = "invoice", "taxes", "rest", "gap"  # the keys of the lines AP names
+# Does a GR dated after the month's end count for an invoice that is not recorded? With the product
+# owner (docs/ACCRUAL.md, reading 1). Only ``gr_counts`` reads it.
+LATER_GR_COUNTS = True
 NOT_ENTERED = "Saved in New Invoices, but not in the tracker yet."
 
 
@@ -66,6 +70,14 @@ def last_day(month: str) -> dt.date:
     """Of "2026-12"."""
     year, number = (int(x) for x in month.split("-"))
     return dt.date(year, number, calendar.monthrange(year, number)[1])
+
+
+def gr_counts(day: dt.date | None, last: dt.date, recorded: bool) -> bool:
+    """Is a GR of this day taken off? The one rule for a GR dated after the month's end. Of an
+    invoice recorded after it (``recorded``), only a GR that was there by then."""
+    if recorded:
+        return bool(day and day <= last)
+    return LATER_GR_COUNTS or not day or day <= last
 
 
 def accrue(
@@ -99,10 +111,22 @@ class _Piece:
     setting: str = ""
     none: str = ""  # why it can have no coding of its own
     taxes: bool = False
+    much: str = ""  # the GR is more than billed, by more than the tolerance
 
     @property
     def amount(self) -> float:
         return round(self.billed - self.gr, 2)
+
+
+@dataclass
+class _Got:
+    """A GR, or a part of one, that the engine gave to an invoice."""
+
+    share: str  # the PO whose part of the invoice it covers
+    po: str  # the PO it was posted on
+    amount: float
+    day: dt.date | None
+    named: bool  # it names the invoice
 
 
 @dataclass
@@ -111,6 +135,10 @@ class _Work:
 
     r: dict
     pieces: list[_Piece] = field(default_factory=list)
+    got: list[_Got] = field(default_factory=list)  # the GR that counts
+    foreign: bool = False  # there is GR in another currency
+    late: list[str] = field(default_factory=list)  # its credit memos dated after the month's end
+    memos: list[str] = field(default_factory=list)  # the ones that its parts have
     gr_after: float = 0.0
     off: float = 0.0
     credits: float = 0.0
@@ -137,21 +165,101 @@ class _Month:
                 self.parts[part.item.row["_row"]].append((led, part))
         self.gr_offered = {c.row for c in review.changes if c.field == "GR"
                            and c.to.lower().startswith(("yes", "partial"))}  # fmt: skip
-        self.twice = self._twice(review.invoices)
+        self.got = {row: self._given(takers) for row, takers in self.taken.items()}
+        self.has_memo: dict[str, str] = {}  # credit memo: the accrued invoice whose parts have it
+        self.twice: dict[int, int] = {}  # the row of a copy, and the row that counts
+        self.alike: dict[int, list[str]] = defaultdict(list)  # what is nearly a copy, in words
+        self._find_copies(review.invoices)
+        for row, first in self.twice.items():
+            if not self.ctx_row[first].get("Date Recorded"):
+                self._one_invoice(row, first)
 
-    def _twice(self, invoices: list[Invoice]) -> dict[int, int]:
-        """The row of each invoice that is entered a second time, and the row that counts: the
-        recorded one, else the one that the engine gives the GR to."""
-        out = {row: i.twin for row, i in self.run.match.items.items() if i.twin}
-        by_id = {i.id: i for i in invoices}
+    # -- entered twice --------------------------------------------------------------------------
+    def _find_copies(self, invoices: list[Invoice]) -> None:
+        """Rows with the same vendor and number (``ap.duplicates``) are one invoice only when the
+        company, amount, currency and PR/PO are the same too. The recorded one counts, else the
+        first that AP can read and that is for this month; the others stay, with a note."""
+        self.ctx_row = {r["_row"]: r for r in self.ctx.tracker.rows}
+        twins = {row: i.twin for row, i in self.run.match.items.items() if i.twin}
+        by_id, seen = {i.id: i for i in invoices}, set()
         for d in not_dismissed(find_duplicates(invoices), self.ctx.marks):
             rows = [by_id[x] for x in d.invoice_ids if by_id[x].stage != "na"]
             for side in ([i for i in rows if i.amount >= 0], [i for i in rows if i.amount < 0]):
-                if len(side) < 2:
-                    continue
-                first = min(side, key=lambda i: (i.date_recorded is None, i.row in out, i.row))
-                out |= {i.row: first.row for i in side if i is not first and not i.date_recorded}
-                out.pop(first.row, None)
+                seen |= {i.row for i in side}
+                side.sort(key=lambda i: (
+                    bool(self._no_first(i)), i.date_recorded is None, not self._asks(i.row),
+                    i.row in twins, i.row,
+                ))  # fmt: skip
+                kept: list[Invoice] = []
+                for i in side:
+                    same = (k for k in kept if not self._no_first(k) and not self._other(k, i))
+                    if (first := next(same, None)) and not i.date_recorded:
+                        self.twice[i.row] = first.row
+                    else:
+                        kept.append(i)
+                for i in kept:
+                    for k in (k for k in kept if k is not i):
+                        self._say_alike(i.row, k.row, self._no_first(k) or self._other(k, i))
+        for row, first in twins.items():
+            if row not in seen:  # a number that people make up, such as a lease's, is used again
+                self._say_alike(row, first, "")
+                self._say_alike(first, row, "")
+
+    def _say_alike(self, row: int, other: int, what: str) -> None:
+        self.alike[row].append(
+            f"Row {other} has the same vendor and invoice number{what and f', {what}'}. Check that "
+            "it is not the same invoice."
+        )
+
+    def _no_first(self, i: Invoice) -> str:
+        """Why no other row may be left out because of this one."""
+        if not i.date_recorded and _unreadable(self.ctx_row[i.row]):
+            return "and AP cannot read all of it"
+        return "for a later month" if future_month(i, self.last) else ""
+
+    def _asks(self, row: int) -> set[str]:
+        """The POs in the cell, and those of its PRs."""
+        cell = self.ctx_row[row]["_cell"]
+        return {po for x in cell.prs for po in (self.ctx.pr.get(x) or {}).get("pos") or [x]} | {
+            *cell.pos
+        }
+
+    def _other(self, a: Invoice, b: Invoice) -> str:
+        """What differs, in words. An empty PR/PO cell is no other one."""
+        x, y = self.ctx_row[a.row], self.ctx_row[b.row]
+        mine, theirs = self._asks(a.row), self._asks(b.row)
+        what = [
+            name
+            for name, differs in (
+                ("company", x["_cc"] != y["_cc"]),
+                ("amount", abs(a.amount - b.amount) >= CENT),
+                ("currency", currency(x.get("Currency")) != currency(y.get("Currency"))),
+                ("PR or PO", mine and theirs and mine != theirs),
+            )
+            if differs
+        ]
+        return f"with another {' and another '.join(what)}" if what else ""
+
+    def _one_invoice(self, copy: int, first: int) -> None:
+        """The engine gives each row its own GR. What names the invoice is the counted row's, and
+        when that has none, all that the copy has."""
+        mine, theirs = self.got.get(first, []), self.got.pop(copy, [])
+        self.got[first] = mine + [g for g in theirs if g.named or not mine]
+        self.taken[first] += self.taken.pop(copy, [])
+        parts = self.parts.pop(copy, [])
+        if first not in self.parts and parts:
+            self.parts[first] = parts
+
+    @staticmethod
+    def _given(takers: list) -> list[_Got]:
+        out = []
+        for t in takers:
+            for u in t.got:
+                day = u.piece.receipt.date if u.piece.receipt else None
+                out.append(_Got(t.pos[0], u.piece.po, u.amount, day, u.how == "reference"))
+            if abs(t.over) > CENT:
+                same = out[-1] if t.got else _Got(t.pos[0], t.pos[0], 0, None, True)
+                out.append(replace(same, amount=t.over))
         return out
 
     # -- the month ------------------------------------------------------------------------------
@@ -162,7 +270,10 @@ class _Month:
         new: Iterable[NewInvoice],
     ) -> Accrual:
         rows = []
-        for r in self.ctx.tracker.rows:
+        items = self.run.match.items
+        # a cloud credit memo comes last: what its invoice became says whether it stays
+        last = {row for row, i in items.items() if i.in_cloud}
+        for r in sorted(self.ctx.tracker.rows, key=lambda r: r["_row"] in last):
             key = self.run.ids[r["_row"]]
             choice = choices.get(key)
             out = self._left_out(r, recorded.get(key))
@@ -229,9 +340,8 @@ class _Month:
         if first := self.twice.get(r["_row"]):
             return "twice", f"Row {first} has the same vendor and invoice number."
         item = self.run.match.items.get(r["_row"])
-        if item and item.in_cloud:
-            number = cell_text(item.netted_with.get("Invoice #")).strip()
-            return "taken_off", f"It is taken off invoice {number} already."
+        if item and item.in_cloud and item.number in self.has_memo:
+            return "taken_off", f"It is taken off invoice {self.has_memo[item.number]} already."
         return None
 
     # -- one invoice ------------------------------------------------------------------------------
@@ -260,6 +370,9 @@ class _Month:
         if moved or abs(w.off) > CENT:
             for x in lines:
                 x.match = worst(x.match, "Check")
+        if on or full:  # with a GR for all of it, SAP has it less its credit memos
+            self.has_memo |= dict.fromkeys(w.memos, cell_text(r.get("Invoice #")).strip())
+        w.notes += self.alike.get(r["_row"], []) if out is None or on else []
         counted = [x for x in lines if abs(x.amount) > CENT] or lines
         left, reason = out or (None, "")
         return AccrualRow(
@@ -297,6 +410,8 @@ class _Month:
         if not any(abs(p.gr) > CENT for p in before):
             nothing = abs(total(p.amount for p in w.pieces)) <= CENT
             return ("nothing", "There is nothing to accrue.") if nothing else None
+        if any(p.much for p in before):
+            return None
         sign = -1 if total(p.billed for p in before) < 0 else 1
         rest = [(sign * p.amount, p.billed) for p in before]
         if len(before) == 1:  # one line has its taxes in it
@@ -315,12 +430,15 @@ class _Month:
         r = w.r = {**r, "_tax": 0.0 if odd_tax(r) else round(amount - r["_net"], 2)}
         item = self.run.match.items.get(r["_row"])
         if item and not r.get("Date Recorded"):
+            self._that_counts(w)
+            w.late, w.memos = self._memos(item)
             if self.parts.get(r["_row"]):
                 self._shared(w, item)
             elif item.split:
                 self._split(w, item)
             if w.pieces:
                 self._ties(w, item, amount)
+                self._too_much(w, cur)
             else:
                 gr = self._gr(w, item)
                 if gr > r["_net"] >= 0:
@@ -334,10 +452,59 @@ class _Month:
             w.pieces = [_Piece(WHOLE, "", amount, gr, _refs(r))]
         return w
 
+    def _foreign(self, w: _Work, po: str) -> bool:
+        """The PO is in another currency than the invoice: its GR says nothing in this one."""
+        cur, its = currency(w.r.get("Currency")), (self.ctx.po.get(po) or {}).get("currency")
+        return bool(cur and its and its != cur)
+
+    def _say_foreign(self, w: _Work, po: str, amount: float) -> None:
+        if amount > CENT:
+            w.foreign = True
+            w.notes.append(
+                f"PO {po} has {fmt(amount, self.ctx.po[po]['currency'])} of GR, and the invoice is "
+                f"in {currency(w.r.get('Currency'))}. Nothing is taken off."
+            )
+
+    def _that_counts(self, w: _Work) -> None:
+        got = self.got.get(w.r["_row"], [])
+        for po in unique([*w.r["_cell"].pos, *(g.po for g in got)]):
+            if self._foreign(w, po):
+                mine = total(g.amount for g in got if g.po == po)
+                self._say_foreign(w, po, max(self.ctx.po[po]["open_gr"], mine))
+        got = [g for g in got if not self._foreign(w, g.po)]
+        w.gr_after = total(g.amount for g in got if g.day and g.day > self.last)
+        w.got = [g for g in got if gr_counts(g.day, self.last, recorded=False)]
+
+    def _memos(self, item: Item) -> tuple[list[str], list[str]]:
+        """The credit memos in the parts of a cloud invoice: dated after the month's end, or not."""
+        late, there = [], []
+        for number in unique(x["item"].partition(MEMO)[2] for x in (item.multi or {}).get(
+                "lines", []) if MEMO in x["item"]):  # fmt: skip
+            i = next((i for i in self.invoices.values() if i.number.strip() == number), None)
+            day = as_date(self.ctx.cloud_docs[number].get("date"))
+            after = future_month(i, self.last) if i else day and day > self.last
+            (late if after else there).append(number)
+        return late, there
+
+    @staticmethod
+    def _is_late(w: _Work, line: dict) -> bool:
+        return line["item"].partition(MEMO)[2] in w.late
+
+    def _too_much(self, w: _Work, cur: str) -> None:
+        for p in w.pieces:
+            over = round(-p.amount, 2)
+            if p.billed >= 0 and p.gr > CENT and over > max(tolerance(p.billed), CENT):
+                whose = f"of {p.label} is {fmt(over, cur)} more than their part"
+                if p.label.startswith("PO "):
+                    whose = f"on {p.label} is {fmt(over, cur)} more than its part"
+                p.much = f"The GR {whose}."
+                w.notes.append(p.much)
+
     def _gr(self, w: _Work, item: Item) -> float:
         """What counts for it in SAP; below 0 for a credit memo whose GR is reversed."""
-        out = total(t.has + t.over for t in self.taken.get(w.r["_row"], []))
-        back = total(a["room"] for a in item.alloc.values() if a.get("credit"))
+        out = total(g.amount for g in w.got)
+        back = total(a["room"] for po, a in item.alloc.items()
+                     if a.get("credit") and not self._foreign(w, po))  # fmt: skip
         return round(out - back, 2)
 
     def _gr_before_the_end(self, w: _Work) -> float:
@@ -346,12 +513,18 @@ class _Month:
         if r["_cell"].kind == "na" or r["_net"] <= 0:
             return 0.0
         key = self.run.ids.get(r["_row"])
-        docs = [x for po in pos for x in self.evidence.grs(po).docs if x.counts_for == key]
-        if not docs:
+        docs = []
+        for po in pos:
+            its = self.evidence.grs(po).docs
+            if self._foreign(w, po):
+                self._say_foreign(w, po, total(x.amount for x in its))
+            else:
+                docs += [x for x in its if x.counts_for == key]
+        if not docs and not w.foreign:
             w.notes.append(
                 f"AP cannot tell whether a GR for it was posted by {fmt_date(self.last)}."
             )
-        found = total(x.amount for x in docs if x.date and x.date <= self.last)
+        found = total(x.amount for x in docs if gr_counts(x.date, self.last, recorded=True))
         return max(min(found, r["_net"]), 0.0)
 
     def _shared(self, w: _Work, item: Item) -> None:
@@ -368,6 +541,15 @@ class _Month:
                 po = u.piece.po if u.piece.po in each else main
                 on[po] = round(on[po] + u.amount, 2)
             on[main] = round(on[main] + all_gr - total(on.values()), 2)
+            out = [u for u in part.grs if not self._used(w, u)]
+            for u in out:
+                po = u.piece.po if u.piece.po in each else main
+                on[po] = round(on[po] - u.amount, 2)
+            if out and len(out) == len(part.grs):  # what is over is of the same GR
+                on.clear()
+            for x in (x for x in part.lines if self._is_late(w, x)):
+                po = x["from_po"] if x["from_po"] in each else main
+                each[po] = round(each[po] - x["amount"], 2)
             group = next((g for g in self.ctx.setup.cloud_groups if g.key == led.key), None)
             for po, billed in each.items():
                 key = f"{led.key}|{po}" if len(each) > 1 else led.key
@@ -377,7 +559,9 @@ class _Month:
                 )
         unknown: dict[str, float] = defaultdict(float)
         for x in self.parts[w.r["_row"]][0][1].unassigned:
-            name = x["item"].split(", credit memo")[0]
+            if self._is_late(w, x):
+                continue
+            name = x["item"].partition(MEMO)[0]
             unknown[name] = round(unknown[name] + x["amount"], 2)
         for name, a in unknown.items():
             text = f"No PO is known for the cloud account {name}."
@@ -385,11 +569,13 @@ class _Month:
         self._no_po(w, item)
         self._gr_ties(w, has)
 
+    def _used(self, w: _Work, u) -> bool:
+        day = u.piece.receipt.date if u.piece.receipt else None
+        return not self._foreign(w, u.piece.po) and gr_counts(day, self.last, recorded=False)
+
     def _split(self, w: _Work, item: Item) -> None:
         """An amount per PO, but not several people's parts."""
-        got: dict[str, float] = defaultdict(float)
-        for t in self.taken.get(w.r["_row"], []):
-            got[t.pos[0]] = round(got[t.pos[0]] + t.has + t.over, 2)
+        got = self._by_share(w)
         for po, a in item.split.shares.items():
             if abs(a) > CENT:
                 w.pieces.append(_Piece(po, f"PO {po}", a, got[po], [po]))
@@ -400,7 +586,11 @@ class _Month:
         split = item.split
         on_pr = total(p.billed for p in w.pieces if p.refs and not is_po(p.refs[0]))
         named = total(p.billed for p in w.pieces if p.none)
-        rest = round(split.no_po - on_pr - named, 2)
+        late = total(
+            x["amount"] for x in (item.multi or {}).get("lines", [])
+            if self._is_late(w, x) and not is_po(self._ref_of(item, x))
+        )  # fmt: skip
+        rest = round(split.no_po - late - on_pr - named, 2)
         if abs(rest) <= CENT:
             return
         lines: dict[str, float] = defaultdict(float)
@@ -417,10 +607,21 @@ class _Month:
             refs = [ref] if is_pr(ref) else []
             w.pieces.append(_Piece(ref or REST, label, a, refs=refs, none=none))
 
+    @staticmethod
+    def _ref_of(item: Item, line: dict) -> str:
+        """The PO or PR of a cloud invoice's line; empty when none is known."""
+        return next(iter((item.multi["groups"].get(line["group"]) or {}).get("pos", [])), "")
+
     def _ties(self, w: _Work, item: Item, amount: float) -> None:
         """The parts are the invoice with its taxes, less the credit memos in them."""
         cur = currency(w.r.get("Currency"))
-        credits = w.credits = item.split.credits
+        late = total(-x["amount"] for x in (item.multi or {}).get("lines", [])
+                     if self._is_late(w, x))  # fmt: skip
+        credits = w.credits = round(item.split.credits - late, 2)
+        if w.late:
+            many = "Credit memo {} is" if len(w.late) == 1 else "Credit memos {} are"
+            w.notes.append(f"{many.format(', '.join(w.late))} dated after {fmt_date(self.last)} "
+                           "and not taken off here.")  # fmt: skip
         if credits > CENT:
             w.notes.append(f"Credit memos of {fmt(credits, cur)} are taken off its parts.")
         sum_, target = total(p.billed for p in w.pieces), round(amount - credits, 2)
@@ -439,12 +640,23 @@ class _Month:
             w.notes.append(text)
             w.pieces.append(_Piece(GAP, "Not in the Parts", gap, none=text))
 
+    @staticmethod
+    def _by_share(w: _Work) -> dict[str, float]:
+        out: dict[str, float] = defaultdict(float)
+        for g in w.got:
+            out[g.share] = round(out[g.share] + g.amount, 2)
+        return out
+
     def _gr_ties(self, w: _Work, has: dict[str, float]) -> None:
         """All the GR on the invoice is in its parts, PO by PO."""
         cur = currency(w.r.get("Currency"))
-        sap: dict[str, float] = defaultdict(float)
-        for t in self.taken.get(w.r["_row"], []):
-            sap[t.pos[0]] = round(sap[t.pos[0]] + t.has + t.over, 2)
+        sap = self._by_share(w)
+        if w.r["_row"] in self.twice.values():  # what the copy had is on no part yet
+            for po, gr in sap.items():
+                mine = [p for p in w.pieces if p.refs == [po]]
+                gap = round(gr - has.get(po, 0.0), 2)
+                if len(mine) == 1 and gap > CENT:
+                    mine[0].gr, has[po] = round(mine[0].gr + gap, 2), gr
         for po in unique([*sap, *has]):
             if abs(gap := round(sap[po] - has.get(po, 0.0), 2)) > CENT:
                 w.off = round(w.off + gap, 2)
@@ -458,22 +670,41 @@ class _Month:
         d, gr = self.decisions.get(r["_row"]), total(p.gr for p in w.pieces)
         takers = self.taken.get(r["_row"], [])
         w.unsure = any(t.unsure or t.unsure_yes for t in takers)
-        used = [(u.piece.receipt, u.amount) for t in takers for u in t.got if u.piece.receipt]
-        w.gr_after = total(a for x, a in used if x.date and x.date > self.last)
         if abs(gr) > CENT:
             w.notes += [n.text for n in (d.notes if d else []) if n.kind in (UNSURE, ONLY_ONE)]
             if doubt := self.ctx.doubt_on(r["_row"]):
                 w.notes.append(doubt)
         elif cell_text(r.get("GR")).strip().upper() == "YES" and (item.pos or item.prs):
-            if r["_net"] > 0:
+            if r["_net"] > 0 and not w.foreign and w.gr_after <= CENT:
                 w.notes.append("The tracker says GR Yes, but AP found no GR in SAP for it.")
-        if r["_row"] in self.gr_offered and abs(gr) <= CENT:
+        if r["_row"] in self.gr_offered and abs(gr) <= CENT and not w.foreign and not w.gr_after:
             w.notes.append("Today suggests a GR in SAP for it. Check that first: it is not taken "
                            "off here.")  # fmt: skip
         if w.gr_after > CENT:
+            rest = "." if gr_counts(dt.date.max, self.last, False) else " and not taken off."
             w.notes.append(
-                f"{fmt(w.gr_after, cur)} of its GR is dated after {fmt_date(self.last)}."
+                f"{fmt(w.gr_after, cur)} of its GR is dated after {fmt_date(self.last)}{rest}"
             )
+        w.notes += [self._unused(w, po) for po in item.pos if self._unused(w, po)]
+
+    def _unused(self, w: _Work, po: str) -> str:
+        """GR on the PO that AP cannot give to one of the invoices that wait for it."""
+        if po not in self.ctx.po or self._foreign(w, po):
+            return ""
+        on = [t for t in self.ctx.takers if po in t.pos]
+        waiting = {t.row for t in on if t.waits and t.row not in self.twice}
+        if w.r["_row"] not in waiting or len(waiting) < 2:
+            return ""
+        # what is over an invoice that the GR names counts for that one already
+        left = total(p.left for p in self.ctx.pieces.get(po, []) if not p.spent)
+        left = round(left - total(t.over for t in on), 2)
+        if left <= CENT:
+            return ""
+        amount = fmt(left, self.ctx.po[po]["currency"])
+        return (
+            f"PO {po} has {amount} of GR that AP cannot give to one invoice. It is not "
+            "taken off. Check whether it is for this one."
+        )
 
     # -- the coding -------------------------------------------------------------------------------
     def _line(
@@ -486,6 +717,8 @@ class _Month:
         if p.none and found.coding is None:
             found.reason = p.none
         w.notes += [n for n in found.notes if n != found.reason]
+        if p.much:
+            found.match, found.reason = worst(found.match, "Check"), f"{found.reason} {p.much}"
         return _as_line(p, found)
 
     def _taxes(
@@ -511,8 +744,8 @@ class _Month:
     def _still(
         r: dict, choice: AccrualChoice | None, w: _Work
     ) -> tuple[AccrualChoice | None, bool]:
-        """(the choice, its amount is another one since). One about another invoice does not count.
-        """
+        """(the choice, what a typed amount was about changed since). A choice about another invoice
+        does not count."""
         if not choice:
             return None, False
         number, vendor = cell_text(r.get("Invoice #")).strip(), cell_text(r.get("Vendor Name"))
@@ -526,14 +759,31 @@ class _Month:
                            "for it is not used.")  # fmt: skip
             return None, False
         was, now = choice.amount_was, None if odd_amount(r) else money(r.get("Amount"))
-        if was is None or (now is not None and abs(was - now) < CENT):
-            return choice, False
-        before = fmt(was, currency(r.get("Currency")))
-        w.notes.append(
-            f"Its amount in the tracker was {before} when you chose. An amount you typed is not "
-            "used."
-        )
-        return choice, True
+        cur, changed = currency(r.get("Currency")), False
+        if was is not None and (now is None or abs(was - now) >= CENT):
+            changed = True
+            w.notes.append(
+                f"Its amount in the tracker was {fmt(was, choice.currency_was or cur)} when you "
+                "chose. An amount you typed is not used."
+            )
+        if choice.amount is None and not choice.lines:
+            return choice, changed  # nothing typed: a tick or a coding does not depend on the rest
+        gr = total(p.gr for p in w.pieces)
+        unused = "The amount you typed is not used."
+        for what, before, today in (
+            ("GR in SAP was {}", choice.gr_was, gr),
+            ("credit memos were {}", choice.credits_was, w.credits),
+        ):
+            if before is not None and abs(before - today) >= CENT:
+                changed = True
+                text = what.format(fmt(before, cur))
+                w.notes.append(f"Its {text} when you chose, now {fmt(today, cur)}. {unused}")
+        before = choice.currency_was
+        if before is not None and before.strip().upper() != cur:
+            changed = True
+            said = f"{before or 'empty'} when you chose, now {cur or 'empty'}"
+            w.notes.append(f"Its currency was {said}. {unused}")
+        return choice, changed
 
     def _by_hand(
         self, lines: list[AccrualLine], choice: AccrualChoice, target: float, w: _Work
