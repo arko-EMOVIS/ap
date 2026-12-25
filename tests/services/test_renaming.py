@@ -418,7 +418,6 @@ def test_renamed_then_moved_and_both_taken_back(folder, real, root):  # noqa: F8
 @pytest.mark.parametrize(("number", "name"), [
     ("HF-8", NAME),
     (12, "Halden Fiber Inv. 345 12-1-2026 $55.00"),  # only its date has a 12
-    ("HF-88", "Halden Fiber HF-88"),  # not a name AP can read
 ])  # fmt: skip
 def test_the_file_name_has_exactly_this_number(world, folder, number, name):
     says = f"Halden Fiber Inv. {number} 12-13-2026 $55.00.pdf"
@@ -556,3 +555,49 @@ def test_stopped_then_moved_by_hand_keeps_undo(world, folder, root, monkeypatch)
     away.rename(new)
     ws.activity.undo(act.id)
     assert (folder / f"{WRONG}.pdf").exists()
+
+
+@pytest.mark.parametrize("name", [
+    "Halden Fiber HF-88", "Halden Fiber HF-88 rev 12-1-2026 $55.00",
+    "Halden Fiber Inv. HF-88 rev 12-1-2026 $55.00", "Halden Fiber 12-1-2026",
+])  # fmt: skip
+def test_a_file_name_ap_cannot_read_is_called_that(world, folder, name):
+    refused(world(row("HF-88", name)), folder, "format of the tracker’s File Name could not be read")
+
+
+@pytest.mark.parametrize(("number", "name"), [
+    ("HF88", "Halden Fiber HF-88"),
+    ("HF-88", "Halden Fiber HF88"),
+    (10012345, "Halden Fiber 1001-2345"),
+    ("1001-2345", "Halden Fiber 10012345"),
+    ("HF-88", "HFN Inv. HF-88 12-1-2026 $55.00"),
+    (4471, "INV-4471"),
+    (4471, "Halden Fiber INV4471 new"),
+    ("INV-4471", "Halden Fiber 4471"),
+])  # fmt: skip
+def test_a_second_pdf_with_its_number_written_another_way(world, folder, number, name):
+    (folder / f"{WRONG}.pdf").rename(
+        folder / f"Halden Fiber Inv. {number} 12-13-2026 $55.00.pdf")  # fmt: skip
+    new = row("NW-1", "New Wave Inv. NW-1 12-1-2026 $5.00", vendor="New Wave", amount=5)
+    new[2] = 900002  # a word of its name is no sign of it
+    ws = world(row(number, f"Halden Fiber Inv. {number} 12-1-2026 $55.00"), new)
+    invoice_pdf(folder / f"{name}.pdf", "another")
+    refused_one = only(ws)
+    assert refused_one.state == "blocked" and "Another PDF fits" in refused_one.why[0]
+
+
+@pytest.mark.parametrize(("number", "name"), [
+    (1212026, "Halden Fiber Inv. 77 12-1-2026 $5.00"),
+    (1212026, "Halden Fiber 77 12.1.2026"),
+    (1200, "Halden Fiber 77 1,200"),
+    (120000, "Halden Fiber 77 $1,200.00"),
+    ("HF-88", "Zeta Inv. HF-88 12-1-2026 $55.00"),
+])  # fmt: skip
+def test_a_date_an_amount_or_another_vendor_is_no_second_one(world, folder, number, name):
+    (folder / f"{WRONG}.pdf").rename(
+        folder / f"Halden Fiber Inv. {number} 12-13-2026 $55.00.pdf")  # fmt: skip
+    zeta = row("ZP-4", "Zeta Power Inv. ZP-4 12-1-2026 $5.00", vendor="Zeta Power", amount=5)
+    zeta[2] = 900002
+    ws = world(row(number, f"Halden Fiber Inv. {number} 12-1-2026 $55.00"), zeta)
+    invoice_pdf(folder / f"{name}.pdf", "another")
+    assert only(ws).state == "ready", only(ws)

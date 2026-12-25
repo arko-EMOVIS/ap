@@ -210,17 +210,19 @@ def _fits(path: Path, row: Row) -> bool:
 
 
 def _loose(number: str) -> re.Pattern:
-    """The number as a word of its own. Its dashes and spaces are loose when it has a letter;
-    88 alone is not the 88 of HF-88, HF-88 can stand after a word and a dash."""
-    parts = [re.escape(t) for t in re.split(r"[\W_]+", number) if t]
-    letters = re.search(r"[^\W\d_]", number)
-    joint = r"[\W_]*" if letters else r"[\W_]+"
+    """The number as a word of its own, with any dashes and spaces in it. 88 alone is not the 88
+    of HF-88; HF-88 can stand after a word and a dash."""
+    letters, plain = re.search(r"[^\W\d_]", number), alnum(number)
+    if letters or len(plain) >= 4:
+        body = r"[-–\s./_#]*".join(plain)
+    else:  # a short one is easily something else
+        body = r"[\W_]+".join(t for t in re.split(r"[\W_]+", number) if t)
     before = r"\d" if letters else r"[^\W_]"
-    return re.compile(
-        rf"(?<![^\W_])(?<!{before}[-–.,/#]){joint.join(parts)}(?![^\W_])(?![-–.,/#]\d)", re.I
-    )
+    return re.compile(rf"(?<![^\W_])(?<!{before}[-–.,/#]){body}(?![^\W_])(?![-–.,/#]\d)", re.I)
 
 
+# INV-4471 is 4471 to some
+PREFIX = re.compile(r"(?<![^\W_])(?:inv(?:oice)?|cr|no)[-–\s._#]*(?=\d)", re.I)
 # what stands in a name and is no invoice number: a date, an amount, "(1)" of a second copy
 NO_NUMBER = re.compile(
     r"(?<![^\W_])(?<![^\W_][-./])\d{1,2}([-./_])\d{1,2}\1\d{2,4}(?!\d)"
@@ -228,16 +230,27 @@ NO_NUMBER = re.compile(
 )
 
 
+def _holds(name: str, number: str) -> str | None:
+    """The rest of a name in which the number stands, however it is written."""
+    text = NO_NUMBER.sub(" | ", name)
+    for n, t in ((number, text), (PREFIX.sub("", number), PREFIX.sub(" ", text))):
+        pattern = _loose(n)
+        if pattern.search(t):
+            return pattern.sub(" ", t).replace("_", " ")
+    return None
+
+
 def _may_fit(path: Path, row: Row, rows: list[Row]) -> bool:
-    """The number stands in its name in some other way, and no other vendor or invoice does."""
-    if any(n == alnum(row.number) for _, n in _says(path)):
-        return False  # a full name: ``_fits`` knows, by its vendor
-    text = NO_NUMBER.sub(" | ", path.stem)
-    pattern = _loose(row.number)
-    if not pattern.search(text) or any(_fits(path, r) for r in rows if r is not row):
+    """The number stands in its name in some way, and it is not clearly another vendor's or
+    invoice's."""
+    rest = _holds(path.stem, row.number)
+    if rest is None or any(_fits(path, r) for r in rows if r is not row):
         return False
-    rest = words(pattern.sub(" ", text).replace("_", " "))
-    return bool(rest & words(row.vendor)) or not any(rest & words(r.vendor) for r in rows)
+    if words(rest) & words(row.vendor):
+        return True
+    says = [w for v, _ in _says(path) if (w := words(v))]
+    others = [w for r in rows if (w := words(r.vendor))]
+    return not any(o <= words(rest) or any(w <= o for w in says) for o in others)
 
 
 def _only_one(
@@ -261,11 +274,19 @@ def _only_one(
             "unsure", "Another PDF fits this invoice too. Compare them and rename the right one "
             "manually.",
         )  # fmt: skip
-    if alnum(row.number) not in {n for _, n in _says(Path(new_name(row.file_name)))}:
+    name = Path(new_name(row.file_name))
+    says = {n for _, n in _says(name)}
+    if alnum(row.number) in says:
+        return
+    if not says or _holds(name.stem, row.number) is not None:
         raise APError(
-            "unsure", f"The tracker’s File Name does not show the invoice number {row.number}. "
-            "Check the tracker first.",
+            "unsure", "The format of the tracker’s File Name could not be read, so its number "
+            "is not certain. Rename the PDF manually.",
         )  # fmt: skip
+    raise APError(
+        "unsure", f"The tracker’s File Name does not show the invoice number {row.number}. "
+        "Check the tracker first.",
+    )  # fmt: skip
 
 
 def _free(path: Path, name: str) -> None:
