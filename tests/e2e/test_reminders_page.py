@@ -342,6 +342,37 @@ def test_the_reminders_own_settings(app, ready):
     assert settings_of(app)["pending_approval"] is True
 
 
+def test_a_setting_stays_as_set_while_an_earlier_one_is_saved(app, ready):
+    page = ready
+    page.evaluate("AP.settings.show('reminders')")
+    # every answer waits until it is let go
+    page.evaluate("""() => { const real = AP.api.set_reminder_settings; window.held = [];
+        AP.api.set_reminder_settings = c => real(c).then(r => new Promise(ok => {
+            const no = { error: { code: 'x', message: 'No' } };
+            held.push(() => ok(window.refuse ? no : r)); })); }""")
+    page.locator("#set-sender").fill("ap@example.com")
+    page.locator("#set-sender").press("Tab")
+    page.wait_for_function("held.length === 1")
+    box = page.locator("#set-pa")
+    box.check(force=True)
+    page.wait_for_function("held.length === 2")
+    page.evaluate("held[0]()")
+    page.wait_for_timeout(200)
+    assert box.is_checked()
+    page.evaluate("held[1]()")
+    page.wait_for_timeout(200)
+    assert box.is_checked() and settings_of(app)["pending_approval"] is True
+    # one that is refused goes back alone
+    page.evaluate("window.refuse = true")
+    page.locator("#set-cc").fill("boss@example.com")
+    page.locator("#set-cc").press("Tab")
+    box.uncheck(force=True)
+    page.wait_for_function("held.length === 4")
+    page.evaluate("held[2]()")
+    page.wait_for_timeout(200)
+    assert page.locator("#set-cc").input_value() == "" and not box.is_checked()
+
+
 def test_an_address_is_kept_when_ap_closes_while_it_is_typed(app, ready):
     page = ready
     page.evaluate("AP.settings.show('reminders')")
