@@ -31,8 +31,8 @@ def import_everything() -> list[str]:
              if not m.name.endswith("__main__")]
     names += ["webview", "openpyxl", "pymupdf", "pandas"]
     if sys.platform == "win32":  # pragma: no cover - needs Windows
-        names += ["pythoncom", "pywintypes", "win32com.client", "win32com.client.dynamic",
-                  "win32gui", "win32timezone",
+        names += ["pythoncom", "pywintypes", "win32cred", "win32com.client",
+                  "win32com.client.dynamic", "win32gui", "win32timezone",
                   "webview.platforms.winforms", "webview.platforms.edgechromium"]
     for name in names:
         importlib.import_module(name)

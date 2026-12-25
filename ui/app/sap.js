@@ -32,12 +32,19 @@
   function picked(p) { return p.choices.filter(function (c) { return p.picked.indexOf(c.id) >= 0; }); }
   function cents(n) { return Math.round(n * 100); }
   function sum(p) { return picked(p).reduce(function (n, c) { return n + cents(c.amount); }, 0); }
+  /* what the selection is over (or, below 0, short). Payments of one invoice are looked at together */
+  function excess(p) {
+    var group = [p], have = {}, n = 0, found = true;
+    while (found) { found = false; T.plan.payments.forEach(function (x) { if (group.indexOf(x) < 0 && group.some(function (g) { return g.picked.some(function (id) { return x.picked.indexOf(id) >= 0; }); })) { group.push(x); found = true; } }); }
+    group.forEach(function (g) { n -= cents(g.amount); picked(g).forEach(function (c) { if (!have[c.id]) { have[c.id] = true; n += cents(c.amount); } }); });
+    return n;
+  }
 
   /* what the button would do */
   function go() {
     if (!T.plan) return [];
     if (T.kind === 'recorded') return T.plan.rows.filter(on);
-    return [].concat.apply([], T.plan.payments.map(function (p) { return picked(p).map(function (c) { return c.row && rowOf(c.row); }); })).filter(function (r) { return r && can(r); });
+    return [].concat.apply([], T.plan.payments.map(function (p) { return picked(p).map(function (c) { return c.row && rowOf(c.row); }); })).filter(function (r, n, all) { return r && can(r) && all.indexOf(r) === n; });       /* once, also with two payments */
   }
 
   function ask() { var pay = T.kind === 'paid'; return { lines: T.box.value, places: places, company: pay ? T.company : '', picks: pay ? T.picks : {}, pdfs: T.pdfs, into: T.into }; }
@@ -100,7 +107,7 @@
       <td>${c.taken ? h`<span class="am-muted">Selected for ${c.taken}</span>` : r ? why(r) : c.recorded ? '' : h`<span class="am-muted">Not Recorded</span>`}</td></tr>${under(r, 5)}`;
   }
   function state(p) {
-    var gap = sum(p) - cents(p.amount), m = money(p);
+    var gap = excess(p), m = money(p);
     if (p.problem) return AP.status('Needs Review', 'warning');
     if (!p.picked.length) return AP.status('No Invoices Selected', 'warning');
     if (p.state === 'mixed') return AP.status('Two Currencies', 'warning');
@@ -114,7 +121,7 @@
     /* AP's own answer that matches needs no list beside it; once a person sees more, it stays */
     if (seen.few == null) seen.few = !p.touched && p.state === 'match'; else if (p.touched) seen.few = false;
     list = all.filter(function (c, n) { return seen.all || n < (seen.few ? 0 : SHOWN) || seen[c.id]; });
-    gap = sum(p) !== cents(p.amount);
+    gap = excess(p) !== 0;
     return h`<section class="s4-pane am-pay" data-pay="${p.number}" aria-label="${'Payment to ' + p.vendor}">
       <div class="am-line"><div class="am-grow"><h3 class="s4-pane-title">${p.vendor}</h3><p class="am-muted">Payment ${p.number}, ${AP.date(p.day)}</p></div><div class="am-pay-end"><span class="am-pay-sum">${AP.money(p.amount, m)}</span>${state(p)}</div></div>
       ${p.problem ? h`<p class="am-sap-warn">${p.problem}</p>` : ''}
@@ -241,10 +248,18 @@
 
   /* ---------- what the person does ---------- */
   function setPicks(p, ids) {
+    /* an invoice has one payment: selected here, it leaves the other one for good. Unless they are parts of it: for
+       nothing else, and together no more than it (_paid_once in src/ap/sap_numbers.py) */
+    var others = T.plan.payments.filter(function (x) { return x !== p && x.picked.some(function (id) { return ids.indexOf(id) >= 0; }); });
+    var it = p.choices.concat.apply([], others.map(function (x) { return x.choices; })).filter(function (c) { return c.id === ids[0]; })[0];
+    var parts = ids.length === 1 && it && others.every(function (x) { return x.picked.length === 1 && x.state !== 'withheld'; }) &&
+      others.reduce(function (n, x) { return n + cents(x.amount); }, cents(p.amount)) <= cents(it.amount);
+    others.forEach(function (x) {
+      if (parts) { T.picks[x.number] = x.picked.slice(); return; }
+      x.picked = x.picked.filter(function (id) { return ids.indexOf(id) < 0; });
+      if (T.picks[x.number]) T.picks[x.number] = x.picked.slice();
+    });
     T.picks[p.number] = ids; p.picked = ids.slice(); T.file = '';
-    /* an invoice has one payment: selected here, it leaves the other one for good */
-    Object.keys(T.picks).forEach(function (n) { if (n !== p.number) T.picks[n] = T.picks[n].filter(function (id) { return ids.indexOf(id) < 0; }); });
-    T.plan.payments.forEach(function (x) { x.choices.forEach(function (c) { if (x !== p && ids.indexOf(c.id) >= 0) x.picked = x.picked.filter(function (id) { return id !== c.id; }); }); });
     T.turn += 1;        /* a look that is still on its way knows nothing of this */
     T.looking = true; render(); clearTimeout(T.timer); T.timer = setTimeout(look, 120);
   }
@@ -286,7 +301,10 @@
     if (b && b.dataset.spot) return pick(b.dataset.spot);
     if (b && b.hasAttribute('data-again')) return void look();
     if (b && b.hasAttribute('data-other')) return void turn(T.kind !== 'paid');
-    if (b && b.hasAttribute('data-hint')) return setPicks(p, p.hint);
+    if (b && b.hasAttribute('data-hint')) {
+      T.plan.payments.forEach(function (x) { if (p.shares.indexOf(x.number) >= 0) { T.picks[x.number] = p.hint.slice(); x.picked = p.hint.slice(); } });
+      return setPicks(p, p.hint.slice());
+    }
     if (b && b.hasAttribute('data-more')) { T.seen[p.number].all = true; return render(); }
     if (b && b.hasAttribute('data-add')) return findInvoice(p);
     if (b && b.dataset.pdf) return selectPdf(rowOf(b.dataset.pdf));
@@ -340,7 +358,7 @@
   AP.on('view', function (v) { if (v === 'sap' && T.stale && !running && !picking) look(); });
   AP.on('undone', function (act) { if (act.kind === 'stamp') T.failed = []; });
   AP.bar('sap', function () {
-    var all = go(), n = all.length, out = T.kind === 'paid' && T.plan ? T.plan.payments.filter(function (p) { return !p.picked.length || p.state !== 'withheld' && sum(p) !== cents(p.amount); }).length : 0, company = T.kind === 'paid' && T.box.value.trim() && !T.company;
+    var all = go(), n = all.length, out = T.kind === 'paid' && T.plan ? T.plan.payments.filter(function (p) { return !p.picked.length || p.state !== 'withheld' && excess(p) !== 0; }).length : 0, company = T.kind === 'paid' && T.box.value.trim() && !T.company;
     return { note: running ? 'Filing' : T.looking ? 'Checking PDFs' : company ? 'Select a company' : out ? AP.n(out, 'payment', 'payments') + ' to review' : '',
       actions: h`<button class="s4-button" type="button" id="sap-run" ${n && !running && !T.looking ? '' : 'disabled'}>${AP.icon('check')}${n ? words(n) : 'File Invoices'}${AP.kbd('Ctrl Enter')}</button>` };
   });
