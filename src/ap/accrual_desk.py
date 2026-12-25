@@ -153,7 +153,8 @@ def _not_used(one: Kept) -> str:
     name = f"{who.company} {who.vendor} {who.number or 'without an invoice number'}"
     name += f", {written(who.amount, who.currency)}"
     return (f"What you chose for {name} is not used ({_what(one.choice, who.currency)}): AP cannot "
-            "tell which invoice in the tracker it is now.")  # fmt: skip
+            "tell which invoice in the tracker it is now. To remove "
+            "this note, undo it in History.")  # fmt: skip
 
 
 class AccrualDesk:
