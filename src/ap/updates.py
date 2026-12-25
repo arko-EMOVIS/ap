@@ -43,9 +43,11 @@ FIRST_LOOK, EVERY = 15.0, 4 * 3600.0  # seconds
 LARGEST = 500_000_000
 KEY = re.compile(r"(?:github_pat_|ghp_)[A-Za-z0-9_]{20,250}")
 STUCK = "AP Beta {} could not replace the AP file. Restart AP to try again."
+WAITS = (0.1, 0.3, 0.6, 1, 2, 3)  # seconds
 TRIES = 3  # a busy PC or Excel can fail one check
 FAILED = "failed.txt"  # in the cache: the version that did not open
 # beside the exe, only while it is replaced and until the next start
+OPENED = "opened.txt"  # in the cache: the version that did
 OLD, NEW, BAD = ".old", ".new", ".bad"
 
 
@@ -239,8 +241,8 @@ def start(exe: Path) -> None:
 
 
 def _rename(a: Path, b: Path, sleep: Callable[[float], None]) -> None:
-    """Antivirus and OneDrive hold a file for a moment: try for about ten seconds."""
-    for wait in (0.1, 0.3, 0.6, 1, 2, 3, 3):
+    """Antivirus and OneDrive hold a file for a moment: try for some seconds."""
+    for wait in WAITS:
         try:
             os.rename(a, b)
             return
@@ -258,6 +260,11 @@ def go_back(folder: Path, exe: Path | None, build: str) -> bool:
     old = exe.with_name(exe.name + OLD) if exe else None
     if mine is None or old is None or not old.is_file():
         return False
+    try:
+        if int((folder / OPENED).read_text()) == mine:
+            return False  # it has worked: this is another problem
+    except (OSError, ValueError):
+        pass
     bad = exe.with_name(exe.name + BAD)
     try:
         bad.unlink(missing_ok=True)
@@ -267,12 +274,23 @@ def go_back(folder: Path, exe: Path | None, build: str) -> bool:
         except OSError:
             _rename(bad, exe, time.sleep)
             raise
-        folder.mkdir(parents=True, exist_ok=True)
-        (folder / FAILED).write_text(str(mine))
     except OSError:
         log.exception("The version before this one could not be put back")
         return False
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / FAILED).write_text(str(mine))
+    except OSError:
+        log.warning("AP Beta %s did not open, and that could not be saved", mine, exc_info=True)
     return True
+
+
+def _seen(exe: Path | None) -> tuple[int, int] | None:
+    try:
+        found = exe.stat() if exe else None
+    except OSError:
+        return None
+    return (found.st_size, found.st_mtime_ns) if found else None
 
 
 # -- the updater ----------------------------------------------------------------------------------
@@ -318,6 +336,7 @@ class Updater:
             self._fails[int((folder / FAILED).read_text())] = TRIES
         except (OSError, ValueError):
             pass
+        self._was = _seen(exe)
         self._status = Status(supported=bool(exe) and self.mine is not None)
 
     # -- what the page sees --------
@@ -508,6 +527,16 @@ class Updater:
             raise APError("not_ready", "The update is not ready yet.")
         self._restart = True
 
+    def it_opened(self) -> None:
+        """The page works, so this version does not give its place back any more."""
+        if not self._status.supported:
+            return
+        try:
+            self.folder.mkdir(parents=True, exist_ok=True)
+            (self.folder / OPENED).write_text(str(self.mine))
+        except OSError:
+            log.warning("Could not save that this version works", exc_info=True)
+
     def close(self) -> None:
         self._stop.set()
 
@@ -523,17 +552,21 @@ class Updater:
         try:
             if self._ready and self.exe:
                 done = self._replace(self._ready)
-                if not done:
-                    (self.folder / "stuck.txt").write_text(str(self._ready.number))
-                if not self.exe.is_file():
-                    there = self.exe.with_name(self.exe.name + OLD).name
-                    warn(
-                        f"Windows did not let AP finish its update. In {self.exe.parent}, rename "
-                        f"{there} to {self.exe.name}, then open it."
-                    )
         except Exception:
             log.exception("The update was not put in place")
-        release()
+        release()  # before any message: they may open AP while it is on screen
+        if self._ready and self.exe and not done:
+            old = self.exe.with_name(self.exe.name + OLD)
+            if not self.exe.is_file() and old.is_file():
+                warn(
+                    f"Windows did not let AP finish its update. In {self.exe.parent}, rename "
+                    f"{old.name} to {self.exe.name}, then open it."
+                )
+                return done
+            try:
+                (self.folder / "stuck.txt").write_text(str(self._ready.number))
+            except OSError:
+                log.warning("Could not save that the update is still to do", exc_info=True)
         if self._restart and self.exe:
             try:
                 self._start(self.exe)
@@ -544,23 +577,29 @@ class Updater:
     def _replace(self, new: Release) -> bool:
         exe, path = self.exe, self._path(new.number)
         fresh, old = exe.with_name(exe.name + NEW), exe.with_name(exe.name + OLD)
+        if self._was is None or _seen(exe) != self._was:
+            log.warning("The AP file was changed or moved while AP was open, so it stays as it is")
+            return False
         try:
             shutil.copyfile(path, fresh)
             if fresh.stat().st_size != new.size or _sha(fresh) != new.sha256:
                 log.warning("The update changed after it was downloaded, so it was not used")
                 return False
             old.unlink(missing_ok=True)
-            _rename(exe, old, self._sleep)
-            try:
-                _rename(fresh, exe, self._sleep)
-            except OSError:
-                log.warning("The new version did not get its name", exc_info=True)
+            for wait in WAITS:
+                _rename(exe, old, self._sleep)
+                try:
+                    os.rename(fresh, exe)
+                    return True
+                except OSError:  # held for a moment: the old one is back before AP waits
+                    log.info("The new version did not get its name yet", exc_info=True)
                 try:
                     _rename(old, exe, self._sleep)
                 except OSError:  # any working AP is better than none
                     _rename(fresh, exe, self._sleep)
                     return True
-                return False
+                self._sleep(wait)
+            return False
         except OSError:
             log.warning("The update was not put in place", exc_info=True)
             return False
@@ -570,7 +609,6 @@ class Updater:
                     fresh.unlink(missing_ok=True)
                 except OSError:
                     log.info("%s is cleaned up at the next start", fresh.name)
-        return True
 
     def _last_time(self) -> str:
         """What to say when the update was ready and this is still the old version."""

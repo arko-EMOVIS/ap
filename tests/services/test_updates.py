@@ -186,7 +186,7 @@ def test_a_file_that_is_held_for_a_moment_is_tried_again(place, monkeypatch):
 
     def rename(a, b):
         held.append(a)
-        if len(held) % 3:
+        if len(held) in (1, 2, 4, 5, 8):
             raise PermissionError("antivirus")
         real(a, b)
 
@@ -229,6 +229,40 @@ def test_a_version_that_cannot_open_gives_its_place_back(place):
     again._clean()
     assert [f.name for f in place.parent.iterdir()] == [place.name]
     assert make(place, GitHub(release(201))).check()["state"] == "ready"
+
+
+def test_a_version_that_has_worked_keeps_its_place(place):
+    up = make(place, GitHub())
+    up.check()
+    up.finish()
+    make(place, GitHub(), build="beta 200").it_opened()
+    assert not updates.go_back(up.folder, place, "beta 200") and place.read_bytes() == BODY
+
+
+def test_the_old_one_is_never_away_while_ap_waits(place, monkeypatch):
+    up, real = make(place, GitHub()), os.rename
+    up.check()
+
+    def rename(a, b):
+        if str(a).endswith(".new"):
+            raise PermissionError("antivirus")
+        real(a, b)
+
+    monkeypatch.setattr(updates.os, "rename", rename)
+    there = []
+    up._sleep = lambda s: there.append(place.is_file())
+    assert not up.finish() and there and all(there)
+
+
+@pytest.mark.parametrize("now", [b"a newer one put there by hand", None])
+def test_an_exe_that_was_changed_meanwhile_is_left_alone(place, now):
+    up, said = make(place, GitHub()), []
+    up.check()
+    place.unlink()
+    if now:
+        place.write_bytes(now)
+    assert not up.finish(warn=said.append) and said == []
+    assert not place.exists() if now is None else place.read_bytes() == now
 
 
 def test_the_button_does_not_make_closing_wait(place):

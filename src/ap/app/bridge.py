@@ -353,7 +353,9 @@ class Api(ActivityApi, ExportApi, MetricsApi, RemindersApi, StampingApi, Updates
     # -- about the app and its window -------------------------------------------------------------
     @_api
     def app_info(self) -> dict[str, Any]:
-        self._page_spoke = True
+        if not self._page_spoke:
+            self._page_spoke = True
+            self._updates.it_opened()
         return {
             "version": __version__,
             **_build_info(),

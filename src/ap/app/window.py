@@ -251,11 +251,16 @@ def _went_back() -> bool:
 
 def open_window(*, framed: bool = False, debug: bool = False, demo: bool = False) -> int:
     """Open the window and block until it closes."""
+    from ap.app.instance import SingleInstance
+
     log_file = crashlog.setup()
+    # one name for both: the demo can switch to the real data, and the other way round
+    one = SingleInstance("AP")
     try:
-        return _open(framed=framed, debug=debug, demo=demo)
+        return _open(one, framed=framed, debug=debug, demo=demo)
     except Exception:
         log.critical("AP could not start", exc_info=True)
+        one.release()  # the message says to open AP again
         if _went_back():
             tell(WENT_BACK)
             return 1
@@ -263,11 +268,7 @@ def open_window(*, framed: bool = False, debug: bool = False, demo: bool = False
         return 1
 
 
-def _open(*, framed: bool, debug: bool, demo: bool) -> int:
-    from ap.app.instance import SingleInstance
-
-    # one name for both: the demo can switch to the real data, and the other way round
-    one = SingleInstance("AP")
+def _open(one: Any, *, framed: bool, debug: bool, demo: bool) -> int:
     if not one.first():
         one.ask_to_show()
         return 0
