@@ -130,11 +130,13 @@ def test_the_copied_table_of_someone_who_posted_everything(shared, app):
 
 def test_an_invoice_without_a_date_gets_only_this_invoice(shared):
     page = shared
-    page.evaluate("""() => { const s = AP.store, id = s.snap.shared[0].invoice_id;
-        s.inv[id].invoice_date = null; AP.sharedView.open(id); }""")
-    page.locator("#shared-work [data-line-give]").first.click()
-    form = page.locator("#shared-give")
-    assert "has no date" in form.inner_text() and form.locator("#give-when").count() == 0
+    # in one step: when the page loads its data again, the date is back
+    text, choices = page.evaluate("""() => { const s = AP.store, id = s.snap.shared[0].invoice_id;
+        s.inv[id].invoice_date = null; AP.sharedView.open(id);
+        document.querySelector('#shared-work [data-line-give]').click();
+        const form = document.getElementById('shared-give');
+        return [form.innerText, form.querySelectorAll('#give-when').length]; }""")
+    assert "has no date" in text and choices == 0
 
 
 def test_an_email_from_before_a_line_moved_is_not_shown(shared):
