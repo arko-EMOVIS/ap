@@ -29,7 +29,7 @@ from ap.taxes import CENT2, GST, QST, Found, Reading, find, lines_of, settle
 
 log = logging.getLogger(__name__)
 
-RULES = 1  # raise it when ``ap.taxes.find`` reads something new: every PDF is read again
+RULES = 2  # raise it when ``ap.taxes.find`` reads something new: every PDF is read again
 NEWEST = 3  # recorded invoices of each vendor that are read
 KEEP = 5000  # PDFs in the cache
 PAGES = 30
@@ -120,12 +120,13 @@ def _cannot(state: str, r: Reading | None, why: str) -> str:
     return "The PDF names a tax, but AP cannot read the amounts."
 
 
-def _signature(i: Invoice, state: str, r: Reading | None) -> str:
+def _signature(i: Invoice, state: str, r: Reading | None, nth: int) -> str:
     """A dismissed item comes back only when this is another one: the row's amounts, or what the
-    PDF says."""
+    PDF says. ``nth``: rows that are alike (an invoice entered twice) have a mark each."""
     t = i.tax
     read = (r.gst, r.qst, r.hst, r.other) if r else ()
     text = repr((i.amount, t.gst, t.qst, t.other, "" if state == "busy" else state, read))
+    text += f" row {nth}" if nth > 1 else ""
     return hashlib.sha256(text.encode()).hexdigest()[:6].upper()
 
 
@@ -156,13 +157,13 @@ def _table(i: Invoice, r: Reading, sign: int) -> list[Check]:
 
 def _findings(
     i: Invoice, state: str, r: Reading | None, why: str, charges: bool | None, has_qst: bool,
-    none: bool,
+    none: bool, nth: int,
 ) -> list[Change]:  # fmt: skip
     t = i.tax
     sign = -1 if i.amount < 0 else 1
     have = {"GST": t.gst, "QST": t.qst}
     column = {"GST": t.gst_column, "QST": t.qst_column}
-    sig = _signature(i, state, r)
+    sig = _signature(i, state, r, nth)
     out: list[Change] = []
 
     def add(name: str, value: float | None, title: str, text: str, sure: bool) -> None:
@@ -179,13 +180,17 @@ def _findings(
 
     if r and (r.taxed or r.state == "certain"):
         sure = r.state == "certain"
-        proof = "" if sure else " Check it: the amounts do not add up to the invoice total."
+        proof = "" if sure else " Check it: the amounts on the PDF do not prove it."
         if r.hst:  # the tracker has no column for it, so the person says where it goes
             entered = (abs(t.gst), abs(t.qst), abs(t.other), abs(t.gst + t.qst))
             if none or any(_near(r.hst, x) for x in entered):
                 return []
+            shown = _cad(r.hst * sign)
             text = (
-                f"The PDF shows HST of {_cad(r.hst * sign)}, not GST and QST. The tracker has no "
+                f"The PDF shows {shown} beside GST/HST, and it is not 5% of an amount on it. "
+                if r.joint else f"The PDF shows HST of {shown}, not GST and QST. "
+            ) + (
+                "The tracker has no "
                 "column for HST: enter it where you record it, or dismiss this."
             )
             add("GST", r.hst, "HST on the Invoice", text, False)
@@ -210,6 +215,13 @@ def _findings(
             other = f"The tracker has {has}." if has else "The tracker has neither."
             text = f"The PDF shows {shown or 'no GST or QST'}. {other}{proof}"
             add(name, value, f"{name} {what}", text, certain)
+        # one tax was read, and the other is only named
+        for name, value in (("GST", r.gst), ("QST", r.qst)):
+            usual = has_qst or charges is None or name == "GST"
+            if value is None and name.lower() in r.unread and not have[name] and usual and not none:
+                text = f"The PDF names {name}, but AP cannot read the amount."
+                more = " This vendor's other invoices have it." if charges and has_qst else ""
+                add(name, None, f"{name} Missing", text + more, False)
         return out
 
     if none or (have["GST"] and have["QST"]):
@@ -237,11 +249,25 @@ def _fits(i: Invoice) -> bool:
     return _near(i.tax.gst or 0, net * GST) and _near(i.tax.qst or 0, net * QST)
 
 
+def _settled(found: Found, i: Invoice) -> Reading:
+    try:
+        return settle(found, i.amount)
+    except Exception:  # one PDF must not stop the others
+        log.exception("the taxes of a PDF could not be worked out")
+        return Reading("damaged")
+
+
 def check(invoices: list[Invoice], read: Read, marks: dict[str, Mark]) -> Result:
     """What to correct in the tracker, and the recorded invoices without their tax."""
     out = Result()
     rows = [i for i in invoices if i.tax and i.stage != "na" and i.amount]
-    readings = {i.id: settle(read.found[i.id], i.amount) for i in rows if i.id in read.found}
+    readings = {i.id: _settled(read.found[i.id], i) for i in rows if i.id in read.found}
+    alike: dict[tuple, int] = defaultdict(int)
+    nth = {}
+    for i in rows:
+        same = (i.number, i.vendor_id, i.amount)
+        alike[same] += 1
+        nth[i.id] = alike[same]
     vendors: dict[str, list[Invoice]] = defaultdict(list)
     for i in rows:
         vendors[no_tax_key(i)].append(i)
@@ -261,7 +287,7 @@ def check(invoices: list[Invoice], read: Read, marks: dict[str, Mark]) -> Result
                 continue
             charges, has_qst = _charges([x for x in mine if x is not i], readings)
             why = read.busy.get(i.id, "")
-            found = _findings(i, state, r, why, charges, has_qst, none)
+            found = _findings(i, state, r, why, charges, has_qst, none, nth[i.id])
             if _open(i):
                 out.changes += found
                 blank = not i.tax.gst and not i.tax.qst
@@ -308,8 +334,14 @@ def check_done(
         parts = key.split("|", 3)
         if mark.status != "done" or len(parts) != 4 or parts[2] not in FIELDS:
             continue
-        i = by_id.get(asked[key].invoice_id if key in asked else f"{parts[0]}|{parts[1]}")
-        ok = i is not None and _cell_reads(i, parts[2], parts[3].split("(")[0])
+        value = parts[3].split("(")[0]
+        # of rows with one number, the one that has the value
+        mine = [by_id.get(asked[key].invoice_id)] if key in asked else [
+            i for i in invoices if (i.number, i.vendor_id) == (parts[0], parts[1])
+        ]  # fmt: skip
+        has = [x for x in mine if x and _cell_reads(x, parts[2], value)]
+        i = (has or mine or [None])[0]
+        ok = i is not None and _cell_reads(i, parts[2], value)
         if key not in asked and (not ok or (today - mark.at.date()).days > DONE_DAYS):
             continue
         cell = (i.tax.gst if parts[2] == "GST" else i.tax.qst) if i and i.tax else None
@@ -522,7 +554,7 @@ class TaxWatch:
                 return None
         try:
             path = self.pdf_path(i.file_id)
-        except (APError, OSError):
+        except (APError, OSError, ValueError):
             with self._lock:
                 self._absent[i.id] = day
                 self._places.pop(i.id, None)
@@ -558,15 +590,19 @@ class TaxWatch:
             if path.stat().st_size > PDF_MAX:
                 raise APError("too_large", "The PDF is too large for AP to read.")
             data, st = read_steady(path, "The PDF", waits=(0.3, 1.0, 2.0), sleep=self.sleep)
-        except (APError, OSError) as exc:
+        except (APError, OSError, ValueError) as exc:
             said = exc.message if isinstance(exc, APError) else "The PDF could not be read."
             with self._lock:
                 self._absent.pop(i.id, None)
                 if self._places.get(i.id) not in self._pdfs:  # else what it said still counts
                     self._busy[i.id] = said
             return False
-        text = pdf_text(data)
-        found = Found(damaged=True) if text is None else find(text)
+        try:
+            text = pdf_text(data)
+            found = Found(damaged=True) if text is None else find(text)
+        except Exception:  # whatever a PDF prints, the ones after it are still read
+            log.exception("a PDF could not be read for GST and QST")
+            found = Found(damaged=True)
         with self._lock:
             self._pdfs[str(path)] = {"size": st.st_size, "time": st.st_mtime_ns, "found": found}
         self._known(i, path)

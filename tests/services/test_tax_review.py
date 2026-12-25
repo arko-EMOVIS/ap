@@ -79,7 +79,7 @@ def test_a_credit_memo_gets_amounts_below_zero():
 def test_amounts_that_do_not_add_up_are_a_suggestion():
     out = run(inv(amount=1200.0), texts={"A-1": GOOD})
     assert said(out) == [("GST", "", "50.00", False), ("QST", "", "99.75", False)]
-    assert "do not add up" in out.changes[0].why
+    assert "Check it" in out.changes[0].why
     # and say nothing about a row whose own taxes are at their rates
     assert said(run(inv(amount=2299.5, gst=100.0, qst=199.5), texts={"A-1": GOOD})) == []
 
@@ -134,6 +134,60 @@ def test_a_tax_the_pdf_does_not_have():
     text = "Fictional Vendor Ltd\nSubtotal 1,000.00\nGST 50.00\nTotal 1,050.00"
     out = run(inv(amount=1050.0, gst=50.0, qst=99.75), texts={"A-1": text})
     assert said(out) == [("QST", "99.75", "0.00", False)]
+
+
+def test_hst_on_a_part_that_is_already_in_the_tax_column():
+    text = "Fictional Vendor Ltd\nSubtotal 1,200.00\nGST/HST {}130.00\nTotal 1,330.00"
+    for rate in ("13% ", ""):
+        t = {"A-1": text.format(rate)}
+        assert run(inv(amount=1330.0, other=130.0), texts=t).changes == []
+        out = run(inv(amount=1330.0), texts=t)
+        assert said(out) == [("GST", "", "130.00", False)]
+        assert out.changes[0].title == "HST on the Invoice"
+
+
+def test_a_correct_tracker_is_never_told_to_take_a_part_or_nothing():
+    parts = ("Fictional Vendor Ltd\nServices 1,000.00\nGST 50.00\nQST 99.75\nBooks 400.00\n"
+             "GST 20.00\nTotal 1,569.75")  # fmt: skip
+    assert run(inv(amount=1569.75, gst=70.0, qst=99.75), texts={"A-1": parts}).changes == []
+    others = [inv(f"B-{n}", gst=50.0, qst=99.75, stage="paid") for n in range(3)]
+    for line in ("Taxes 149.75", "Taxes included", "Sales tax 149.75"):
+        t = {"A-1": f"Fictional Vendor Ltd\nSubtotal 1,000.00\n{line}\nTotal 1,149.75"}
+        assert run(inv(gst=50.0, qst=99.75), *others, texts=t).changes == []
+        assert said(run(inv(), *others, texts=t)) == [("GST", "", "", False)]
+
+
+def test_one_tax_read_and_the_other_only_named():
+    others = [inv(f"B-{n}", gst=50.0, qst=99.75, stage="paid") for n in range(3)]
+    t = {"A-1": "Fictional Vendor Ltd\nGST 50.00\nQST 99\nTotal 1,149.75"}
+    look = ("QST", "", "", False)
+    out = run(inv(gst=50.0), *others, texts=t)
+    assert said(out) == [look]
+    assert out.changes[0].why == (
+        "The PDF names QST, but AP cannot read the amount. This vendor's other invoices have it."
+    )
+    assert said(run(inv(), *others, texts=t)) == [("GST", "", "50.00", False), look]
+    assert run(inv(gst=50.0, qst=99.75), *others, texts=t).changes == []
+    only = [inv(f"B-{n}", gst=50.0, stage="paid") for n in range(3)]
+    assert run(inv(gst=50.0), *only, texts=t).changes == []
+    t = {"A-1": "Fictional Vendor Ltd\nGST 50\nQST 99.75\nTotal 1,149.75"}
+    assert said(run(inv(qst=99.75), *others, texts=t)) == [("GST", "", "", False)]
+
+
+def test_two_rows_alike_have_a_mark_each():
+    a, b = inv(), inv()
+    b.id, b.row = "A-1|900004|2", 9
+    known = Read(found={a.id: find(GOOD), b.id: find(GOOD)})
+    keys = [c.key for c in check([a, b], known, {}).changes]
+    assert len(set(keys)) == 4
+    # the first one is entered: the second keeps its own key
+    a.tax.gst, a.tax.qst = 50.0, 99.75
+    assert [c.key for c in check([a, b], known, {}).changes] == keys[2:]
+    # and it is the second that is checked once it is entered
+    marks = {keys[2]: mark("done")}
+    a.tax.gst, b.tax.gst = 0.0, 50.0
+    out = check([a, b], known, marks)
+    assert [c.ok for c in check_done([a, b], out.changes, marks, TODAY)] == [True]
 
 
 def test_recorded_invoices_are_listed_apart_and_never_as_a_change():
@@ -255,6 +309,22 @@ def test_a_pdf_that_changed_is_read_again(watch):
     os.utime(path, ns=(1, 1))
     assert watch.read_now([inv()]) is True
     assert watch.known([inv()]).found["A-1|900004"].amounts["gst"] == [[55.0]]
+
+
+def test_one_pdf_that_fails_does_not_stop_the_others(watch, monkeypatch):
+    import ap.tax_review as tr
+
+    watch.paths["pA-1"] = make_pdf(watch.folder / "a.pdf", GOOD.replace("Fictional", "Boom"))
+    watch.paths["pA-2"] = make_pdf(watch.folder / "b.pdf", GOOD.replace("50.00", "9" * 400 + ".00"))
+    watch.paths["pA-3"] = make_pdf(watch.folder / "c.pdf", GOOD)
+    good = tr.find
+    monkeypatch.setattr(tr, "find", lambda t: 1 / 0 if "Boom" in t else good(t))
+    rows = [inv(), inv("A-2"), inv("A-3")]
+    watch.read_now(rows)
+    found = watch.known(rows).found
+    assert found["A-1|900004"].damaged
+    assert "gst" not in found["A-2|900004"].amounts
+    assert found["A-3|900004"].amounts["gst"] == [[50.0]]
 
 
 def test_a_scan_and_a_damaged_pdf(watch):

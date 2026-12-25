@@ -84,15 +84,31 @@ to learn what it charges. A PDF is only read, and read again only when it change
 
 - **Looked at:** company 1320, CAD, not N/A, amount not 0, GST and QST cells that can be read.
 - **On the PDF** (`src/ap/taxes.py`): GST or TPS, QST or TVQ, HST or TVH; PST, RST and sales tax are "other". An amount has two
-  decimals. Rates and registration numbers are never amounts. A file with almost no text is a scan, and AP says so; no OCR.
-- **Certain:** the tracker's amount less the taxes is, within 2 cents, a subtotal on the PDF, or the net on which each tax is
-  at its rate (GST 5%, QST 9.975%, HST 13, 14 or 15%); and only one combination does so. When only part is taxed: one
-  GST and QST pair at their rates on one net, and the PDF's total is the tracker's amount.
-- **Suggestion:** one amount for each tax, but the arithmetic does not prove it. Otherwise AP gives no amount.
-- **Found:** *missing* or *differs* (more than 2 cents) with the PDF's amount. A tax in the tracker that the PDF does not
-  have is a suggestion of 0.00. HST is a suggestion that says what the PDF shows and leaves the choice of column.
-- **A PDF AP cannot read, both cells blank:** a suggestion to look, without an amount, when most of the vendor's other
-  invoices have tax. QST without GST is always looked at; GST without QST only when most of the vendor's taxed invoices have both.
+  decimals. Rates and registration numbers are never amounts. A rate of 13, 14 or 15% beside GST or "GST/HST" makes it HST. A file
+  with almost no text, or with text but no amount, tax or total, is a scan, and AP says so; no OCR. A PDF that fails in any way
+  counts as damaged, and the others are still read.
+- **Certain**, only when all of these hold:
+  - the tracker's amount less the taxes is, within 2 cents, a net printed on the PDF or the net on which each tax is at its rate;
+  - each tax is at its own rate (GST 5%, QST 9.975%) on a printed net, on that net, or on one part that both fit. A sum that is
+    right does not say which tax it is;
+  - every amount beside the tax's label is accounted for: a repeat, a part of the sum, or the amount it is a rate of;
+  - only one combination does all this.
+
+  When part of the invoice has no tax and no net is printed: one GST and QST pair at their rates on one net, the PDF's total is the
+  tracker's amount, and no GST or QST stands without a readable amount.
+- **No tax** is certain only when a printed net is the whole amount and the PDF names no tax without its amount ("Taxes 149.75",
+  "Taxes included", "Sales tax"), or prints GST and QST as 0.00. "Tax invoice" and a tax number do not count as naming one.
+- **Suggestion:** one amount for each tax, or parts that add up to one at its rate, but the rest does not prove it. Otherwise AP gives
+  no amount.
+- **Found:** *missing* or *differs* (more than 2 cents) with the PDF's amount; *differs* only when certain. A tax in the tracker that
+  the PDF certainly does not have is a suggestion of 0.00. HST, and "GST/HST" that is not 5% of anything, is always a suggestion that
+  says what the PDF shows and leaves the choice of column; none when the tracker has that amount as GST, QST or Tax.
+- **One tax read, the other named without a readable amount:** a suggestion to look at the other one, when its cell is blank. For QST
+  only when most of the vendor's taxed invoices have it, or nothing is known of the vendor.
+- **A PDF AP cannot read, both cells blank:** a suggestion to look, without an amount, when most of the vendor's other invoices have
+  tax, or when the PDF names a tax and nothing is known of the vendor. QST without GST is always looked at; GST without QST only when
+  most of the vendor's taxed invoices have both.
+- **An invoice entered twice** has a mark for each row.
 - *No GST or QST for This Vendor* stops "missing" for that vendor, never "differs".
 
 Today shows them for invoices not recorded yet, and Record in SAP warns first. Recorded ones are only a folded list at the

@@ -90,6 +90,61 @@ def test_hst_is_never_called_gst():
     assert read("TPS/TVH 13 % 130,00\nTotal 1 130,00", 1130) == want
 
 
+def test_a_net_that_is_printed_does_not_say_which_tax_it_is():
+    """HST on a part of the invoice: the sum is right, and it is still not GST."""
+    text = "Subtotal 1,200.00\nGST/HST {}130.00\nTotal 1,330.00"
+    assert read(text.format("13% "), 1330)[1:4] == (0.0, 0.0, 130.0)
+    r = settle(find("Fictional Vendor Ltd services\n" + text.format("")), 1330)
+    assert (r.state, r.gst, r.hst, r.joint) == ("likely", None, 130.0, True)
+    assert read(text.format("13% ").replace("/HST", ""), 1330)[1:4] == (0.0, 0.0, 130.0)
+    # plain GST that is not 5% of anything on the PDF
+    assert read("Subtotal 1,200.00\nGST 45.00\nTotal 1,245.00", 1245)[0] == "likely"
+    # both at their rates on one part of the subtotal
+    text = "Subtotal 1,200.00\nGST 50.00\nQST 99.75\nTotal 1,349.75"
+    assert read(text, 1349.75) == BOTH
+    assert read("Subtotal 1,000.00\nGST/HST 5% 50.00\nTotal 1,050.00", 1050)[:2] == (
+        "certain", 50.0)  # fmt: skip
+
+
+def test_every_amount_of_a_tax_is_accounted_for():
+    text = "Services 1,000.00\nGST 50.00\nQST 99.75\nBooks 400.00\nGST 20.00\nTotal 1,569.75"
+    assert read(text, 1569.75) == ("likely", 70.0, 99.75, None, None)
+    # the second one without cents: not read, so the first proves nothing
+    assert read(text.replace("20.00", "20"), 1569.75)[0] != "certain"
+    one = "Fees without tax 420.00\nGST 50.00 20.00\nQST 99.75\nTotal 1,569.75"
+    assert read(one, 1569.75)[0] != "certain"
+    lines = "GST 20.00\nQST 39.90\nGST 30.00\nQST 59.85\n"
+    assert read(lines + "Total GST 50.00\nTotal QST 99.75\nTotal 1,149.75") == BOTH
+    again = "GST 50.00\nQST 99.75\nTotal 1,149.75\n"
+    assert read("Sub-total 1,000.00\n" + again * 3) == BOTH
+
+
+@pytest.mark.parametrize(
+    "line", ["Taxes 149.75", "Taxes included", "Sales tax 149.75", "Total TTC 1,149.75",
+             "Total including tax 1,149.75", "GST: see below"],
+)  # fmt: skip
+def test_a_tax_that_is_named_is_never_no_tax(line):
+    for net in ("1,000.00", "1,149.75"):
+        text = f"Subtotal {net}\n{line}\nTotal 1,149.75"
+        assert read(text)[0] == "unclear", net
+
+
+def test_a_tax_invoice_is_only_a_title():
+    text = "Tax Invoice\nSubtotal 500.00\nTotal 500.00"
+    assert read(text, 500) == ("certain", 0.0, 0.0, 0.0, 0.0)
+
+
+def test_an_amount_no_invoice_has():
+    assert amounts_of("9" * 400 + ".00") == []
+    assert read("GST " + "9" * 5000 + ".00\nTotal 1,149.75")[0] == "unclear"
+
+
+def test_a_scan_with_a_line_of_text_below_it():
+    footer = "Scanned by the made-up office printer on the second floor"
+    assert settle(find(footer), 100).state == "scan"
+    assert settle(find(footer + "\nTotal 500"), 100).state == "silent"
+
+
 def test_another_provinces_tax():
     text = "Subtotal 1,000.00\nGST 50.00\nPST 7% 70.00\nTotal 1,120.00"
     assert read(text, 1120) == ("certain", 50.0, 0.0, 0.0, 70.0)
