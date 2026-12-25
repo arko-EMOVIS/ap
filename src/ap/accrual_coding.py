@@ -40,16 +40,32 @@ def worst(*matches: Match) -> Match:
     return max(matches, key=ORDER.index)
 
 
+_PREFIX = re.compile(r"^(?:CC|Cost\s+Center|WBS(?:\s+Element)?)[\s:]+", re.I)
+
+
+def _bare(text: str) -> str:
+    """Without the word that says what it is: "WBS 1279-900100" and "CC E999999001"."""
+    return _PREFIX.sub("", text.strip()).strip()
+
+
+def _is_wbs(text: str) -> bool:
+    """A WBS starts with its company."""
+    return bool(re.match(r"\d{4}-", text))
+
+
 def cost_of(text: str) -> tuple[str, str]:
-    """(WBS, cost center): a WBS starts with its company."""
-    text = re.sub(r"^CC\s+", "", text.strip(), flags=re.I)
-    return (text, "") if re.match(r"\d{4}-", text) else ("", text)
+    """(WBS, cost center)."""
+    text = _bare(text)
+    return (text, "") if _is_wbs(text) else ("", text)
 
 
 def coding_of(gl: str = "", wbs: str = "", cost_center: str = "") -> AccrualCoding:
-    gl = gl.strip()
+    """A WBS that is written as the cost center counts as the WBS, unless there is another one."""
+    gl, wbs, cost_center = gl.strip(), _bare(wbs), _bare(cost_center)
+    if _is_wbs(cost_center) and wbs in ("", cost_center):
+        wbs, cost_center = cost_center, ""
     return AccrualCoding(
-        gl=gl.lstrip("0") if gl.isdigit() else gl, wbs=wbs.strip(), cost_center=cost_center.strip()
+        gl=gl.lstrip("0") if gl.isdigit() else gl, wbs=wbs, cost_center=cost_center
     )
 
 
@@ -130,6 +146,7 @@ class _Unit:
     ref: str
     source: Source
     lines: list[dict]
+    closed: list[dict] = field(default_factory=list)  # its lines on a closed WBS
     cap: Match = "Matched"
     why: str = ""  # instead of the usual reason
 
@@ -138,8 +155,41 @@ class _Unit:
         return f"{'PO' if is_po(self.ref) else 'PR'} {self.ref}"
 
     def codings(self, lines: list[dict] | None = None) -> list[AccrualCoding]:
+        """Of the lines that have a whole coding; of all of them when none has."""
         found = _codings(self.ref, {"lines": self.lines if lines is None else lines})
-        return unique_codings(coding_of(c.gl, c.wbs, c.cost_center) for c in found)
+        some = unique_codings(coding_of(c.gl, c.wbs, c.cost_center) for c in found)
+        return [c for c in some if complete(c)] or some
+
+    def no_help(self, recorded: bool) -> list[tuple[dict, str]]:
+        """The lines that could be the invoice's and cannot say its coding, and why. A PO line
+        that is invoiced already is another invoice's, unless this one is ``recorded``."""
+        out = [(x, "is on a closed WBS") for x in self.closed]
+        codings = self.codings()
+        if not codings or any(complete(c) for c in codings):
+            out += [(x, "has no coding") for x in self.lines if not _has_coding(x)]
+        return [(x, why) for x, why in out if recorded or not _invoiced(x)]
+
+
+def _has_coding(line: dict) -> bool:
+    return complete(coding_of(line["gl"], line["wbs"], line["cost_center"]))
+
+
+def _invoiced(line: dict) -> bool:
+    """A PO's line with nothing left to invoice. A PR's line does not say."""
+    return line.get("I", 0) > CENT and line["left"] <= CENT
+
+
+def _no_help(units: list[_Unit], recorded: bool) -> str:
+    """A sentence for the lines that could be the invoice's and cannot say its coding."""
+    why: dict[tuple[str, str], list[str]] = defaultdict(list)
+    for u in units:
+        for x, text in u.no_help(recorded):
+            why[u.name, text].append(str(x["line"]))
+    return " ".join(
+        f"{'Line' if len(n) == 1 else 'Lines'} {_list(n)} of {name} "
+        f"{text if len(n) == 1 else text.replace('is ', 'are ').replace('has ', 'have ')}."
+        for (name, text), n in why.items()
+    )
 
 
 def unique_codings(items: Iterable[AccrualCoding]) -> list[AccrualCoding]:
@@ -153,7 +203,7 @@ class Finder:
         self.today = {c.invoice_id: c for c in review.changes if c.field == "PR/PO"}
         lines = [x for p in self.ctx.ex.po.values() for x in p["lines"]]
         lines += [x for q in self.ctx.pr.values() for x in q["coding"]]
-        self.in_sap = {x["wbs"] for x in lines if x["wbs"]}
+        self.in_sap = {w for x in lines if (w := coding_of("", x["wbs"], x["cost_center"]).wbs)}
         self.by_vendor: dict[tuple, list[dict]] = defaultdict(list)
         for r in self.ctx.tracker.rows:
             if r["_status"] == "Recorded" and as_date(r.get("Invoice Date")):
@@ -224,18 +274,16 @@ class Finder:
     ) -> tuple[CodingOption | None, list[CodingOption], str]:
         """(what can be selected, other choices, why it was passed over). A closed WBS and another
         company's are only ever choices, unless a person chose it: then it is marked."""
-        wbs, cc = o.coding.wbs, need.row["_cc"]
-        why = ""
-        if self.ctx.closed(wbs):
-            why = f"WBS {wbs} is closed."
-        elif wbs[:4].isdigit() and cc and wbs[:4] != str(cc):
-            why = f"WBS {wbs} belongs to company {wbs[:4]}, and the invoice is in {cc}."
-        if why:
+        wbs, cc, center = o.coding.wbs, need.row["_cc"], o.coding.cost_center
+        why = self._wrong_wbs(wbs, cc)
+        beside = "" if why or not _is_wbs(center) else self._wrong_wbs(center, cc)
+        if why := why or beside:
             marked = o.model_copy(update={"match": worst(o.match, "Check"), "reason": why})
             if o.source == "you":
                 return marked, [], ""
             right = f"{cc}{wbs[4:]}"
-            if not self.ctx.closed(wbs) and right in self.in_sap and not self.ctx.closed(right):
+            known = right in self.in_sap and not self.ctx.closed(right)
+            if known and not beside and not self.ctx.closed(wbs):
                 coding = o.coding.model_copy(update={"wbs": right})
                 text = f"{why} SAP has the same one in {cc}."
                 more = {"coding": coding, "match": worst(o.match, "Likely"), "reason": text}
@@ -253,6 +301,13 @@ class Finder:
             text = f"WBS {wbs} does not start with a company."
             return o.model_copy(update={"match": worst(o.match, "Likely"), "reason": text}), [], ""
         return o, [], ""
+
+    def _wrong_wbs(self, wbs: str, cc: int | None) -> str:
+        if self.ctx.closed(wbs):
+            return f"WBS {wbs} is closed."
+        if wbs[:4].isdigit() and cc and wbs[:4] != str(cc):
+            return f"WBS {wbs} belongs to company {wbs[:4]}, and the invoice is in {cc}."
+        return ""
 
     @staticmethod
     def _against(o: CodingOption, hint: AccrualCoding | None) -> CodingOption:
@@ -370,8 +425,12 @@ class Finder:
         if len(known) == 1:
             self._of_one(need, known[0], out)
         else:
-            self._of_several(known, out)
-        if out.pick and out.said:  # one of its numbers is no help, so this one is not certain
+            self._of_several(need, known, out)
+        blank = _no_help([u for u in units if not u.codings()], bool(need.row.get("Date Recorded")))
+        if out.pick and blank:
+            changed = {"match": "Check", "reason": blank}
+            out.options[0] = out.pick = out.pick.model_copy(update=changed)
+        elif out.pick and out.said:  # one of its numbers is no help, so this one is not certain
             sure = {"match": worst(out.pick.match, "Likely")}
             out.options[0] = out.pick = out.pick.model_copy(update=sure)
         return out
@@ -392,7 +451,7 @@ class Finder:
             self._closed(_Unit(ref, "pr", lines), out)
             out.said.append(f"PR {ref} is on a closed WBS.")
         elif lines:
-            u = _Unit(ref, "pr", [x for x in lines if not self.ctx.closed(x["wbs"])])
+            u = self._unit(ref, "pr", lines)
             r, vid = need.row, cell_text(need.row.get("Vendor ID"))
             if q["company"] != r["_cc"]:
                 u.cap = "Likely"
@@ -415,13 +474,17 @@ class Finder:
             return []
         if ctx.closed(p["wbs"]):
             return self._replacement(need, p, out)
-        u = _Unit(ref, "po", p["lines"])
+        u = self._unit(ref, "po", ctx.ex.po[ref]["lines"])
         problems = {n.kind: n.text for n in ctx.po_checks(ref, need.row)[0]}
         if text := problems.get("wrong_supplier") or problems.get("wrong_currency"):
             u.cap, u.why = "Check", text
         elif text := problems.get("wrong_company"):
             u.cap, u.why = "Likely", text
         return [u]
+
+    def _unit(self, ref: str, source: Source, lines: list[dict]) -> _Unit:
+        shut = [x for x in lines if self.ctx.closed(x["wbs"])]
+        return _Unit(ref, source, [x for x in lines if x not in shut], shut)
 
     def _closed(self, u: _Unit, out: Answer) -> None:
         text = f"{u.name} has it, but it is on a closed WBS."
@@ -442,11 +505,10 @@ class Finder:
             out.said.append(f"PO {ref} is on a closed WBS. {ctx.why_noted(kept)}")
             return []
         if rep["pos"]:
-            new, source, lines = rep["pos"][0], "po", ctx.po[rep["pos"][0]]["lines"]
+            u = self._unit(rep["pos"][0], "po", ctx.ex.po[rep["pos"][0]]["lines"])
         else:
-            new, source = rep["pr"], "pr"
-            lines = [x for x in rep["q"]["coding"] if not ctx.closed(x["wbs"])]
-        u = _Unit(new, source, lines, "Likely")
+            u = self._unit(rep["pr"], "pr", rep["q"]["coding"])
+        u.cap = "Likely"
         u.why = f"{u.name} replaces PO {ref}, which is on a closed WBS."
         return [u]
 
@@ -457,14 +519,23 @@ class Finder:
             match, reason = worst(match, u.cap), u.why or reason
             return CodingOption(coding=c, source=u.source, ref=u.ref, match=match, reason=reason)
 
-        if len(codings) == 1:
+        recorded = bool(need.row.get("Date Recorded"))
+        doubt = _no_help([u], recorded)
+        if len(codings) == 1 and not doubt:
             out.pick = option(codings[0], "Matched", f"{u.name} has this coding.")
             out.options.insert(0, out.pick)
             return
-        amounts = [x for x in u.lines if abs(x["N"] - need.net) < CENT and need.net]
+        free = [x for x in [*u.lines, *u.closed] if recorded or not _invoiced(x)]
+        amounts = [x for x in free if abs(x["N"] - need.net) < CENT and need.net]
         amounts = amounts or [
-            x for x in u.lines if need.net and abs(x.get("left", 0) - need.net) < CENT
+            x for x in free if need.net and abs(x.get("left", 0) - need.net) < CENT
         ]
+        blank = [x for x, _ in u.no_help(recorded)]
+        if any(x in blank for x in amounts):  # the line with this amount cannot say it
+            out.options += [option(c, "Check", f"Another line of {u.name} has it.")
+                            for c in codings]  # fmt: skip
+            out.ask = doubt
+            return
         said = _words(cell_text(need.row.get("Description")))
         texts = [x for x in u.lines if (w := _words(x["text"])) and w <= said]
         for lines, sure, what in ((amounts, True, "this amount"), (texts, False, "this text")):
@@ -473,24 +544,30 @@ class Finder:
             numbers = [str(x["line"]) for x in lines]
             word = "Line" if len(numbers) == 1 else "Lines"
             has = "has" if len(numbers) == 1 else "have"
-            sure = sure and u.source == "po"
-            match: Match = "Matched" if sure else "Likely"
+            match: Match = "Matched" if sure and u.source == "po" else "Likely"
             text = f"{word} {_list(numbers)} of {u.name} {has} {what}."
+            if doubt and not sure:
+                match, text = "Check", f"{text} {doubt}"
             out.pick = option(fit[0], match, text)
             break
         else:
-            out.ask = f"{u.name} has {len(codings)} codings, and no line with only this amount."
+            if len(codings) == 1:
+                out.pick = option(codings[0], "Check", doubt).model_copy(update={"reason": doubt})
+            else:
+                out.ask = f"{u.name} has {len(codings)} codings, and no line with only this amount."
         if out.pick:
             out.options.insert(0, out.pick)
         rest = [c for c in codings if not out.pick or c != out.pick.coding]
         out.options += [option(c, "Check", f"Another line of {u.name} has it.") for c in rest]
 
-    def _of_several(self, units: list[_Unit], out: Answer) -> None:
+    def _of_several(self, need: Need, units: list[_Unit], out: Answer) -> None:
         codings = unique_codings(c for u in units for c in u.codings())
         names = _list([u.name for u in units])
         cap = worst(*(u.cap for u in units))
         if len(codings) == 1:
             why = next((u.why for u in units if u.why), "") or f"{names} have this coding."
+            if doubt := _no_help(units, bool(need.row.get("Date Recorded"))):
+                cap, why = "Check", doubt
             out.pick = CodingOption(
                 coding=codings[0], source=units[0].source, ref=units[0].ref, match=cap, reason=why
             )

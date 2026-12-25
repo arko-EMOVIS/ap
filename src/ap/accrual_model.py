@@ -110,8 +110,9 @@ class ChosenLine(M):
 
 class AccrualChoice(M):
     """What a person chose for one invoice in one month. None or empty: AP's own answer stays.
-    ``number`` to ``amount_was`` say which invoice it was about, because an id can move to another
-    row; None: not known."""
+    ``number`` to ``credits_was`` are the row's own number, vendor, amount, gr, currency and credits
+    when the person chose. They say which invoice it was about, because an id can move to another
+    row, and whether what they typed still fits. None: not known, and then not compared."""
 
     on: bool | None = None
     amount: Money | None = None  # to accrue, typed
@@ -122,6 +123,9 @@ class AccrualChoice(M):
     number: str | None = None
     vendor: str | None = None
     amount_was: Money | None = None
+    gr_was: Money | None = None
+    currency_was: str | None = None
+    credits_was: Money | None = None
 
 
 class EarlierAccrual(M):

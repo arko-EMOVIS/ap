@@ -865,11 +865,11 @@ def test_each_part_less_its_gr_with_the_coding_of_its_po(world):
     cloud(world)
     r = one_of(world, "9001")
     assert [(x.label, x.billed, x.gr, x.amount, x.coding.gl, x.match) for x in r.lines] == [
-        ("Priya Nair", 300, 303, -3, GL, "Matched"),
+        ("Priya Nair", 300, 303, -3, GL, "Check"),
         ("Theo Lindqvist", 700, 0, 700, GL2, "Matched"),
     ]
     assert (r.on, r.shared, r.gr, r.to_accrue, r.off, r.match) == (
-        True, True, 303, 697, 0, "Matched")  # fmt: skip
+        True, True, 303, 697, 0, "Check")  # fmt: skip
 
 
 def one_of(world, number, choices=None):
@@ -909,7 +909,7 @@ def test_a_cloud_credit_memo_is_taken_off_once(world, entered):
     cloud(world, credit=50.0, tracker_credit=entered)
     out = month(world)
     r = row(out, "9001")
-    assert (r.to_accrue, r.credits, r.off, r.match) == (647, 50, 0, "Matched")
+    assert (r.to_accrue, r.credits, r.off, r.match) == (647, 50, 0, "Check")
     if entered:
         c = row(out, "9002")
         assert (c.on, c.left_out, c.reason) == (
