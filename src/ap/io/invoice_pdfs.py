@@ -1,6 +1,7 @@
 """The one place where AP changes something in the AP folders, and only when a person clicks:
 an invoice's PDF gets the SAP number they gave, moves to its next folder, or gets the name the
-tracker has for it (CLAUDE.md, rule 1).
+tracker has for it (CLAUDE.md, rule 1). And a new invoice's PDF is saved as a copy, which Undo
+moves to AP's data folder.
 
 What it can do is kept small on purpose. A PDF may only get longer (its old bytes stay, in place),
 or get back to the length AP found it at. A move or a new name never lands on another file.
@@ -15,6 +16,7 @@ import hashlib
 import os
 import secrets
 import sys
+import threading
 import time
 import unicodedata
 from collections.abc import Callable
@@ -32,6 +34,16 @@ def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def digest_of(path: Path) -> str | None:
+    try:
+        with open_shared(path) as fh:
+            return digest(fh.read())
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    except OSError as exc:
+        raise APError("file_busy", f"{path.name} is open somewhere. Close it first.") from exc
+
+
 def _plain(name: str) -> str:
     return unicodedata.normalize("NFC", name).casefold()
 
@@ -42,10 +54,17 @@ def taken(path: Path, name: str) -> bool:
     return any(_plain(n) == _plain(name) for n in os.listdir(path.parent) if n != path.name)
 
 
+def taken_by(path: Path) -> Path | None:
+    """The file that has this name now, or one Windows takes for the same."""
+    same = (n for n in os.listdir(path.parent) if _plain(n) == _plain(path.name))
+    return next((path.with_name(n) for n in same), None)
+
+
 class InvoicePdfs:
     def __init__(self, folders: Folders, *, sleep: Callable[[float], None] = time.sleep) -> None:
         self.folders = folders
         self.sleep = sleep
+        self.one = threading.Lock()  # held while AP changes something: stamping, saving, Undo
 
     def check(self, path: Path) -> Path:
         """``path`` is a PDF in one of the invoice folders, and not by way of a link."""
@@ -128,7 +147,31 @@ class InvoicePdfs:
             raise ValueError("a rename stays in the folder")
         self._go(path, target, sha)
 
-    def _go(self, source: Path, target: Path, sha: str) -> None:
+    def create(self, path: Path, data: bytes) -> None:
+        """A new PDF, whole or not at all: written beside its place, then given its name, which
+        must be free."""
+        self.check(path)
+        busy = "The folder is in use. Try again in a moment."
+        temp = path.with_name(f"~{secrets.token_hex(6)}.tmp")  # OneDrive does not sync these
+        try:
+            with retry_locked(lambda: temp.open("xb"), busy, sleep=self.sleep) as fh:
+                fh.write(data)
+                fh.flush()
+                os.fsync(fh.fileno())
+            self._go(temp, path, digest(data), busy)
+        finally:
+            with contextlib.suppress(OSError):  # after an error; otherwise it has its name
+                temp.unlink()
+
+    def take_out(self, path: Path, target: Path, sha: str) -> None:
+        """Move a copy AP made to a free name in AP's data folder, only while it is still these
+        bytes."""
+        self.check(path)
+        if not sha or not is_inside(target, self.folders.data):
+            raise ValueError("only to AP's own data folder")
+        self._go(path, target, sha)
+
+    def _go(self, source: Path, target: Path, sha: str, busy: str = "") -> None:
         if len(str(target)) > LONGEST:
             raise APError("too_long", f"The path is too long for Windows: {target.name}")
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -146,7 +189,7 @@ class InvoicePdfs:
                 os.unlink(source)
 
         try:
-            retry_locked(go, _busy(source), sleep=self.sleep)
+            retry_locked(go, busy or _busy(source), sleep=self.sleep)
         except FileExistsError:
             raise APError(
                 "taken", f"There is a file with this name already: {target.name}"

@@ -48,3 +48,20 @@ Also in the world:
 - **Shared invoices:** the Nimbus Cloud invoice 5990001234 (five owners, `ap-setup.json` groups, `state.aws_docs`, one owner has posted) with its credit memo 5990001288, and Brightline Consulting BC-2211 (three consultants, `state.invoice_items`, one has posted).
 - **Since last run:** a new invoice, a GR that came in, a new flag, an invoice that became Ready to Record, and one gone from the tracker.
 - **Sizes:** about 60 pending, 10 ready, 20 recorded and unpaid, the rest paid over 14 months; companies 1279, 1280, 1320, 1391. Other company codes sit in the exports and must be filtered out. The exports repeat a few rows, and some past receipts were cancelled and posted again (movement 102).
+
+## New Invoices
+
+Beside the AP folders is `Invoice Emails`, with these made-up emails (`ap.demo.emails`):
+
+| Email | What it shows |
+|---|---|
+| Halden Fiber HF-30702 | Everything printed, with GST and QST (1320) |
+| Harbor Telecom 10-2026 | A number Excel would turn into a date, and a second PDF in the email |
+| Copperline Travel CT-61877 | A date that can be read two ways, no PO, several companies |
+| Quill & Marrow LLP QM-0931 | More than the PO has left |
+| Larkspur Janitorial LJ-1022-CM | Credit memo |
+| Cinder Valley Water, Scan_0044 | A scan: nothing can be read |
+| Orchard Staffing OS-4502, two emails | The same number with two amounts |
+| Pinegate Supplies PS-3318 | In the tracker already, same amount |
+| Tessera Print TP-9021 | In the tracker already, another amount |
+| Two emails without a PDF | A link only, and a spreadsheet |

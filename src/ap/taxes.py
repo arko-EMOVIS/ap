@@ -88,7 +88,7 @@ _LABELS = (
 _LABEL = re.compile(
     "|".join(f"(?P<k{n}>(?<![a-z])(?:{x})(?![a-z]))" for n, (_, x) in enumerate(_LABELS))
 )
-_AMOUNT = re.compile(
+AMOUNT = re.compile(
     r"(?<![\d.,])(?:\d{1,3}(?:,\d{3})+\.\d{2}|\d{1,3}(?:\.\d{3})+,\d{2}"
     r"|\d{1,3}(?: \d{3})+[.,]\d{2}|\d+[.,]\d{2})(?!\d|[.,]\d| ?%)"
 )
@@ -119,7 +119,7 @@ def amounts_of(text: str) -> list[float]:
     return out[::-1]  # the whole of it last
 
 
-def _labels(line: str) -> list[tuple[str, int, int]]:
+def labels_in(line: str) -> list[tuple[str, int, int]]:
     out = []
     for m in _LABEL.finditer(line):
         n = int(m.lastgroup[1:])  # type: ignore[index]
@@ -157,7 +157,7 @@ def _by_rate(line: str, labels: list, found: Found) -> list:
     for n, (kind, a, b) in enumerate(labels):
         if kind == "gst":
             end = labels[n + 1][1] if n + 1 < len(labels) else len(line)
-            amount = _AMOUNT.search(line, b, end)
+            amount = AMOUNT.search(line, b, end)
             near = _RATE.findall(line[b : amount.start() if amount else end])
             near += re.findall(rf"(?:{_RATE.pattern}) ?$", line[:a])
             rates = {float(re.sub(r"[ %]", "", x).replace(",", ".")) for x in near}
@@ -243,9 +243,9 @@ def find(text: str) -> Found:
         if not line.strip():
             continue
         joint, found.joint = found.joint, False
-        labels = _by_rate(line, _joined(line, _labels(line), found), found)
+        labels = _by_rate(line, _joined(line, labels_in(line), found), found)
         joint, found.joint = found.joint, joint
-        amounts = list(_AMOUNT.finditer(line))
+        amounts = list(AMOUNT.finditer(line))
         for kind, _, _ in labels:
             for name in ("gst", "qst") if kind == "both" else (kind,):
                 if name in KINDS or name == "tax":
@@ -264,13 +264,13 @@ def find(text: str) -> Found:
             found.joint = found.joint or joint
             waiting.append((line, labels))
         elif waiting:
-            rest = _AMOUNT.sub("", line)
+            rest = AMOUNT.sub("", line)
             if amounts and not re.search(r"[a-z\d]", re.sub(r"cad|cdn|ca|cr", "", rest)):
                 alone += amounts
             elif amounts or re.search(r"[a-z\d]", re.sub(r"cad|cdn|ca", "", rest)):
                 settle_waiting()
     settle_waiting()
-    if not (found.named or found.amounts or found.unread or _AMOUNT.search(text)):
+    if not (found.named or found.amounts or found.unread or AMOUNT.search(text)):
         return Found(scan=True)  # an invoice has an amount: this is only a footer
     return found
 
@@ -427,9 +427,8 @@ def settle(found: Found, amount: float | None) -> Reading:
 
 
 # -- the PDF ---------------------------------------------------------------------------------------
-def lines_of(words: list[tuple]) -> str:
-    """A page's words (x0, y0, x1, y1, text, ...) as lines, as a person sees them: a label and its
-    amount are on one line, with two spaces or more between columns."""
+def rows_of(words: list[tuple]) -> list[list[tuple]]:
+    """A page's words (x0, y0, x1, y1, text, ...) as lines, as a person sees them."""
     rows: list[list[tuple]] = []
     for w in sorted(words, key=lambda w: (w[3], w[0])):
         high = max(w[3] - w[1], 1)
@@ -437,12 +436,17 @@ def lines_of(words: list[tuple]) -> str:
             rows[-1].append(w)
         else:
             rows.append([w])
-    out = []
-    for row in rows:
-        row.sort(key=lambda w: w[0])
-        line = row[0][4]
-        for a, b in itertools.pairwise(row):
-            wide = b[0] - a[2] > 0.6 * max(b[3] - b[1], 1)
-            line += ("  " if wide else " ") + b[4]
-        out.append(line)
-    return "\n".join(out)
+    return [sorted(row, key=lambda w: w[0]) for row in rows]
+
+
+def gap(a: tuple, b: tuple) -> str:
+    """What stands between two words of a line: two spaces between columns."""
+    return "  " if b[0] - a[2] > 0.6 * max(b[3] - b[1], 1) else " "
+
+
+def lines_of(words: list[tuple]) -> str:
+    """A label and its amount are on one line, with two spaces or more between columns."""
+    return "\n".join(
+        row[0][4] + "".join(gap(a, b) + b[4] for a, b in itertools.pairwise(row))
+        for row in rows_of(words)
+    )

@@ -22,7 +22,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from ap import claude_run, excel, folders, listing, metrics, recorded, sources
+from ap import claude_run, excel, folders, listing, metrics, recorded, saving, sources
 from ap.activity import Activity
 from ap.blank_id import Rows, name_key
 from ap.duplicates import find_duplicates, not_dismissed
@@ -31,6 +31,7 @@ from ap.errors import APError
 from ap.export_check import Counts
 from ap.folders import Folders
 from ap.history import History
+from ap.inbox import Inbox, read_pdf_of
 from ap.io.safe import WriteArea, read_steady
 from ap.lines import LineStore, check
 from ap.marks import LONG_AGO, MarkStore, Typed
@@ -50,10 +51,12 @@ from ap.model import (
     Snapshot,
     Stamping,
 )
+from ap.new_invoice_model import NewInvoices, SavedCopy
 from ap.po_months import by_month
 from ap.progress import Progress, posted_days
 from ap.reminders import ReminderStore, build_list, for_later, said_now, starts_unticked
 from ap.renaming import Row
+from ap.saving import Desk
 from ap.stamping import PREFIX, Ask, Done, Stamper
 from ap.tax_review import Result as TaxResult
 from ap.tax_review import TaxWatch, check_done
@@ -190,7 +193,15 @@ class Workspace:
         self.taxes = TaxWatch(
             self.area, cache / "taxes.json", self.pdf_path, emit=emit, today=today, sleep=sleep
         )
+        self.inbox = Inbox(self.area, cache / "emails.json", emit=emit, sleep=sleep)
+        self.desk = Desk(
+            self.folders, self.area, backups, self.activity, self.inbox, self.stamper.pdfs,
+            now=now, sleep=sleep,
+        )
+        self.activity.undoers[saving.KIND] = self.desk.undo
         self._lock = threading.RLock()  # the fields below
+        self._read_from: tuple[Path, Path] | None = None  # the copies of the last refresh
+        self._known: Any = None  # what New Invoices needs of them
         self._recording = threading.Lock()
         self._running: threading.Thread | None = None
         self._snapshot: Snapshot | None = None
@@ -304,7 +315,8 @@ class Workspace:
         if self.stamper.settle(acts):
             acts = self.activity.load()
         notes = [*self.marks.warnings, *self.lines.warnings, *self.history.warnings,
-                 *self.progress.warnings, *self.activity.warnings, *self.settings.warnings]
+                 *self.progress.warnings, *self.activity.warnings, *self.settings.warnings,
+                 *self.desk.warnings]
         taxes, tax = self.taxes.review(snap.invoices, marks)
         notes += self.taxes.warnings(snap.invoices)
         warnings = list(dict.fromkeys([*notes, *snap.run.warnings]))
@@ -321,6 +333,10 @@ class Workspace:
             files = [
                 f for f in files if f.kind != "rename" or names.get(f.file_id) != f.correct_name
             ]
+        if any(not f.invoice_id for f in files):
+            with self._lock:
+                paths = self._paths
+            files = saving.without_waiting(files, paths, self.desk.waiting(snap.invoices))
         paid = recorded.paid(acts, snap.invoices)
         return snap.model_copy(
             update={
@@ -387,6 +403,7 @@ class Workspace:
         self.emit(event, payload)
         if event == "snapshot":
             self.taxes.start(invoices)  # after the page has its result, and never in its way
+            self.read_emails()
 
     @staticmethod
     def _reason(exc: Exception) -> str:
@@ -546,6 +563,7 @@ class Workspace:
         )
         with self._lock:
             self._snapshot = snap
+            self._read_from, self._known = (tracker, exports_copy), None
             self._paths = {p.id: str(Path(p.folder) / p.rel) for p in pdfs.files}
             self._found = {}
             self._workbook_marks = run.marks
@@ -853,6 +871,128 @@ class Workspace:
                     filed.discard(f["from"])
                     filed.add(f["to"])
         return {str(base / f) for f in filed}
+
+    # -- New Invoices --------------------------------------------------------------------------
+    def read_emails(self) -> bool:
+        """Reads what is new in the email folder, in the background. False: no folder is chosen,
+        or it is being read already."""
+        return self.desk.emails is not None and self.inbox.start(self.desk.emails)
+
+    def new_invoices(self) -> NewInvoices:
+        """The list as it is now, against the tracker and the exports of the last refresh."""
+        with self._lock:
+            read_from, known = self._read_from, self._known
+        setup = self.settings.load()
+        if known is not None and known.setup == setup:
+            with using(setup):
+                return self.desk.review(known)
+        if read_from is None:
+            raise APError("not_ready", "AP did not read the tracker yet. Refresh first.")
+        from ap.engine.loading import load_exports, load_tracker  # pandas comes with it
+        from ap.new_invoices import Known
+
+        try:
+            tracker, exports = load_tracker(read_from[0]), load_exports(read_from[1])
+        except Exception as exc:
+            raise APError("not_ready", self._reason(exc) or REFRESH_FAILED) from exc
+        known = Known.of(tracker, exports, folders=self.desk.folders_to_save(), setup=setup)
+        with self._lock:
+            if self._read_from is read_from:
+                self._known = known
+        with using(setup):
+            return self.desk.review(known)
+
+    def save_new(self, item_id: str, name: str, company: str) -> SavedCopy:
+        """Saves the PDF of one new invoice under the name and in the company the person saw."""
+        item = next((i for i in self.new_invoices().items if i.id == item_id), None)
+        if item is None:
+            raise APError("not_found", "AP does not know that PDF. Refresh, then try again.")
+        return self.desk.save(item, name, company)
+
+    def _known_now(self) -> Any:
+        with self._lock:
+            known = self._known
+        if known is None:
+            self.new_invoices()  # makes it, or says that AP is not ready
+        with self._lock:
+            if self._known is None:  # a refresh ended in this moment
+                raise APError("not_ready", "AP is reading the tracker. Try again in a moment.")
+            return self._known
+
+    def new_invoices_page(self) -> dict[str, Any]:
+        """What New Invoices shows: the list, and the tracker's row of what was saved."""
+        from ap.tracker_row import make_row, read_columns
+
+        found = self.new_invoices()
+        found.items = [i for i in found.items if i.state != "done"]
+        known = self._known_now()
+        rows: dict[str, Any] = {}
+        problem = ""
+        saved = [i for i in found.items if i.state == "enter"]
+        if saved:
+            with self._lock:
+                read_from = self._read_from
+            kept = {c.id: c for some in self.desk.store.copies().values() for c in some}
+            try:
+                assert read_from is not None
+                columns = read_columns(read_from[0])
+                for i in saved:
+                    if copy := kept.get(i.saved[0].id):
+                        rows[i.id] = make_row(copy.values, known, columns).model_dump(mode="json")
+            except APError as exc:
+                rows, problem = {}, exc.message
+        return {
+            "list": found.model_dump(mode="json"),
+            "rows": rows,
+            "row_problem": problem,
+            "companies": [
+                {"code": c, "name": known.companies.get(c, c)} for c in folders.COMPANIES
+            ],
+            "folders": {c: f"{c}, {p.name}" for c, p in self.desk.folders_to_save().items()},
+        }
+
+    def new_choices(self) -> dict[str, Any]:
+        """The vendors, people, POs and PRs to select from."""
+        from ap.tracker_row import choices
+
+        return choices(self._known_now())
+
+    def type_new(self, item_id: str, values: dict[str, Any]) -> None:
+        """What a person entered in one or more fields; None puts back what AP found. Another
+        vendor takes the ID that belonged to the one before with it."""
+        if "vendor" in values and "vendor_id" not in values:
+            values = {**values, "vendor_id": None}
+        checked = {f: v if v is None else saving.typed_value(f, v) for f, v in values.items()}
+        for field, value in checked.items():
+            self.desk.type(item_id, field, value)
+
+    def _email_of(self, pdf: str) -> Path:
+        files = self.inbox.files_with(pdf)
+        if self.desk.emails is None or not files:
+            raise APError("not_found", "The email of this PDF is not in the folder any more.")
+        return self._email(files[0])
+
+    def _email(self, file: str) -> Path:
+        """An email of the folder, to open it. Only names AP found there."""
+        folder = self.desk.emails
+        if folder is None or not self.inbox.has(file) or not (folder / file).is_file():
+            raise APError("not_found", "The email is not in the folder any more.")
+        return folder / file
+
+    def email_path(self, *, file: str = "", pdf: str = "") -> Path:
+        return self._email_of(pdf) if pdf else self._email(file)
+
+    def new_pdf_place(self, pdf: str) -> Path:
+        """Where to show a new invoice's PDF: the copy AP saved, or else its email."""
+        copies = self.desk.store.copies().get(pdf, [])
+        there = [p for c in copies if (p := self.folders.root.parent.parent / c.path).is_file()]
+        return there[0] if there else self._email_of(pdf)
+
+    def new_pdf(self, pdf: str) -> tuple[str, bytes]:
+        """The PDF as it is in its email."""
+        email = self._email_of(pdf)
+        data = read_pdf_of(email.parent, email.name, pdf, self.sleep)
+        return self.inbox.pdf_name(pdf), data
 
     # -- reminders -----------------------------------------------------------------------------
     def reminders(self) -> ReminderList:

@@ -209,7 +209,7 @@ def test_the_folders_of_a_misplaced_pdf_open(today):
 
 def test_remind_on_a_po_opens_that_person(app, page):
     ready(app, page)
-    page.keyboard.press("Control+4")
+    page.keyboard.press("Control+5")
     ask = page.locator("[data-ask]:visible").first
     name = ask.get_attribute("data-ask")
     ask.click()

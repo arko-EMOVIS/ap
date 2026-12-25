@@ -31,6 +31,7 @@ from ap.app.bridge_activity import ActivityApi
 from ap.app.bridge_base import BRIDGE_MARK, Turns, _api, error  # noqa: F401 - BRIDGE_MARK: the tests
 from ap.app.bridge_export import ExportApi
 from ap.app.bridge_metrics import MetricsApi
+from ap.app.bridge_new_invoices import NewInvoicesApi, mail_pdf
 from ap.app.bridge_reminders import RemindersApi
 from ap.app.bridge_settings import SettingsApi
 from ap.app.bridge_stamping import StampingApi
@@ -42,6 +43,7 @@ from ap.workspace import Engine, Workspace, run_engine
 
 log = logging.getLogger(__name__)
 
+DEMO_EMAILS = "Invoice Emails"  # in the made-up world (``ap.demo.emails``)
 POLL = 5.0  # seconds between looks at the files' times
 
 FileId = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_.-]{1,64}$")]
@@ -169,7 +171,8 @@ def _pick_workbook(window: Any, start: Path | None) -> Path | None:
 
 
 class Api(
-    ActivityApi, ExportApi, MetricsApi, RemindersApi, SettingsApi, StampingApi, UpdatesApi
+    ActivityApi, ExportApi, MetricsApi, NewInvoicesApi, RemindersApi, SettingsApi, StampingApi,
+    UpdatesApi,
 ):
     """Exposed to the page as ``window.pywebview.api``. ``window.py`` makes it, attaches the
     window, and starts the watch for changed files. Everything after ``demo`` is for tests."""
@@ -281,6 +284,7 @@ class Api(
     def _open_real(self, root: Path) -> Workspace:
         tag = hashlib.sha256(os.path.normcase(str(root)).encode()).hexdigest()[:12]
         self._real = self._make(root, self._local / "cache" / tag, demo=False)
+        self._real.desk.emails = self._emails_chosen()
         return self._real
 
     def _find_real(self) -> Workspace | None:
@@ -324,6 +328,8 @@ class Api(
             if not whole:
                 root = self._build_demo(home, place, day)
             self._world = self._make(root, place / "cache", demo=True)
+            emails = place / "World" / DEMO_EMAILS
+            self._world.desk.emails = emails if emails.is_dir() else None
             return self._world
 
     def _build_demo(self, home: Path, place: Path, day: date) -> Path:
@@ -596,16 +602,22 @@ class Api(
     # -- PDFs --------------------------------------------------------------------------------------
     @_api
     def pdf(self, file_id: Any = None) -> dict[str, Any]:
-        name, data = self._need().pdf(_FileIn(file=file_id).file)
+        ws, new = self._need(), mail_pdf(file_id)
+        name, data = ws.new_pdf(new) if new else ws.pdf(_FileIn(file=file_id).file)
         return {"name": name, "data": base64.b64encode(data).decode("ascii")}
 
     @_api
     def open_file(self, file_id: Any = None) -> dict[str, Any]:
-        return self._opened(self._need().pdf_path(_FileIn(file=file_id).file), self._open_file)
+        """The PDF in its app. Of a new invoice its email, in Outlook."""
+        ws, new = self._need(), mail_pdf(file_id)
+        path = ws.email_path(pdf=new) if new else ws.pdf_path(_FileIn(file=file_id).file)
+        return self._opened(path, self._open_file)
 
     @_api
     def show_in_folder(self, file_id: Any = None) -> dict[str, Any]:
-        return self._opened(self._need().pdf_path(_FileIn(file=file_id).file), self._show_file)
+        ws, new = self._need(), mail_pdf(file_id)
+        path = ws.new_pdf_place(new) if new else ws.pdf_path(_FileIn(file=file_id).file)
+        return self._opened(path, self._show_file)
 
     @_api
     def open_issue_folder(self, key: Any = None) -> dict[str, Any]:

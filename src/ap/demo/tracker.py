@@ -9,7 +9,7 @@ from pathlib import Path
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
-from openpyxl.worksheet.table import Table, TableStyleInfo
+from openpyxl.worksheet.table import Table, TableFormula, TableStyleInfo
 
 from ap.demo.model import COMPANIES, RECORDER, World, status_of
 
@@ -20,6 +20,7 @@ HEADERS = [
     "Notes", "GL", "WBS/Cost Center", "Service Period", "Passthrough", "Project",
     "Passthrough Month", "Payment Date", "Paid By", "Age", "Aging Range", "Status", "File Name",
 ]
+FORMULAS = ("Age", "Aging Range", "Status", "File Name")
 WIDTHS = [17, 17, 12, 35, 23, 15, 12, 12, 13, 12, 15, 70, 20, 59, 7, 17, 25, 14, 15, 17, 27, 10,
           22, 19, 14, 10, 21, 16, 14, 7, 14, 15, 78]
 ACCOUNTING = '_("$"* #,##0.00_);_("$"* \\(#,##0.00\\);_("$"* "-"??_);_(@_)'
@@ -73,6 +74,13 @@ def write_tracker(w: World, path: Path) -> None:
     ws.freeze_panes = "F3"
     table = Table(displayName="APInvoices", ref=f"A2:AG{ws.max_row}")
     table.tableStyleInfo = TableStyleInfo(name="TableStyleLight15", showRowStripes=True)
+    table._initialise_columns()
+    for column, name in zip(table.tableColumns, HEADERS, strict=True):
+        column.name = name
+        if name in FORMULAS:  # the table knows them, though the cells hold values
+            column.calculatedColumnFormula = TableFormula(
+                attr_text="APInvoices[[#This Row],[Paid By]]"
+            )
     ws.add_table(table)
     _cloud_sheet(w, wb.create_sheet("AWS PO Tracker"))
     wb.save(path)

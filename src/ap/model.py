@@ -512,7 +512,7 @@ class LineRule(M):
 # -- what was done in AP ----------------------------------------------------------------------
 ActKind = Literal[
     "done", "wrong", "mark", "reminder", "line", "assign", "export", "stamp", "move", "rename",
-    "recorded", "setting",
+    "recorded", "setting", "save",
 ]  # fmt: skip
 
 

@@ -2,7 +2,8 @@
 
 ``build_world(folder)`` writes the four company folders with their ``Accounts Payable`` trees, the
 tracker, today's four SAP exports, ``AP Matching Data`` and the invoice PDFs, and returns the 1391
-``Accounts Payable`` folder: the one the app points at. Everything in it is invented; ``CASES.md``
+``Accounts Payable`` folder: the one the app points at.
+The made-up email folder is beside them. Everything in it is invented; ``CASES.md``
 lists what it is there to show. The same day gives the same world.
 """
 
@@ -13,6 +14,7 @@ import shutil
 from pathlib import Path
 
 from ap.demo.data import write_data
+from ap.demo.emails import EMAILS, write_emails
 from ap.demo.filler import (
     build_history,
     build_open,
@@ -73,6 +75,7 @@ def build_world(folder: Path, today: dt.date | None = None) -> Path:
         if not marker.is_file():
             raise ValueError(f"{folder} already holds an AP folder that is not a demo.")
         shutil.rmtree(folder / GENERAL)  # yesterday's made-up copy: dates move every day
+        shutil.rmtree(folder / EMAILS, ignore_errors=True)
     folder.mkdir(parents=True, exist_ok=True)
     marker.write_text("Made-up AP data. AP may replace everything beside this file.\n",
                       encoding="utf-8")
@@ -87,6 +90,7 @@ def build_world(folder: Path, today: dt.date | None = None) -> Path:
     write_exports(w, exports)
     write_data(w, home / "AP Matching Data")
     write_pdfs(w, folder, pdf_folder)
+    write_emails(w, folder / EMAILS)
     return home
 
 

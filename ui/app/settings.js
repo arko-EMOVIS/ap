@@ -48,14 +48,16 @@
 
   /* ---------- the others ---------- */
   function folder(el) {
-    var s = S.setup || {}, short = function (p) { return p && s.folder && p.indexOf(s.folder) === 0 ? p.slice(s.folder.length + 1) : p; };
+    var s = S.setup || {}, mail = AP.newView.folder(), short = function (p) { return p && s.folder && p.indexOf(s.folder) === 0 ? p.slice(s.folder.length + 1) : p; };
     AP.draw(el, h`<section class="s4-pane" aria-label="Folder"><h2 class="s4-pane-title">Accounts Payable Folder</h2>
       <p class="am-path">${s.folder || 'Not set'}</p>
       <dl class="s4-dl"><div class="s4-dl-row"><dt>Tracker</dt><dd>${short(s.tracker) || 'Not found'}</dd></div><div class="s4-dl-row"><dt>SAP Exports</dt><dd>${short(s.exports) || 'Not found'}</dd></div><div class="s4-dl-row"><dt>Claude’s Results</dt><dd>${short(s.results) || 'No run yet'}</dd></div></dl>
       ${(s.problems || []).map(function (p) { return h`<p class="am-warn">${AP.icon('warning')}<span>${p}</span></p>`; })}
-      <div class="s4-row"><button class="s4-button" data-variant="tonal" data-color="neutral" type="button" data-choose>Choose Folder</button></div></section>`);
+      <div class="s4-row"><button class="s4-button" data-variant="tonal" data-color="neutral" type="button" data-choose>Choose Folder</button></div></section>
+      ${mail ? h`<section class="s4-pane" aria-label="Email Folder"><h2 class="s4-pane-title">Email Folder</h2><p class="am-path">${mail.folder || 'Not set'}</p>${mail.folder && !mail.found ? h`<p class="am-warn">${AP.icon('warning')}<span>The folder was not found.</span></p>` : ''}
+      <div class="s4-row"><button class="s4-button" data-variant="tonal" data-color="neutral" type="button" data-choose-emails>Choose Folder</button></div></section>` : ''}`);
   }
-  var KEYS = [['Next or Previous Item', ['↑', '↓']], ['Copy and Go to Cell', ['Enter']], ['Done', ['D']], ['Dismiss', ['X']], ['Undo', ['Ctrl', 'Z']], ['Search', ['Ctrl', 'F']], ['All Commands', ['Ctrl', 'K']], ['Export to Excel', ['Ctrl', 'E']], ['Go to Screen', ['Ctrl', '1 to 7']], ['Text Size', ['Ctrl', '+ or -']], ['Refresh', ['F5']], ['Back', ['Alt', '←']]];
+  var KEYS = [['Next or Previous Item', ['↑', '↓']], ['Copy and Go to Cell', ['Enter']], ['Done', ['D']], ['Dismiss', ['X']], ['Undo', ['Ctrl', 'Z']], ['Search', ['Ctrl', 'F']], ['All Commands', ['Ctrl', 'K']], ['Export to Excel', ['Ctrl', 'E']], ['Go to Screen', ['Ctrl', '1 to 8']], ['Text Size', ['Ctrl', '+ or -']], ['Refresh', ['F5']], ['Back', ['Alt', '←']]];
   function keys(el) {
     AP.draw(el, h`<section class="s4-pane" aria-label="Keyboard Shortcuts"><h2 class="s4-pane-title">Keyboard Shortcuts</h2><dl class="am-keys">${KEYS.map(function (k) { return h`<div><dt>${k[0]}</dt><dd>${k[1].map(function (x) { return h`<kbd class="s4-kbd">${x}</kbd>`; })}</dd></div>`; })}</dl></section>`);
   }
@@ -95,6 +97,7 @@
     if (e.target.id !== 'demo') return;
     AP.api.set_demo(e.target.checked).then(function (r) { if (AP.isError(r)) { e.target.checked = !e.target.checked; AP.say(r.error.message); } else location.reload(); });
   });
+  AP.on('new', function () { AP.settings.redraw('folder'); });
   var painted = false;
   AP.on('state', function () { if (!painted && S.info.version) { painted = true; render(true); } else { AP.settings.redraw('folder'); AP.settings.redraw('about'); } });
 })();
