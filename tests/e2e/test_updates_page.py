@@ -31,6 +31,13 @@ def test_the_key_the_update_and_the_restart(app, page, tmp_path):
     panel = page.locator("#settings-open")
     page.locator("#update-check").click()
     expect(panel).to_contain_text("The AP repository is private")
+    # news of the check that arrives now leaves the key box alone
+    page.locator("#key-box").focus()
+    page.evaluate("window.box = document.activeElement")
+    page.evaluate("s => AP.emit('update', s)", {**up.status(), "state": "checking", "message": ""})
+    expect(panel).to_contain_text("Checking for updates.")
+    assert page.evaluate("document.activeElement === box && box.isConnected")
+    page.evaluate("s => AP.emit('update', s)", up.status())
     page.locator("#key-box").fill("hello")
     panel.get_by_role("button", name="Save Key").click()
     expect(page.locator(".s4-snackbar").last).to_contain_text("not a GitHub key")

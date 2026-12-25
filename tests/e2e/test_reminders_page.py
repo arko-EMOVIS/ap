@@ -12,6 +12,8 @@ from ap.app.selftest import refresh_once
 from ap.errors import APError
 from ap.model import Person
 
+from .harness import ANSWERED, at_rest
+
 pytestmark = pytest.mark.e2e
 
 NOBODY = "Theo Lindqvist"  # left without an address
@@ -36,8 +38,7 @@ def ready(app, page, opened):
             email = f"{name.split()[0].lower()}@example.com"
             store.save_person(Person(name=name, email=email, **BOSS))
     page.goto(app.url)
-    page.wait_for_function("window.AP && AP.store.phase === 'ready' && !AP.store.refreshing",
-                           timeout=30_000)
+    at_rest(app, page)
     page.locator('.s4-nav-rail [data-view="reminders"]').click()
     page.locator(".am-per").first.wait_for()
     return page
@@ -68,6 +69,7 @@ def saved(app, row_id):
 
 def settle(page):
     page.wait_for_timeout(600)
+    page.wait_for_function(ANSWERED)  # what was saved is saved
 
 
 def answer_tracker_question(page):
@@ -203,8 +205,7 @@ def test_the_demo_never_opens_outlook(app, ready, opened):
     app.api.set_demo(True)
     refresh_once(app.api)
     page.reload()
-    page.wait_for_function("window.AP && AP.store.phase === 'ready' && !AP.store.refreshing",
-                           timeout=30_000)
+    at_rest(app, page)
     app.api._current().reminder_store.save_person(
         Person(name="Priya Nair", email="priya@example.com"))
     page.evaluate("AP.store.load()")
@@ -326,6 +327,25 @@ def test_the_email_text(app, ready):
     assert settings_of(app)["greeting"] == "Hello {FirstName},"
 
 
+def test_words_that_were_not_saved_stay_in_the_box(app, ready):
+    page = ready
+    page.locator("#rem-text").click()
+    greeting = page.locator("#mail-greeting")
+    greeting.wait_for()
+    page.evaluate("""() => { window.real = AP.api.set_reminder_settings;
+        AP.api.set_reminder_settings = async () => ({ error: { code: 'x', message: 'No' } }); }""")
+    greeting.fill("Good morning {FirstName},")
+    greeting.press("Tab")
+    page.locator("#mail-saved", has_text="Not saved").wait_for()
+    settle(page)
+    assert greeting.input_value() == "Good morning {FirstName},"
+    page.evaluate("AP.api.set_reminder_settings = real")
+    page.evaluate("window.dispatchEvent(new Event('blur'))")  # the next save has them too
+    page.locator("#mail-saved", has_text="Saved").wait_for()
+    settle(page)
+    assert settings_of(app)["greeting"] == "Good morning {FirstName},"
+
+
 def test_the_reminders_own_settings(app, ready):
     page = ready
     page.evaluate("AP.settings.show('reminders')")
@@ -340,6 +360,66 @@ def test_the_reminders_own_settings(app, ready):
     settle(page)
     assert settings_of(app)["sender"] == "ap@example.com"
     assert settings_of(app)["pending_approval"] is True
+
+
+HOLD = """() => { const real = AP.api.set_reminder_settings; window.held = []; window.asked = [];
+    AP.api.set_reminder_settings = c => { asked.push(c);
+        return real(c).then(r => new Promise(ok => {
+        const no = { error: { code: 'x', message: 'No' } };
+        held.push(() => ok(window.refuse ? no : r)); })); }; }"""
+
+
+def test_a_setting_stays_as_set_while_an_earlier_one_is_saved(app, ready):
+    page = ready
+    page.evaluate("AP.settings.show('reminders')")
+    page.evaluate(HOLD)  # every answer waits until it is let go
+    page.locator("#set-sender").fill("ap@example.com")
+    page.locator("#set-sender").press("Tab")
+    page.wait_for_function("held.length === 1")
+    box = page.locator("#set-pa")
+    box.check(force=True)
+    page.wait_for_timeout(200)
+    assert page.evaluate("asked.length") == 1  # one after the other: their order is certain
+    page.evaluate("held[0]()")
+    page.wait_for_function("held.length === 2")
+    assert box.is_checked()
+    page.evaluate("held[1]()")
+    page.wait_for_timeout(200)
+    assert box.is_checked() and settings_of(app)["pending_approval"] is True
+    assert settings_of(app)["sender"] == "ap@example.com"
+    # refused: the page shows what the file has
+    page.evaluate("window.refuse = true")
+    page.evaluate("""() => { const real = AP.api.set_reminder_settings;
+        AP.api.set_reminder_settings = c => real({}); }""")
+    page.locator("#set-cc").fill("boss@example.com")
+    page.locator("#set-cc").press("Tab")
+    box.uncheck(force=True)
+    page.wait_for_function("held.length === 3")
+    page.evaluate("held[2]()")
+    page.wait_for_function("held.length === 4")
+    page.evaluate("held[3]()")
+    page.wait_for_function("document.getElementById('set-pa').checked")
+    page.wait_for_function("document.getElementById('set-cc').value === ''")
+
+
+def test_undo_of_the_default_text_right_after_typing(app, ready):
+    page = ready
+    page.locator("#rem-text").click()
+    greeting = page.locator("#mail-greeting")
+    greeting.wait_for()
+    # the answer to the first save is slower than the answer to the second
+    page.evaluate("""() => { const real = AP.api.set_reminder_settings; let n = 0;
+        AP.api.set_reminder_settings = c => { const wait = n++ ? 0 : 500;
+            return real(c).then(r => new Promise(ok => setTimeout(() => ok(r), wait))); }; }""")
+    greeting.fill("Hello {Frist},")
+    page.locator('[data-reset="greeting"]').click()
+    page.wait_for_timeout(1000)
+    settle(page)
+    assert settings_of(app)["greeting"] == "Hello {FirstName},"
+    page.get_by_role("button", name="Undo", exact=True).last.click()
+    settle(page)
+    assert settings_of(app)["greeting"] == "Hello {Frist},"
+    assert greeting.input_value() == "Hello {Frist},"
 
 
 def test_an_address_is_kept_when_ap_closes_while_it_is_typed(app, ready):
@@ -427,8 +507,9 @@ def test_saved_is_said_only_when_the_newest_words_are(app, ready):
     page.locator("#mail-greeting").fill("Hi")
     page.wait_for_function("answers.length === 1")
     page.locator("#mail-greeting").fill("Hi there")
-    page.wait_for_function("answers.length === 2")
+    page.wait_for_timeout(900)  # its save has begun, and waits for the first
     page.evaluate("answers[0]()")
+    page.wait_for_function("answers.length === 2")
     page.wait_for_timeout(200)
     assert page.locator("#mail-saved").inner_text() == ""
     page.evaluate("answers[1]()")

@@ -79,7 +79,7 @@ jobs:
       # The page in Edge (the engine under WebView2) on the real Python, through the test harness on
       # 127.0.0.1 (tests/e2e/harness.py). Dev only: tests/ is never packaged.
       - name: End-to-end tests
-        run: python -m pytest -q -rs tests/e2e
+        run: python -m pytest -q -rs -n 2 tests/e2e
 
       - name: App version
         id: version
