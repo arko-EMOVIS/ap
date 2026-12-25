@@ -78,7 +78,8 @@ the commands. *Export to Excel* asks where, and replaces its own file only while
 
 Find the row in the tracker **that is open in Excel** by invoice number and vendor ID, not by a remembered row number:
 rows move when people sort. Match the value in the vendor column too; if it is not found exactly once, say so and
-select nothing. Never write a cell, never save, never change a filter; if a filter hides the row, say so.
+select nothing. Never write a cell, never save. If a filter hides
+the row, clear that table's filter (Arko, December 25); its sorting and every other filter stay.
 
 ## 4. The build
 

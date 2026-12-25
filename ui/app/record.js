@@ -180,7 +180,7 @@
     return AP.toClipboard(date).then(function (ok) {
       if (!ok) return 'Not copied. Try again.';
       return AP.api.go_to_cell(i.id, field).then(function (r) {
-        if (!AP.isError(r)) return r.hidden ? 'Copied. ' + (r.message || 'A filter hides that row in Excel.') : 'Copied, ' + r.cell + ' is selected in Excel. It leaves this list once the tracker is saved.';
+        if (!AP.isError(r)) return r.hidden ? 'Copied. ' + (r.message || 'A filter hides that row in Excel.') : 'Copied, ' + r.cell + ' is selected in Excel.' + (r.cleared ? ' AP cleared the filter.' : '') + ' It leaves this list once the tracker is saved.';
         if (r.error.code === 'tracker_not_open') AP.say('The tracker is not open.', 'Open Tracker', AP.openTracker);
         return 'Copied. ' + r.error.message;
       });
