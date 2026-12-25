@@ -46,6 +46,7 @@ PUBLIC = {
     "stamp_look", "stamp", "look_moves", "move_pdfs",
     "stamp_pdfs", "stamp_folders", "assign_reminder",
     "set_recorded", "undo_batch",
+    "update_cell", "update_date",
 }  # fmt: skip
 
 

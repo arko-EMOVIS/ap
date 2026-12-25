@@ -7,6 +7,10 @@ Start here. The documents of the first app and the agent before it were deleted 
 
 - **Arko starts using AP for real on Monday, December 28, 2026.** The released AP Beta is the redesigned app from the merge of PR 113
   on. Never tried: real PDFs and Acrobat, real payment lines, several emails in Outlook, two screens with different scaling.
+- **Update Cell (Arko, December 25, 2026), hard rule 3 changed for it:** one click enters one value in the tracker that is open in
+  Excel, with Undo (`docs/PLAN.md` section 3). It stays off `main`, so out of the released AP Beta, until Arko has tried it on Sample
+  Data with real Excel. Not proven: real Excel, and a tracker that several people have open at once. Claude's readings, not
+  confirmed: a hidden row is not updated until the filter is cleared; a date is entered only in an empty cell.
 - **Move PDF (Arko, December 24, 2026), replaces 7B:** File Issues moves a misplaced PDF to the folder the tracker says, one or all
   the certain ones, with Undo in the list and in History (`src/ap/moving.py`, hard rule 1 changed for it). Claude's readings, not
   confirmed: a PDF is not in "all" when it carries a SAP number and the tracker says Pending, a payment number and the tracker says

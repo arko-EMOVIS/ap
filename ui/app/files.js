@@ -125,7 +125,7 @@
   function want(key) { wanted = key; wantedAt = Date.now(); }
   function undo() { if (leaving) undoNow = true; else if (back) back(); else S.undo(); }
   AP.on('view', function () { back = null; });
-  AP.on('undone', function (act) { back = null; if (act.undo && act.undo.do === 'mark' && !AP.foot.busy) want(act.undo.key); });
+  AP.on('undone', function (act) { back = null; if (S.markOf(act) && !AP.foot.busy) want(S.markOf(act)); });
   function show(f, ways) {
     return ways.reduce(function (before, way) {
       return before.then(function (r) { return AP.isError(r) ? r : way === 'to' ? AP.api.open_issue_folder(f.key) : AP.api.show_in_folder(f.file_id); });

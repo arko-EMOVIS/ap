@@ -116,7 +116,7 @@
         <div class="am-buttons"><button class="s4-button" type="button" id="record-paste">File Invoices</button></div></section>` : ''}
       ${what === 'enter' ? h`<section class="s4-pane am-rec-state"><p class="am-say">SAP ${S.snap.recorded[id].sap} is on the PDF. Enter the date in the tracker to complete it.</p>
         ${AP.copy('Date Recorded', recordedOn(i))}
-        <div class="am-buttons"><button class="s4-button" type="button" id="record-date">Copy and Go to Cell${AP.kbd('Enter')}</button></div></section>` : ''}
+        <div class="am-buttons"><button class="s4-button" type="button" id="record-update">Update Cell${AP.kbd('Ctrl Enter')}</button><button class="s4-button" data-variant="tonal" data-color="neutral" type="button" id="record-date" data-tooltip="Copy the date and select the cell">Go to Cell${AP.kbd('Enter')}</button></div></section>` : ''}
       ${what === 'ready' ? '' : P.did(id)}
       <div class="am-rec-boxes" aria-label="What SAP asks for" role="group">${boxes(i).map(box)}</div>${coding(i)}${taxes(i)}
       ${what === 'ready' ? h`<div class="am-buttons am-rec-end"><button class="s4-button" type="button" id="record-done">${AP.icon('check')}Mark as Recorded${AP.kbd('R')}</button><span class="am-grow"></span><button class="s4-button" data-variant="tonal" data-color="neutral" type="button" id="record-skip">Skip${AP.kbd('S')}</button></div>` : ''}
@@ -174,6 +174,24 @@
     function tell(t) { if (q.current === i.id) { told = t; paint(); } }
     AP.enterDate(i, 'Date Recorded', recordedOn(i)).then(function (t) { going = false; tell(t); });
   }
+  function update() {
+    var i = S.inv[q.current]; if (!i || going || state(i) !== 'enter') return; going = true; told = 'Updating…'; paint();
+    AP.updateDate(i, 'Date Recorded').then(function (t) { going = false; if (q.current === i.id) { told = t; paint(); } });
+  }
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Enter' || !e.ctrlKey || e.shiftKey || e.altKey || e.repeat || !q.visible() || AP.typing(e)) return;
+    e.preventDefault(); update();
+  });
+
+  /* AP enters the date in the open tracker. The promise gives what to say */
+  AP.updateDate = function (i, field) {
+    return AP.api.update_date(i.id, field).then(function (r) {
+      if (AP.isError(r)) { if (r.error.code === 'tracker_not_open') AP.say('The tracker is not open.', 'Open Tracker', AP.openTracker); return r.error.message; }
+      if (r.already) return r.cell + ' already has this date. It leaves this list once the tracker is saved.';
+      AP.say('Updated ' + r.cell + ': ' + i.vendor + ' ' + i.number, 'Undo', function () { S.undo(r.act); });
+      return 'Updated ' + r.cell + '. ' + (r.saves ? 'It leaves this list after the next refresh.' : 'Save the tracker to keep it.');
+    }).catch(function () { return 'Not updated. Try again.'; });
+  };
 
   /* a date for the tracker: on the clipboard, and its cell selected in Excel. The promise gives what to say */
   AP.enterDate = function (i, field, date) {
@@ -203,6 +221,7 @@
     else if (b.id === 'record-add') find();
     else if (b.id === 'record-drop') { var gone = q.current, to = after(gone); delete added[gone]; if (to) q.select(to, true); render(); }
     else if (b.id === 'record-skip') skip();
+    else if (b.id === 'record-update') update();
     else if (b.id === 'record-date') { if (Date.now() - copyClick > TWICE) { copyClick = Date.now(); date(); } }
     else if (b.id === 'record-paste' || b.hasAttribute('data-finish')) AP.sapView.finish();
   });

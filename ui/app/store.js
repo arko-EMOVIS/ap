@@ -93,6 +93,18 @@
       return r.act || true;
     });
   };
+  /* AP enters the new value in the open tracker and marks the change done. The mark shows only when take() is called, so the
+     item can leave the list first. The promise gives the answer, or the error */
+  S.updateCell = function (key) {
+    return AP.api.update_cell(key).then(function (r) {
+      if (!AP.isError(r)) r.take = function () {
+        S.marks[key] = r.mark; S.acked[key] = true; S.mine[key] = { mark: r.mark, saved: Date.now() }; AP.emit('data'); return r.act;
+      };
+      return r;
+    });
+  };
+  /* the mark an act made, also when it came with an updated cell */
+  S.markOf = function (a) { var u = a.undo || {}; return u.do === 'mark' ? u.key : u.do === 'cell' && u.mark ? u.mark.key : ''; };
   /* put an item back that was marked before, however long ago */
   S.unmark = function (key) {
     var now = S.marks[key];
@@ -129,6 +141,7 @@
     var u = a.undo || {}, best = '';
     if (!S.snap || !a.undo) return '';
     if (u.do === 'recorded') return S.inv[u.key] ? u.key : '';
+    if (u.do === 'cell') return S.inv[u.invoice] ? u.invoice : '';
     if (u.do === 'stamp' || u.do === 'move') return (u.files || []).length === 1 && S.inv[u.files[0].invoice] ? u.files[0].invoice : '';
     if (u.do === 'mark') Object.keys(S.inv).forEach(function (id) { if (String(u.key).indexOf(id + '|') === 0 && id.length > best.length) best = id; });
     return best;
@@ -139,11 +152,11 @@
     return S.acts.filter(function (a) {
       if (a.undone || !a.undo || S.actInvoice(a) !== id || a.undo.not) return false;
       if (a.kind === 'recorded' && !S.snap.recorded[id]) return false;
-      var k = a.undo.do === 'stamp' || a.undo.do === 'move' ? a.id : a.undo.do + a.undo.key; if (seen[k]) return false;
+      var k = a.undo.do === 'stamp' || a.undo.do === 'move' ? a.id : S.markOf(a) || a.undo.do + a.undo.key; if (seen[k]) return false;
       return seen[k] = true;
     });
   };
-  S.BACK = { done: 'Reopen', wrong: 'Reopen', recorded: 'Mark as Not Recorded', stamp: 'Remove Stamp', move: 'Move Back', assign: 'Unassign' };
+  S.BACK = { done: 'Reopen', wrong: 'Reopen', recorded: 'Mark as Not Recorded', stamp: 'Remove Stamp', move: 'Move Back', assign: 'Unassign', cell: 'Restore' };
   S.takeBack = function (a) {
     var id = a.undo && a.undo.key, r = a.kind === 'recorded' && S.snap.recorded[id];
     if (!r || !r.sap) return S.undo(a.id);
@@ -176,7 +189,7 @@
      Python at once, so closing AP loses none */
   var page = String(Date.now()) + Math.random(), turn = 0;
   S.queue = queue;
-  ['set_mark', 'clear_mark', 'assign_line', 'remove_line_rule', 'export_excel', 'open_reminders', 'set_recorded', 'assign_reminder'].forEach(function (m) {
+  ['set_mark', 'clear_mark', 'assign_line', 'remove_line_rule', 'export_excel', 'open_reminders', 'set_recorded', 'assign_reminder', 'update_cell', 'update_date'].forEach(function (m) {
     var call = AP.api[m];
     AP.api[m] = function () {
       var a = Array.prototype.slice.call(arguments);
@@ -189,13 +202,13 @@
   function undone(acts, text) {
     acts.forEach(function (act) {
       var undo = act.undo || {};
-      if (undo.do === 'mark') { delete S.mine[undo.key]; delete S.acked[undo.key]; }
+      var key = S.markOf(act); if (key) { delete S.mine[key]; delete S.acked[key]; }
       if (undo.do === 'recorded') delete S.rec[undo.key];
     });
     AP.say(text);
     acts.forEach(function (act) { AP.emit('undone', act); });
     return Promise.all([S.readActs(), S.reload()]).then(function () {
-      if (acts.some(function (act) { var d = (act.undo || {}).do; return d !== 'recorded' && (d !== 'mark' || act.kind === 'wrong'); })) S.recheck();
+      if (acts.some(function (act) { var d = (act.undo || {}).do; return d !== 'recorded' && d !== 'cell' && (d !== 'mark' || act.kind === 'wrong'); })) S.recheck();
       return true;
     });
   }

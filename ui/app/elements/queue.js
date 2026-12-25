@@ -113,7 +113,7 @@
     AP.foot.busy = true;
     return keys.reduce(function (go, k) {
       return go.then(function () {
-        var act = S.acts.filter(function (a) { return !a.undone && a.undo && a.undo.do === 'mark' && a.undo.key === k; })[0];
+        var act = S.acts.filter(function (a) { return !a.undone && S.markOf(a) === k; })[0];
         if (act) return S.undo(act.id);
         return S.unmark(k).then(function (ok) { if (ok) { AP.say('Undone. If it still applies, it shows now or after Claude’s next run.'); S.recheck(); } });
       });

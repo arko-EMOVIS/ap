@@ -18,7 +18,8 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import date, datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -78,6 +79,11 @@ class _RecordedIn(BaseModel):
 class _CellIn(BaseModel):
     invoice: Text
     column: Text
+
+
+class _DayIn(BaseModel):
+    invoice: Text
+    column: Literal["Date Recorded", "Payment Date"]
 
 
 class _DemoIn(BaseModel):
@@ -259,6 +265,7 @@ class Api(ActivityApi, ExportApi, MetricsApi, RemindersApi, StampingApi):
         ws = Workspace(
             root, cache, demo=demo, engine=self._engine, emit=emit,
             today=self._today, now=self._now, sleep=self._sleep,
+            use_excel=lambda: self._excel(holder[0]),
         )  # fmt: skip
         holder.append(ws)
         return ws
@@ -540,18 +547,34 @@ class Api(ActivityApi, ExportApi, MetricsApi, RemindersApi, StampingApi):
         data = _CellIn(invoice=invoice_id, column=field)
         ws = self._need()
         invoice, twins = ws.invoice_and_twins(data.invoice)
+        with self._excel(ws) as (door, target):
+            return excel.go_to_cell(door, target, invoice, data.column, twins, sleep=self._sleep)
+
+    @contextmanager
+    def _excel(self, ws: Workspace) -> Iterator[tuple[excel.ExcelDoor, excel.Target]]:
+        """Excel, for one use at a time."""
         tracker = ws.folders.tracker(self._today())
         if tracker is None:
-            return error("tracker_not_open", "The AP tracker was not found in its folder.")
+            raise APError("tracker_not_open", "The AP tracker was not found in its folder.")
         if not self._excel_lock.acquire(timeout=5):
-            return error("excel_busy", excel.BUSY)
+            raise APError("excel_busy", excel.BUSY)
         try:
-            target = excel.Target(tracker, demo=ws.demo)
-            return excel.go_to_cell(
-                self._door(), target, invoice, data.column, twins, sleep=self._sleep
-            )
+            yield self._door(), excel.Target(tracker, demo=ws.demo)
         finally:
             self._excel_lock.release()
+
+    @_api
+    def update_cell(self, key: Any = None) -> dict[str, Any]:
+        """Enter one of Today's changes in the open tracker, and mark it done."""
+        got, mark, act = self._need().update_cell(_KeyIn(key=key).key)
+        return {**got, "mark": mark.model_dump(mode="json"), "act": act.id}
+
+    @_api
+    def update_date(self, invoice_id: Any = None, field: Any = None) -> dict[str, Any]:
+        """Enter the day an invoice was recorded or paid in the open tracker."""
+        data = _DayIn(invoice=invoice_id, column=field)
+        got, act = self._need().update_date(data.invoice, data.column)
+        return {**got, "act": act.id if act else ""}
 
     @_api
     def open_tracker(self) -> dict[str, Any]:

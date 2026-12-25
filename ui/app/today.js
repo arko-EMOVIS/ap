@@ -1,5 +1,6 @@
-/* Today: what to change in the tracker, one invoice at a time. Copy the new value and go to its cell (Enter), paste it, then
-   say it is done (D) or wrong (W). Enter never marks anything, and Done stands far from Copy, so a double press is harmless. */
+/* Today: what to change in the tracker, one invoice at a time. Update enters the value in the open tracker and settles the
+   change (Ctrl+Enter). Or copy it and go to its cell (Enter), paste it, then say it is done (D) or wrong (X). Enter alone never
+   changes or marks anything, so a double press is harmless. */
 (function () {
   var AP = window.AP, h = AP.h, S = AP.store, P = AP.proof, company = '', q, side, foot, last = null;
   var FIELDS = ['PR/PO', 'GR'], WRONG = 'today-wrong', TWICE = 400;
@@ -63,7 +64,7 @@
       <section class="s4-pane am-act" aria-label="The change">
         <div class="am-line"><p class="am-say am-grow">${why(x)}</p><span class="am-tags">${c.late ? AP.status('Tracker Not Updated', 'warning') : c.sure ? '' : AP.status('Suggestion, ' + c.confidence, 'info')}${low ? AP.status('PO Running Low', 'warning') : ''}</span></div>
         ${P.changes(x.changes, i)}
-        <div class="am-buttons"><button class="s4-button" type="button" id="today-copy"><span>Copy and Go to ${P.cell(c, i)}</span>${AP.kbd('Enter')}</button><span class="am-grow"></span>
+        <div class="am-buttons">${ours(c) ? h`<button class="s4-button" type="button" id="today-update"><span>Update ${P.cell(c, i)}</span>${AP.kbd('Ctrl Enter')}</button><button class="s4-button" data-variant="tonal" data-color="neutral" type="button" id="today-copy" data-tooltip="Copy the value and select the cell"><span>Go to Cell</span>${AP.kbd('Enter')}</button>` : h`<button class="s4-button" type="button" id="today-copy"><span>Copy and Go to ${P.cell(c, i)}</span>${AP.kbd('Enter')}</button>`}<span class="am-grow"></span>
           <button class="s4-button" data-variant="tonal" data-color="neutral" type="button" id="today-bad">Dismiss${AP.kbd('X')}</button><button class="s4-button" data-variant="tonal" data-color="neutral" type="button" id="today-done">${AP.icon('check')}Done${AP.kbd('D')}</button></div>
         <p class="am-muted am-told" id="today-told" role="status"></p>
         ${AP.wrongNote(WRONG, c.key, 'Claude reads this before its next run and will not suggest it again.', both && x.changes.map(function (y) { return [y.key, y.field + ' ' + y.to]; }))}
@@ -88,7 +89,8 @@
   function paint() {
     var x = item(), b = AP.$('today-copy'); if (!x || !b) return;
     if (!x.changes[line]) line = 0;
-    b.firstChild.textContent = 'Copy and Go to ' + P.cell(x.changes[line], x.inv);
+    var c = x.changes[line], u = AP.$('today-update');
+    if (u) u.firstChild.textContent = 'Update ' + P.cell(c, x.inv); else b.firstChild.textContent = 'Copy and Go to ' + P.cell(c, x.inv);
     AP.$('today-work').querySelectorAll('[data-line]').forEach(function (el, k) { el.dataset.on = String(k === line); });
     var next = x.changes[x.changes.length - 1].next;
     AP.$('today-told').textContent = told || (next ? 'Next: ' + next : '');
@@ -114,10 +116,41 @@
     }).then(function () { going = false; }, function () { going = false; });
   }
 
+  /* ---------- update: AP enters the value ---------- */
+  /* AP enters only what is on its list now, with the value written the tracker's way */
+  var busy = false;
+  function ours(c) { return !!S.change[c.key]; }
+  function update() {
+    var x = item(), c = x && x.changes[line]; if (!c || !ours(c) || going || leaving || q.held() || Date.now() - settledAt < SLOW) return;
+    var id = q.current, name = x.inv.vendor + ' ' + x.inv.number, cell = P.cell(c, x.inv);
+    going = busy = true; told = 'Updating ' + cell + '…'; paint();
+    S.updateCell(c.key).then(function (r) {
+      going = busy = false; settledAt = Date.now();
+      var here = q.current === id;
+      if (AP.isError(r)) {
+        if (here) { told = r.error.message; paint(); }
+        if (r.error.code === 'tracker_not_open') AP.say('The tracker is not open.', 'Open Tracker', AP.openTracker); else if (!here) AP.say(name + ': ' + r.error.message);
+        return;
+      }
+      var says = r.already ? r.cell + ' already has this value: ' + name : 'Updated ' + r.cell + ': ' + name + (r.saves ? '' : '. Save the tracker to keep it.'), now = here && item();
+      function save() {
+        leaving = false; if (here) { q.acted = true; told = ''; q.mine = now && now.changes.length < 2 ? id : null; }
+        r.take();
+        AP.say(says, 'Undo', back = function () { back = null; S.undo(r.act); });
+        if (undoNow) { undoNow = false; back(); }
+      }
+      if (now && now.changes.length < 2) { leaving = true; q.leave(save); } else save();
+    }, function () { going = busy = false; if (q.current === id) { told = 'Not updated. Try again.'; paint(); } });
+  }
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Enter' || !e.ctrlKey || e.shiftKey || e.altKey || e.repeat || !q.visible() || AP.typing(e)) return;
+    e.preventDefault(); update();
+  });
+
   /* ---------- done and wrong ---------- */
-  var leaving = false, undoNow = false, settledAt = 0, wanted = '', wantedAt = 0, back = null;
+  var SLOW = 800, leaving = false, undoNow = false, settledAt = 0, wanted = '', wantedAt = 0, back = null;
   function settle(status, note, some) {
-    var x = item(); if (!x || leaving || q.held() || Date.now() - settledAt < TWICE) return;
+    var x = item(); if (!x || leaving || busy || q.held() || Date.now() - settledAt < TWICE) return;
     var list = x.changes.filter(function (c) { return !some || some.indexOf(c.key) >= 0; }); if (!list.length) return;
     var name = x.inv.vendor + ' ' + x.inv.number;
     q.acted = true; leaving = true; settledAt = Date.now(); told = '';
@@ -142,7 +175,7 @@
   /* U: the last thing done here, also while it is still being saved */
   function undo() { if (leaving) undoNow = true; else if (back) back(); else S.undo(); }
   AP.on('view', function () { back = null; });
-  AP.on('undone', function (act) { back = null; if (act.undo && act.undo.do === 'mark' && !AP.foot.busy) want(act.undo.key); });
+  AP.on('undone', function (act) { back = null; if (S.markOf(act) && !AP.foot.busy) want(S.markOf(act)); });
   function reopen() {
     if (!wanted) return;
     if (Date.now() - wantedAt > 8000) { wanted = ''; return; }
@@ -154,7 +187,7 @@
   AP.today = {
     /* what Export to Excel writes: every change with its mark, for the company picked */
     ids: function () { return company ? S.snap.changes.filter(function (c) { return S.inv[c.invoice_id].company === company; }).map(function (c) { return c.key; }) : null; },
-    copy: copy, any: function () { return S.phase === 'ready' && !!item(); }, left: left,
+    copy: copy, update: update, canUpdate: function () { var x = item(); return !!x && !!x.changes[line] && ours(x.changes[line]); }, any: function () { return S.phase === 'ready' && !!item(); }, left: left,
     open: function (invoiceId) { AP.go('today'); company = ''; render(); items().some(function (x) { return x.inv.id === invoiceId && q.select(x.id); }); }
   };
   document.addEventListener('click', function (e) {
@@ -162,6 +195,7 @@
     var own = b.closest('#today-work [data-line]');
     if (own) { line = +own.dataset.line; if (going) other = item().changes[line]; told = 'Copied.'; paint(); }
     if (b.id === 'today-twins-open') { q.clear(); var again = AP.$('today-twins-open'); if (again) again.focus({ preventScroll: true }); }
+    else if (b.id === 'today-update') update();
     else if (b.id === 'today-copy') { copyClick = Date.now(); copy(); }
     else if (b.id === 'today-done') { if (Date.now() - copyClick > TWICE) settle('done'); }
     else if (b.id === 'today-bad') AP.askWrong(WRONG);

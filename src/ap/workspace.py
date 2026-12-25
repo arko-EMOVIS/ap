@@ -25,6 +25,7 @@ from pydantic import ValidationError
 from ap import claude_run, excel, folders, listing, metrics, recorded, sources
 from ap.activity import Activity
 from ap.duplicates import find_duplicates, not_dismissed
+from ap.entering import Enterer, UseExcel
 from ap.errors import APError
 from ap.export_check import Counts
 from ap.folders import Folders
@@ -146,6 +147,7 @@ class Workspace:
         now: Callable[[], datetime] = lambda: datetime.now().astimezone(),
         sleep: Callable[[float], None] = time.sleep,
         clock: Callable[[], float] = time.monotonic,
+        use_excel: UseExcel | None = None,
     ) -> None:
         self.folders = Folders(Path(root))
         self.cache = cache
@@ -167,11 +169,14 @@ class Workspace:
             str(saved["key"]), str(saved["name"]), str(saved["says"]), str(saved["since"])
         )
         self.activity.undoers[recorded.KIND] = lambda saved: None
+        self.enterer = Enterer(use_excel, self.activity, sleep=sleep) if use_excel else None
+        self.activity.undoers["cell"] = self._undo_cell
         self.reminder_store = ReminderStore(self.area, self.folders.data, backups, now=now)
         self.copies = sources.Copies(self.area, cache, sleep)
         self.counts = Counts(self.area, cache / "export-counts.json")
         self._lock = threading.RLock()  # the fields below
         self._recording = threading.Lock()
+        self._entering = threading.Lock()  # one cell at a time
         self._running: threading.Thread | None = None
         self._snapshot: Snapshot | None = None
         self._paths: dict[str, str] = {}
@@ -553,18 +558,24 @@ class Workspace:
         return self.mark(key, status, note)[0]
 
     def mark(self, key: str, status: str, note: str) -> tuple[Mark, Act]:
+        mark, text, saved = self._mark(key, status, note)
+        kind = _SAID.get(status, ("mark", ""))[0]
+        return mark, self.activity.add(kind, text, saved)
+
+    def _mark(self, key: str, status: str, note: str) -> tuple[Mark, str, dict[str, Any]]:
+        """The mark, and for the history: what was done, and what taking it back needs."""
         label = self._label(key)
         before, typed = None, None
         if isinstance(key, str):
             before, typed = self.current_marks().get(key), self._typed(key)
         mark = self.marks.set(key, status, note, label, self._billed().get(key))
-        kind, said = _SAID.get(status, ("mark", "Marked"))
+        said = _SAID.get(status, ("", "Marked"))[1]
         saved = {"do": "mark", "key": key, "status": mark.status, "note": mark.note}
         if typed is not None:
             saved["typed"] = [typed.status, typed.note]  # in the workbook at that moment
         if before is not None:
             saved["before"] = before.model_dump(mode="json")
-        return mark, self.activity.add(kind, f"{said}: {label or key.replace('|', ' ')}", saved)
+        return mark, f"{said}: {label or key.replace('|', ' ')}", saved
 
     def _undo_mark(self, saved: dict[str, Any]) -> None:
         """Put the mark back as it was, unless AP's mark is another one by now. A mark typed in the
@@ -625,6 +636,57 @@ class Workspace:
             if c.key == key:
                 return c.label
         return ""
+
+    # -- the tracker in Excel ------------------------------------------------------------------
+    def _enter(self, invoice_id: str, *args: Any) -> tuple[dict[str, Any], Act | None]:
+        if self.enterer is None:
+            raise APError("not_available", excel.NOT_WINDOWS)
+        return self.enterer.enter(*self.invoice_and_twins(invoice_id), *args)
+
+    def update_cell(self, key: str) -> tuple[dict[str, Any], Mark, Act]:
+        """Enter one of Today's changes in the tracker and mark it done. Only a change on AP's own
+        list, with the value AP shows."""
+        with self._lock:
+            snap = self._snapshot
+        c = next((c for c in snap.changes if c.key == key), None) if snap else None
+        if c is None:
+            raise APError("not_found", "That change is not on the list anymore. Refresh.")
+        with self._entering:
+            got, act = self._enter(c.invoice_id, c.field, c.now, c.to, key)
+            if act is None:
+                return got, *self.mark(key, "done", "")
+            try:
+                mark, _, saved = self._mark(key, "done", "")
+            except APError as exc:
+                raise APError(
+                    exc.code, f"{got['cell']} was updated, but not marked done. {exc.message}"
+                ) from exc
+            act = self.activity.amend(act, act.text, {**act.undo, "mark": saved})
+        return got, mark, act
+
+    def update_date(self, invoice_id: str, field: str) -> tuple[dict[str, Any], Act | None]:
+        """Enter the date an invoice was recorded or paid, as Invoice Filing shows it."""
+        snap = self.snapshot()
+        have = snap and (snap.recorded if field == "Date Recorded" else snap.paid).get(invoice_id)
+        if not have or field == "Date Recorded" and not have.sap:
+            raise APError("not_found", "AP has no date to enter for that invoice. Refresh.")
+        day = have.at.astimezone().date() if field == "Date Recorded" else have.day
+        with self._entering:
+            return self._enter(invoice_id, field, "", day.isoformat())
+
+    def _undo_cell(self, saved: dict[str, Any]) -> None:
+        """The old value back in the tracker, then the change back on the list."""
+        with self._lock:
+            invoices = list(self._snapshot.invoices) if self._snapshot else []
+        whose = recorded.find(saved["facts"], saved["invoice"], invoices)
+        if not whose:
+            raise APError("not_found", "AP does not find that invoice in the tracker. Refresh.")
+        if self.enterer is None:
+            raise APError("not_available", excel.NOT_WINDOWS)
+        with self._entering:
+            self.enterer.undo(saved, *self.invoice_and_twins(whose))
+            if saved.get("mark"):
+                self._undo_mark(saved["mark"])
 
     # -- Record in SAP -------------------------------------------------------------------------
     def set_recorded(self, invoice_id: str, yes: bool = True) -> Act | None:

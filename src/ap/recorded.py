@@ -59,7 +59,7 @@ def _likeness(saved: dict[str, Any], i: Invoice) -> int:
     return 2 * alike + same("file")
 
 
-def _whose(saved: Any, key: Any, invoices: list[Invoice]) -> str:
+def find(saved: Any, key: Any, invoices: list[Invoice]) -> str:
     """The id today of the invoice an act was about. All rows count, also those no longer ready:
     the other row of a pair must not take over what was said of the one that left."""
     if not isinstance(saved, dict):
@@ -86,7 +86,7 @@ def waiting(acts: Iterable[Act], invoices: Iterable[Invoice]) -> dict[str, Recor
         if act.undone is not None or not act.undo:
             continue
         if act.kind == KIND:
-            whose = _whose(act.undo.get("facts"), act.undo.get("key"), invoices)
+            whose = find(act.undo.get("facts"), act.undo.get("key"), invoices)
             if act.undo.get("not"):
                 over.add(whose)
             elif whose not in over:
@@ -94,7 +94,7 @@ def waiting(acts: Iterable[Act], invoices: Iterable[Invoice]) -> dict[str, Recor
         elif act.kind == "stamp":
             for f in act.undo.get("files", ()):
                 if isinstance(f, dict) and f.get("sap") and not f.get("paid") and not f.get("open"):
-                    whose = _whose(f.get("facts"), f.get("invoice"), invoices)
+                    whose = find(f.get("facts"), f.get("invoice"), invoices)
                     if whose not in over:
                         one = Recorded(at=act.at, act=act.id, sap=f["sap"], stamp=act.id)
                         stamped.setdefault(whose, one)
@@ -116,7 +116,7 @@ def paid(acts: Iterable[Act], invoices: Iterable[Invoice]) -> dict[str, Paid]:
             continue
         for f in act.undo.get("files", ()):
             if isinstance(f, dict) and f.get("paid") and f.get("day") and not f.get("open"):
-                whose = _whose(f.get("facts"), f.get("invoice"), invoices)
+                whose = find(f.get("facts"), f.get("invoice"), invoices)
                 if whose:
                     out.setdefault(whose, Paid(at=act.at, act=act.id, sap=f["paid"], day=f["day"]))
     return {i.id: out[i.id] for i in invoices if i.id in out and i.payment_date is None}

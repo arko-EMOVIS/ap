@@ -1,7 +1,8 @@
-"""Go to Cell: select an invoice's cell in the tracker the person has open in Excel (PLAN §3).
+"""Go to Cell and Update Cell, in the tracker the person has open in Excel (PLAN §3).
 
-It only looks and selects. It never writes a cell, saves, closes, or changes a filter: the only
-Excel calls here read a property, read a block of values, or are ``Application.Goto``.
+Go to Cell looks and selects. Update Cell also enters one value in one cell, when a person clicks:
+``ExcelDoor.enter`` is the only thing here that changes anything. Neither saves, closes, or changes
+a filter: every other call reads a property, reads a block of values, or is ``Application.Goto``.
 
 The row is found again every time, by the invoice number, the vendor ID and the vendor name,
 because rows move when people sort. When the tracker has the invoice twice, the amount, the dates
@@ -72,6 +73,8 @@ class ExcelDoor(Protocol):
     def protected(self) -> list[str]: ...  # full names of files open in Protected View
 
     def to_front(self, workbook: Any) -> bool: ...
+
+    def enter(self, cell: Any, value: Any) -> None: ...  # the only one that writes
 
 
 @dataclass(frozen=True)
@@ -397,6 +400,212 @@ def go_to_cell(
     return got
 
 
+# -- Update Cell -----------------------------------------------------------------------------------
+#
+# Two steps, with the Undo written down between them (``ap.entering``): ``look`` says what the cell
+# holds, ``put`` enters the value if it still holds exactly that, and reads it back.
+
+ENTERED = ("PR/PO", "GR", "Date Recorded", "Payment Date")
+DATES = ("Date Recorded", "Payment Date")
+UNSURE = "Excel did not confirm it. Check the cell in the tracker."
+
+
+class NotConfirmed(APError):
+    """AP entered something, and cannot say for sure what the cell holds now."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__("not_confirmed", message)
+
+
+@dataclass(frozen=True)
+class Held:
+    """What a cell holds: ``raw`` as Excel stores it (a date is a number), and as text."""
+
+    cell: str
+    raw: Any
+    text: str
+
+
+def reads_as(value: Any, field: str) -> str:
+    return _as_day(value) if field in DATES and value is not None else plain(value)
+
+
+def exactly(a: Any, b: Any) -> bool:
+    """The same thing in the cell, not only the same text: 77 is not "0077", and True is not 1."""
+    if a in (None, "") or b in (None, ""):  # an empty text cannot be told from nothing
+        return a in (None, "") and b in (None, "")
+    return a == b and isinstance(a, bool) == isinstance(b, bool)
+
+
+def _to_change(
+    door: ExcelDoor, target: Target, invoice: Invoice, field: str, twins: Sequence[Invoice]
+) -> tuple[Any, Any, Held]:
+    """The workbook, the cell and what it holds, or why AP may not change it."""
+    wb = _open_tracker(door, target)
+    if bool(wb.ReadOnly):
+        raise APError("read_only", "The tracker is open read-only, so AP cannot update it.")
+    ws = _sheet(wb)
+    spot = find_spot(ws, invoice, field, twins)
+    cell = ws.Range(spot.cell)
+    if bool(cell.EntireRow.Hidden):
+        raise APError(
+            "hidden", f"A filter hides row {spot.row} in the tracker. Clear it, then try again.")
+    if bool(cell.EntireColumn.Hidden):
+        raise APError("hidden", f"The column of {spot.cell} is hidden. Show it, then try again.")
+    if bool(ws.ProtectContents) and cell.Locked is not False:
+        raise APError("protected", "The tracker's sheet is protected, so AP cannot update it.")
+    if cell.HasFormula is not False:
+        raise APError("formula", f"{spot.cell} has a formula, so AP did not change it.")
+    if cell.MergeCells is not False:
+        raise APError("merged", f"{spot.cell} is merged with others, so AP did not change it.")
+    raw = cell.Value2
+    if isinstance(raw, int) and not isinstance(raw, bool):  # numbers are floats, an error is not
+        raise APError("cell_error", f"{spot.cell} shows an Excel error. Correct it by hand.")
+    return wb, cell, Held(spot.cell, raw, cell_text(cell.Value))
+
+
+def _look(door: ExcelDoor, target: Target, invoice: Invoice, field: str, twins) -> Held:
+    return _to_change(door, target, invoice, field, twins)[2]
+
+
+def _put(
+    door: ExcelDoor, target: Target, invoice: Invoice, field: str, twins: Sequence[Invoice],
+    was: Any, value: Any, back: bool, tried: list[bool], again: Callable[..., Any],
+) -> dict[str, Any]:  # fmt: skip
+    wb, cell, held = _to_change(door, target, invoice, field, twins)
+    if not exactly(held.raw, was):
+        raise APError(
+            "cell_changed", f"{held.cell} was changed a moment ago. Nothing was updated. Try again."
+        )
+    if find_spot(_sheet(wb), invoice, field, twins).cell != held.cell:  # sorted this very moment
+        raise ExcelBusy
+    try:
+        door.enter(cell, "" if value is None else value)
+    except ExcelBusy:
+        raise  # Excel turned it away: nothing was entered
+    except Exception:
+        tried.append(True)  # it may have been
+        raise
+    tried.append(True)
+
+    def took() -> bool:
+        if back:
+            return exactly(cell.Value2, value)
+        return reads_as(cell.Value, field) == reads_as(value, field)
+
+    if field in DATES and not back:
+        value = date.fromisoformat(value)
+    if not again(took):
+        # Excel made something else of it. A text that looks like a number needs its apostrophe
+        if back and isinstance(value, str):
+            again(lambda: door.enter(cell, "'" + value))
+            if again(took):
+                return _entered(wb, cell, held.cell)
+        again(lambda: door.enter(cell, "" if was is None else was))
+        if not again(lambda: exactly(cell.Value2, was)):
+            raise NotConfirmed(f"Excel changed what AP entered in {held.cell}. Check the cell.")
+        raise APError(
+            "not_taken", f"Excel did not keep the value in {held.cell}, so AP put the old one back."
+        )
+    return _entered(wb, cell, held.cell)
+
+
+def _entered(wb: Any, cell: Any, name: str) -> dict[str, Any]:
+    """Select the cell, so the person sees what changed; and does Excel save by itself?"""
+    try:
+        wb.Application.Goto(cell, False)
+    except Exception:
+        log.debug("the updated cell was not selected", exc_info=True)
+    try:
+        saves = bool(wb.AutoSaveOn)
+    except Exception:  # an Excel without AutoSave
+        saves = False
+    return {"cell": name, "saves": saves}
+
+
+def _patiently(
+    door: ExcelDoor, work: Callable[[], Any], tried: list[bool],
+    patience: float, sleep: Callable[[float], None], clock: Callable[[], float],
+) -> Any:  # fmt: skip
+    """Do it, and again for a few seconds while Excel is busy. Once something was entered it never
+    starts over. Errors come out as plain ones, without Excel's objects in them (see ``_try``)."""
+
+    def one() -> tuple[bool, Any]:
+        try:
+            return True, work()
+        except ExcelBusy:
+            return bool(tried), (NotConfirmed, UNSURE) if tried else None
+        except NotConfirmed as exc:
+            return True, (NotConfirmed, exc.message)
+        except APError as exc:
+            return True, (APError, exc.code, exc.message)
+        except Exception:
+            log.warning("Excel answered with an error\n%s", traceback.format_exc())
+            return True, (NotConfirmed, UNSURE) if tried else (APError, "not_available", NO_ANSWER)
+
+    end = clock() + patience
+    with door.session():
+        while True:
+            over, got = one()
+            if over or clock() >= end:
+                break
+            sleep(0.25)
+    if not over:
+        raise APError("excel_busy", BUSY)
+    if isinstance(got, tuple):
+        raise got[0](*got[1:])
+    return got
+
+
+def look(
+    door: ExcelDoor, target: Target, invoice: Invoice, field: str, twins: Sequence[Invoice] = (),
+    *, patience: float = 3.0, sleep: Callable[[float], None] = time.sleep,
+    clock: Callable[[], float] = time.monotonic,
+) -> Held:  # fmt: skip
+    """What the cell holds now. Raises when AP may not change it. Changes nothing."""
+    if field not in ENTERED:
+        raise APError("invalid_input", "AP does not update that column.")
+    return _patiently(
+        door, lambda: _look(door, target, invoice, field, twins), [], patience, sleep, clock)
+
+
+def put(
+    door: ExcelDoor, target: Target, invoice: Invoice, field: str, twins: Sequence[Invoice] = (),
+    *, was: Any, value: Any, back: bool = False, patience: float = 3.0,
+    sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.monotonic,
+) -> dict[str, Any]:  # fmt: skip
+    """Enter ``value`` if the cell still holds exactly ``was``, and read it back. ``value`` is what
+    a person would type; a date is ``2026-12-28``, which Excel reads as a date in every language.
+    With ``back`` it is the raw content that was there before.
+
+    ``NotConfirmed``: something was entered and AP cannot say what the cell holds. Any other
+    ``APError``: the cell holds what it held."""
+    if field not in ENTERED:
+        raise APError("invalid_input", "AP does not update that column.")
+    if not back and not (isinstance(value, str) and re.match(r"[A-Za-z0-9]", value)):
+        raise APError("invalid_input", "AP does not enter that in the tracker.")  # a formula
+    tried: list[bool] = []
+    until: list[float] = []
+
+    def again(ask: Callable[[], Any]) -> Any:
+        """One question or correction after the value went in, while Excel is busy for a moment."""
+        until[:] = until or [clock() + patience]
+        while True:
+            try:
+                return ask()
+            except ExcelBusy:
+                if clock() >= until[0]:
+                    raise
+                sleep(0.25)
+
+    return _patiently(
+        door,
+        lambda: _put(
+            door, target, invoice, field, twins, was, value, back, tried, again),
+        tried, patience, sleep, clock,
+    )  # fmt: skip
+
+
 # -- the real Excel ------------------------------------------------------------------------------
 
 RPC_E_CALL_REJECTED = 0x80010001
@@ -418,14 +627,16 @@ def busy_error(exc: BaseException) -> bool:
 
 class _Guarded:
     """Wraps one of Excel's objects: "not now" errors become ``ExcelBusy``, and nothing can be
-    set or called except what Go to Cell uses, so no change here can start writing by accident."""
+    set or called except what this module uses, so no change here can start writing by accident.
+    ``ComDoor.enter`` is the one place that goes around it."""
 
     CALLS = frozenset({"Item", "Range", "Goto"})
     READS = frozenset(
         {
-            "Application", "Count", "EntireColumn", "EntireRow", "FullName", "Hidden", "Hwnd",
-            "Name", "ProtectedViewWindows", "ReadOnly", "Row", "Column", "Rows", "Columns",
-            "UsedRange", "Value", "Windows", "Workbook", "Workbooks", "Worksheets",
+            "Application", "AutoSaveOn", "Count", "EntireColumn", "EntireRow", "FullName",
+            "HasFormula", "Hidden", "Hwnd", "Locked", "MergeCells", "Name", "ProtectContents",
+            "ProtectedViewWindows", "ReadOnly", "Row", "Column", "Rows", "Columns", "UsedRange",
+            "Value", "Value2", "Windows", "Workbook", "Workbooks", "Worksheets",
         }
     )  # fmt: skip
 
@@ -433,11 +644,11 @@ class _Guarded:
         object.__setattr__(self, "_obj", obj)
 
     def __setattr__(self, name: str, value: Any) -> None:
-        raise PermissionError(f"Go to Cell never changes Excel ({name})")
+        raise PermissionError(f"AP changes a cell only with ComDoor.enter ({name})")
 
     def __getattr__(self, name: str) -> Any:
         if name not in self.CALLS and name not in self.READS:
-            raise PermissionError(f"Go to Cell never uses {name}")
+            raise PermissionError(f"AP never uses {name} in Excel")
         got = _asking(lambda: getattr(self._obj, name))
         if name in self.CALLS:
 
@@ -544,6 +755,11 @@ class ComDoor:  # pragma: no cover - needs Windows and Excel
                 except Exception:
                     log.debug("a Protected View window did not answer", exc_info=True)
         return out
+
+    def enter(self, cell: Any, value: Any) -> None:
+        """Type ``value`` in one cell, as pasting its text does."""
+        com = cell._obj
+        _asking(lambda: setattr(com, "Value", value))
 
     def to_front(self, workbook: Any) -> bool:
         try:
