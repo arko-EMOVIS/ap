@@ -255,7 +255,7 @@ class Recording(M):
     gl: list[str] = []  # one that is N/A in a list is "", so the others keep their place
     cost: list[str] = []  # WBS or cost center, the same way
     taxes: list[tuple[str, Money]] = []  # what the amount includes: ("GST", 200.00)
-    missing: list[str] = []  # "currency", "amount": blank or unreadable, so nothing to copy
+    missing: list[str] = []  # "currency", "amount", "tax", "company": blank or unreadable
     filed: bool = False  # its PDF is past Pending already: somebody may have recorded it
     tax_parts: list[TaxPart] = []  # GST and QST to post by hand: CAD invoices of 1320
     coding: list[Coding] = []  # what its POs have in SAP, for a manual adjustment
@@ -311,6 +311,7 @@ class Invoice(M):
     po_numbers: list[str] = []
     shared: bool = False
     doubt: str = ""  # why AP cannot tell how much of its GR is posted already
+    unread: str = ""  # what AP cannot use in its tracker row: nobody is asked for anything yet
     record: Recording | None = None  # until the tracker says it is recorded
 
 

@@ -32,6 +32,24 @@ Start here. The documents of the first app and the agent before it were deleted 
   - A closed project may not cover a replacement project, and an account has one owner.
   - "Claude's last run used other settings" is said only for what can change an answer.
   - Notes are not in emails or Excel exports, nor on File Issues, Invoice Filing and Metrics.
+- **Badly typed tracker cells (December 25, 2026):** what AP cannot read makes no sure change, and AP says so. The made-up company gives
+  the same answers as before. Claude's readings, not confirmed:
+  - An invoice on a PO that AP cannot read (amount, GST or QST, company) or that has another currency or company than the PO makes the
+    other invoices' GR = Yes a suggestion, unless the GR names them. One of another vendor does so only when the GR is not the exact amount.
+  - GST or QST typed as "$200.00" or "(50.00)" is the number, and "N/A" or "-" is none. Any other text ("CAD 12.00", "12,50") is not
+    read, and the invoice is not matched. An Amount typed as text is still never read.
+  - The run stops without a column for GST, QST, Currency, Invoice Date, Date Recorded or Payment Date, and when a heading AP uses is
+    there twice. A tracker with neither GST nor QST works when all its invoices are in USD and no heading looks like one of them. Another missing heading is only a warning.
+  - A company other than 1279, 1280, 1320 or 1391 is never guessed: "US 1391" is on Today and File Issues to correct.
+  - Reminders: an invoice AP cannot read, or in another currency than its PO, starts unticked; one of 0.00 is never asked a GR for.
+  - Requisition to Procurement and Minor Purchasing with the same rows: neither is used, and AP keeps its last result.
+  - An amount typed as text in an SAP export is the number when that is certain. Any other text in it, on a line AP reads, refuses the
+    export by name; a blank one is 0 as before.
+  - A row with a Date Recorded whose amount AP cannot read may be a credit memo, unless its amount is plainly above 0: nothing on its PO
+    is sure, and Today names it when an invoice waits there.
+  - Stray, doubled and non-breaking spaces in a heading do not matter (`src/ap/headings.py`), in the tracker, the exports and Go to Cell.
+  The daily run's script needs the same rules (all but the Reminders ones).
+
 - **Reading invoices stays as it is** (Arko, December 25, 2026): the daily run opens a PDF only when SAP does not settle the match. No
   wider reading or OCR. The `ap-matching` skill now has a second agent check new changes against SAP before saving (on 14
   test lines it accepted none of the 7 wrong ones).
@@ -93,6 +111,15 @@ one build. Until then no long test rounds.
   an invoice first seen over 7 days after it came, days AP was not opened, days with old SAP exports, a PO to confirm or too
   small. Claude's readings, not confirmed: people are ordered by invoices with no PO now, then no GR, then the oldest; a PR
   counts as "before the invoice"; credit memos are left out of People; red is over 30 days, or under 50%.
+- **Updates** (Arko, December 25, 2026: "make this app auto updating even on a private repo, we can use a private key"): the portable
+  exe looks at the "beta" release 15 seconds after it opens and every 4 hours, downloads a newer one, compares its SHA-256 with
+  GitHub's, runs its self-test, and puts it in place when AP closes (*Restart to Update* does it at once). The key is a fine-grained
+  GitHub token, *Contents: Read-only* on this repo alone; Windows Credential Manager keeps it. It never goes in the exe or the repo.
+  Not proven: Arko's company network and antivirus. A version that cannot open gives its place back to the
+  one before it. One that opens but shows an empty window does not: the previous exe is then beside it, ending in `.old`. A `try-app`
+  build never updates itself.
+- **Wider scope** (Arko, December 25, 2026): "make this app all-inclusive for the whole AP process, aside from the spreadsheet". The
+  hard rules stay. What comes next is agreed with Arko first.
 - **Reminder email** (Arko, December 25, 2026): the wording stays; no overview table, and never "Days Waiting". Pending Approval lists
   each PR or PO once with its invoices; the GR section is called Goods Receipts and keeps the invoice's own columns.
 - **Reminders, a later month** (Arko, December 25, 2026): an invoice for a month that has not started is unticked by default.

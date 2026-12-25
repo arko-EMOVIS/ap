@@ -140,7 +140,7 @@ def to_check(i: Invoice) -> str:
             return "PO Too Small"
         if re.search(r"\d{6}", i.prpo) or i.po_numbers:
             return "PR or PO to Check"
-    return "GR to Check" if i.stage == "waiting_gr" and i.doubt else ""
+    return "GR to Check" if i.stage == "waiting_gr" and (i.doubt or i.unread) else ""
 
 
 def had_order(i: Invoice) -> Had:

@@ -26,16 +26,17 @@ from ap.model import (
 )
 
 from .audit import KINDS, Audit, Pdf, audit_pdfs
-from .candidates import _cancelled, replacements
+from .candidates import _cancelled, noted_replacement, replacements
 from .changes import Asked, ChangeMaker
 from .claims import LEANS, SUGGESTED
 from .context import Context
-from .decisions import NO_AMOUNT, Decision, Step, next_step
+from .decisions import NO_AMOUNT, NOTED_REPLACEMENT, ODD_TAX, Decision, Step, next_step
 from .evidence import Evidence, status_words
 from .history import check_done, news, previous_run
 from .loading import EXPORTS, Exports, Tracker, load_exports, load_tracker
 from .matching import Match, match
 from .notation import gr_request_key, parse_prpo, update_key
+from .noted import stop_noted
 from .posting import where_to_post
 from .shared import Ledger, shared_ledgers
 from .util import (
@@ -46,7 +47,9 @@ from .util import (
     fmt_date,
     money,
     month_words,
-    no_amount,
+    odd_amount,
+    odd_company,
+    odd_tax,
     tolerance,
     total,
     unique,
@@ -116,11 +119,11 @@ def analyse(
     run = Run(
         ctx, m, ledgers, audit, bool(inp.pdfs or inp.pdf_folders), previous, invoice_ids(tracker)
     )
-    run.warnings = _warnings(ctx)
+    run.warnings = _warnings(ctx, m)
     return run
 
 
-def _warnings(ctx: Context) -> list[str]:
+def _warnings(ctx: Context, m: Match) -> list[str]:
     out = []
     if ctx.ex.md_latest and (ctx.today - ctx.ex.md_latest).days > 3:
         out.append(f"The newest GR in {EXPORTS['md']} is from {fmt_date(ctx.ex.md_latest)}.")
@@ -131,22 +134,47 @@ def _warnings(ctx: Context) -> list[str]:
             f"exports were made, so their GR counts as used: "
             f"{', '.join(ctx.recorded_since)}."
         )
-    unread = [
-        r for r in ctx.tracker.rows
-        if r["_ours"] and no_amount(r) and r["_status"] in ("Pending", "Ready to Record")
-    ]  # fmt: skip
-    if unread:
-        named = ", ".join(
-            f"{cell_text(r.get('Invoice #')).strip() or cell_text(r.get('Vendor Name')).strip()} "
-            f"(row {r['_row']})"
-            for r in unread[:5]
-        )
-        more = f" and {len(unread) - 5} more" if len(unread) > 5 else ""
+    if gone := ctx.tracker.no_column:
+        what = "that heading was" if len(gone) == 1 else "one of those headings was"
         out.append(
-            f"The tracker has no amount AP can read for {named}{more}. It shows as 0.00 and is "
+            f"The tracker has no column named {', '.join(gone)}, so AP works without it. If {what} "
+            "renamed, change it back."
+        )
+    used = [r for r in ctx.tracker.rows if r["_status"] in WAITING or ctx.is_late(r)]
+    if named := _named([r for r in used if r["_ours"] and odd_amount(r)]):
+        out.append(
+            f"The tracker has no amount AP can read for {named}. It shows as 0.00 and is "
             "not matched. Correct the amount in the tracker."
         )
+    if named := _named([r for r in used if r["_ours"] and odd_tax(r)]):
+        out.append(
+            f"AP cannot read the GST or QST of {named}, so it is not matched. Correct it in the "
+            "tracker."
+        )
+    waiting = {po for d in m.decisions for po in d.pos}
+    for po, r in ctx.gap_rows:
+        if po not in waiting:
+            continue
+        out.append(
+            f"{_named([r])} is recorded on PO {po} and may be a credit memo, but AP cannot read "
+            "its amount. Nothing on that PO is certain until it is corrected in the tracker."
+        )
+    if named := _named([r for r in used if not r["_ours"]]):
+        out.append(
+            f"AP cannot read the Company of {named}, so it is not matched. Correct it in the "
+            "tracker."
+        )
     return out
+
+
+def _named(rows: list[dict]) -> str:
+    """The first five by number and row, and how many more; empty without any."""
+    named = ", ".join(
+        f"{cell_text(r.get('Invoice #')).strip() or cell_text(r.get('Vendor Name')).strip()} "
+        f"(row {r['_row']})"
+        for r in rows[:5]
+    )
+    return named + (f" and {len(rows) - 5} more" if len(rows) > 5 else "")
 
 
 def review(inp: EngineInput, progress: Callable[[str], None] | None = None) -> Review:
@@ -164,6 +192,8 @@ def build(inp: EngineInput, run: Run, say: Callable[[str], None] = lambda _: Non
     ctx, m = run.ctx, run.match
     ev = Evidence(m, run.ids)
     maker = ChangeMaker(ctx, ev, ctx.tracker.letters, run.ids, inp.claude_suggestions)
+    for d in m.decisions:
+        stop_noted(ctx, d, m.gr_sugs)
     asked = maker.all(m.decisions, m.gr_sugs)
     for d in m.decisions:
         _hide_held(d, asked)
@@ -287,6 +317,7 @@ _NO_PO = {
     "PR cancelled",
     "PR not in exports",
     "Replacement PR needed",
+    NOTED_REPLACEMENT,
 }
 
 
@@ -296,7 +327,7 @@ def _stage(d: Decision, by_row: dict[int, Decision], deep: int = 0) -> str:
         return _stage(by_row[mate["_row"]], by_row, deep + 1)
     if d.step.kind == "ok":
         return "ready"
-    if NO_AMOUNT in d.flags:
+    if NO_AMOUNT in d.flags or ODD_TAX in d.flags:
         return "waiting_gr"
     if d.status == "Ready to Record" and not d.gr_changed and not d.prpo_changed:
         return "ready"  # the tracker is the record, and SAP does not say otherwise
@@ -343,7 +374,7 @@ def _recording(
     r: dict, pdf: Pdf | None, pos: dict[str, dict] | None = None, tax_gl: dict | None = None
 ) -> Recording | None:
     currency = cell_text(r.get("Currency")).strip()
-    if r["_status"] not in ("Pending", "Ready to Record") or not r["_ours"]:
+    if r["_status"] not in WAITING:
         return None
     pos, tax_gl = pos or {}, tax_gl or {}
     numbers = unique(r["_cell"].pos)
@@ -357,7 +388,9 @@ def _recording(
         gl=gl,
         cost=cost,
         taxes=[(t, money(r.get(t))) for t in ("Tax", "GST", "QST") if money(r.get(t))],
-        missing=["currency"] * (not currency) + ["amount"] * no_amount(r),
+        missing=["currency"] * (not currency) + ["amount"] * odd_amount(r)
+        + ["tax"] * odd_tax(r)
+        + ["company"] * (not r["_ours"]),
         filed=pdf is not None and pdf.stage != "not_recorded",
         tax_parts=[
             TaxPart(kind=t, gl=tax_gl.get(t, ""), amount=money(r.get(t)))
@@ -366,6 +399,18 @@ def _recording(
         coding=coding,
         unlisted=unlisted,
     )  # fmt: skip
+
+
+def _unread(r: dict, d: Decision | None) -> str:
+    """What has to be corrected in the tracker before anybody is asked for a GR or a PO."""
+    if not r["_ours"]:
+        return odd_company(r)
+    if odd_amount(r):
+        return "The tracker has no amount that AP can read."
+    if odd_tax(r):
+        return "AP cannot read the GST or QST in the tracker."
+    note = d.note("wrong_currency") if d else None
+    return note.text if note else ""
 
 
 def _invoices(run: Run, asked: Asked) -> list[Invoice]:
@@ -394,8 +439,9 @@ def _invoices(run: Run, asked: Asked) -> list[Invoice]:
             stage = "paid" if paid else "to_pay"
             if not paid:
                 step, who = "Pay it in SAP", "You"
-        else:  # not one of our companies
-            stage = "ready" if r["_status"] == "Ready to Record" else "waiting_gr"
+        else:  # not one of our companies, so it was not matched
+            stage, step, who = "waiting_gr", "Correct the company in the tracker", "You"
+            flags, findings = ["Company Not Readable"], [odd_company(r)]
         since = as_date(r.get("Date Received")) or as_date(r.get("Invoice Date"))
         open_ = stage not in ("paid", "na")
         pdf = run.audit.by_row.get(r["_row"])
@@ -411,7 +457,7 @@ def _invoices(run: Run, asked: Asked) -> list[Invoice]:
                 received=as_date(r.get("Date Received")),
                 currency=(cell_text(r.get("Currency")).strip() or "USD").upper(),
                 amount=money(r.get("Amount")),
-                net=r["_net"],
+                net=money(r.get("Amount")) if odd_tax(r) else r["_net"],
                 requestor=cell_text(r.get("Requestor")).strip(),
                 description=cell_text(r.get("Description")).strip(),
                 prpo=cell_text(r.get("PR/PO")),
@@ -431,6 +477,7 @@ def _invoices(run: Run, asked: Asked) -> list[Invoice]:
                 po_numbers=numbers,
                 shared=r["_row"] in shared,
                 doubt=run.ctx.doubt_on(r["_row"]),
+                unread=_unread(r, d) if open_ and stage != "to_pay" else "",
                 record=_recording(r, pdf, run.ctx.ex.po, run.ctx.setup.tax_gl),
             )
         )
@@ -574,10 +621,10 @@ def _room_note(left: float, one: float) -> str:
 
 def _closed_note(ctx: Context, p: dict) -> str:
     reps = replacements(ctx, p)
-    if not reps and (kept := ctx.noted_replacement.get(p["po"])):
-        return f"It is on a closed WBS. {ctx.why_left_out(kept)}"
     if not reps:
         return "It is on a closed WBS and needs a new PR."
+    if kept := noted_replacement(ctx, reps[0]):
+        return f"It is on a closed WBS. {ctx.why_noted(kept)}"
     new = f"PO {reps[0]['pos'][0]}" if reps[0]["pos"] else f"PR {reps[0]['pr']}"
     return f"It is on a closed WBS. {new} replaces it."
 

@@ -136,8 +136,6 @@ class Context:
         self.line_rules = line_rules or []
         self.undone_rules = undone_rules or []
         self.noted = {n.ref: n.text for n in self.setup.notes if n.about in ("PO", "PR")}
-        self.left_out: dict[int, list[str]] = defaultdict(list)  # row -> noted numbers that fit it
-        self.noted_replacement: dict[str, str] = {}  # PO on a closed WBS -> the noted one for it
         self.given_pos: set[str] = set()  # the PRs and POs that a line was given to
         self.po = {k: dict(v) for k, v in exports.po.items()}  # a run changes a few amounts
         self.pr = exports.pr
@@ -148,6 +146,8 @@ class Context:
         self.may_late: dict[str, list[tuple[str, float]]] = {}  # how much more it may have used
         self.doubted: dict[str, str] = {}  # PO: the invoice that may have used its GR, or not
         self.all_doubted: set[str] = set()  # also a GR there that names an invoice
+        self.gaps: dict[str, str] = {}  # PO: a recorded credit memo there is not read, in words
+        self.gap_rows: list[tuple[str, dict]] = []  # those, by PO and row
         self.doubts: dict[tuple[int, str], str] = {}  # (row, PO): that, in words
         self.late_rows: set[int] = set()
         self.takers: list[Taker] = []
@@ -218,6 +218,11 @@ class Context:
         self.maybe_room: dict[str, float] = {}
         self._replacements: dict[str, list[dict]] = {}
 
+    def is_late(self, r: dict) -> bool:
+        """Recorded on the day of the exports or since: SAP's list may not have it."""
+        day = as_date(r.get("Date Recorded"))
+        return r["_status"] == "Recorded" and day is not None and day >= self.exports_day
+
     def names_invoice(self, r: dict) -> bool:
         """The credit memo's number names an invoice, whether or not the tracker has it."""
         number = cell_text(r.get("Invoice #")).strip()
@@ -236,15 +241,21 @@ class Context:
         return same_vendor_name(a.get("Vendor Name"), str(b.get("Vendor Name") or ""))
 
     # -- what a person noted --------------------
-    def leaves_out(self, ref: str, r: dict) -> bool:
-        """The number has a note, so it is not suggested for this row; the row then says why."""
+    def stops(self, ref: str, r: dict | None = None) -> bool:
+        """The number has a note, so it is not suggested for this row. One that the row has already,
+        in its cell, on a line a person gave or as the PO of a cloud account, is no suggestion."""
         if ref not in self.noted:
             return False
-        if ref not in self.left_out[r["_row"]]:
-            self.left_out[r["_row"]].append(ref)
-        return True
+        if r is None:
+            return True
+        cell = r["_cell"]
+        own = {*cell.pos, *cell.prs, *self.given_pos}
+        own |= {po for x in cell.prs if x in self.pr for po in self.pr[x]["pos"]}
+        if self.is_cloud(r):
+            own |= {g.po for g in self.setup.cloud_groups}
+        return ref not in own
 
-    def why_left_out(self, ref: str) -> str:
+    def why_noted(self, ref: str) -> str:
         what = "PO" if is_po(ref) else "PR"
         return f"AP does not suggest {what} {ref} because of the note on it: {self.noted[ref]}"
 
@@ -416,6 +427,9 @@ class Context:
         """The PO can be this invoice's: the same company, vendor and currency."""
         return not self.po_checks(po, r)[0]
 
+    def same_vendor_as(self, po: str, r: dict) -> bool:
+        return all(x.kind != "wrong_supplier" for x in self.po_checks(po, r)[0])
+
     def closed(self, wbs: str) -> bool:
         return any(str(wbs or "").startswith(p) for p in self.setup.closed_wbs if p)
 
@@ -489,7 +503,6 @@ class Context:
             n
             for n, p in self.po.items()
             if (not r["_cc"] or p["company"] == r["_cc"]) and one_digit_away(digits, n)
-            and not self.leaves_out(n, r)
         ]
         out.sort(
             key=lambda n: (

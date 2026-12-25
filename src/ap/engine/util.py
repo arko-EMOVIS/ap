@@ -5,6 +5,7 @@ from __future__ import annotations
 import calendar
 import datetime as dt
 import difflib
+import math
 import re
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -52,10 +53,56 @@ def money(x) -> float:
         return 0.0
 
 
-def no_amount(r: dict) -> bool:
-    """The Amount cell is blank or holds text: not zero, but not known."""
+_PLAIN = r"(\d+|\d{1,3}(,\d{3})+)(\.\d{1,2})?"
+_TYPED = re.compile(rf"(-?\$?|\$-){_PLAIN}|(\(\$?|\$\(){_PLAIN}\)")
+_NO_TAX = {"", "-", "N/A", "NA", "NONE"}
+
+
+def read_money(v) -> float | None:
+    """A GST or QST cell: a number, or text that can only be one amount ("$1,234.56", "(50.00)").
+    Blank and N/A are 0. None: it cannot be read for certain."""
+    if blank(v):
+        return 0.0
+    if isinstance(v, bool):
+        return None
+    if not isinstance(v, str):
+        try:
+            return round(float(v), 2) if math.isfinite(v) else None
+        except (TypeError, ValueError):
+            return None
+    return 0.0 if v.strip().upper() in _NO_TAX else typed_amount(v)
+
+
+def typed_amount(text: str) -> float | None:
+    """Text that can only be one amount, as a number. None for any other text."""
+    text = re.sub(r"(?<=\$)\s+", "", text.strip())
+    if not _TYPED.fullmatch(text):
+        return None
+    amount = float(re.sub(r"[^\d.]", "", text))
+    return round(-amount if text[0] in "-(" or text[:2] in ("$-", "$(") else amount, 2)
+
+
+def odd_tax(r: dict) -> bool:
+    """The GST or QST cell cannot be read, so the amount before tax is not known."""
+    return any(read_money(r.get(t)) is None for t in ("GST", "QST"))
+
+
+def odd_amount(r: dict) -> bool:
+    """The Amount cell is blank or holds text."""
     v = r.get("Amount")
     return isinstance(v, bool | str) or blank(v)
+
+
+def no_amount(r: dict) -> bool:
+    """What the GR has to cover is not zero, but not known."""
+    return odd_amount(r) or odd_tax(r)
+
+
+def may_be_credit(r: dict) -> bool:
+    """A row whose amount is not known may be a credit memo, unless its amount says otherwise."""
+    v = r.get("Amount")
+    amount = typed_amount(v) if isinstance(v, str) else None if odd_amount(r) else v
+    return amount is None or amount < 0
 
 
 def total(values) -> float:
@@ -117,9 +164,21 @@ def as_date(v) -> dt.date | None:
         return None
 
 
+def currency(v) -> str:
+    """A currency code: "usd " is USD. Read once, where the tracker and the exports are loaded."""
+    return cell_text(v).strip().upper()
+
+
 def company_code(val) -> int | None:
     m = re.match(r"\s*(\d{4})", cell_text(val))
     return int(m.group(1)) if m else None
+
+
+def odd_company(r: dict) -> str:
+    """What is wrong with the Company cell of a row that is none of our companies'."""
+    typed = cell_text(r.get("Company")).strip()
+    says = f"says {typed}, which AP cannot use" if typed else "is blank"
+    return f"The tracker's Company {says}."
 
 
 def dup_key_parts(key: str) -> tuple[str, str, int] | None:

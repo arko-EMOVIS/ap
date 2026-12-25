@@ -31,7 +31,7 @@
     if (!groups) out.push({ title: 'To Record', items: ready.map(one) });
     else codes.forEach(function (c) {
       [[true, ' With PO'], [false, ' Without PO']].forEach(function (k) {
-        out.push({ title: c + k[1], items: ready.filter(function (i) { return i.company === c && !!i.record.pos.length === k[0]; }).map(one) });
+        out.push({ title: (c || 'No Company') + k[1], items: ready.filter(function (i) { return i.company === c && !!i.record.pos.length === k[0]; }).map(one) });
       });
     });
     return out.concat([{ title: 'Awaiting SAP Number', items: of('number').map(one) }, { title: 'Update Tracker', items: of('enter').map(sap) }]);
@@ -39,8 +39,8 @@
 
   /* [label, what is shown, what is copied], in the order of SAP's screens */
   function boxes(i) {
-    var r = i.record, out = [['Company', i.company]], credit = i.amount < 0, gl = r.gl, cost = r.cost, k;
-    function lacks(what) { return r.missing.indexOf(what) >= 0; }
+    var r = i.record, out = lacks('company') ? [] : [['Company', i.company]], credit = i.amount < 0, gl = r.gl, cost = r.cost, k;
+    function lacks(what) { return i.record.missing.indexOf(what) >= 0; }
     function put(label, text, paste) { if (text) out.push([label, text, paste == null ? text : paste]); }
     function nth(what, n, of) { return of > 1 ? what + ' ' + (n + 1) + ' of ' + of : what; }
     function center(n) { var c = cost[n]; put(nth(/-/.test(c) ? 'WBS' : 'Cost Center', n, cost.length), c); }
@@ -67,7 +67,9 @@
     if (r.filed) out.push(['The PDF is no longer in Pending. Confirm in SAP that the invoice is not already recorded.']);
     if (!r.pos.length && !i.vendor_id) out.push(['The tracker has no vendor ID for it.']);
     if (!i.number) out.push(['The tracker has no invoice number.']);
+    if (r.missing.indexOf('company') >= 0) out.push(['The company in the tracker cannot be read.']);
     if (r.missing.indexOf('amount') >= 0) out.push(['The tracker has no readable amount.']);
+    if (r.missing.indexOf('tax') >= 0) out.push(['The GST or QST in the tracker cannot be read.']);
     if (r.missing.indexOf('currency') >= 0) out.push(['The tracker has no currency for it.']);
     if (!r.pos.length && !r.gl.length) out.push(['The tracker has no GL for it.']);
     if (!r.pos.length && !r.cost.length) out.push(['The tracker has no cost center or WBS for it.']);

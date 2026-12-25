@@ -109,7 +109,7 @@ def test_a_start_that_fails_says_so_and_logs(monkeypatch, tmp_path):
     said = []
     monkeypatch.setattr(window, "tell", said.append)
 
-    def boom(**_):
+    def boom(*_, **__):
         raise RuntimeError("no window today")
 
     monkeypatch.setattr(window, "_open", boom)

@@ -14,9 +14,9 @@ from dataclasses import dataclass, field
 
 from ap.model import PdfFile
 
-from .loading import Tracker
+from .loading import OUR_COMPANIES, Tracker
 from .notation import update_key
-from .util import as_date, cell_text, fmt_date
+from .util import as_date, cell_text, fmt_date, odd_company
 
 STAGE = {
     "not_recorded": "Not Recorded In SAP",
@@ -43,6 +43,7 @@ KINDS = {
     "Name differs": ("rename", "Name Differs"),
     "No tracker row": ("other", "Not in the Tracker"),
     "Duplicate PDF": ("other", "Two Copies"),
+    "Company not readable": ("other", "Company Not Readable"),
     "No File Name in tracker": ("other", "No File Name in the Tracker"),
 }
 
@@ -236,6 +237,20 @@ class _Auditor:
             do = f"Move the PDF to {STAGE[stage]}: the tracker says {_status_words(r)}."
             self.add(1, "Wrong folder for status", r, found, correct, do, **more)
 
+    def no_company(self, r: dict, pdf: Pdf | None) -> None:
+        """Without a company there is no right folder to name."""
+        if any(x.row is r for x in self.out):
+            return
+        self.add(
+            1,
+            "Company not readable",
+            r,
+            f"{pdf.where}\n{pdf.name}" if pdf else "The company in the tracker cannot be read",
+            f"The invoice's company: {', '.join(map(str, sorted(OUR_COMPANIES)))}",
+            f"{odd_company(r)} Correct it there, so the PDF's folder can be checked.",
+            pdf=pdf,
+        )
+
     def name(self, r: dict, pdf: Pdf, name: str) -> None:
         diffs = _name_diffs(pdf.name, name)
         if diffs:
@@ -295,6 +310,10 @@ def audit_pdfs(
             or changed
             or (number, vendor.strip()) in was_open
         ):
+            continue
+        if not r["_ours"]:
+            seen |= {id(p) for p in found}
+            a.no_company(r, best[0] if best else None)
             continue
         looked = (company, stage, "") in a.listed or (
             stage == "paid"
@@ -414,6 +433,9 @@ def _unexplained(a: _Auditor, tracker: Tracker, pdfs: list[Pdf], seen: set[int],
         if stage is None:
             continue
         name = _stem(cell_text(r.get("File Name")).strip())
+        if not r["_ours"]:
+            a.no_company(r, p)
+            continue
         if (r["_cc"], stage) != (p.company, p.stage):
             a.location(r, p, stage, name)
         if name:

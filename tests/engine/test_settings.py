@@ -9,7 +9,8 @@ from ap.model import RefNote, Setup
 
 from .world import TESSERA, change, invoice, order
 
-PO, PO2, PR = 4500111222, 4500111333, 2000111222
+PO, PO2, PO3 = 4500111222, 4500111333, 4500111444
+PR, PR2 = 2000111222, 2000111333
 WHY = "Kept for the March invoice"
 
 
@@ -87,6 +88,88 @@ def test_a_note_on_a_pr(world):
     world.setup.notes = [note(PR, about="PR")]
     rev = world.run()
     assert rev.changes == [] and f"does not suggest PR {PR}" in says(rev)
+
+
+def shown(rev):
+    """Every change, with how sure it is."""
+    return {(c.key, c.sure) for c in rev.changes}
+
+
+def closed_world(world):
+    """PO is on a closed project; its replacement is PO2. Q2 with PO3 is only a second best."""
+    world.po(PO, 5000, wbs="1391-100001")
+    world.po(PO2, 5000, received=3960)
+    world.gr(PO2, 3960)
+    world.po(PO3, 9000, received=9000)
+    world.gr(PO3, 9000)
+    world.pr(PR, 5000, po=PO2)
+    world.pr(PR2, 9000, po=PO3)
+    world.setup.closed_wbs, world.setup.current_wbs = ["1391-100"], ["1391-300"]
+
+
+@pytest.mark.parametrize("noted", [note(PO2), note(PR, about="PR")])
+def test_nothing_takes_the_place_of_a_noted_replacement(world, noted):
+    closed_world(world)
+    world.inv("77120", 3960, str(PO))
+    before = world.run()
+    assert [c.sure for c in before.changes if c.to == str(PO2)] == [True]
+    world.setup.notes = [noted]
+    rev = world.run()
+    assert shown(rev) < shown(before)
+    assert not [c for c in rev.changes if c.field == "PR/PO" or c.to == "Yes"]
+    assert str(PO3) not in says(rev) and "is now PO" not in says(rev) and WHY in says(rev)
+    assert "note" in invoice(rev, "77120").next_step
+
+
+def test_a_noted_replacement_that_the_tracker_has_is_used(world):
+    closed_world(world)
+    world.inv("77120", 3960, f"{PO}/ {PO2}")
+    before = world.run()
+    world.setup.notes = [note(PO2)]
+    rev = world.run()
+    assert (rev.changes, rev.invoices) == (before.changes, before.invoices)
+
+
+@pytest.mark.parametrize("printed", [str(PO), str(PR)])
+def test_no_gr_is_suggested_from_the_next_best(world, printed):
+    for po in (PO, PO2):
+        world.po(po, 3960, received=3960)
+        world.gr(po, 3960)
+    world.pr(PR, 3960, po=PO)
+    world.inv("77120", 3960, "No")
+    world.state = {"invoice_refs": {"77120": [[printed, None, "500101"]]}}
+    before = world.run()
+    assert change(before, "GR").to == "Yes"
+    world.setup.notes = [note(printed, about="PO" if printed == str(PO) else "PR")]
+    rev = world.run()
+    assert shown(rev) < shown(before) and WHY in says(rev)
+    assert not [c for c in rev.changes if c.field == "GR" or c.sure or str(PO) in c.to]
+
+
+def test_one_of_two_likely_numbers_does_not_become_sure(world):
+    world.po(PO, 3960, received=3960)
+    world.gr(PO, 3960)
+    world.po(4500111232, 3960)
+    world.inv("77120", 3960, "4500111292")
+    before = world.run()
+    assert before.changes and not any(c.sure for c in before.changes)
+    for ref in (PO, 4500111232):
+        world.setup.notes = [note(ref)]
+        rev = world.run()
+        assert shown(rev) <= shown(before) and WHY in says(rev)
+
+
+def test_a_note_gives_no_gr_to_another_invoice(world):
+    """The mistyped number keeps its place in the queue of the PO it means."""
+    world.po(PO, 5000, received=3960)
+    world.gr(PO, 3960)
+    world.inv("77120", 3960, "450011122", date=dt.date(2026, 11, 1))
+    world.inv("77121", 3960, str(PO))
+    before = world.run()
+    world.setup.notes = [note(PO)]
+    rev = world.run()
+    assert shown(rev) < shown(before)
+    assert invoice(rev, "77121") == invoice(before, "77121")
 
 
 def test_a_number_printed_on_the_invoice_is_not_suggested_either(world):

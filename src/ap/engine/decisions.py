@@ -27,6 +27,7 @@ from .util import (
     fmt_date,
     money,
     no_amount,
+    odd_amount,
     person,
     same_person,
     same_vendor_name,
@@ -55,9 +56,11 @@ _WBS_DROPS = {
 
 
 NO_AMOUNT = "Amount missing in the tracker"
+ODD_TAX = "Tax not readable"
 NAMES_NONE = "Credit memo names no invoice"
 BOOKED = "GR not Yes but recorded"
 NEEDS_MEMO = "Needs a credit memo"
+NOTED_REPLACEMENT = "Replacement has a note"
 LEFT_OVER = "GR may be from a credit memo"
 
 
@@ -171,8 +174,12 @@ class _Working:
 def decide(ctx: Context, item: Item) -> Decision:
     w = _Working(ctx, item)
     if no_amount(w.row):  # nothing to match, and not zero either
-        w.say("no_amount", "The tracker has no amount for this invoice, or it is text.")
-        w.flags.append(NO_AMOUNT)
+        if odd_amount(w.row):
+            w.say("no_amount", "The tracker has no amount for this invoice, or it is text.")
+            w.flags.append(NO_AMOUNT)
+        else:
+            w.say("no_amount", "AP cannot read this invoice's GST or QST in the tracker.")
+            w.flags.append(ODD_TAX)
         now = cell_text(w.row.get("PR/PO")), cell_text(w.row.get("GR"))
         return w.pack(*now, pos=item.pos)
     for c in item.guess_mates:
@@ -863,8 +870,6 @@ def _exact_pr(w: _Working, num: str, q: dict) -> None:
             or (x["vendor"] and q["vendor"] and same_vendor_name(x["vendor"], q["vendor"]))
             or desc_overlap(x["text"], q["text"])
         ):
-            if w.ctx.leaves_out(other, w.row):
-                continue
             w.say(
                 "pr_swap",
                 f"PR {other} equals the invoice to the cent, PR {num} does not. "
@@ -882,7 +887,7 @@ def _not_in_list(w: _Working, po: str, results: list[str]) -> None:
     Documents prove it. Recent ones make the GR Partial, never No."""
     ctx, r = w.ctx, w.row
     got = [x for x in ctx.ex.receipts.get(po, []) if x.date]
-    near = ctx.near_po_numbers(po, r)
+    near = [x for x in ctx.near_po_numbers(po, r) if not ctx.stops(x, r)]
     text = f"PO {po} is not in today's PO list"
     if got:
         text += (
@@ -923,9 +928,8 @@ def _replace_closed(w: _Working, po: str, replaced: dict[str, str]) -> None:
     reps = replacements(ctx, ctx.po[po])
     says = f"PO {po} is on a closed WBS"
     if not reps:
-        noted = ctx.leaves_out(ctx.noted_replacement.get(po, ""), w.row)
-        found = "" if noted else " No replacement PR was found yet."
-        w.say("closed", f"{says} and must be replaced.{found}", po=po)
+        text = f"{says} and must be replaced. No replacement PR was found yet."
+        w.say("closed", text, po=po)
         w.flags.append("Replacement PR needed")
     elif reps[0]["pos"]:
         new = ctx.po[reps[0]["pos"][0]]
@@ -935,6 +939,7 @@ def _replace_closed(w: _Working, po: str, replaced: dict[str, str]) -> None:
             f"{says}. PR {reps[0]['pr']} replaced it and is now PO {new['po']}"
             f"{'' if new['usable'] else ', waiting for approval'}.",
             po=po,
+            ref=reps[0]["pr"],
         )
         ready = "Replacement PO ready" if new["usable"] else "Replacement PO pending approval"
         w.flags.append(ready)
@@ -946,6 +951,7 @@ def _replace_closed(w: _Working, po: str, replaced: dict[str, str]) -> None:
             f"{says}. PR {reps[0]['pr']} ({fmt(q['total'], q['currency'] or w.cur)}) "
             "replaces it and is not a PO yet.",
             po=po,
+            ref=reps[0]["pr"],
         )
         w.flags.append("Replacement PR pending")
 
@@ -1120,6 +1126,8 @@ def next_step(d: Decision) -> Step:
     asked = d.requestor
     if NO_AMOUNT in f:
         return Step("Enter the amount in the tracker", "update")
+    if ODD_TAX in f:
+        return Step("Correct the GST or QST in the tracker", "update")
     who = person(d.chase[0]) if d.chase else asked
     if asked and who and asked.split()[-1].lower() == who.split()[-1].lower():
         who = asked  # the same person, spelled another way in SAP
@@ -1149,6 +1157,8 @@ def next_step(d: Decision) -> Step:
         return Step(
             f"Record it with invoice {note.ref}" if note else "Record it with its invoice", "ok"
         )
+    if NOTED_REPLACEMENT in f:
+        return Step("Check the note on the replacement of this PO", "check", "You")
     if "Replacement PR needed" in f:
         return Step("Raise a replacement PR, the PO is on a closed WBS", "chase", asked)
     if "Replacement PR pending" in f:

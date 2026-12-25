@@ -3,7 +3,8 @@
 A suggestion needs evidence, never just "the same vendor with money left": the amount matches, the
 number is printed on the invoice, or the invoice's words match the PO's text. POs idle for longer
 than the settings say are left out unless the amount matches. Anything marked wrong is never
-offered again, and nor is a number with a note.
+offered again. A number with a note counts here like any other: ``noted.py`` takes it
+away at the end.
 """
 
 from __future__ import annotations
@@ -115,15 +116,13 @@ def replacements(ctx: Context, p: dict) -> list[dict]:
         pos = [x for x in q["pos"] if x in ctx.po and not ctx.closed(ctx.po[x]["wbs"])]
         out.append({"pr": num, "q": q, "score": score, "pos": pos})
     out.sort(key=lambda d: -d["score"])
+    ctx._replacements[p["po"]] = out[:2]
+    return out[:2]
 
-    def noted(d: dict) -> str:
-        return next((x for x in (d["pr"], *d["pos"][:1]) if x in ctx.noted), "")
 
-    if out and (ref := noted(out[0])):
-        ctx.noted_replacement[p["po"]] = ref
-    out = [d for d in out if not noted(d)][:2]
-    ctx._replacements[p["po"]] = out
-    return out
+def noted_replacement(ctx: Context, rep: dict, r: dict | None = None) -> str:
+    """The PR, or the PO it became, when a note keeps it from being suggested for this row."""
+    return next((x for x in (rep["pr"], *rep["pos"][:1]) if ctx.stops(x, r)), "")
 
 
 def _belongs_elsewhere(ctx: Context, inv: str, ref: str, amount: float) -> bool:
@@ -218,7 +217,6 @@ def _po_candidates(ctx: Context, r: dict, net: float, exclude: set[str]) -> list
         if ctx.closed(p["wbs"]):  # a closed WBS takes no invoices: point at the replacement
             reps = replacements(ctx, p)
             if not reps:
-                ctx.leaves_out(ctx.noted_replacement.get(num, ""), r)
                 continue
             _swap_for(ctx, c, reps[0])
             why.append(f"it replaces PO {num}, which is on a closed WBS")
@@ -341,10 +339,6 @@ def candidate_search(ctx: Context, r: dict, net: float, exclude=()) -> list[Cand
             c.confidence = "High"
         elif c.amount_fit or len(c.words) >= 2 or c.pdf_words:
             c.confidence = "Medium"
-    out = [
-        c for c in out
-        if c.ref not in ctx.noted or (c.confidence != "Low" and not ctx.leaves_out(c.ref, r))
-    ]  # fmt: skip
     out.sort(key=lambda c: -c.score)
     return out[:3]
 
@@ -394,8 +388,6 @@ def usual_po(ctx: Context, r: dict) -> list[Candidate]:
         return []
     recorded = ctx.tracker.recorded_on.get(po, [])
     if not (ctx.monthly.get(po) or is_monthly(p["texts"], recent, recorded)):
-        return []
-    if ctx.leaves_out(po, r):
         return []
     return [
         Candidate(
@@ -480,7 +472,7 @@ def gr_suggestions(
             continue
         fit = abs(spare - net) <= tol
         words = desc_overlap(cell_text(r.get("Description")), p["texts"])
-        if (not fit and not words) or ctx.leaves_out(po, r):
+        if not fit and not words:
             continue
         when = max(x.date for x in got)
         why = [
@@ -514,16 +506,15 @@ def describe_ref(ctx: Context, ref: str, r: dict) -> tuple[Note, str | None]:
     """What SAP says about a number printed on the invoice, and the PO to use, if there is one."""
     cur = cell_text(r.get("Currency")).upper() or "USD"
     says = f"The invoice PDF shows PO {ref}"
-    if ref in ctx.noted:
-        says = f"The invoice PDF shows {'PO' if is_po(ref) else 'PR'} {ref}"
-        return Note("pdf", f"{says}. {ctx.why_left_out(ref)}", po=ref), None
     if is_po(ref):
         p = ctx.po.get(ref)
         if not p:
             return Note("pdf", f"{says}, which is not in today's PO list.", po=ref), None
         if ctx.closed(p["wbs"]):  # never offered, even when it is printed on the invoice
             reps = replacements(ctx, p)
-            if reps and reps[0]["pos"]:
+            if reps and (kept := noted_replacement(ctx, reps[0], r)):
+                then = ctx.why_noted(kept)
+            elif reps and reps[0]["pos"]:
                 then = f"Its replacement is PO {reps[0]['pos'][0]}."
             elif reps:
                 then = f"Its replacement is PR {reps[0]['pr']}."

@@ -133,7 +133,7 @@ def test_the_demo_and_the_real_ap_are_one_program(monkeypatch, demo):
             pass
 
     monkeypatch.setattr(instance, "SingleInstance", One)
-    assert window._open(framed=False, debug=False, demo=demo) == 0 and asked == ["AP"]
+    assert window.open_window(demo=demo) == 0 and asked == ["AP"]
 
 
 def test_the_build_has_what_pywin32_imports_by_itself():
