@@ -2,37 +2,40 @@
    say it is done (D) or wrong (W). Enter never marks anything, and Done stands far from Copy, so a double press is harmless. */
 (function () {
   var AP = window.AP, h = AP.h, S = AP.store, P = AP.proof, company = '', q, side, foot, last = null;
-  var FIELDS = ['PR/PO', 'GR'], WRONG = 'today-wrong', TWICE = 400;
+  var FIELDS = ['PR/PO', 'GR', 'GST', 'QST'], WRONG = 'today-wrong', TWICE = 400;
 
+  function now(i, field) { var t = S.isTax(field) && i.tax && i.tax[field.toLowerCase()]; return S.isTax(field) ? t ? AP.plain(t) : '' : field === 'GR' ? i.gr : i.prpo; }
   /* a change marked done that the tracker does not show. The run may no longer list it; then the key says what it was */
   function lateChange(c) {
     if (S.change[c.key]) return Object.assign({}, S.change[c.key], { late: c.detail });
     var i = S.inv[c.invoice_id];
-    return { key: c.key, invoice_id: c.invoice_id, field: S.field(c.key), to: S.said(c.key), now: i ? (S.field(c.key) === 'GR' ? i.gr : i.prpo) : '', title: c.label, why: '', next: '', sure: true, checks: [], po_numbers: i ? i.po_numbers : [], gr_docs: [], late: c.detail };
+    return { key: c.key, invoice_id: c.invoice_id, field: S.field(c.key), to: S.said(c.key), now: i ? now(i, S.field(c.key)) : '', title: c.label, why: '', next: '', sure: true, checks: [], po_numbers: i ? i.po_numbers : [], gr_docs: [], late: c.detail };
   }
   function items() {
     var late = S.late('change').map(lateChange), seen = {}, lateKeys = late.map(function (c) { return c.key; }), out = late.slice();
     S.pending().forEach(function (c) { if (lateKeys.indexOf(c.key) < 0) out.push(c); });
     /* two values for the same cell are a choice between them: each is an item of its own, never done together */
     function place(c) { return [c.invoice_id, c.sure, c.field].join('|'); }
+    /* GST and QST are an item of their own: they come from the PDF, not from SAP */
+    function kind(c) { return c.invoice_id + '|' + c.sure + (S.isTax(c.field) ? '|tax' : ''); }
     var list = [], many = {}, choice = {};
-    S.snap.changes.forEach(function (c) { if (many[place(c)]) choice[c.invoice_id + '|' + c.sure] = true; many[place(c)] = true; });
+    S.snap.changes.forEach(function (c) { if (many[place(c)]) choice[kind(c)] = true; many[place(c)] = true; });
     out.forEach(function (c) {
-      var id = (c.late ? 'late:' + c.key : c.invoice_id + (c.sure ? '' : ':maybe') + (choice[c.invoice_id + '|' + c.sure] ? ':' + c.key : ''));
+      var id = (c.late ? 'late:' + c.key : c.invoice_id + (c.sure ? '' : ':maybe') + (S.isTax(c.field) ? ':tax' : '') + (choice[kind(c)] ? ':' + c.key : ''));
       if (!S.inv[c.invoice_id]) return;
-      if (!seen[id]) list.push(seen[id] = { id: id, inv: S.inv[c.invoice_id], changes: [], choice: !c.late && !!choice[c.invoice_id + '|' + c.sure], group: c.late ? 0 : c.sure ? 1 : 2 });
+      if (!seen[id]) list.push(seen[id] = { id: id, inv: S.inv[c.invoice_id], changes: [], choice: !c.late && !!choice[kind(c)], tax: S.isTax(c.field), group: c.late ? 0 : c.sure ? 1 : 2 });
       seen[id].changes.push(c);
     });
     list.forEach(function (x) { x.changes.sort(function (a, b) { return FIELDS.indexOf(a.field) - FIELDS.indexOf(b.field); }); });
     return list;
   }
   function shown() { return items().filter(function (x) { return !company || x.inv.company === company; }); }
-  function what(x) { return x.changes.length > 1 ? 'PR/PO and GR' : x.choice ? x.changes[0].field + ' ' + x.changes[0].to : x.changes[0].title; }
+  function what(x) { return x.changes.length > 1 ? x.tax ? 'GST and QST ' + (x.changes.every(function (c) { return !c.now; }) ? 'Missing' : 'Differ') : 'PR/PO and GR' : x.choice ? x.changes[0].field + ' ' + x.changes[0].to : x.changes[0].title; }
   function sections() {
     var all = shown(), pr = function (x) { return x.changes[0].field === 'PR/PO'; };
     return [
       ['Tracker Not Updated', function (x) { return x.group === 0; }], ['PR/PO', function (x) { return x.group === 1 && pr(x); }],
-      ['GR', function (x) { return x.group === 1 && !pr(x); }], ['Suggestions', function (x) { return x.group === 2; }]
+      ['GR', function (x) { return x.group === 1 && !pr(x) && !x.tax; }], ['GST and QST', function (x) { return x.group === 1 && x.tax; }], ['Suggestions', function (x) { return x.group === 2; }]
     ].map(function (g) {
       return { title: g[0], items: all.filter(g[1]).map(function (x) { return { id: x.id, title: x.inv.vendor, text: what(x), amount: S.amount(x.inv), note: x.inv.number }; }) };
     });
@@ -62,13 +65,13 @@
       <header class="am-head"><div class="am-grow"><h2 class="s4-headline-small">${i.vendor}</h2><p class="am-muted">${P.under(i)}</p></div>${P.pdfButton(i.file_id)}</header>
       <section class="s4-pane am-act" aria-label="The change">
         <div class="am-line"><p class="am-say am-grow">${why(x)}</p><span class="am-tags">${c.late ? AP.status('Tracker Not Updated', 'warning') : c.sure ? '' : AP.status('Suggestion, ' + c.confidence, 'info')}${low ? AP.status('PO Running Low', 'warning') : ''}</span></div>
-        ${P.changes(x.changes, i)}
-        <div class="am-buttons"><button class="s4-button" type="button" id="today-copy"><span>Copy and Go to ${P.cell(c, i)}</span>${AP.kbd('Enter')}</button><span class="am-grow"></span>
+        ${c.to ? P.changes(x.changes, i) : ''}
+        <div class="am-buttons"><button class="s4-button" type="button" id="today-copy"><span>${c.to ? 'Copy and ' : ''}Go to ${P.cell(c, i)}</span>${AP.kbd('Enter')}</button>${x.tax && !c.sure && c.no_tax_key ? h`<button class="s4-button" data-variant="text" data-color="neutral" type="button" id="today-no-tax">No GST or QST for This Vendor</button>` : ''}<span class="am-grow"></span>
           <button class="s4-button" data-variant="tonal" data-color="neutral" type="button" id="today-bad">Dismiss${AP.kbd('X')}</button><button class="s4-button" data-variant="tonal" data-color="neutral" type="button" id="today-done">${AP.icon('check')}Done${AP.kbd('D')}</button></div>
         <p class="am-muted am-told" id="today-told" role="status"></p>
-        ${AP.wrongNote(WRONG, c.key, 'Claude reads this before its next run and will not suggest it again.', both && x.changes.map(function (y) { return [y.key, y.field + ' ' + y.to]; }))}
+        ${AP.wrongNote(WRONG, c.key, x.tax ? 'It comes back only if the PDF or the tracker row changes.' : 'Claude reads this before its next run and will not suggest it again.', both && x.changes.map(function (y) { return [y.key, y.field + ' ' + y.to]; }))}
       </section>
-      ${c.checks.length ? h`<section class="s4-pane" aria-label="What SAP shows"><h3 class="s4-pane-title">What SAP Shows</h3>${P.match(i, c, both)}${P.checks(all(x))}</section>` : ''}
+      ${x.tax ? c.checks.length ? h`<section class="s4-pane" aria-label="What the PDF shows"><h3 class="s4-pane-title">What the PDF Shows</h3>${P.checks(c, ['On the PDF', 'In the Tracker'])}</section>` : '' : c.checks.length ? h`<section class="s4-pane" aria-label="What SAP shows"><h3 class="s4-pane-title">What SAP Shows</h3>${P.match(i, c, both)}${P.checks(all(x))}</section>` : ''}
       ${c.po_numbers.map(function (n) { return P.po(n, i.id, x.changes.reduce(function (a, y) { return a.concat(y.gr_docs); }, []), c.sure); })}`, WRONG);
     paint();
     if (last !== id) { AP.$('today-work').scrollTop = 0; AP.$('today-work').closest('.am-detail').scrollTop = 0; }
@@ -88,7 +91,7 @@
   function paint() {
     var x = item(), b = AP.$('today-copy'); if (!x || !b) return;
     if (!x.changes[line]) line = 0;
-    b.firstChild.textContent = 'Copy and Go to ' + P.cell(x.changes[line], x.inv);
+    b.firstChild.textContent = (x.changes[line].to ? 'Copy and Go to ' : 'Go to ') + P.cell(x.changes[line], x.inv);
     AP.$('today-work').querySelectorAll('[data-line]').forEach(function (el, k) { el.dataset.on = String(k === line); });
     var next = x.changes[x.changes.length - 1].next;
     AP.$('today-told').textContent = told || (next ? 'Next: ' + next : '');
@@ -101,11 +104,12 @@
     function go(c) {
       return AP.api.go_to_cell(i.id, c.field).then(function (r) { if (!other || other.key === c.key) return [r, c]; var d = other; other = null; return go(d); });
     }
-    AP.toClipboard(c.to).then(function (ok) {
+    (c.to ? AP.toClipboard(c.to) : Promise.resolve(true)).then(function (ok) {
       if (!ok) { say('Not copied. Try again.'); return; }
       return go(c).then(function (a) {
         var r = a[0], c = a[1]; copied[c.key] = true; copyAt = Date.now();
-        if (!AP.isError(r)) say(r.hidden ? 'Copied. ' + (r.message || 'A filter hides that row in Excel.') : 'Copied, ' + r.cell + ' is selected in Excel.');
+        if (!c.to) say(AP.isError(r) ? r.error.message : r.hidden ? r.message || 'A filter hides that row in Excel.' : r.cell + ' is selected in Excel.');
+        else if (!AP.isError(r)) say(r.hidden ? 'Copied. ' + (r.message || 'A filter hides that row in Excel.') : 'Copied, ' + r.cell + ' is selected in Excel.');
         else if (r.error.code === 'tracker_not_open') { say('Copied. The tracker is not open.'); AP.say('The tracker is not open.', 'Open Tracker', AP.openTracker); }
         else say('Copied. ' + r.error.message);
         var now = q.current === id && item(), next = now && !AP.isError(r) ? now.changes.findIndex(function (y) { return !copied[y.key]; }) : -1;
@@ -155,7 +159,7 @@
     /* what Export to Excel writes: every change with its mark, for the company picked */
     ids: function () { return company ? S.snap.changes.filter(function (c) { return S.inv[c.invoice_id].company === company; }).map(function (c) { return c.key; }) : null; },
     copy: copy, any: function () { return S.phase === 'ready' && !!item(); }, left: left,
-    open: function (invoiceId) { AP.go('today'); company = ''; render(); items().some(function (x) { return x.inv.id === invoiceId && q.select(x.id); }); }
+    open: function (invoiceId, tax) { AP.go('today'); company = ''; render(); items().some(function (x) { return x.inv.id === invoiceId && (!tax || x.tax) && q.select(x.id); }); }
   };
   document.addEventListener('click', function (e) {
     var b = e.target.closest('button'); if (!b) return;
@@ -165,6 +169,7 @@
     else if (b.id === 'today-copy') { copyClick = Date.now(); copy(); }
     else if (b.id === 'today-done') { if (Date.now() - copyClick > TWICE) settle('done'); }
     else if (b.id === 'today-bad') AP.askWrong(WRONG);
+    else if (b.id === 'today-no-tax') { var x = item(); if (x && !leaving && !q.held()) { q.acted = true; S.noTax(x.changes[0].no_tax_key, x.inv.vendor); } }
   });
   document.addEventListener('submit', function (e) {
     var f = e.target.closest('#' + WRONG + ' form'); if (!f) return;
@@ -188,8 +193,8 @@
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !AP.$('today-news').hidden) { news(false); var b = AP.$('today-news-open'); if (b) b.focus({ preventScroll: true }); } });
   AP.on('view', function () { news(false); });
   AP.bar('today', function () {
-    var n = left(), done = S.doneToday(FIELDS), k = S.snap.news.length;
-    return { note: n ? AP.n(n, 'change') + ' to make' + (done ? ', ' + done + ' done today' : '') : done ? AP.n(done, 'change') + ' done today' : '',
+    var n = left(), done = S.doneToday(FIELDS), k = S.snap.news.length, t = S.taxes;
+    return { note: t && t.of ? 'Reading PDFs for GST and QST, ' + t.read + ' of ' + t.of : n ? AP.n(n, 'change') + ' to make' + (done ? ', ' + done + ' done today' : '') : done ? AP.n(done, 'change') + ' done today' : '',
       actions: h`${k ? h`<button class="s4-button" data-variant="text" data-color="neutral" type="button" id="today-news-open" aria-expanded="false" aria-controls="today-news">${k} Changed Since Yesterday</button>` : ''}${AP.exportButton}` };
   });
   function top() {
@@ -240,7 +245,7 @@
   });
   function render() { top(); if (q.off && !S.twins().length) q.off = false; q.render(); finished(); reopen(); }
 
-  side = P.side(AP.$('today-side')); foot = AP.foot(AP.$('today-foot'), ['PR/PO', 'GR', 'DUP', 'GRREQ']);
+  side = P.side(AP.$('today-side')); foot = AP.foot(AP.$('today-foot'), ['PR/PO', 'GR', 'GST', 'QST', 'TAX', 'DUP', 'GRREQ']);
   q = AP.queue({ above: function () { var b = AP.$('today-twins-open'); if (b) b.click(); }, list: 'today-list', sections: sections, open: open, keys: {
     Enter: copy, d: function () { settle('done'); }, x: function () { if (item()) AP.askWrong(WRONG); }, w: function () { if (item()) AP.askWrong(WRONG); }, u: undo
   } });

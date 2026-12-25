@@ -22,6 +22,7 @@ from ap.model import (
     Share,
     SharedInvoice,
     ShareLine,
+    TaxCells,
     TaxPart,
 )
 
@@ -49,6 +50,7 @@ from .util import (
     odd_amount,
     odd_company,
     odd_tax,
+    read_money,
     tolerance,
     total,
     unique,
@@ -395,6 +397,19 @@ def _recording(
     )  # fmt: skip
 
 
+def _tax_cells(r: dict, letters: dict[str, str]) -> TaxCells | None:
+    currency = cell_text(r.get("Currency")).strip().upper()
+    if r["_cc"] != 1320 or currency != "CAD" or not {"GST", "QST"} <= set(letters):
+        return None
+    return TaxCells(
+        gst=read_money(r.get("GST")),
+        qst=read_money(r.get("QST")),
+        other=read_money(r.get("Tax")) or 0,
+        gst_column=letters["GST"],
+        qst_column=letters["QST"],
+    )
+
+
 def _unread(r: dict, d: Decision | None) -> str:
     """What has to be corrected in the tracker before anybody is asked for a GR or a PO."""
     if not r["_ours"]:
@@ -473,6 +488,7 @@ def _invoices(run: Run, asked: Asked) -> list[Invoice]:
                 doubt=run.ctx.doubt_on(r["_row"]),
                 unread=_unread(r, d) if open_ and stage != "to_pay" else "",
                 record=_recording(r, pdf, run.ctx.ex.po, run.ctx.setup.tax_gl),
+                tax=_tax_cells(r, run.ctx.tracker.letters),
             )
         )
     return out

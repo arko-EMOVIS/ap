@@ -59,7 +59,8 @@
   }
   /* what to look at before it is in SAP for good */
   function warnings(i) {
-    var out = [], change = S.pending().filter(function (c) { return c.invoice_id === i.id; })[0], r = i.record;
+    var out = [], pending = S.pending().filter(function (c) { return c.invoice_id === i.id; }), r = i.record, note = S.snap.tax.notes[i.id];
+    var change = pending.filter(function (c) { return !S.isTax(c.field); })[0], tax = pending.filter(function (c) { return S.isTax(c.field); })[0];
     if (!r.ready) out.push(['The tracker does not have this invoice as Ready to Record' + (i.next_step ? ': ' + i.next_step : '') + '.', '', added[i.id]]);
     if (change) out.push([change.sure ? 'Today says to change ' + change.field + ' to ' + change.to + ' first.' : 'Today has a suggestion for ' + change.field + ': ' + change.to + '.', i.id]);
     else if (r.ready && i.stage !== 'ready') out.push(['SAP does not show this invoice as ready' + (i.next_step ? ': ' + i.next_step : '') + '.']);
@@ -70,6 +71,8 @@
     if (r.missing.indexOf('company') >= 0) out.push(['The company in the tracker cannot be read.']);
     if (r.missing.indexOf('amount') >= 0) out.push(['The tracker has no readable amount.']);
     if (r.missing.indexOf('tax') >= 0) out.push(['The GST or QST in the tracker cannot be read.']);
+    if (tax) out.push([(tax.now ? '' : 'GST or QST is missing in the tracker. ') + tax.why, i.id, false, true]);
+    else if (note && !S.snap.changes.some(function (c) { return c.invoice_id === i.id && S.isTax(c.field); })) out.push(['The tracker has no GST or QST. ' + note]);
     if (r.missing.indexOf('currency') >= 0) out.push(['The tracker has no currency for it.']);
     if (!r.pos.length && !r.gl.length) out.push(['The tracker has no GL for it.']);
     if (!r.pos.length && !r.cost.length) out.push(['The tracker has no cost center or WBS for it.']);
@@ -113,7 +116,7 @@
     if (last !== id) told = '';
     AP.draw(el, h`<header class="am-head"><div class="am-grow"><h2 class="s4-headline-small">${i.vendor}</h2><p class="am-muted">${under(i)}</p></div>${P.pdfButton(i.file_id)}</header>
       ${what === 'ready' && i.amount < 0 ? h`<div class="am-rec-credit">${AP.icon('info')}<div><b>Record as a Credit Memo</b><p>Not as an invoice. The amount is copied without the minus sign.</p></div></div>` : ''}
-      ${what === 'ready' ? warnings(i).map(function (w) { return h`<div class="am-rec-warn">${AP.icon('warning')}<p class="am-grow">${w[0]}</p>${w[1] ? h`<button class="s4-button" data-variant="text" data-color="neutral" data-size="xs" type="button" data-to-today="${w[1]}">Show</button>` : w[2] ? h`<button class="s4-button" data-variant="text" data-color="neutral" data-size="xs" type="button" id="record-drop">Remove</button>` : ''}</div>`; }) : ''}
+      ${what === 'ready' ? warnings(i).map(function (w) { return h`<div class="am-rec-warn">${AP.icon('warning')}<p class="am-grow">${w[0]}</p>${w[1] ? h`<button class="s4-button" data-variant="text" data-color="neutral" data-size="xs" type="button" data-to-today="${w[1]}"${w[3] ? h` data-tax` : ''}>Show</button>` : w[2] ? h`<button class="s4-button" data-variant="text" data-color="neutral" data-size="xs" type="button" id="record-drop">Remove</button>` : ''}</div>`; }) : ''}
       ${what === 'number' ? h`<section class="s4-pane am-rec-state"><p class="am-say">Recorded ${recordedOn(i)}. Paste its SAP line to stamp and file the PDF.</p>
         <div class="am-buttons"><button class="s4-button" type="button" id="record-paste">File Invoices</button></div></section>` : ''}
       ${what === 'enter' ? h`<section class="s4-pane am-rec-state"><p class="am-say">SAP ${S.snap.recorded[id].sap} is on the PDF. Enter the date in the tracker to complete it.</p>

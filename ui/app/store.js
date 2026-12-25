@@ -73,6 +73,9 @@
     if (!quiet) AP.emit('fresh');
     if (S.again) { S.again = false; S.refresh(true); }
   });
+  /* the PDFs are read for GST and QST after a refresh, in the background */
+  S.taxes = null;
+  AP.on('taxes', function (p) { S.taxes = p.done ? null : p; if (p.done && p.changed) S.reload(); else AP.bar.draw(); });
   AP.on('refresh_failed', function (p) {
     S.refreshing = false; S.again = false; S.step = null; S.error = p.message;
     if (!S.snap) S.phase = 'failed';
@@ -219,11 +222,13 @@
     }));
   };
   S.undoBatch = function (batch) { AP.unsay(); return queue(saving.then(function () { return together(batch); })); };
+  S.isTax = function (field) { return field === 'GST' || field === 'QST'; };
   S.field = function (key) { var p = key.split('|'); return p[p.length - 2]; };
   /* the new value a change's key names, as a person writes it: the key itself is in capitals and without spaces */
   S.said = function (key) {
     if (S.change[key]) return S.change[key].to;
     var v = key.split('|').pop();
+    if (S.isTax(S.field(key))) return v.split('(')[0].replace('CHECK', '');
     if (S.field(key) === 'GR') return v.replace(/^YES|^NO$|^PARTIAL/, function (w) { return w[0] + w.slice(1).toLowerCase(); }).replace(/\(GRON/, ' (GR on ');
     return v.replace(/PR(?=\d)/g, 'PR ');
   };
@@ -233,6 +238,12 @@
   /* marked done, but the tracker (or the folder) does not show it: until it is marked again */
   S.late = function (kind) { return S.snap.checked.filter(function (c) { return !c.ok && c.kind === kind && S.marks[c.key] && !S.acked[c.key]; }); };
   S.pending = function () { return S.snap.changes.filter(function (c) { return !settled(c.key); }); };
+  /* recorded invoices without their GST or QST in the tracker (src/ap/tax_review.py) */
+  S.untaxed = function (id) { return S.snap.tax.recorded.filter(function (m) { return !settled(m.key) && (!id || m.invoice_id === id); }); };
+  /* a vendor that charges neither: every item of it leaves, in Python, so the answer comes from there */
+  S.noTax = function (key, vendor) {
+    return S.mark(key, 'wrong').then(function (act) { if (!act) return; AP.say('No GST or QST: ' + vendor, 'Undo', function () { S.undo(act); }); return S.reload(); });
+  };
   S.doneToday = function (fields) {
     /* one the tracker does not show yet is back on the list: it counts as left, not as done */
     var back = S.late('change').map(function (c) { return c.key; });
