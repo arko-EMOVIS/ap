@@ -32,8 +32,8 @@
   function known(vendor) {
     var out = [];
     function add(who, po) { if (who && po && !out.some(function (x) { return x[0] === who && x[1] === po; })) out.push([who, po]); }
-    S.snap.shared.forEach(function (s) { if (S.inv[s.invoice_id].vendor_id === vendor) s.shares.forEach(function (p) { p.pos.forEach(function (n) { add(p.person, n); }); }); });
-    S.snap.pos.forEach(function (p) { if (p.vendor_id === vendor) add(p.owner, p.number); });
+    S.snap.shared.forEach(function (s) { if (vendor && S.inv[s.invoice_id].vendor_id === vendor) s.shares.forEach(function (p) { p.pos.forEach(function (n) { add(p.person, n); }); }); });
+    S.snap.pos.forEach(function (p) { if (vendor && p.vendor_id === vendor) add(p.owner, p.number); });
     return out;
   }
   function once(list) { return list.filter(function (v, k, a) { return a.indexOf(v) === k; }).sort(); }

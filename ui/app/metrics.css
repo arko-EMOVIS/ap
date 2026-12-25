@@ -23,6 +23,7 @@
 .am-bars-track { display: flex; gap: calc(var(--s4-space-1) / 2); block-size: 100%; min-block-size: var(--s4-space-5); max-block-size: var(--s4-space-8); }
 .am-bars-track > i { min-inline-size: var(--s4-space-1); border-radius: var(--md-sys-shape-corner-extra-small); background: var(--md-sys-color-on-surface-variant); }
 .am-bars-track > i[data-kind="PO"], .am-bars > li[data-low="true"] .am-bars-track > i, .am-dash-key > li[data-kind="PO"]::before { background: var(--md-sys-color-error); }
+.am-bars-track > i[data-kind="VENDOR"], .am-dash-key > li[data-kind="VENDOR"]::before { background: var(--md-sys-color-outline); }
 .am-bars-track > i[data-kind="PA"], .am-dash-key > li[data-kind="PA"]::before { background: var(--md-sys-color-outline-variant); }
 .am-bars-track > i[data-kind="GR"], .am-dash-key > li[data-kind="GR"]::before { background: var(--md-sys-color-inverse-surface); }
 .am-bars-value { display: flex; align-items: baseline; gap: var(--s4-space-2); white-space: nowrap; }

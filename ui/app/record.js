@@ -60,12 +60,13 @@
   /* what to look at before it is in SAP for good */
   function warnings(i) {
     var out = [], change = S.pending().filter(function (c) { return c.invoice_id === i.id; })[0], r = i.record;
-    if (!r.ready) out.push(['The tracker does not have this invoice as Ready to Record' + (i.next_step ? ': ' + i.next_step : '') + '.', '', added[i.id]]);
+    if (i.stage === 'vendor_setup') out.push([i.next_step + '.']);
+    else if (!r.ready) out.push(['The tracker does not have this invoice as Ready to Record' + (i.next_step ? ': ' + i.next_step : '') + '.', '', added[i.id]]);
     if (change) out.push([change.sure ? 'Today says to change ' + change.field + ' to ' + change.to + ' first.' : 'Today has a suggestion for ' + change.field + ': ' + change.to + '.', i.id]);
     else if (r.ready && i.stage !== 'ready') out.push(['SAP does not show this invoice as ready' + (i.next_step ? ': ' + i.next_step : '') + '.']);
     if (S.twins(i.id).length) out.push(['This invoice is in the tracker more than once. Check whether it is already recorded.']);
     if (r.filed) out.push(['The PDF is no longer in Pending. Confirm in SAP that the invoice is not already recorded.']);
-    if (!r.pos.length && !i.vendor_id) out.push(['The tracker has no vendor ID for it.']);
+    if (!r.pos.length && !i.vendor_id && i.stage !== 'vendor_setup') out.push(['The tracker has no vendor ID for it.']);
     if (!i.number) out.push(['The tracker has no invoice number.']);
     if (r.missing.indexOf('company') >= 0) out.push(['The company in the tracker cannot be read.']);
     if (r.missing.indexOf('amount') >= 0) out.push(['The tracker has no readable amount.']);

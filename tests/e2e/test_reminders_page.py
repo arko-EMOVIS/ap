@@ -395,3 +395,20 @@ def test_a_person_is_chosen_for_what_needs_review(app, ready):
     # and from History, whatever came after it
     page.evaluate("AP.go('history')")
     page.locator("[data-undo]").first.wait_for()
+
+
+def test_an_invoice_whose_vendor_is_not_in_sap(app, ready):
+    page = ready
+    rows = next(p for p in people(app) if p["person"]["name"] == "Dana Whitlock")["rows"]
+    one = open_card(page, "Dana Whitlock")
+    assert rows[0]["missing"] == "VENDOR"
+    first = one.locator("[data-tick]").first.locator("xpath=ancestor::tr")
+    assert "Vendor Setup" in first.inner_text() and first.locator("[data-tick]").is_checked()
+    assert "1 vendor setup" in card(page, "Dana Whitlock").inner_text()
+
+    page.evaluate("id => AP.open('invoice', id)", rows[0]["invoice_id"])
+    page.wait_for_selector("#invoice-work .am-road")
+    text = page.locator("#invoice-work").inner_text()
+    assert text.count("Vendor needs to be set up in SAP") == 1 and "vendor ID" not in text
+    here = page.locator("#invoice-work .am-road [aria-current=step]")
+    assert here.inner_text() == "Vendor Set Up"
