@@ -155,10 +155,10 @@
           return h`<li><div class="s4-list-item am-past" data-waits="${i.id}">${who(i)}<span class="am-sap-date"><span>${AP.when(S.snap.recorded[i.id].at, S.today)}</span></span>${small('not', i, 'recorded', 'Mark as Not Recorded')}</div></li>`;
         })}</ul></section>` : ''}
       ${enter.length ? h`<section class="s4-pane am-sap-list" aria-label="Update Tracker"><h3 class="s4-pane-title">Update Tracker <span class="am-sub">${enter.length}</span></h3>
-        <p class="am-muted">Enter these dates in the tracker. Completed items leave this list when it is saved.</p>
+        <p class="am-muted">These dates go in the tracker. Items leave this list when it is saved.</p>
         <ul class="s4-list" data-style="segmented">${enter.map(function (x) {
           var i = x[0], k = x[1];
-          return h`<li><div class="s4-list-item am-past" data-enter="${i.id}" data-kind="${k}">${who(i)}<span class="am-sap-date"><span>${AP.date(dateOf(i, k))}</span><small>${FIELD[k]}</small></span><button class="s4-button" data-variant="tonal" data-color="neutral" data-size="xs" type="button" data-way="enter" data-id="${i.id}" data-kind="${k}" aria-label="${'Copy and Go to Cell: ' + i.vendor + ' ' + i.number}">Copy and Go to Cell</button>${small('back', i, k, 'Remove Stamp')}</div>${told[k + i.id] ? h`<p class="am-muted am-sap-told" role="status">${told[k + i.id]}</p>` : ''}</li>`;
+          return h`<li><div class="s4-list-item am-past" data-enter="${i.id}" data-kind="${k}">${who(i)}<span class="am-sap-date"><span>${AP.date(dateOf(i, k))}</span><small>${FIELD[k]}</small></span><button class="s4-button" data-variant="tonal" data-color="neutral" data-size="xs" type="button" data-way="update" data-id="${i.id}" data-kind="${k}" aria-label="${'Update Cell: ' + i.vendor + ' ' + i.number}">Update Cell</button>${small('enter', i, k, 'Go to Cell')}${small('back', i, k, 'Remove Stamp')}</div>${told[k + i.id] ? h`<p class="am-muted am-sap-told" role="status">${told[k + i.id]}</p>` : ''}</li>`;
         })}</ul></section>` : ''}`;
   }
   function dateOf(i, kind) { return kind === 'paid' ? S.snap.paid[i.id].day : AP.local(S.snap.recorded[i.id].at).slice(0, 10); }
@@ -321,6 +321,7 @@
     if (b.dataset.look) { T.file = i.id; show(); return narrow(i.file_id); }
     var kind = b.dataset.kind;
     if (b.disabled) return; b.disabled = true;
+    if (b.dataset.way === 'update') return void AP.updateDate(i, FIELD[kind]).then(function (t) { b.disabled = false; told = {}; told[kind + i.id] = t; render(); });
     if (b.dataset.way === 'enter') return void AP.enterDate(i, FIELD[kind], AP.date(dateOf(i, kind))).then(function (t) { b.disabled = false; told = {}; told[kind + i.id] = t; render(); });
     var act = b.dataset.way === 'back' ? S.snap[kind][i.id][kind === 'paid' ? 'act' : 'stamp'] : '';
     (act ? S.undo(act) : S.notRecorded(i.id).then(function (a) { if (a) AP.say('Marked as not recorded: ' + i.vendor + ' ' + i.number, 'Undo', function () { S.undo(a); }); return a; })).then(function (ok) { if (!ok) b.disabled = false; });

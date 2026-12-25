@@ -56,6 +56,7 @@ def test_today_shows_the_amounts_and_copies_them(page_):
     assert work.locator("[data-line] .s4-copy").evaluate_all(values) == ["200.00", "399.00"]
     expect(work).to_contain_text("What the PDF Shows")
     expect(work.locator("#today-no-tax")).to_have_count(0)  # the PDF proves that there is tax
+    expect(work.locator("#today-update")).to_have_count(0)  # Update Cell enters no tax amounts
     page.wait_for_timeout(500)
     page.keyboard.press("Enter")
     page.wait_for_function("window.went.join() === 'GST'")

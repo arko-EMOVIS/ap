@@ -47,6 +47,14 @@
 .am-buttons { display: flex; align-items: center; gap: var(--s4-space-2); padding-block-start: var(--s4-space-1); }
 .am-buttons > .s4-button { flex: none; white-space: nowrap; }
 @container (width < 440px) { .am-buttons .s4-kbd { display: none; } }
+/* Today has four buttons: the keys go first, then the picture on Done, and a very narrow pane takes two rows */
+@container (width < 580px) { #today-work .am-buttons .s4-kbd { display: none; } }
+@container (width < 440px) {
+  #today-work .am-buttons { flex-wrap: wrap; }
+  #today-work .am-buttons > .am-grow { display: none; }
+  #today-work #today-bad { margin-inline-start: auto; }
+  #today-done .s4-icon { display: none; }
+}
 .am-told { min-block-size: var(--md-sys-typescale-body-medium-line-height); }
 .s4-expand-actions > [type="submit"] { background: var(--md-sys-color-surface-container-low); }
 /* the note: room for two lines, and one thin line around it */

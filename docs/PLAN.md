@@ -3,7 +3,7 @@
 AP is a Windows app that works **beside** the AP tracker (`2026 Accounts Payable.xlsx`). The tracker stays the
 record. Each weekday morning Arko downloads four SAP exports; a scheduled Claude run matches every open invoice to
 its PR, PO and GR and reads the PDFs that matter. AP shows the result: what to change in the tracker, with the proof
-beside it, then lets Arko copy the value, jump to the cell and mark it done.
+beside it, then lets Arko update the cell in the open tracker with one click, or copy the value and enter it by hand.
 
 It replaces the *AP Matching* workbook, not the tracker.
 
@@ -13,7 +13,7 @@ It replaces the *AP Matching* workbook, not the tracker.
 |---|---|---|
 | Claude's daily run | tracker, exports, PDFs, `ap-marks.json`, `ap-lines.json` | `ap-results.json` (`AP Matching.xlsx` only when Arko asks for it) |
 | The app | all of the above | `ap-marks.json`, `ap-history.json`, `ap-reminders.json`, `ap-lines.json`, `ap-activity.json`, `ap-progress.json`, `Exports/` in the data folder; its cache in `%LOCALAPPDATA%\AP` |
-| Arko | the app | the tracker, by hand |
+| Arko | the app | the tracker, by hand or one cell at a time with *Update Cell* |
 
 - The data folder is `AP Matching Data`, inside the 1391 `Accounts Payable` folder. One writer per file.
 - **Same rules in both.** The app runs the same matching engine as the daily run (`src/ap/engine`), fed with what
@@ -22,7 +22,7 @@ It replaces the *AP Matching* workbook, not the tracker.
   Done mark checked). A *suggestion* is shown only if Claude's run offered it; ones only the rules found are held and
   counted (`run.held_suggestions`), and logged in `ap-history.json` so the two can be compared.
 - With no `ap-results.json` yet, the app reads the hidden `_data` sheet and the marks of `AP Matching.xlsx`.
-- The app never writes the tracker, an export or a PDF. Copies are read, never the file Excel has open.
+- The app never writes the tracker file or an export; *Update Cell* (section 3) enters one value in the workbook open in Excel. Copies are read, never the file Excel has open.
 
 ### Files in the data folder
 
@@ -46,8 +46,8 @@ back only when one of them changes. `TAX` is a vendor that charges no GST or QST
 `src/ap/model.py` is the contract: the page draws a `Snapshot`. The design Arko chose is in `docs/REDESIGN.md`. Order:
 Today, Reminders, Shared Invoices, Purchase Orders, Record in SAP, Invoice Filing (with the File Issues tab), Metrics; History and Settings at the bottom.
 
-1. **Today.** A list, the open change and its PDF. Old value, arrow, new value; *Copy and Go to Cell* never marks anything,
-   Done and Dismiss stand far from it. Below: what SAP shows, and the PO. *Done Today* at the foot, with Undo. One that did
+1. **Today.** A list, the open change and its PDF. Old value, arrow, new value; *Update* (Ctrl+Enter) enters the new
+   value in the open tracker and marks the change done; *Go to Cell* (Enter) copies it and never marks anything. Done and Dismiss stand far from them. Below: what SAP shows, and the PO. *Done Today* at the foot, with Undo. One that did
    not reach the tracker comes back under *Not in the Tracker Yet*. The same invoice twice is warned about at the top.
 2. **Reminders.** `docs/REMINDERS.md`.
 3. **File Issues** (a tab in Invoice Filing). PDFs in the wrong folder, missing, misnamed or unexplained. A wrong folder shows
@@ -114,12 +114,23 @@ to learn what it charges. A PDF is only read, and read again only when it change
 Today shows them for invoices not recorded yet, and Record in SAP warns first. Recorded ones are only a folded list at the
 foot of File Issues. An item leaves when the tracker has the amount.
 
-## 3. Go to Cell
+## 3. Go to Cell and Update Cell
 
 Find the row in the tracker **that is open in Excel** by invoice number and vendor ID, not by a remembered row number:
 rows move when people sort. Match the value in the vendor column too; if it is not found exactly once, say so and
-select nothing. Never write a cell, never save. If a filter hides
+select nothing. Never save. If a filter hides
 the row, clear that table's filter (Arko, December 25); its sorting and every other filter stay.
+
+**Update Cell** (`src/ap/entering.py`, `src/ap/excel.py`) enters one value per click: PR/PO or GR on Today, Date Recorded in
+Record in SAP, and both dates in Invoice Filing. It finds the row the same way, then:
+
+- enters nothing if the tracker is closed, read-only or protected, Excel is busy, the row or column is hidden, the cell has a
+  formula, it no longer holds what AP read, the row's amount or dates differ, or the tracker has the invoice twice; and says which. The value is already there: it only marks the change done.
+- writes the old value in the history first, selects the cell, brings Excel to the front, checks both, pastes the value with Ctrl+V (or types it, when Excel could split it over two cells) as a
+  person would (Excel's automation would empty Excel's Undo), reads the cell back, goes back to AP, and puts the old one back if Excel made
+  something else of it. If Excel does not answer, it says that it is not confirmed.
+- never saves. With AutoSave on, Excel does; without it, AP reminds the person.
+- *Undo* or *Restore* in History puts back exactly what was there, unless the cell was changed since.
 
 ## 4. The build
 

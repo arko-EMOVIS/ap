@@ -22,6 +22,7 @@
     { id: 'smaller', label: 'Smaller Text', group: 'View', icon: 'minus', keywords: 'zoom size', enabled: function () { return AP.look.zoom() > 90; }, run: function () { AP.look.step(-1); } },
     { id: 'normal', label: 'Normal Text Size', group: 'View', keywords: 'zoom reset 100', enabled: function () { return AP.look.zoom() !== 100; }, run: function () { AP.look.set(100); } },
     { id: 'dark', label: 'Switch Light and Dark', group: 'View', icon: 'dark-mode', keywords: 'theme mode', run: function () { var m = S4.theme().mode, dark = m === 'dark' || (m !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches); S4.theme({ mode: dark ? 'light' : 'dark' }); AP.emit('look'); } },
+    { id: 'update', label: 'Update Cell', group: 'Invoice', icon: 'edit', enabled: function () { return onToday() && AP.today.canUpdate(); }, run: function () { AP.today.update(); } },
     { id: 'copy', label: 'Copy and Go to Cell', group: 'Invoice', icon: 'copy', enabled: onToday, run: function () { AP.today.copy(); } },
     { id: 'reminders', label: 'Open Reminder Emails in Outlook', group: 'Invoice', icon: 'mail', keywords: 'email send gr po', enabled: function () { return ready() && AP.remindersView.any(); }, run: function () { AP.go('reminders'); } },
     { id: 'directory', label: 'People and Emails', group: 'Invoice', icon: 'people', keywords: 'directory email address manager', enabled: function () { return ready() && AP.remindersView.loaded(); }, run: function () { AP.remindersView.directory(); } },

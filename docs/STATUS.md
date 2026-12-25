@@ -66,7 +66,9 @@ Start here. The documents of the first app and the agent before it were deleted 
   (tenant improvement reimbursements), so AP does not call them a mistake.
 - **Two workbooks** (Arko, December 25, 2026): a redesigned Accounts Payable workbook that only Arko types in (AP and the daily run only read it), and
   AP Matching as a backup made on request. **Update Cell** is wanted only if it is like typing: Excel's own Undo keeps working and the workbook
-  gets no macro. Pull request 116 writes through Excel's automation, which empties Undo, so it must not be merged as it is.
+  gets no macro. It now selects the cell and pastes with Ctrl+V, as a person would (`docs/PLAN.md` section 3). It stays off `main` until Arko has
+  tried it with real Excel: Excel's Undo after an update, and after Go to Cell cleared a filter. A row that is hidden, or an invoice the tracker
+  has twice, is left to Go to Cell; a date is entered only in an empty cell (Claude's readings, not confirmed).
 - **A tracker or folder missing for a moment** (Excel closing, OneDrive replacing it) no longer ends in "Incorrect Folder": AP says what is
   missing and offers Try Again. Two Orion faults are worked around in `ui/app/kit.js` (issues 58 and 59).
 - **Go to Cell clears a filter that hides the row** (Arko, December 25, 2026: "integrated into the go to the cell button"). Only that

@@ -304,6 +304,9 @@ def test_the_title_bar_and_the_pdf_bar_fit(app, page, width):
         ".s4-titlebar > .s4-menubar > *",
         "els => els.map(e => Math.round(e.getBoundingClientRect().top))")
     assert len(set(tops)) == 1
+    page.wait_for_function("!AP.store.refreshing")
+    page.locator("#fresh > span").last.evaluate(  # a long step of a refresh
+        "e => { e.textContent = 'Reading the SAP exports and the invoice folders'; }")
     room = page.evaluate("""() => { document.getElementById('made-up').hidden = false;
         return [...document.querySelectorAll('.s4-titlebar-spacer')].map(
             e => e.getBoundingClientRect().toJSON()); }""")

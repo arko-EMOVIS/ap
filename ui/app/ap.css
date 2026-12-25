@@ -46,6 +46,10 @@
 .am-hit[aria-selected="true"], .am-hit:hover { background: color-mix(in srgb, currentColor 10%, transparent); }
 .am-none { margin: 0; padding: var(--s4-space-4); text-align: center; }
 .am-fresh { display: flex; align-items: center; gap: var(--s4-space-2); block-size: var(--s4-size-button); padding-inline: var(--s4-space-3); border: 0; border-radius: var(--md-sys-shape-corner-full); background: none; color: var(--md-sys-color-on-surface-variant); font: inherit; font-size: var(--md-sys-typescale-body-medium-size); white-space: nowrap; cursor: pointer; font-variant-numeric: tabular-nums; }
+/* a long step of a refresh is cut short, after the search box has given its room: the window buttons stay */
+.s4-titlebar > .am-search { flex-shrink: 999; }
+.s4-titlebar > .am-fresh { flex: 0 1 auto; min-inline-size: 0; }
+.am-fresh > span:last-child { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; }
 .am-fresh:hover { background: var(--md-sys-color-surface-container-high); }
 .am-fresh-more { inset-inline-end: var(--s4-space-16); inline-size: calc(var(--s4-space-16) * 5); padding: var(--s4-space-4); }
 .am-dot { inline-size: var(--s4-space-2); block-size: var(--s4-space-2); border-radius: var(--md-sys-shape-corner-full); background: var(--s4-color-success); }
