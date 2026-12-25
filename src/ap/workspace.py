@@ -22,7 +22,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from ap import claude_run, excel, folders, listing, metrics, recorded, sources
+from ap import claude_run, excel, folders, listing, metrics, recorded, saving, sources
 from ap.activity import Activity
 from ap.blank_id import Rows, name_key
 from ap.duplicates import find_duplicates, not_dismissed
@@ -30,6 +30,7 @@ from ap.errors import APError
 from ap.export_check import Counts
 from ap.folders import Folders
 from ap.history import History
+from ap.inbox import Inbox
 from ap.io.safe import WriteArea, read_steady
 from ap.lines import LineStore, check
 from ap.marks import LONG_AGO, MarkStore, Typed
@@ -48,10 +49,12 @@ from ap.model import (
     Snapshot,
     Stamping,
 )
+from ap.new_invoice_model import NewInvoices, SavedCopy
 from ap.po_months import by_month
 from ap.progress import Progress, posted_days
 from ap.reminders import ReminderStore, build_list, for_later, said_now, starts_unticked
 from ap.renaming import Row
+from ap.saving import Desk
 from ap.stamping import PREFIX, Ask, Done, Stamper
 from ap.tax_review import Result as TaxResult
 from ap.tax_review import TaxWatch, check_done
@@ -180,7 +183,14 @@ class Workspace:
         self.taxes = TaxWatch(
             self.area, cache / "taxes.json", self.pdf_path, emit=emit, today=today, sleep=sleep
         )
+        self.inbox = Inbox(self.area, cache / "emails.json", emit=emit, sleep=sleep)
+        self.desk = Desk(
+            self.folders, self.area, backups, self.activity, self.inbox, now=now, sleep=sleep
+        )
+        self.activity.undoers[saving.KIND] = self.desk.undo
         self._lock = threading.RLock()  # the fields below
+        self._read_from: tuple[Path, Path] | None = None  # the copies of the last refresh
+        self._known: Any = None  # what New Invoices needs of them
         self._recording = threading.Lock()
         self._running: threading.Thread | None = None
         self._snapshot: Snapshot | None = None
@@ -293,7 +303,7 @@ class Workspace:
         if self.stamper.settle(acts):
             acts = self.activity.load()
         notes = [*self.marks.warnings, *self.lines.warnings, *self.history.warnings,
-                 *self.progress.warnings, *self.activity.warnings]
+                 *self.progress.warnings, *self.activity.warnings, *self.desk.warnings]
         taxes, tax = self.taxes.review(snap.invoices, marks)
         notes += self.taxes.warnings(snap.invoices)
         warnings = list(dict.fromkeys([*notes, *snap.run.warnings]))
@@ -310,6 +320,10 @@ class Workspace:
             files = [
                 f for f in files if f.kind != "rename" or names.get(f.file_id) != f.correct_name
             ]
+        if any(not f.invoice_id for f in files):
+            with self._lock:
+                paths = self._paths
+            files = saving.without_waiting(files, paths, self.desk.waiting())
         paid = recorded.paid(acts, snap.invoices)
         return snap.model_copy(
             update={
@@ -375,6 +389,7 @@ class Workspace:
         self.emit(event, payload)
         if event == "snapshot":
             self.taxes.start(invoices)  # after the page has its result, and never in its way
+            self.read_emails()
 
     @staticmethod
     def _reason(exc: Exception) -> str:
@@ -531,6 +546,7 @@ class Workspace:
         )
         with self._lock:
             self._snapshot = snap
+            self._read_from, self._known = (tracker, exports_copy), None
             self._paths = {p.id: str(Path(p.folder) / p.rel) for p in pdfs.files}
             self._found = {}
             self._workbook_marks = run.marks
@@ -801,6 +817,40 @@ class Workspace:
                     filed.discard(f["from"])
                     filed.add(f["to"])
         return {str(base / f) for f in filed}
+
+    # -- New Invoices --------------------------------------------------------------------------
+    def read_emails(self) -> bool:
+        """Reads what is new in the email folder, in the background. False: no folder is chosen,
+        or it is being read already."""
+        return self.desk.emails is not None and self.inbox.start(self.desk.emails)
+
+    def new_invoices(self) -> NewInvoices:
+        """The list as it is now, against the tracker and the exports of the last refresh."""
+        with self._lock:
+            read_from, known = self._read_from, self._known
+        if known is not None:
+            return self.desk.review(known)
+        if read_from is None:
+            raise APError("not_ready", "AP did not read the tracker yet. Refresh first.")
+        from ap.engine.loading import load_exports, load_tracker  # pandas comes with it
+        from ap.new_invoices import Known
+
+        try:
+            tracker, exports = load_tracker(read_from[0]), load_exports(read_from[1])
+        except Exception as exc:
+            raise APError("not_ready", self._reason(exc) or REFRESH_FAILED) from exc
+        known = Known.of(tracker, exports, folders=self.desk.folders_to_save())
+        with self._lock:
+            if self._read_from is read_from:
+                self._known = known
+        return self.desk.review(known)
+
+    def save_new(self, item_id: str, agreed: str) -> SavedCopy:
+        """Saves the PDF of one new invoice under the name the person saw."""
+        item = next((i for i in self.new_invoices().items if i.id == item_id), None)
+        if item is None:
+            raise APError("not_found", "AP does not know that PDF. Refresh, then try again.")
+        return self.desk.save(item, agreed)
 
     # -- reminders -----------------------------------------------------------------------------
     def reminders(self) -> ReminderList:

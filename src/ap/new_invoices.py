@@ -53,10 +53,6 @@ from ap.taxes import CENT2, Found, plain, settle
 LATER = 45  # days after its email that an invoice's date can still be
 TAIL = 4  # characters two numbers share at their end to be a possible duplicate
 QUEBEC = "1320"  # the company with GST and QST
-FIELDS = (
-    "company", "vendor", "vendor_id", "number", "invoice_date", "received", "currency", "amount",
-    "tax", "gst", "qst", "prpo", "requestor", "description",
-)  # fmt: skip
 OWN = "emovis"  # our companies' names are on every invoice, and some of them are vendors too
 FROM_PO, FROM_BEFORE = "Suggested from the {}", "Suggested from the vendor’s earlier invoices"
 PICTURE = re.compile(r"\.(?:png|jpe?g|gif|bmp|tiff?|heic)$", re.I)
@@ -80,7 +76,8 @@ def pdf_name(name: str, folder: Path | None = None) -> tuple[str, str]:
     long = len(str(folder / name)) if folder else 0
     if len(name) > 255 or long > LONGEST:
         over = max(long - LONGEST, len(name) - 255)
-        return name, f"The name is {over} characters too long for Windows. Shorten the vendor name."
+        many = "1 character" if over == 1 else f"{over} characters"
+        return name, f"The name is {many} too long for Windows. Shorten the vendor name."
     return name, ""
 
 
@@ -337,9 +334,9 @@ class _Item:
 
     def put(self, name: str, value: Field) -> Field:
         if name in self.typed:
-            value = value.model_copy(
-                update={"value": self.typed[name], "origin": "typed", "note": "", "box": None}
-            )
+            typed = self.typed[name]
+            value = value.model_copy(update={"value": None if typed == "" else typed,
+                                             "origin": "typed", "note": "", "box": None})
         setattr(self.out, name, value)
         return value
 
@@ -706,8 +703,10 @@ def mark(items: list[NewInvoice], known: Known) -> None:
         plains = {plain_number(n) for n in numbers} - {""}
         same = [r for r in mine.values() if plain_number(_text(r, "Invoice #")) in plains]
         if same:
-            item.marks.append(ItemMark(kind="In Tracker", detail=_in_tracker(same, amount),
-                                       rows=[r["_row"] for r in same]))  # fmt: skip
+            item.marks.append(ItemMark(
+                kind="In Tracker", detail=_in_tracker(same, amount), rows=[r["_row"] for r in same],
+                same_amount=any(_is_amount(r, amount) for r in same),
+            ))  # fmt: skip
         near = [r for r in mine.values() if r not in same
                 and any(_alike(n, _text(r, "Invoice #")) for n in numbers)]  # fmt: skip
         if near:
@@ -724,6 +723,10 @@ def mark(items: list[NewInvoice], known: Known) -> None:
     _among(items)
 
 
+def _is_amount(row: dict, amount: Value) -> bool:
+    return isinstance(amount, float | int) and abs(money(row.get("Amount")) - amount) < 0.005
+
+
 def _in_tracker(rows: list[dict], amount: Value) -> str:
     r = rows[0]
     there = money(r.get("Amount"))
@@ -732,7 +735,7 @@ def _in_tracker(rows: list[dict], amount: Value) -> str:
         where = f"Rows {', '.join(str(x['_row']) for x in rows)} of the tracker have this invoice"
     if not isinstance(amount, float | int):
         return f"{where}."
-    if any(abs(money(x.get("Amount")) - amount) < 0.005 for x in rows):
+    if any(_is_amount(x, amount) for x in rows):
         return f"{where}, with the same amount."
     return f"{where}, with another amount: {fmt(there, _text(r, 'Currency') or 'USD')}."
 
@@ -769,7 +772,8 @@ def name_file(item: NewInvoice, known: Known) -> None:
     )  # fmt: skip
     item.file_name = item.file_name_problem = ""
     missing = [name for name, v in (("vendor", vendor), ("invoice number", number),
-                                    ("invoice date", day)) if not v]  # fmt: skip
+                                    ("invoice date", day), ("currency", item.currency.value))
+               if not v]  # fmt: skip
     if not isinstance(amount, float | int):
         missing.append("amount")
     if missing:

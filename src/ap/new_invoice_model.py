@@ -51,6 +51,7 @@ class ItemMark(M):
     detail: str = ""
     rows: list[int] = []  # the tracker's
     items: list[str] = []  # other new invoices, by id
+    same_amount: bool = False  # In Tracker: with this amount
 
 
 class FromEmail(M):
@@ -62,6 +63,23 @@ class FromEmail(M):
     address: str = ""
     received: date | None = None
     pdf_name: str = ""
+
+
+FIELDS = (
+    "company", "vendor", "vendor_id", "number", "invoice_date", "received", "currency", "amount",
+    "tax", "gst", "qst", "prpo", "requestor", "description",
+)  # fmt: skip
+
+
+class SavedCopy(M):
+    """A copy of the PDF that AP saved, still where it was put. It waits for its tracker row."""
+
+    id: str
+    name: str
+    company: str
+    at: datetime
+    act: str = ""  # its Undo; empty for a file that was there already
+    late: bool = False  # days have passed, and the tracker still does not show it
 
 
 class OtherPdf(M):
@@ -97,6 +115,9 @@ class NewInvoice(M):
     others: list[OtherPdf] = []  # the other PDFs of its emails
     file_name: str = ""  # with .pdf; empty while something it needs is missing
     file_name_problem: str = ""
+    # "enter": saved, and the tracker does not have it yet, or has it with another amount
+    state: Literal["to_save", "enter", "done", "aside"] = "to_save"
+    saved: list[SavedCopy] = []
 
 
 class NotInvoice(M):

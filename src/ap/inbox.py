@@ -16,14 +16,16 @@ import threading
 import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from ap import msg
 from ap.errors import APError
 from ap.invoice_text import read_pdf
 from ap.io.safe import WriteArea, read_steady
 from ap.new_invoice_model import KeptEmail, KeptPdf, NewInvoices, Printed, Unread, Value
-from ap.new_invoices import Known, build
+
+if TYPE_CHECKING:
+    from ap.new_invoices import Known
 
 log = logging.getLogger(__name__)
 
@@ -256,11 +258,20 @@ class Inbox:
                 protected=email.protected, problems=email.problems,
             )  # fmt: skip
 
+    def ids(self) -> set[str]:
+        """The PDFs of the emails that are in the folder."""
+        with self._lock:
+            here = [self._emails[x["email"]] for x in self._files.values()
+                    if x["email"] in self._emails]  # fmt: skip
+        return {p.id for m in here for p in m.pdfs}
+
     # -- for the page ----------------------------------------------------------------------------
     def review(
         self, known: Known, typed: Mapping[str, Mapping[str, Value]] | None = None
     ) -> NewInvoices:
         """Everything read so far, against the tracker and SAP as they are now."""
+        from ap.new_invoices import build  # pandas comes with it, so only when needed
+
         with self._lock:
             mails = [self._emails[x["email"]].model_copy(update={"file": n})
                      for n, x in self._files.items() if x["email"] in self._emails]  # fmt: skip
