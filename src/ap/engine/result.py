@@ -7,7 +7,6 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from ap.blank_id import key_now
 from ap.model import (
     Coding,
     EngineInput,
@@ -100,6 +99,7 @@ def analyse(
         state=inp.state,
         setup=inp.setup,
         marks=inp.marks,
+        put_back=inp.put_back,
         line_rules=inp.line_rules,
         undone_rules=inp.undone_rules,
     )
@@ -206,7 +206,7 @@ def build(inp: EngineInput, run: Run, say: Callable[[str], None] = lambda _: Non
     ev = Evidence(m, run.ids)
     offered = inp.claude_suggestions
     if offered is not None:
-        offered = [key_now(k, ctx.ids_now) for k in offered]
+        offered = list(ctx.rows_now.read(dict.fromkeys(offered)))
     maker = ChangeMaker(ctx, ev, ctx.tracker.letters, run.ids, offered)
     asked = maker.all(m.decisions, m.gr_sugs)
     for d in m.decisions:

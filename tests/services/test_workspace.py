@@ -440,17 +440,3 @@ def test_a_mark_and_a_tick_on_a_part_remember_what_was_billed(make_ws, root):
     assert saved["ticks"][key]["amount"] == 350.1
     assert "amount" not in saved["ticks"]["77120|900001"]
     assert ws.reminder_store.load().amounts == {key: 350.1}
-
-
-def test_a_mark_follows_the_invoice_to_its_vendor_id_and_can_be_put_back(make_ws):
-    ws = make_ws()
-    old, new = "77120||GR|YES", "77120|900001|GR|YES"
-    ws.marks.set(old, "wrong")
-    ws.refresh_now()
-    assert set(ws.snapshot().marks) == {new}
-    act = ws.mark(new, "done", "")[1]
-    assert ws.snapshot().marks[new].status == "done"
-    ws.activity.undo(act.id)
-    assert ws.snapshot().marks[new].status == "wrong"
-    ws.clear_mark(new)
-    assert not ws.snapshot().marks

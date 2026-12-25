@@ -24,7 +24,7 @@ from pydantic import ValidationError
 
 from ap import claude_run, excel, folders, listing, metrics, recorded, sources
 from ap.activity import Activity
-from ap.blank_id import carried, ids_now, key_now
+from ap.blank_id import Rows, of_mark
 from ap.duplicates import find_duplicates, not_dismissed
 from ap.errors import APError
 from ap.export_check import Counts
@@ -167,7 +167,10 @@ class Workspace:
         self.activity.undoers.update(stamp=self._undo_stamps, move=self._undo_stamps)
         self.activity.undoers["rename"] = self._undo_stamps
         # the history itself says what was recorded: marking the act undone is all of it
-        self.activity.undoers["assign"] = self._undo_assign
+        self.activity.undoers["assign"] = lambda saved: self.reminder_store.assign(
+            str(saved["key"]), str(saved["name"]), str(saved["says"]),
+            str(saved["since"]) or LONG_AGO.isoformat(), str(saved.get("vendor") or ""),
+        )  # fmt: skip
         self.activity.undoers[recorded.KIND] = lambda saved: None
         self.reminder_store = ReminderStore(self.area, self.folders.data, backups, now=now)
         self.copies = sources.Copies(self.area, cache, sleep)
@@ -233,36 +236,27 @@ class Workspace:
             log.warning("the result could not be kept for the next start", exc_info=True)
 
     def current_marks(self) -> dict[str, Mark]:
+        """The marks that count for the tracker's rows as they are now."""
+        return self._rows_now().read(self._kept_marks(), of_mark, self.marks.put_back())
+
+    def _rows_now(self) -> Rows:
+        with self._lock:
+            snap = self._snapshot
+        return Rows((i.number, i.vendor_id, i.vendor) for i in snap.invoices) if snap else Rows()
+
+    def _kept_marks(self) -> dict[str, Mark]:
         with self._lock:
             workbook, old = self._workbook_marks, self._old_wrong
         marks = self.marks.load(workbook)
         for key in self.marks.still_wrong(old):
             marks.setdefault(key, Mark(status="wrong", at=LONG_AGO))
-        return carried(marks, self._ids_now())
-
-    def _ids_now(self) -> dict[str, str]:
-        with self._lock:
-            snap = self._snapshot
-        return ids_now((i.number, i.vendor_id) for i in snap.invoices) if snap else {}
+        return marks
 
     def clear_mark(self, key: str) -> None:
-        for one in [key, *self._from_before(key)]:
-            with self._lock:
-                typed = self._workbook_marks.get(one) if isinstance(one, str) else None
-            self.marks.clear(one, typed.mark if typed else None)
-            self.activity.taken_back(one)
-
-    def _from_before(self, key: Any) -> list[str]:
-        """The same item's key from before its vendor had an ID, when something is kept there."""
-        if not isinstance(key, str) or key.count("|") < 3:
-            return []
-        number, _, rest = key.split("|", 2)
-        old = f"{number}||{rest}"
-        if old == key or key_now(old, self._ids_now()) != key:
-            return []
         with self._lock:
-            known = {*self._workbook_marks, *self._old_wrong}
-        return [old] if old in known or old in self.marks.load() else []
+            typed = self._workbook_marks.get(key) if isinstance(key, str) else None
+        self.marks.clear(key, typed.mark if typed else None)
+        self.activity.taken_back(key)
 
     def give_line(self, fields: Any) -> LineRule:
         """Saves whose a line is. Not a PR that became several POs: nobody can tell which."""
@@ -450,6 +444,7 @@ class Workspace:
             claude_suggestions=run.suggestions,
             setup=setup,
             marks=marks,
+            put_back=self.marks.put_back(),
             line_rules=self.lines.load(),
             undone_rules=self.lines.undone,
             pdfs=pdfs.files,
@@ -582,8 +577,9 @@ class Workspace:
         label = self._label(key)
         before, typed = None, None
         if isinstance(key, str):
-            before, typed = self.current_marks().get(key), self._typed(key)
-        mark = self.marks.set(key, status, note, label, self._billed().get(key))
+            before, typed = self._kept_marks().get(key), self._typed(key)
+        vendor = self._rows_now().vendor(key) if isinstance(key, str) else ""
+        mark = self.marks.set(key, status, note, label, self._billed().get(key), vendor=vendor)
         kind, said = _SAID.get(status, ("mark", "Marked"))
         saved = {"do": "mark", "key": key, "status": mark.status, "note": mark.note}
         if typed is not None:
@@ -605,7 +601,10 @@ class Workspace:
         typed = self._typed(key)
         since = typed is not None and [typed.status, typed.note] != saved.get("typed")
         if old and not since:
-            self.marks.set(key, old.status, old.note, old.label, old.amount, only=made)
+            self.marks.set(
+                key, old.status, old.note, old.label, old.amount,
+                vendor=old.vendor, since=old.said[0], only=made,
+            )  # fmt: skip
             return
         same = typed is not None and typed.status == saved["status"]
         self.marks.clear(key, typed if same else None, only=made, leave=None if same else typed)
@@ -774,28 +773,16 @@ class Workspace:
     # -- reminders -----------------------------------------------------------------------------
     def reminders(self) -> ReminderList:
         """The list as it is now: made fresh, so a tick or a send shows at once."""
-        snap = self._about()
-        saved = self.reminder_store.load()
-        out = build_list(snap, saved, self.today(), self.now())
+        saved = self.reminder_store.load(self._rows_now())
+        out = build_list(self.snapshot(), saved, self.today(), self.now())
         return out.model_copy(update={"warnings": self.reminder_store.warnings})
 
-    def _about(self) -> Snapshot | None:
-        """The snapshot, once the reminders know which invoices the tracker has now."""
-        snap = self.snapshot()
-        self.reminder_store.about(snap.invoices if snap else [])
-        return snap
-
-    def _undo_assign(self, saved: dict[str, Any]) -> None:
-        self._about()
-        self.reminder_store.assign(
-            str(saved["key"]), str(saved["name"]), str(saved["says"]), str(saved["since"])
-        )
-
     def set_ticks(self, ids: list[str], on: bool) -> None:
-        snap = self._about()
+        snap = self.snapshot()
         done = [i.id for i in snap.invoices if i.stage in ("to_pay", "paid")] if snap else []
         self.reminder_store.set_ticks(
-            ids, on, done, starts_unticked(snap), self._billed(), for_later(snap)
+            ids, on, done, starts_unticked(snap), self._billed(), for_later(snap),
+            self._rows_now(),
         )
 
     def assign_reminder(self, row_id: str, name: str) -> Act | None:
@@ -806,9 +793,10 @@ class Workspace:
         if row is None:
             raise APError("not_found", "This invoice is no longer in Reminders.")
         says = said_now(self.snapshot()).get(row_id, "") if name else ""
-        before = self.reminder_store.assign(row_id, name, says)
-        if name_key(before["name"]) == name_key(name):
+        rows = self._rows_now()
+        if name_key(self.reminder_store.load(rows).assigned.get(row_id, "")) == name_key(name):
             return None
+        before = self.reminder_store.assign(row_id, name, says, vendor=rows.vendor(row_id))
         inv = self.invoice(row.invoice_id)
         text = f"Assigned {inv.vendor} {inv.number} to {name}" if name else (
             f"Removed the assignment of {inv.vendor} {inv.number}"

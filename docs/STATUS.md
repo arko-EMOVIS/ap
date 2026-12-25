@@ -58,12 +58,12 @@ Start here. The documents of the first app and the agent before it were deleted 
     Vendor ID with one keeps its Status. Paid without a Date Recorded is not recorded. A credit memo is not asked about.
   - One that would be Ready to Record but for its vendor (a PR or PO and GR = Yes, or PR/PO N/A) keeps its GR and its place as a Ready to
     Record one does. It is never shown as ready.
-  - Marks and reminder choices made while the ID was blank count for the invoice once it has an ID, when one row has that invoice number.
-    Metrics: one that came without a PO stays so, or is not known (`src/ap/blank_id.py`).
+  - Marks and reminder choices made while the ID was blank count for the invoice once it has an ID, when one row has that invoice number and
+    the vendor name kept with them is the row's. The newer one counts. Nothing stored is moved: this is only when it is read, and Undo
+    changes only its own entry (`src/ap/blank_id.py`). Metrics: one that came without a PO stays so, or is not known.
   - Its GR = Yes can still be a sure change when the PO number and the vendor name agree. It then stays in Vendor Setup.
   - An invoice for a later month, or one whose amount AP cannot read, starts unticked here too.
   - The email text is new: Arko has not seen it.
-  - Known: a mark is kept by invoice number and Vendor ID, so two vendors without an ID that use the same number share it.
   The daily run's script needs the same rules.
 
 - **Next, when Arko says so:** one settings file that AP writes and the skill reads, `docs/SETTINGS.md`. Nothing of it is built.

@@ -15,7 +15,7 @@ import hashlib
 import logging
 import re
 import secrets
-from collections import Counter, defaultdict
+from collections import defaultdict
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from ap.blank_id import carried, ids_now, key_now
+from ap.blank_id import Rows
 from ap.duplicates import not_dismissed
 from ap.engine.util import fmt, same_vendor_name, tolerance
 from ap.errors import APError, NotSaved
@@ -646,6 +646,11 @@ def _since(given: Any) -> datetime:
     return _when(given.get("since") or given.get("at")) if isinstance(given, dict) else LONG_AGO
 
 
+def _vendor(given: Any) -> str:
+    """The vendor it was said of, kept when the invoice had no Vendor ID."""
+    return str(given.get("vendor") or "") if isinstance(given, dict) else ""
+
+
 def _set_at(settings: dict[str, Any], name: str) -> datetime:
     """When a setting was changed. A file from before each had its own time has one for all."""
     if name not in settings:
@@ -677,7 +682,6 @@ class ReminderStore:
             area, folder / NAME, backups,
             section="people", kind=dict, what="The reminders file", now=now,
         )  # fmt: skip
-        self.about([])
         self._odd = 0
         self._copies: list[str] = []  # conflict copies that could not be read
 
@@ -779,39 +783,12 @@ class ReminderStore:
                     odd += 1
         return out, odd
 
-    def about(self, invoices: list[Invoice]) -> None:
-        """The tracker's rows now. A choice for one with no Vendor ID is kept with its vendor."""
-        self._ids = ids_now((i.number, i.vendor_id) for i in invoices)
-        self._blank = {i.id: name_key(i.vendor) for i in invoices if not i.vendor_id.strip()}
-        self._with_id = {i.number.strip() for i in invoices if i.vendor_id.strip()}
-        self._rows = Counter(i.number.strip() for i in invoices)
-
-    def _carry(self, raw: dict[str, Any]) -> None:
-        for part in ("ticks", "assigned"):
-            raw[part] = carried(raw[part], self._ids)
-
-    def _others(self, key: str, value: Any) -> bool:
-        """Said about another vendor's invoice: two had this number and no Vendor ID, and the one
-        it was about has an ID now. When the choice does not name its vendor, nobody can tell."""
-        row = key.split("|GRREQ|")[0]
-        number = row.split("|")[0].strip()
-        if row not in self._blank or self._rows[number] < 2:
-            return False
-        said = value.get("vendor") if isinstance(value, dict) else None
-        if said is None:
-            return number in self._with_id
-        return said != self._blank[row]
-
-    def _whose(self, key: str) -> dict[str, str]:
-        row = key.split("|GRREQ|")[0]
-        return {"vendor": self._blank[row]} if row in self._blank else {}
-
-    def load(self) -> Saved:
+    def load(self, rows: Rows | None = None) -> Saved:
+        """What counts for the tracker's ``rows``; without them, what is kept."""
         raw = self.doc.read()
         self._merge_conflicts(raw)
-        self._carry(raw)
-        for part in ("ticks", "assigned"):
-            raw[part] = {k: v for k, v in raw[part].items() if not self._others(k, v)}
+        for part in ("ticks", "assigned") if rows else ():
+            raw[part] = rows.read(raw[part], lambda x: (_since(x), _vendor(x)))
         return self._understood(raw)
 
     @property
@@ -888,19 +865,20 @@ class ReminderStore:
     def set_ticks(
         self, ids: list[str], on: bool, finished: Iterable[str] = (), unticked: Iterable[str] = (),
         billed: dict[str, float] | None = None, later: Iterable[str] = (),
+        rows: Rows | None = None,
     ) -> None:  # fmt: skip
         """``finished``: invoices recorded or paid; their old ticks are forgotten. ``unticked``:
         the rows that start unticked now, so a tick on one is a person who insists. ``billed``: by
         row, for a person's part of a shared invoice. ``later``: the rows for a later month."""
-        ids = [key_now(k, self._ids) for k in ids]
         done, out, amounts, ahead = set(finished), set(unticked), billed or {}, set(later)
 
         def change(raw: dict[str, Any]) -> bool:
-            self._carry(raw)
             ticks = raw["ticks"]
             for key in ids:
                 at = self._stamp(_at(ticks.get(key)), _since(raw["assigned"].get(key)))
-                ticks[key] = {"on": on, "insisted": on and key in out, "at": at} | self._whose(key)
+                ticks[key] = {"on": on, "insisted": on and key in out, "at": at}
+                if vendor := rows.vendor(key) if rows else "":
+                    ticks[key]["vendor"] = vendor
                 if not on and key in ahead:
                     ticks[key]["later"] = True
                 if key in amounts:
@@ -914,26 +892,22 @@ class ReminderStore:
         self._update(change)
 
     def assign(
-        self, row_id: str, name: str, says: str = "", since: str = ""
+        self, row_id: str, name: str, says: str = "", since: str = "", vendor: str = ""
     ) -> dict[str, str]:
         """Whom to ask about an invoice, instead of the tracker's requestor. ``says``: what the
-        row said then (``said_now``). ``since``: for Undo. Gives all three as they were."""
-        row_id = key_now(row_id, self._ids)
-        name, before = clean_line(name, "The name"), {"name": "", "says": "", "since": ""}
+        row said then (``said_now``). ``since``: for Undo, long ago when it
+        was given to nobody. Gives all four as they were under this key."""
+        name = clean_line(name, "The name")
+        before = {"name": "", "says": "", "since": "", "vendor": ""}
 
         def change(raw: dict[str, Any]) -> bool:
-            self._carry(raw)
             had = raw["assigned"].get(row_id)
-            if had is not None and self._others(row_id, had):
-                had = None
             if isinstance(had, dict):
                 before.update({k: str(had.get(k) or "") for k in before})
                 before["since"] = before["since"] or str(had.get("at") or "")
-            if before["name"] == name:
-                return False
             at = self._stamp(_at(had), _at(raw["ticks"].get(row_id)))
             raw["assigned"][row_id] = {
-                "name": name, "says": says, "since": since or at, "at": at, **self._whose(row_id),
+                "name": name, "says": says, "since": since or at, "at": at, "vendor": vendor,
             }  # fmt: skip
             return True
 

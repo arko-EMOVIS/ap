@@ -10,7 +10,7 @@ import re
 from collections import defaultdict
 from dataclasses import dataclass, field, replace
 
-from ap.blank_id import carried, ids_now, key_now
+from ap.blank_id import Rows, of_mark
 from ap.model import LineRule, Mark, Setup
 
 from .claims import Memo, Opened, Piece, Taker, open_pieces, use_up
@@ -126,6 +126,7 @@ class Context:
         state: dict | None = None,
         setup: Setup | None = None,
         marks: dict[str, Mark] | None = None,
+        put_back: dict[str, dt.datetime] | None = None,
         line_rules: list[LineRule] | None = None,
         undone_rules: list[LineRule] | None = None,
     ):
@@ -133,10 +134,11 @@ class Context:
         self.ex, self.tracker, self.today = exports, tracker, today
         self.setup = setup or Setup()
         # what was said before the vendor had an ID counts for the invoice it was about
-        self.ids_now = ids_now(
-            (cell_text(r.get("Invoice #")), cell_text(r.get("Vendor ID"))) for r in tracker.rows
+        self.rows_now = Rows(
+            tuple(cell_text(r.get(c)) for c in ("Invoice #", "Vendor ID", "Vendor Name"))
+            for r in tracker.rows
         )
-        self.marks = carried(marks or {}, self.ids_now)
+        self.marks = self.rows_now.read(marks or {}, of_mark, put_back)
         self.line_rules = line_rules or []
         self.undone_rules = undone_rules or []
         self.given_pos: set[str] = set()  # the PRs and POs that a line was given to
@@ -167,11 +169,13 @@ class Context:
         self.keywords = {k: _clean_words(v) for k, v in (state.get("keywords") or {}).items()}
         self.items: dict[str, list[dict]] = dict(state.get("invoice_items") or {})
         self.cloud_docs: dict[str, dict] = dict(state.get("aws_docs") or {})
-        self.emailed: dict[str, str] = carried(state.get("gr_emailed") or {}, self.ids_now)
+        self.emailed: dict[str, str] = self.rows_now.read(state.get("gr_emailed") or {})
 
         # what the person said: Wrong hides an item for good, and rejects the number in it
         self.feedback = {(str(i), str(r)): bool(v) for i, r, v in state.get("feedback") or []}
-        self.wrong = {key_now(str(k), self.ids_now) for k in state.get("wrong_keys") or []}
+        self.wrong = set(
+            self.rows_now.read(dict.fromkeys(state.get("wrong_keys") or []), put_back=put_back)
+        )
         self.wrong |= {k for k, m in self.marks.items() if m.status == "wrong"}
         for key in self.wrong:
             parts = split_key(key)

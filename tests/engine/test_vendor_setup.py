@@ -6,6 +6,7 @@ import datetime as dt
 
 import pytest
 
+from ap.engine import review
 from ap.engine.loading import load_exports, load_tracker
 from ap.engine.result import analyse
 from ap.model import RunInfo, Snapshot
@@ -245,3 +246,16 @@ def test_wrong_for_one_of_two_is_for_neither_with_an_id(world):
     world.inv("A-1001", 70, "N/A", "N/A", vendor=None, name="Yonder Tiles")
     world.mark("A-1001||GR|YES", "wrong")
     assert change(world.run(), "GR").to == "Yes"
+
+
+def test_a_mark_put_back_or_of_another_vendor_does_not_count(world):
+    received(world)
+    world.inv("A-1001", 1000, str(PO))
+    world.mark("A-1001||GR|YES", "wrong")
+    old = world.marks["A-1001||GR|YES"]
+    at = old.at.astimezone()
+    inp = world.input()
+    back = {f"A-1001|{HALDEN}|GR|YES": at + dt.timedelta(hours=1)}
+    assert review(inp.model_copy(update={"put_back": back})).changes
+    world.marks["A-1001||GR|YES"] = old.model_copy(update={"vendor": "yonder tiles"})
+    assert world.run().changes

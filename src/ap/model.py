@@ -36,6 +36,13 @@ class Mark(M):
     at: datetime
     label: str = ""  # the item in words, so the file can be read by a person and by Claude
     amount: Money | None = None  # what was billed, for a person's part of a shared invoice
+    vendor: str = ""  # when the invoice had no Vendor ID
+    since: datetime | None = None  # when it was first said, for one that an Undo brought back
+
+    @property
+    def said(self) -> tuple[datetime, str]:
+        at = self.since or self.at
+        return at if at.tzinfo else at.astimezone(), self.vendor
 
     def is_about(self, billed: float, moved: bool) -> bool:
         """The mark is on this part as it is now. One that was made when another amount was billed
@@ -824,6 +831,7 @@ class EngineInput(M):
     claude_suggestions: list[str] | None = None
     setup: Setup = Field(default_factory=Setup)
     marks: dict[str, Mark] = {}
+    put_back: dict[str, datetime] = {}  # marks that a person took back, and when
     line_rules: list[LineRule] = []
     undone_rules: list[LineRule] = []  # only for what a recorded invoice may have used
     pdfs: list[PdfFile] = []

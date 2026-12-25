@@ -238,6 +238,13 @@ class MarkStore:
             )
         return _with_note(ours, theirs, "in the workbook")
 
+    def put_back(self) -> dict[str, datetime]:
+        """What a person took back without Undo, and when. An Undo only takes back its own act."""
+        raw = self.doc.read()
+        self._merge_conflicts(raw)
+        undone = self._cleared(raw, "left_typed")
+        return {k: _when(at) for k, at in self._cleared(raw).items() if k not in undone}
+
     def still_wrong(self, keys: dict[str, str]) -> dict[str, str]:
         """The Wrong marks only Claude's run remembers (from before the app, or typed in the
         workbook), with the moment it learned each. What a person did to the item in AP after that
@@ -293,6 +300,8 @@ class MarkStore:
         label: str = "",
         amount: float | None = None,
         *,
+        vendor: str = "",
+        since: datetime | None = None,
         only: tuple[str, str] | None = None,
     ) -> Mark:
         key = check_key(key)
@@ -306,7 +315,10 @@ class MarkStore:
             self._merge_conflicts(raw)
             self._still(raw, key, only)
             at = self._stamp(raw, key)
-            mark = Mark(status=status, note=note, at=at, label=label, amount=amount)
+            mark = Mark(
+                status=status, note=note, at=at, label=label, amount=amount, vendor=vendor,
+                since=since,
+            )  # fmt: skip
             before = raw["marks"].get(key)
             extra = before if isinstance(before, dict) else {}
             raw["marks"][key] = {**extra, **mark.model_dump(mode="json")}

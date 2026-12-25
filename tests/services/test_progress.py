@@ -451,29 +451,44 @@ def test_a_person_waits_with_it():
     assert next(s for s in m.stages if s.stage == "vendor_setup").count == 1
 
 
-def test_what_came_without_a_po_did_not_come_with_one_once_it_has_an_id():
+def _at(vendor_id, x, **kw):
+    return x.model_copy(update={"id": f"A-1|{vendor_id}", "vendor_id": vendor_id, **kw})
+
+
+@pytest.mark.parametrize("ids", [["7"], ["7", ""], ["7", "8"]])
+@pytest.mark.parametrize("name", ["Halden Fiber", "Halden Fiber Inc."])
+@pytest.mark.parametrize("wait", [0, 1])
+def test_what_came_without_a_po_never_came_with_one(ids, name, wait):
+    """Its Vendor ID is typed, corrected or cleared later. What was written stays as it was."""
     raw = empty()
     x = inv(1, "vendor_setup", prpo="No", gr="No", received=TODAY, flags=["No PO"])
-    x = x.model_copy(update={"id": "A-1|", "number": "A-1", "vendor_id": ""})
+    x = _at("", x, number="A-1", vendor="Halden Fiber")
     look(raw, [x])
-    done = {"id": "A-1|7", "vendor_id": "7", "stage": "waiting_gr", "prpo": PO, "flags": []}
-    look(raw, [x.model_copy(update=done)], day(-1))
-    assert set(raw["invoices"]) == {"A-1|7"} and raw["invoices"]["A-1|7"]["had"] == "no"
-    for more in ({"vendor": "Halden Fiber Inc."}, {}):  # another spelling; the same day
-        raw = empty()
-        look(raw, [x])
-        look(raw, [x.model_copy(update={**done, **more})])
-        assert raw["invoices"]["A-1|7"]["had"] == "unsure"
+    first = dict(raw["invoices"]["A-1|"])
+    for n, vendor_id in enumerate(ids, start=1):
+        y = _at(vendor_id, x, stage="waiting_gr", prpo=PO, flags=[], vendor=name)
+        look(raw, [y], day(-n * wait))
+        assert watched(raw).about([y]).po_first(y) in (False, None)
+        if name == x.vendor and wait:
+            assert watched(raw).about([y]).po_first(y) is False
+    assert "A-1|" in raw["invoices"] and (ids[-1] == "" or raw["invoices"]["A-1|"] == first)
 
 
-@pytest.mark.parametrize("first", ["one", "two"])
-def test_with_two_of_a_number_nobody_knows_which_came_without(first):
+def test_another_vendors_invoice_of_that_number_changes_nothing():
+    raw = empty()
+    x = _at("5", inv(1, "no_po", prpo="No", gr="No", received=TODAY), number="A-1")
+    y = _at("6", x, vendor="Yonder", stage="waiting_gr", prpo=PO)
+    look(raw, [x, y])
+    seen = watched(raw).about([x, y])
+    assert (seen.po_first(x), seen.po_first(y)) == (False, True)
+
+
+def test_with_two_of_a_number_the_one_with_an_id_is_not_known_to_have_had_a_po():
     raw = empty()
     x = inv(1, "vendor_setup", prpo="No", gr="No", received=TODAY, flags=["No PO"])
-    x = x.model_copy(update={"id": "A-1|", "number": "A-1", "vendor_id": ""})
-    y = x.model_copy(update={"id": "A-1||2", "vendor": "Yonder Tiles"})
-    look(raw, [x] if first == "one" else [x, y])
-    done = {"id": "A-1|7", "vendor_id": "7", "stage": "waiting_gr", "prpo": PO, "flags": []}
-    look(raw, [x.model_copy(update=done), y.model_copy(update={"id": "A-1|"})], day(-1))
-    assert raw["invoices"]["A-1|7"]["had"] == "unsure"
-    assert raw["invoices"]["A-1|"]["had"] == "unsure"
+    x = _at("", x, number="A-1")
+    look(raw, [x])
+    y = _at("7", x, stage="waiting_gr", prpo=PO, flags=[])
+    rows = [y, _at("", x, vendor="Yonder Tiles")]
+    look(raw, rows, day(-1))
+    assert not watched(raw).about(rows).po_first(y)
