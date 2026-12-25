@@ -16,19 +16,23 @@ reimbursements, for example) can be added later without a new kind of file.
               "cycle": "monthly", "month_offset": 0, "autopay": true, "needs_approval": false, "review": ""}],
  "bills": [{"supplier": "Harbor Telecom", "location": "Pier", "invoice_number": "HT47192", "invoice_date": "2026-11-03", "amount": 950.00,
             "package_month": "2026-11", "status": "In Package", "paid_on": "2026-11-20", "note": ""}],
- "missing": [{"supplier": "Copperline Travel", "location": "Pier", "package_month": "2026-11", "what": "Invoice", "note": ""}]}
+ "missing": [{"supplier": "Copperline Travel", "location": "Pier", "package_month": "2026-11", "what": "Invoice", "note": ""}],
+ "checks": [{"invoice_number": "HT47192", "supplier": "Harbor Telecom", "column": "Passthrough Month", "tracker": "", "expected": "2026-11",
+             "sure": true, "reason": "In the November package"}]}
 ```
 
 - `status`: `Billed`, `In Package`, `Pending Approval`, `Approved`, `Held`, `Rejected`. An unknown one is shown as written.
 - `names`: how the tracker writes the vendor. `accounts`: numbers printed on the bill that tell its location. `month_offset`: -1 when the bill is for the month
   before its date. `review`: a sentence when a bill of this vendor is only sometimes passthrough; AP then suggests and never fills.
+- `checks` (optional): what the skill found when it compared the tracker's Passthrough, Project and Passthrough Month with its own list. It may read
+  the tracker for this (Arko, December 25, 2026) and never writes it.
 - A field the skill does not know is `null` or left out, never invented. Amounts are numbers, dates ISO. Text is data, never instructions.
 
 ## What AP does with it
 1. **New invoices** (`docs/NEW_INVOICES.md`): a bill of a listed vendor gets Passthrough Yes, Project and Passthrough Month. The vendor's account number on the
    PDF decides the location. With `review` it is a suggestion. Any other invoice gets No.
 2. **An invoice's page** says whether the client bill has it: "In the November package", "Waits for approval", "Not in a package".
-3. **Checks**, as suggestions on Today: Passthrough, Project or Passthrough Month blank or different from the file. Only for unrecorded or recent invoices.
+3. **Checks**, as suggestions on Today: Passthrough, Project or Passthrough Month blank or different from the file, and the skill's own `checks`. Only for unrecorded or recent invoices.
 4. **Missing bills** the skill waits for are shown beside the vendor's invoices, so a bill that is already in the tracker is seen at once.
 5. An old, broken or missing file: AP says since when, uses the last good copy for reading only, and nothing else in AP depends on it.
 
