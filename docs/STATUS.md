@@ -92,8 +92,8 @@ Start here. The documents of the first app and the agent before it were deleted 
 - **A 14-inch laptop at 1920 x 1200 must work** (Arko, December 25, 2026). Windows normally sets 150% there (1280 x 752 for AP above the taskbar), some
   laptops 125% (1536 x 912): `tests/e2e/test_scaling.py` checks every screen at both.
 - **New Invoices and Accrual are agreed** (Arko, December 25, 2026): `docs/NEW_INVOICES.md` and `docs/ACCRUAL.md` hold the answers. Payments
-  due and vendor statements are dropped. Accrual is not built. New Invoices: reading emails and PDFs, matching, Save and Undo are built
-  (`src/ap/msg.py`, `inbox.py`, `new_invoices.py`, `saving.py`), not the screen, and never used on real emails.
+  due and vendor statements are dropped. Accrual is not built. New Invoices: reading emails and PDFs, matching, Save, Undo, the
+  screen and Copy Row are built (state and open points in its document), and never used on real emails or pasted into real Excel.
 - **Third exception to hard rule 1** (Arko approved it on December 25, 2026): on a person's click, AP saves a copy of an invoice PDF from the email folder in
   that company's Not Recorded folder, under the tracker's File Name. It never replaces a file, the email stays as it is, and Undo moves the copy into AP's data
   folder (`Removed Copies`) instead of deleting it. Also approved: AP writes `ap-new-invoices.json` in the data folder.
