@@ -70,3 +70,37 @@ def test_change_refuse_note_and_undo(app, page):
     assert [c for c in back if c["invoice_id"] == invoice and c["to"] == po]
     page.evaluate("AP.settings.show('matching')")
     expect(notes).to_contain_text("No notes.")
+
+
+def test_a_slow_answer_leaves_the_other_fields_alone(app, page):
+    refresh_once(app.api)
+    page.goto(app.url)
+    page.wait_for_function("window.AP && AP.store.phase === 'ready' && !AP.store.refreshing",
+                           timeout=30_000)
+    page.evaluate("AP.settings.show('matching')")
+    percent = page.get_by_label("Tolerance, %")
+    cap, age = page.get_by_label("Tolerance Cap"), page.get_by_label("PO Age Limit, Days")
+    expect(cap).to_have_value("25")
+    # saving is at once, its answer comes 400 ms later
+    page.evaluate("""() => {
+      const real = AP.api.change_setting; AP.store.recheck = () => {}; window.answers = 0;
+      AP.api.change_setting = (...a) => real(...a).then(r => new Promise(done =>
+        setTimeout(() => { window.answers++; done(r); }, 400)));
+    }""")
+    percent.fill("1.50")
+    cap.fill("900")
+    age.fill("90")
+    percent.click()
+    page.wait_for_function("window.answers === 3")
+    expect(page.get_by_text("Enter a number from 0 to 500")).to_be_visible()
+    expect(cap).to_have_value("900")
+    expect(age).to_have_value("90")
+    percent.fill("2.0")
+    cap.fill("40.0")
+    age.click()
+    page.wait_for_function("window.answers === 5")
+    expect(percent).to_have_value("2")
+    expect(cap).to_have_value("40")
+    expect(page.get_by_text("Enter a number from 0 to 500")).to_have_count(0)
+    now = app.api.match_settings()["settings"]
+    assert (now["tolerance_percent"], now["tolerance_cap"], now["po_age_days"]) == (2, 40, 90)

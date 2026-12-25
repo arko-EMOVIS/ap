@@ -1,7 +1,7 @@
 /* Settings, Matching: what AP and Claude match invoices with (src/ap/match_settings.py). Every change is saved by itself
    and is in History. What Python refuses comes back as a sentence for one field. */
 (function () {
-  var AP = window.AP, h = AP.h, S = AP.store, $ = AP.$, root = $('settings'), data = null, open = null, all = {}, FEW = 8, turn = 0, folders = {};
+  var AP = window.AP, h = AP.h, S = AP.store, $ = AP.$, root = $('settings'), data = null, open = null, all = {}, FEW = 8, turn = 0, folders = {}, waits = {}, last = Promise.resolve();
   var COMPANIES = ['1279', '1280', '1320', '1391'];
 
   /* one text for each line of a list: its key in the file, what it says, and what an edit starts from */
@@ -52,8 +52,8 @@
     ['GST', 'QST'].forEach(function (k) { put(k, s.tax_gl[k] || ''); });
     Object.keys(LISTS).forEach(lines);
   }
-  /* never under a cursor: a field a person is in keeps what they type */
-  function put(id, value) { var f = $('match-' + id); if (f === document.activeElement || f.closest('[data-error]')) return; f.value = f.defaultValue = value; }
+  /* never over what a person typed: not under a cursor, not while its own answer is under way, not with its error */
+  function put(id, value) { var f = $('match-' + id); if (f === document.activeElement || waits[id] || f.closest('[data-error]')) return; f.value = f.defaultValue = value; }
   function lines(kind) {
     var L = LISTS[kind], el = root.querySelector('[data-list="' + kind + '"]'), form = open && open.kind === kind;
     if (form && el.querySelector('form')) return;               /* being filled in: it stays as it is */
@@ -83,9 +83,9 @@
   }
   function load() { var n = ++turn; return AP.api.match_settings().then(function (r) { if (n !== turn) return; if (AP.isError(r)) { if (!data) AP.say(r.error.message); } else take(r); }); }
   function change(kind, key, value) {
-    turn++;                                                       /* an answer that is still under way is from before this */
-    return AP.api.change_setting(kind, key, value).then(function (r) {
-      turn++;
+    /* one after the other, so the last answer is always the newest */
+    return last = last.then(function () { turn++; return AP.api.change_setting(kind, key, value); }).then(function (r) {
+      turn++;                                                     /* what was read meanwhile may be from before this */
       if (AP.isError(r)) return r;
       if (r.act) { AP.say('Saved', 'Undo', function () { S.undo(r.act); }); S.recheck(); }
       return r;
@@ -136,10 +136,14 @@
   root.addEventListener('change', function (e) {
     var t = e.target, id = t.dataset.match; if (!id || !data) return;
     var typed = t.value;
+    waits[id] = (waits[id] || 0) + 1;
     change(id === 'GST' || id === 'QST' ? 'tax_gl' : 'number', id, typed).then(function (r) {
-      if (t.value !== typed) return;
-      if (AP.isError(r)) return r.error.field ? wrong(t, r.error.message) : AP.say(r.error.message);
-      wrong(t); var s = r.settings; t.value = t.defaultValue = String(id in s ? s[id] : s.tax_gl[id] || ''); take(r);
+      waits[id]--;
+      var newer = t.value !== typed || waits[id];                  /* typed again since: that one has its own answer */
+      if (AP.isError(r)) { if (newer) return; return r.error.field ? wrong(t, r.error.message) : AP.say(r.error.message); }
+      var s = r.settings; t.defaultValue = String(id in s ? s[id] : s.tax_gl[id] || '');
+      if (!newer) { wrong(t); t.value = t.defaultValue; }
+      take(r);
     });
   });
   /* the window can be closed before the field is left */
@@ -148,7 +152,7 @@
   document.addEventListener('keydown', function (e) { if (e.key === 'Alt') now(); });
 
   function again() { if ($('am-matching')) load(); }
-  AP.on('undone', function (act) { if (act.kind === 'setting') { root.querySelectorAll('#am-matching [data-match]').forEach(function (f) { wrong(f); }); again(); } });
+  AP.on('undone', function (act) { if (act.kind === 'setting') { var f = $('match-' + (act.undo || {}).item); if (f && $('am-matching')) { wrong(f); f.blur(); } again(); } });
   AP.on('snapshot', again);
   /* settings.js is loaded after this file */
   document.addEventListener('DOMContentLoaded', function () { AP.settings.add({ id: 'matching', label: 'Matching', icon: 'tune', draw: draw }, 'folder'); });

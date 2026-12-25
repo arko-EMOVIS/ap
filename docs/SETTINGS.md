@@ -48,13 +48,17 @@ The numbers and names here are made up. UTF-8 JSON; `model.Setup` is the contrac
 | `po_age_days` | 30 to 1095, a whole number. Used where 180 was compared with the day a PO was last used. The 180 days of invoices that tell a vendor's *usual* PO are not this setting and stay 180. |
 | `notes` | `about` is `PO`, `PR` or `vendor`. `ref` is the 10 digits, or the vendor ID (the name when the tracker has no ID). `name` is the vendor's name, to show. One note for each `ref`. |
 
-A field that is missing has its value of today: empty lists, 0.5, 25, 180. A field that is not known is left as it is.
+**Every field is there, also `coding` and `name` when they are empty, and with its own type:** a missing or misspelt field, `true` or
+text for a number, or a number out of range make the whole file unreadable. Nobody guesses a default. A field that is not known, beside
+all the others, comes from a newer AP and is left as it is.
 
 **What a note does.** A PO or PR with a note is never *suggested* for an invoice: not as the match, the replacement of a
-closed project, the right number behind a typo, or the PO whose GR fits, also when it is printed on the invoice. It is taken
-out before the best three are picked, so the next one moves up. The invoice's findings say *AP does not suggest PO … because of
-the note on it: …*. It counts for that number only (not the PO a PR became). Nothing changes on an invoice that has the number in the
-tracker already. A note about a vendor is only shown.
+closed project, the right number behind a typo, or the PO whose GR fits, also when it is printed on the invoice. **A note only takes
+away.** The matching runs as if there were no notes; then an answer that stands on a noted number goes, with its GR = Yes, and the
+tracker's cells stay. Nothing moves up: other possible POs stay the unsure suggestions they were, a closed project's PO gets no
+second-best replacement, and no other invoice gets the GR. The findings say *AP does not suggest PO … because of the note on it: …*. A note
+on a PR also stops the PO it became when that PR is what the invoice shows or what replaces the PO. An invoice that has the
+number in the tracker, on a line somebody gave, or as a cloud account's PO is as without the note. A note about a vendor is only shown.
 
 ## `settings` in `ap-results.json`
 
@@ -65,11 +69,13 @@ notes, `vendor_folders` and `tax_gl` do not count. Without `settings` (an older 
 
 ## What AP does with the file
 
-- **There is none:** AP makes it from `ap-setup.json` and today's numbers, so no answer changes. `ap-setup.json` is only read. When
+- **There never was one:** AP makes it from `ap-setup.json` and today's numbers, so no answer changes. `ap-setup.json` is only read. When
   that one is missing or unreadable, no file is made and AP says so.
-- **It cannot be read** (also a value out of range): AP goes on from the last good copy in its cache, keeps the bad file as `ap-settings
-  unreadable (date).json`, and says so. With no copy it starts from `ap-setup.json`; with neither it leaves the file and saves nothing.
-- **It was removed:** AP makes a new one as at the first start, says so, and keeps the last settings in its cache.
+- **It cannot be read:** AP goes on from the last good copy in its cache, keeps the bad file as `ap-settings unreadable (date).json`, and
+  says so. With no copy on this computer it starts from `ap-setup.json` and says to check the settings; with neither it uses the standard
+  values, says so, and keeps the bad file beside a new one at the next change.
+- **It is missing:** AP goes on from its copy, also after a restart, and says so. The next change writes the file again. `ap-setup.json`
+  counts only while there was never a settings file.
 - **A change** is checked at its field, saved at once, and is in History. Undo puts that one value back, unless it was
   changed again since.
 

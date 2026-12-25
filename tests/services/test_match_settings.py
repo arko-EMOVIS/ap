@@ -143,12 +143,30 @@ def test_the_same_answers_on_the_made_up_company(tmp_path):
 
 
 # -- a broken, missing or newer file ---------------------------------------------------------------
+def spoil(good, **more):
+    """The file with some fields changed; None takes one out."""
+    settings = {**good["settings"], **more}
+    return json.dumps(
+        {**good, "settings": {k: v for k, v in settings.items() if v is not None}}
+    )
+
+
+OWNER_CUT = {"key": "A", "owner": "Priya Nair", "po": "4599990011", "accounts": ["a1"]}
 BROKEN = [
-    "{half",
-    "[]",
-    '{"version": 1, "settings": {"po_age_days": 5}}',
-    '{"version": 1, "settings": {"tolerance_percent": NaN}}',
-    '{"version": 1, "settings": {"cloud_groups": [{"key": "A"}]}}',
+    lambda good: "{half",
+    lambda good: "[]",
+    lambda good: json.dumps({"version": 1, "settings": {}}),
+    lambda good: json.dumps({"settings": good["settings"]}),
+    lambda good: json.dumps({**good, "version": "2"}),
+    lambda good: spoil(good, po_age_days=5),
+    lambda good: spoil(good, po_age_days=True),
+    lambda good: spoil(good, tolerance_percent=float("nan")),
+    lambda good: spoil(good, tolerance_percent=True),
+    lambda good: spoil(good, tolerance_percent="0.4"),
+    lambda good: spoil(good, tolerance_percent=None),
+    lambda good: spoil(good, tolerance_percent=None, tolerence_percent=0.4),
+    lambda good: spoil(good, closed_wbs=None),
+    lambda good: spoil(good, cloud_groups=[OWNER_CUT]),
 ]
 
 
@@ -157,6 +175,7 @@ BROKEN = [
 def test_a_broken_file_is_kept_and_the_last_good_one_used(store, make, folder, bad, again):
     store.change("number", "tolerance_percent", "1.5")
     good = raw(folder)
+    bad = bad(good)
     (folder / "ap-settings.json").write_text(bad)
     if again:  # AP was started again meanwhile
         store = make()
@@ -183,14 +202,13 @@ def test_a_broken_file_with_nothing_to_go_on_stays_where_it_is(make, folder):
     (folder / "ap-settings.json").write_text("{half")
     (folder / "ap-setup.json").unlink()
     store = make()
-    store.prepare()
-    with pytest.raises(NotSaved):
-        store.change("number", "po_age_days", "90")
+    store.prepare()  # a refresh makes no empty file: ap-setup.json may come back
     assert (folder / "ap-settings.json").read_text() == "{half"
-    assert store.load() == Setup() and store.warnings
+    assert store.load() == Setup() and "standard values" in store.warnings[0]
 
 
-def test_set_aside_but_not_written_does_not_lose_the_changes(store, folder, monkeypatch):
+@pytest.mark.parametrize("again", [False, True])
+def test_set_aside_but_not_written_loses_nothing(store, make, folder, monkeypatch, again):
     store.change("number", "po_age_days", "90")
     (folder / "ap-settings.json").write_text("{half")
     real = WriteArea.write_bytes
@@ -204,21 +222,32 @@ def test_set_aside_but_not_written_does_not_lose_the_changes(store, folder, monk
         m.setattr(WriteArea, "write_bytes", locked)
         store.prepare()
     assert not (folder / "ap-settings.json").exists() and store.load().po_age_days == 90
+    if again:
+        store = make()
     store.prepare()
+    assert store.load().po_age_days == 90 and store.warnings
+    store.change("number", "tolerance_cap", "30")
     assert raw(folder)["settings"]["po_age_days"] == 90
 
 
-def test_removing_the_file_goes_back_to_the_setup(store, make, folder, tmp_path):
+@pytest.mark.parametrize("again", [False, True])
+def test_a_missing_file_goes_on_from_the_last_good_copy(store, make, folder, again):
     store.change("number", "po_age_days", "90")
+    good = raw(folder)
     (folder / "ap-settings.json").unlink()
-    store = make()
+    if again:
+        store = make()
     store.prepare()
-    assert store.load() == old_way(folder) and "was removed" in store.warnings[0]
-    (kept,) = (tmp_path / "cache" / "backups").glob("ap-settings removed*.json")
-    assert json.loads(kept.read_text(encoding="utf-8"))["settings"]["po_age_days"] == 90
+    assert store.load().po_age_days == 90
+    (said,) = store.warnings
+    assert "own copy" in said and "removed" not in said
+    assert not (folder / "ap-settings.json").exists()  # OneDrive may still bring it
+    store.change("number", "tolerance_cap", "30")
+    good["settings"]["tolerance_cap"] = 30
+    assert raw(folder) == good and store.load().po_age_days == 90 and store.warnings == []
 
 
-def test_removed_with_no_setup_keeps_the_own_copy(store, folder):
+def test_missing_with_no_setup_is_the_same(store, folder):
     store.change("number", "po_age_days", "90")
     (folder / "ap-settings.json").unlink()
     (folder / "ap-setup.json").unlink()
@@ -226,10 +255,23 @@ def test_removed_with_no_setup_keeps_the_own_copy(store, folder):
     assert store.load().po_age_days == 90 and "own copy" in store.warnings[0]
 
 
-@pytest.mark.parametrize("settings", [{"po_age_days": 90}, {"po_age_days": "ninety"}])
+@pytest.mark.parametrize("setup", [True, False])
+def test_a_broken_file_with_no_copy_does_not_stop_a_change(make, folder, setup):
+    (folder / "ap-settings.json").write_text("{half")
+    if not setup:
+        (folder / "ap-setup.json").unlink()
+    store = make()
+    store.change("number", "po_age_days", "90")
+    (kept,) = folder.glob("ap-settings unreadable*.json")
+    assert kept.read_text() == "{half" and raw(folder)["settings"]["po_age_days"] == 90
+    assert store.load().closed_wbs == (["1320-900001"] if setup else [])
+    assert ("ap-setup.json" if setup else "standard values") in store.warnings[0]
+
+
+@pytest.mark.parametrize("settings", [{"po_age_days": 90, "later": 1}, {"po_age_days": "ninety"}])
 def test_a_file_from_a_newer_ap_is_never_written(store, folder, settings):
-    text = json.dumps({"version": 2, "settings": settings})
     store.change("number", "po_age_days", "60")
+    text = json.dumps({"version": 2, "settings": {**raw(folder)["settings"], **settings}})
     (folder / "ap-settings.json").write_text(text)
     store.prepare()
     assert store.load().po_age_days == (90 if settings["po_age_days"] == 90 else 60)
@@ -432,6 +474,7 @@ def test_other_settings_are_said(store, folder):
     said = other_settings(same, store.load())
     assert "used other settings (tolerance and notes about a PO or PR)" in said
     assert "cannot read" in other_settings({"closed_wbs": 5}, now)
+    assert "cannot read" in other_settings({"tolerance_percent": "0.5"}, now)
     assert "cannot read" in other_settings("text", now)
 
 

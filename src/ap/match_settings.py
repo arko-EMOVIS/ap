@@ -2,17 +2,19 @@
 
 ``{"version": 1, "settings": Setup}``. AP is its only writer; Claude's run reads it.
 
-- Without the file AP makes it from ``ap-setup.json`` and the numbers in ``Setup``, so no answer
+- The first time AP makes it from ``ap-setup.json`` and the numbers in ``Setup``, so no answer
   changes. ``ap-setup.json`` is only read. Without a readable one no file is made: an empty one
   would hide it for good.
-- A file that cannot be understood is kept beside a new one, made from AP's own last good copy.
+- After that a missing file is never made again from ``ap-setup.json``: AP goes on from its own
+  last good copy.
+- A file that is not exactly right (a field missing or misspelt, text or true for a number) is
+  kept beside a new one, made from that copy.
 - A person changes one item at a time (``Item``), and Undo puts that item back only while it still
   has the value it was given.
 """
 
 from __future__ import annotations
 
-import json
 import logging
 import re
 from collections.abc import Callable
@@ -41,12 +43,17 @@ LoadSetup = Callable[[], tuple[Setup, list[str]]]
 
 
 def understood(raw: Any) -> Setup | None:
-    """The settings, or None when any of it is not what it should be. Keys AP does not know, also
-    those of one owner or note, are left alone."""
-    if not isinstance(raw, dict):
+    """The settings, or None when any of it is not what it should be: a field that is missing or
+    misspelt never gets a default. Fields AP does not know beside the others, also those of one
+    owner or note, are from a newer AP and left alone."""
+    if not isinstance(raw, dict) or not all(k in raw for k in FIELDS):
         return None
+    for name, model in (("cloud_groups", SharedGroup), ("notes", RefNote)):
+        for x in raw[name] if isinstance(raw[name], list) else ():
+            if not isinstance(x, dict) or not all(k in x for k in model.model_fields):
+                return None
     try:
-        return Setup.model_validate(_tidy(raw))
+        return Setup.model_validate(_tidy(raw), strict=True)
     except ValidationError:
         return None
 
@@ -78,10 +85,13 @@ class _Doc(JsonDoc):
         self._load_setup = setup
         self.setup_notes: list[str] = []  # why ap-setup.json could not be used, when it was needed
         self.set_aside = False  # and nothing has taken its place yet
+        self.saving = False  # a person's change, not a refresh
 
     def _parse(self, data: bytes) -> dict[str, Any] | None:
         raw = super()._parse(data)
-        if raw is None or self._newer(raw) or understood(raw["settings"]) is not None:
+        if raw is None or type(raw.get("version")) not in (int, float):
+            return None
+        if self._newer(raw) or understood(raw["settings"]) is not None:
             return raw
         return None
 
@@ -92,7 +102,7 @@ class _Doc(JsonDoc):
             super()._remember(data)
 
     def made(self) -> dict[str, Any] | None:
-        """What a new file holds; None when ``ap-setup.json`` is not there or not readable."""
+        """What the first file holds; None when ``ap-setup.json`` is not there or not readable."""
         setup, self.setup_notes = self._load_setup()
         if self.setup_notes:
             return None
@@ -104,20 +114,22 @@ class _Doc(JsonDoc):
     def _start_again(self) -> dict[str, Any]:
         good = self._from_backup()
         start = good or self.made()
-        if start is None:
-            raise NotSaved(
-                f"{WHAT} cannot be read, and AP has no copy of it, so nothing was changed. "
-                f"{self.setup_notes[0]}"
-            )
+        if start is None and not self.saving:  # a new file would hide ap-setup.json for good
+            raise NotSaved(f"{WHAT} cannot be read, and AP has no copy of it.")
         kept = self.area.set_aside(self.path, f"{self.now():%Y-%m-%d %H%M%S}")
         self.set_aside = True
         log.error("%s could not be read; kept as %s", self.path.name, kept.name)
-        since = "its own last copy" if good else f"{SETUP}, without the changes made in Settings"
+        since = "its own last copy." if good else self.without_copy()
         self.kept.append(
-            f"{WHAT} could not be read. It is kept as “{kept.name}”, and AP went on from {since}."
+            f"{WHAT} could not be read. It is kept as “{kept.name}”, and AP went on from {since}"
         )
         self.problem = ""
-        return start
+        return start or content(Setup())
+
+    def without_copy(self) -> str:
+        if self.made() is not None:
+            return f"{SETUP}, without the changes made in Settings: check them."
+        return "its standard values, with no cloud accounts or closed projects: enter them again."
 
 
 class SettingsStore:
@@ -146,6 +158,12 @@ class SettingsStore:
                 f"{WHAT} is from a newer version of AP. This one cannot read it and uses the last "
                 "settings it knows: update AP."
             )
+        elif self.doc.problem and self.doc._from_backup() is None and self.doc.path.exists():
+            self.doc.problem = (
+                f"{WHAT} cannot be read, and AP has no copy of it. For now AP uses "
+                f"{self.doc.without_copy()} The next change in Settings keeps the old file beside "
+                "a new one."
+            )
         self._copies = sorted(p.name for p in self.folder.glob("ap-settings-*.json"))
         return found or Setup()
 
@@ -163,44 +181,18 @@ class SettingsStore:
 
     # -- making and mending the file ---------------------------------------------------------------
     def prepare(self) -> None:
-        """At every refresh: make the file when there is none, and mend one that cannot be read.
-        What does not work now is tried again next time; ``load`` has an answer in the meantime."""
+        """At every refresh: make the first file, and mend one that cannot be read. One that is
+        missing is left alone, as OneDrive may still bring it: ``load`` has AP's copy, and the next
+        change writes it. What does not work now is tried again next time."""
+        doc = self.doc
         try:
-            if self.doc.path.exists() or self.doc.set_aside:
-                self.doc.update(lambda raw: self.doc.set_aside)
-                self.doc.set_aside = False
-            else:
-                self._make()
+            if doc.path.exists() or doc.set_aside:
+                doc.update(lambda raw: doc.set_aside)
+                doc.set_aside = False
+            elif doc._from_backup() is None and doc.made() is not None:
+                doc.update(lambda raw: not doc.path.exists())
         except (APError, OSError):
             log.warning("the settings file could not be made or mended", exc_info=True)
-
-    def _make(self) -> None:
-        new = self.doc.made()
-        if new is None:
-            return
-        before = self.doc._from_backup()
-        done = False
-
-        def change(raw: dict[str, Any]) -> bool:
-            nonlocal done
-            if self.doc.path.exists():  # it was only gone for a moment
-                return False
-            if before is not None:
-                self.area.write_new(
-                    self.backups / f"ap-settings removed {self.now():%Y-%m-%d %H%M%S}.json",
-                    json.dumps(before, ensure_ascii=False, indent=1).encode("utf-8"),
-                )
-            raw.clear()
-            raw.update(new)
-            done = True
-            return True
-
-        self.doc.update(change)
-        if done and before is not None and before != new:
-            self.doc.kept.append(
-                f"{SETTINGS} was removed, so AP made a new one from {SETUP}. The changes made in "
-                "Settings before that no longer count."
-            )
 
     # -- changing --------------------------------------------------------------------------------
     def change(self, kind: str, key: str, value: Any) -> Changed | None:
@@ -209,7 +201,7 @@ class SettingsStore:
         out: list[Changed | None] = [None]
 
         def edit(raw: dict[str, Any]) -> bool:
-            settings = _whole(raw)
+            settings = raw["settings"]
             now = understood(settings) or Setup()
             item, new = ITEMS[kind].read(now, key, value)
             before, at = item.get(settings)
@@ -233,7 +225,7 @@ class SettingsStore:
         kind, before, after = saved["kind"], saved["before"], saved["after"]
 
         def edit(raw: dict[str, Any]) -> bool:
-            settings = _whole(raw)
+            settings = raw["settings"]
             item = ITEMS[kind](saved["item"])
             value, _ = item.get(settings)
             if value == before:
@@ -249,18 +241,19 @@ class SettingsStore:
         self._update(edit)
 
     def _update(self, edit: Callable[[dict[str, Any]], bool]) -> None:
+        doc = self.doc
         self.prepare()
-        if not self.doc.path.exists() and self.doc._from_backup() is None:
-            why = " ".join(["Nothing was saved: there is no settings file.", *self.doc.setup_notes])
-            raise NotSaved(why)
-        self.doc.update(edit)
-        self.doc.set_aside = self.doc.set_aside and not self.doc.path.exists()
-
-
-def _whole(raw: dict[str, Any]) -> dict[str, Any]:
-    """The settings of the file, with what it does not say written out."""
-    raw["settings"] = {**content(Setup())["settings"], **raw["settings"]}
-    return raw["settings"]
+        if not doc.path.exists() and doc._from_backup() is None and doc.made() is None:
+            if not any(self.folder.glob("ap-settings unreadable *.json")):
+                raise NotSaved(
+                    " ".join(["Nothing was saved: there is no settings file.", *doc.setup_notes])
+                )
+        doc.saving = True
+        try:
+            doc.update(edit)
+        finally:
+            doc.saving = False
+        doc.set_aside = False
 
 
 def _sound(settings: dict[str, Any]) -> None:
@@ -681,7 +674,7 @@ def other_settings(used: Any, now: Setup) -> str:
     if isinstance(used, dict):
         used = _tidy(used)
     try:
-        run = UsedSettings.model_validate(used)
+        run = UsedSettings.model_validate(used, strict=True)
     except ValidationError:
         log.warning("the settings in Claude's results could not be read", exc_info=True)
         return "AP cannot read which settings Claude's last run used."

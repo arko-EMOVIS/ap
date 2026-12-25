@@ -22,11 +22,12 @@ Start here. The documents of the first app and the agent before it were deleted 
 
 - **The settings file, AP's side is built** (Arko, December 25, 2026): Settings, Matching writes `ap-settings.json`, `docs/SETTINGS.md`
   (`src/ap/match_settings.py`, `ui/app/matching.js`). With the file AP makes itself, the engine's whole result is the same as before on the
-  made-up company. Still to do: the independent review, the skill (`--settings`) and the daily task's text. Until then a change counts in AP,
+  made-up company. The independent review found faults in notes, broken or missing files and slow answers on the page; all fixed with tests.
+  **A note about a PO or PR also stops the suggestion** (confirmed by Arko, December 25, 2026). Still to do: the skill (`--settings`) and the daily task's text. Until then a change counts in AP,
   not in Claude's run. Not tried: real data, Windows. Arko has not seen the screen or how a note looks on an invoice.
   Claude's readings, not confirmed:
-  - A note about a PO or PR stops AP from suggesting that number everywhere, also when it is printed on the invoice or a person
-    confirmed it before. It counts for that number only, and changes nothing on an invoice that has it in the tracker.
+  - The note stops the number also when it is printed on the invoice or a person confirmed it before, and nothing takes its place. It
+    changes nothing on an invoice that has the number in the tracker, or for the PO of a cloud account.
   - The PO age limit does not change the 180 days of invoices that tell a vendor's usual PO.
   - The limits: tolerance 0 to 5% and at most 500, PO age 30 to 1,095 days, a note up to 300 characters.
   - A closed project may not cover a replacement project, and an account has one owner.
