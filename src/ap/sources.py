@@ -21,6 +21,7 @@ import openpyxl
 from ap.claude_run import is_workbook
 from ap.errors import APError
 from ap.folders import _dirs, trackers
+from ap.headings import headings
 from ap.io.safe import WriteArea, read_steady
 from ap.listing import PaidRow, cutoff
 
@@ -269,7 +270,7 @@ def _read_rows(tracker: bytes) -> list[dict]:
         out = []
         for row in wb[SHEET].iter_rows(values_only=True):
             if cols is None:
-                names = [str(v).strip() if v is not None else "" for v in row]
+                names = headings(row, (*dates, *texts, "PR/PO"))
                 if "Invoice #" in names and "PR/PO" in names:
                     cols = {n: names.index(n) for n in at if n in names}
                 continue

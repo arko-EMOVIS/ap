@@ -122,6 +122,12 @@ def _numbers(cell: str) -> list[str]:
     return list(dict.fromkeys(re.findall(r"\d{6,}", cell)))
 
 
+def _same_orders(a: str, b: str) -> bool:
+    """The two cells name the same POs and PRs, whatever else is written beside them."""
+    one, two = (set(re.findall(r"(?<!\d)(?:45|20)\d{8}(?!\d)", x)) for x in (a, b))
+    return one == two
+
+
 def _after(prpo: str, gr: str, changes: Iterable[Change]) -> Missing | None:
     for c in changes:
         if c.field == "PR/PO":
@@ -142,7 +148,8 @@ def _today_says(invoice: Invoice, missing: Missing, changes: list[Change]) -> tu
             return "The PO is not approved yet. Update the tracker first.", True
         what = {"PO": "The PO is in SAP.", "PA": "The PO is approved.", "GR": "The GR is in SAP."}
         return f"{what[missing]} Update the tracker first.", True
-    if any(c.field == "PR/PO" and _numbers(c.to) for c in sure):
+    other = [c for c in sure if c.field == "PR/PO" and not _same_orders(c.to, invoice.prpo)]
+    if any(_numbers(c.to) for c in other):
         return "Today has another PO for this invoice. Update the tracker first.", False
     if _after(invoice.prpo, invoice.gr, changes) != missing:
         return "Today has a suggestion for this invoice. Check it first.", False
@@ -240,6 +247,8 @@ def build_list(snapshot: Snapshot | None, saved: Saved, today: date, now: dateti
             ticked = None  # another amount than when it was ticked: it starts as new
         if ticked is not None:
             row.on = ticked and (row.on or row.id in saved.insisted)
+        if row.missing == "GR" and abs(row.amount) < 0.01:  # nobody can post a GR of 0.00
+            row.on = False
         groups[key].append(row)
         names.setdefault(key, " ".join(who.split()))
 
@@ -437,6 +446,9 @@ def _rows(snapshot: Snapshot) -> Iterable[tuple[str | None, bool, ReminderRow]]:
         update = "Update the tracker first" in warning
         if i.doubt and missing == "GR" and not settled:
             warning, settled = i.doubt, True
+        if not settled and (i.unread or abs(i.amount) < 0.01):
+            why = i.unread or "The amount is 0.00 in the tracker. Check it first."
+            warning, settled = " ".join(filter(None, (why, warning))), True
         memos = _named_memos(i, snapshot) if missing == "GR" and i.amount > 0 else []
         amount = round(i.amount + sum(m.amount for m in memos), 2)
         if memos:
@@ -501,6 +513,8 @@ def _share_row(i: Invoice, share: Share, snapshot: Snapshot, changes: list[Chang
         on, warning = False, "You marked this GR request Done. SAP does not show the GR yet."
     elif missing == "GR" and _absent(share, snapshot):
         on, warning = False, "The PO is not in the SAP exports. Check it first."
+    elif i.unread:
+        on, warning = False, i.unread
     elif share.doubt and missing == "GR":
         on, warning = False, share.doubt
     elif partly:

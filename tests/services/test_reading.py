@@ -8,12 +8,14 @@ import shutil
 from datetime import date, datetime
 from pathlib import Path
 
+import openpyxl
 import pytest
 
 from ap import claude_run, folders, listing, sources
 from ap.errors import APError, FileBroken
 from ap.export_check import Counts
 from ap.folders import Folders, Settings
+from ap.headings import headings
 from ap.io.safe import WriteArea
 
 from .conftest import (
@@ -331,6 +333,27 @@ def test_an_export_under_half_of_the_last_one(root, tmp_path, name):
         assert Counts(area, path).check(new, files_in(new), True) == [note]
 
 
+def test_one_export_saved_under_two_names_is_refused(root, tmp_path):
+    folder = root / "SAP Exports" / "12 22 2026"
+    files = files_in(folder)
+    one, two = files["Requisition to Procurement"], files["Minor Purchasing"]
+    save_export(one, rows=5)
+    save_export(two, rows=6)
+    area, path = WriteArea(tmp_path / "L"), tmp_path / "L" / "c.json"
+    counts = Counts(area, path)
+    assert counts.check(folder, files, True) == []
+    counts.keep()
+    # downloaded a second time: another file, the same rows
+    save_export(tmp_path / one.name, rows=5)
+    two.write_bytes((tmp_path / one.name).read_bytes())
+    for strict in (True, False):
+        with pytest.raises(APError) as e:  # also when only one of the two is new
+            Counts(area, path).check(folder, files, strict)
+        said = e.value.message
+        assert "“Requisition to Procurement” and “Minor Purchasing” have the same rows" in said
+        assert "were not used" in said and "Download again" in said
+
+
 # -- Claude's run ---------------------------------------------------------------------------------
 
 STATE = {"run_date": "2026-12-21", "keywords": {"77120": "matter 12"}, "rows": []}
@@ -484,3 +507,22 @@ def test_setup(root):
 def test_house_names_give_the_number():
     m = listing.HOUSE_NAME.match(HALDEN)
     assert (m["vendor"], m["inv"]) == ("Halden Fiber", "77120")
+
+
+# -- headings ------------------------------------------------------------------------------------
+def test_headings_with_stray_spaces():
+    typed = ["PR/\nPO", " Invoice  # ", "Vendor\u00a0Name", "My  own", None, 5, "GR"]
+    known = ["PR/PO", "Invoice #", "Vendor Name", "GR"]
+    want = ["PR/PO", "Invoice #", "Vendor Name", "My own", "", "5", "GR"]
+    assert headings(typed, known) == want
+
+
+def test_an_export_with_stray_spaces_in_its_headings_is_counted(root, tmp_path):
+    folder = root / "SAP Exports" / "12 22 2026"
+    for path in files_in(folder).values():
+        wb = openpyxl.load_workbook(path)
+        for cell in wb.active[1]:
+            cell.value = f" {cell.value}\u00a0".replace(" ", "  ")
+        wb.save(path)
+    counts = Counts(WriteArea(tmp_path / "L"), tmp_path / "L" / "c.json")
+    assert counts.check(folder, files_in(folder), True) == []

@@ -18,19 +18,27 @@ from pathlib import Path
 
 import pandas as pd
 
+from ap.headings import headings
+
 from .notation import parse_prpo
 from .util import (
     CENT,
+    STATUSES,
     EngineError,
     as_date,
     blank,
     cell_text,
     company_code,
+    currency,
+    is_nameless,
     is_po,
     money,
     norm_ref,
+    odd_tax,
+    read_money,
     sap_user,
     total,
+    typed_amount,
     unique,
 )
 
@@ -88,6 +96,27 @@ _NEEDED = {
     ],
 }
 _NEEDED["mp"] = _NEEDED["rtp"]
+_ALSO = {  # read when they are there
+    "po": ["WBS Element", "Cost Center", "G/L Account", "Delivery Date"],
+    "md": ["Short Text"],
+    "rtp": ["WBS element", "Delivery Date"],
+}
+_ALSO["mp"] = _ALSO["rtp"]
+_AMOUNTS = {
+    "po": [
+        "Net Order Value", "Delivered amount", "Invoiced amount", "Amount to deliver",
+        "Amount to invoice",
+    ],
+    "md": ["Amount DC"],
+    "rtp": ["Total value"],
+}  # fmt: skip
+_AMOUNTS["mp"] = _AMOUNTS["rtp"]
+# text that pandas reads as an empty cell. In an amount it is not empty: it is no number
+_AS_EMPTY = [
+    "#N/A", "#N/A N/A", "#NA", "-1.#IND", "-1.#QNAN", "-NaN", "-nan", "1.#IND", "1.#QNAN", "<NA>",
+    "N/A", "NA", "NULL", "NaN", "None", "n/a", "nan", "null",
+    "#REF!", "#VALUE!", "#NAME?", "#DIV/0!", "#NUM!", "#NULL!",
+]  # fmt: skip
 
 
 # -- one read per file version --------------------
@@ -168,20 +197,67 @@ def find_exports(where: str | Path) -> dict[str, Path]:
     return found
 
 
+def _keep_errors(book: pd.ExcelFile) -> None:
+    """pandas reads a cell that holds an Excel error as an empty one. This reads it as its text."""
+    reader = book._reader
+    convert = reader._convert_cell
+
+    def one(cell):
+        return str(cell.value) if getattr(cell, "data_type", "") == "e" else convert(cell)
+
+    reader._convert_cell = one
+
+
 def _frame(kind: str, path: Path) -> pd.DataFrame:
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            df = pd.read_excel(path)
+            with pd.ExcelFile(path, engine="openpyxl") as book:
+                _keep_errors(book)
+                typed = [str(c) for c in book.parse(nrows=0).columns]
+                names = headings(typed, _NEEDED[kind] + _ALSO[kind])
+                amounts = [t for t, n in zip(typed, names, strict=True) if n in _AMOUNTS[kind]]
+                empty = {t: [""] if t in amounts else ["", *_AS_EMPTY] for t in typed}
+                as_typed = dict.fromkeys(amounts, object)
+                df = book.parse(na_values=empty, keep_default_na=False, dtype=as_typed)
     except (OSError, ValueError, KeyError, zipfile.BadZipFile) as e:
         raise EngineError(
             f"{path.name} could not be read. It may still be downloading or syncing."
         ) from e
-    df.columns = [str(c).strip() for c in df.columns]
-    gone = [c for c in _NEEDED[kind] if c not in df.columns]
+    df.columns = names
+    gone = [c for c in _NEEDED[kind] if c not in names]
     if gone:
         raise EngineError(f"{path.name} has no column named {', '.join(gone)}.")
+    twice = [c for c in _NEEDED[kind] + _ALSO[kind] if names.count(c) > 1]
+    if twice:
+        raise EngineError(f"{path.name} has two columns named {twice[0]}.")
+    _read_amounts(kind, df)
     return df.drop_duplicates()
+
+
+def _read_amounts(kind: str, df: pd.DataFrame) -> None:
+    """Amounts typed as text become numbers. One that is no number refuses the file, when it is on
+    a line that AP reads: as 0 it could make a GR look open, or gone."""
+    currencies = df["Document currency" if kind == "md" else "Currency"].map(currency).tolist()
+    for column in _AMOUNTS[kind]:
+        values = df[column].tolist()
+        for n, v in enumerate(values):
+            if blank(v) or (isinstance(v, int | float) and not isinstance(v, bool)):
+                continue
+            text = v.strip() if isinstance(v, str) else str(v)
+            values[n] = typed_amount(text, currencies[n]) if isinstance(v, str) else None
+            if values[n] is None and text and _is_read(kind, df.iloc[n]):
+                raise EngineError(
+                    f"The SAP export “{EXPORTS[kind]}” was not used: “{text[:40]}” in the column "
+                    f"{column}, row {n + 2}, is not a number. Download it again, then refresh."
+                )
+        df[column] = pd.Series(values, index=df.index, dtype=float)
+
+
+def _is_read(kind: str, r) -> bool:
+    if kind == "md":
+        return bool(_number(r["Purchase order"]))
+    return _int(r["Company Code"]) in OUR_COMPANIES
 
 
 @dataclass
@@ -245,7 +321,7 @@ def _load_receipts(df: pd.DataFrame):
             entered=as_date(r["Entry Date"]) or as_date(r["Posting Date"]),
             movement=_int(r["Mov. Type"]),
             amount=money(r["Amount DC"]),
-            currency=cell_text(r["Document currency"]),
+            currency=currency(r["Document currency"]),
             user=sap_user(r["User Name"]),
             text=cell_text(r.get("Short Text")),
         )
@@ -303,7 +379,7 @@ def _index_pos(df: pd.DataFrame, receipts: dict[str, list[Receipt]]) -> dict[str
             "company": _int(first["Company Code"]),
             "supplier": _int(first["Supplier"]),
             "vendor": cell_text(first["Vendor Name"]),
-            "currency": cell_text(first["Currency"]),
+            "currency": currency(first["Currency"]),
             "status": bad[0] if bad else lines[0]["status"],
             "usable": not bad,
             "N": total(x["N"] for x in lines),
@@ -352,7 +428,7 @@ def _index_prs(frames: list[tuple[str, pd.DataFrame]]) -> dict[str, dict]:
             "pos": unique(r["_po"] for r in g if is_po(r["_po"])),
             "unconverted": [r for r in live if not r["_po"]],  # lines that are not a PO yet
             "total": money(sum(money(r["Total value"]) for r in live)),
-            "currency": cell_text(g[0]["Currency"]),
+            "currency": currency(g[0]["Currency"]),
             "vendor": cell_text(first("Vendor Name")),
             "supplier": _int(first("Supplier")) or None,
             "created_by": cell_text(first("Created By")),
@@ -390,7 +466,19 @@ def load_exports(where: str | Path) -> Exports:
 # -- the tracker --------------------
 TRACKER_SHEET = "AP Invoices"
 CLOUD_SHEET = "AWS PO Tracker"  # the side sheet that splits a cloud invoice by account
-_TRACKER_NEEDED = ["Company", "Vendor ID", "Vendor Name", "Invoice #", "Amount", "PR/PO", "GR"]
+# without one of these a sure answer could be wrong, so the run stops
+_TRACKER_NEEDED = [
+    "Company", "Vendor ID", "Vendor Name", "Invoice #", "Amount", "PR/PO", "GR",
+    "Invoice Date", "Currency", "Date Recorded", "Payment Date",
+]  # fmt: skip
+_TAXES = ["GST", "QST"]  # needed too, but for a tracker of US invoices that never had them
+# only shown, so no answer depends on them: one that is there twice does not stop the run
+_TRACKER_SHOWN = ["Notes", "Tax", "GL", "WBS/Cost Center", "Last Update"]
+# without one of these AP works, and says so
+_TRACKER_USED = [
+    "Date Received", "Requestor", "Description", "Paid By", "Status", "File Name",
+    "Service Period", *_TRACKER_SHOWN,
+]  # fmt: skip
 
 
 @dataclass
@@ -398,7 +486,15 @@ class Tracker:
     rows: list[dict]  # header -> value, plus _row, _status, _cell, _cc, _ours, _net
     letters: dict[str, str]  # header -> column letter
     cloud: dict | None = None
+    no_column: list[str] = field(default_factory=list)  # headings AP uses that are not there
+    twice: list[str] = field(default_factory=list)  # and those that are there twice, in words
     recorded_on: dict[str, list[dict]] = field(default_factory=dict)  # PO -> recorded rows
+
+
+def _known_status(text: str) -> str:
+    """The cell's status. " pending" is Pending; any other text stays as it is."""
+    text = " ".join(text.split())
+    return next((s for s in STATUSES if s.upper() == text.upper()), text)
 
 
 def tracker_status(r: dict) -> str:
@@ -418,7 +514,10 @@ def tracker_status(r: dict) -> str:
 
 
 def net_amount(r: dict) -> float:
-    """POs never include GST or QST; US sales tax (the Tax column) stays in."""
+    """POs never include GST or QST; US sales tax (the Tax column) stays in. 0 when it is not
+    known, as for an amount that cannot be read."""
+    if odd_tax(r):
+        return 0.0
     return round(money(r.get("Amount")) - money(r.get("GST")) - money(r.get("QST")), 2)
 
 
@@ -431,23 +530,64 @@ def _letter(i: int) -> str:
     return out
 
 
+def _may_have_tax(names: list[str], rows: list[tuple[int, tuple]]) -> bool:
+    """A tracker without GST and QST columns may have had them: a heading looks like one of them, or
+    an invoice is not in USD."""
+    if any(re.search(r"GST|QST|HST|TPS|TVQ", h.upper()) for h in names):
+        return True
+    at = names.index("Currency") if "Currency" in names else None
+    typed = {currency(v[at]) for _, v in rows if at is not None and at < len(v)}
+    return bool(typed - {"", "USD"})
+
+
+def _tracker_headings(row) -> list[str]:
+    return headings(row, [*_TRACKER_NEEDED, *_TAXES, *_TRACKER_USED])
+
+
 def make_tracker(header: list, rows: list[tuple[int, tuple]], cloud: dict | None) -> Tracker:
     """``rows`` are (Excel row number, values)."""
-    names = [cell_text(h).strip() or f"col{j}" for j, h in enumerate(header)]
+    names = [h or f"col{j}" for j, h in enumerate(_tracker_headings(header))]
     gone = [c for c in _TRACKER_NEEDED if c not in names]
+    no_tax = [c for c in _TAXES if c not in names]
+    if len(no_tax) == 1 or (no_tax and _may_have_tax(names, rows)):
+        gone += no_tax
     if gone:
         raise EngineError(f"The tracker has no column named {', '.join(gone)}.")
-    out = Tracker(rows=[], letters={h: _letter(j) for j, h in enumerate(names)}, cloud=cloud)
+    twice = []
+    for name in (*_TRACKER_NEEDED, *_TAXES, *_TRACKER_USED):
+        at = [_letter(j) for j, h in enumerate(names) if h == name]
+        if len(at) < 2:
+            continue
+        many = "two" if len(at) == 2 else len(at)
+        said = f"The tracker has {many} columns named {name} ({' and '.join(at)})."
+        if name not in _TRACKER_SHOWN:  # nobody knows which one is right
+            raise EngineError(f"{said} Rename or remove the extra one.")
+        twice.append(f"{said} AP reads column {at[0]}. Rename or remove the extra one.")
+        names = [f"col{j}" if h == name and _letter(j) != at[0] else h for j, h in enumerate(names)]
+    out = Tracker(
+        rows=[], letters={h: _letter(j) for j, h in enumerate(names)}, cloud=cloud, twice=twice
+    )
+    out.no_column = no_tax + [c for c in _TRACKER_USED if c not in names]
     recorded = defaultdict(list)
     for number, values in rows:
         r = dict(zip(names, values, strict=False))
         if all(r.get(c) in (None, "") for c in ("Vendor Name", "Invoice #", "Amount")):
             continue
+        r["_cell"] = parse_prpo(r.get("PR/PO"))
+        kept = ("File Name", "Date Recorded", "Invoice Date", "Requestor")
+        used = r["_cell"].pos or r["_cell"].prs or any(r.get(c) for c in kept)
+        if is_nameless(r) and not used:
+            continue
         cached = r.get("Status")  # what the workbook worked out, when it is there
         good = isinstance(cached, str) and cached.strip() and not cached.startswith("#")
         r["_row"] = number
-        r["_status"] = cached if good else tracker_status(r)
-        r["_cell"] = parse_prpo(r.get("PR/PO"))
+        r["Currency"] = currency(r.get("Currency")) or None
+        for tax in ("GST", "QST"):  # one typed as text is the number, when that is certain
+            if isinstance(r.get(tax), str) and (
+                typed := read_money(r[tax], r["Currency"] or "")
+            ) is not None:
+                r[tax] = typed
+        r["_status"] = _known_status(cached) if good else tracker_status(r)
         r["_cc"] = company_code(r.get("Company"))
         r["_ours"] = r["_cc"] in OUR_COMPANIES
         r["_net"] = net_amount(r)
@@ -462,10 +602,11 @@ def make_tracker(header: list, rows: list[tuple[int, tuple]], cloud: dict | None
 def _cloud_sheet(rows: list[list]) -> dict | None:
     """Rows are cloud accounts (Owner, PO), then a column per month with its amount. Row 1 names
     the invoice above some months; a Total row closes the table."""
-    if len(rows) < 3 or "PO" not in rows[1]:
+    header = rows[1] if len(rows) >= 3 else []
+    names = headings(header, ["PO"])
+    if "PO" not in names:
         return None
-    header = rows[1]
-    po_col = header.index("PO")
+    po_col = names.index("PO")
     months = [
         j for j, h in enumerate(header) if j > po_col and h and not str(h).upper().startswith("GR")
     ]
@@ -517,7 +658,8 @@ def load_tracker(path: str | Path) -> Tracker:
             if TRACKER_SHEET not in wb.sheetnames:
                 raise EngineError(f"The tracker has no sheet named {TRACKER_SHEET}.")
             rows = _sheet_rows(wb, TRACKER_SHEET)
-            at = next((i for i, r in enumerate(rows) if "Invoice #" in r and "PR/PO" in r), None)
+            found = (set(_tracker_headings(r)) >= {"Invoice #", "PR/PO"} for r in rows)
+            at = next((i for i, yes in enumerate(found) if yes), None)
             if at is None:
                 raise EngineError("The tracker's header row (Invoice #, PR/PO) was not found.")
             cloud = (

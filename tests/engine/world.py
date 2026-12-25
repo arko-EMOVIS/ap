@@ -153,7 +153,8 @@ class World:
             "Minor Purchasing": [_blank_pr()],
         }
         for name, rows in frames.items():
-            pd.DataFrame(rows).to_excel(exports / f"{name}.xlsx", index=False)
+            # openpyxl writes "#VALUE!" as a real Excel error, not as text
+            pd.DataFrame(rows).to_excel(exports / f"{name}.xlsx", index=False, engine="openpyxl")
         wb = openpyxl.Workbook()
         ws = wb.active
         ws.title = "AP Invoices"

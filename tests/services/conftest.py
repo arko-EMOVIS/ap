@@ -64,7 +64,8 @@ def save_export(path: Path, rows=4, company=1391, plant=3911, without=()) -> Non
     wb = openpyxl.Workbook()
     wb.active.append(heads)
     fixed = {"Company Code": company, "Plant": plant}
-    for n in range(rows):
+    start = 1000 * list(loading.EXPORTS).index(kind)  # no two of them hold the same
+    for n in range(start, start + rows):
         wb.active.append([fixed.get(c, n) for c in heads])
     wb.save(path)
 

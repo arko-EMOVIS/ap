@@ -887,3 +887,53 @@ def test_assigning_leaves_the_tick_as_it_was(make_ws):
     act = ws.assign_reminder(row.id, "Marcus Hale")
     ws.activity.undo(act.id)
     assert not ws.reminders().people[0].rows[0].on
+
+
+# -- badly typed cells ---------------------------------------------------------------------------
+CURRENCY = "The invoice is in US$, PO 4599000001 is in USD."
+
+
+@pytest.mark.parametrize(
+    ("cells", "why"),
+    [
+        ({"amount": 0, "unread": "The tracker has no amount that AP can read."}, "no amount"),
+        ({"amount": 0}, "The amount is 0.00"),
+        ({"unread": CURRENCY}, CURRENCY),
+        ({"unread": "The tracker's Company is blank."}, "Company is blank"),
+    ],
+)
+def test_what_ap_cannot_read_starts_unticked(cells, why):
+    (person,) = listed(snap(inv(**cells))).people
+    assert not person.rows[0].on and why in person.rows[0].warning
+
+
+@pytest.mark.parametrize("saved", [{"ticks": {ROW: True}, "insisted": {ROW}}, {}])
+def test_a_gr_of_nothing_is_never_asked_for(saved):
+    s = snap(inv(amount=0))
+    if not saved:
+        saved = {"assigned": {ROW: "Marcus Hale"}, "agreed": said_now(s)}
+    (person,) = listed(s, **saved).people
+    assert not person.rows[0].on
+
+
+def test_a_part_of_an_invoice_that_cannot_be_read_starts_unticked():
+    s = shared(share("Priya Nair", "WEB", 60.5), unread=CURRENCY)
+    row = next(r for p in listed(s).people for r in p.rows)
+    assert not row.on and row.warning == CURRENCY
+
+
+@pytest.mark.parametrize(
+    ("cell", "to", "other"),
+    [
+        ("PO 4599000001 (see note)", "4599000001", False),
+        ("4599000001 ref 1234567", "4599000001", False),
+        ("4599000002 (old)", "4599000001", True),
+        ("4599000001, 4599000002", "4599000001", True),
+        ("459900001 GR", "4599000001", True),  # a digit short
+    ],
+)
+def test_the_same_po_written_another_way_is_not_another_po(cell, to, other):
+    s = snap(inv(prpo=cell), changes=[change("PR/PO", to)])
+    (person,) = listed(s).people
+    assert ("Today has another PO" in person.rows[0].warning) == other
+    assert person.rows[0].on
