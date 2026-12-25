@@ -579,6 +579,7 @@ class Workspace:
         )
         with self._lock:
             self._snapshot = snap
+            self.copies.used(tracker, exports_copy)
             self._read_from, self._known = (tracker, exports_copy), None
             self._engine_read = inp
             self._paths = {p.id: str(Path(p.folder) / p.rel) for p in pdfs.files}
@@ -1013,9 +1014,8 @@ class Workspace:
 
     # -- Accrual -------------------------------------------------------------------------------
     def _accrual_inputs(self) -> accrual_desk.Inputs:
-        with self._lock:
-            read, workbook = self._engine_read, self._workbook_marks
-        snap = self.snapshot()
+        with self._lock:  # of one refresh
+            read, workbook, snap = self._engine_read, self._workbook_marks, self._snapshot
         if read is None or snap is None:
             raise APError("not_ready", "AP did not read the tracker yet. Refresh first.")
         read = read.model_copy(update={"marks": self.marks.load(workbook)})
@@ -1026,7 +1026,8 @@ class Workspace:
             except APError as exc:
                 notes.append(f"The invoices of New Invoices are not here. {exc.message}")
         return accrual_desk.Inputs(
-            read, recorded=snap.recorded, new=new, invoices=snap.invoices, warnings=notes
+            read, recorded=recorded.waiting(self.activity.load(), snap.invoices), new=new,
+            invoices=snap.invoices, warnings=notes,
         )
 
     def accrual(self, month: str) -> Accrual:
@@ -1035,17 +1036,18 @@ class Workspace:
 
     def accrual_page(self, month: str) -> tuple[Accrual, dict[str, Any]]:
         """And what the person chose in it."""
-        inputs = self._accrual_inputs()
         try:
-            return self.accruals.month(month, inputs), self.accruals.chosen(month, inputs)
+            return self.accruals.page(month, self._accrual_inputs())
         except APError:
             raise
         except OSError as exc:  # a refresh is replacing the copies at this moment
             log.warning("the accrual could not be made", exc_info=True)
             raise APError("not_ready", "AP is reading the tracker. Try again in a moment.") from exc
 
-    def choose_accrual(self, month: str, invoice: str, change: dict[str, Any]) -> Act | None:
-        return self.accruals.choose(month, invoice, change, self._accrual_inputs())
+    def choose_accrual(
+        self, month: str, invoice: str, change: dict[str, Any], about: dict[str, Any] | None = None
+    ) -> Act | None:
+        return self.accruals.choose(month, invoice, change, self._accrual_inputs(), about)
 
     # -- reminders -----------------------------------------------------------------------------
     def reminders(self) -> ReminderList:

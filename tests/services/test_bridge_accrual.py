@@ -168,7 +168,7 @@ def test_text_from_a_file_is_never_a_formula(ready, tmp_path):
     rows = accrual_table.table(odd())
     assert len(rows) == 1
     cells = accrual_table.as_text(rows).split("\r\n")[1].split("\t")
-    assert cells == ["1391", "'+1", "'=HYPERLINK(\"x\")", "10-2026", "12/03/2026", "USD", "5.00",
+    assert cells == ["1391", "'+1", '"\'=HYPERLINK(""x"")"', "10-2026", "12/03/2026", "USD", "5.00",
                      "5.00", "a b c <b>&", "'@x", "0012", "'-1", "Matched", "PO 4599"]  # fmt: skip
     page = accrual_table.as_html(rows)
     assert "<b>" not in page and "a b c &lt;b&gt;&amp;" in page

@@ -31,11 +31,13 @@
   }
   function ready(on) { $('export-go').setAttribute('aria-disabled', String(!on)); }
 
+  /* a choice in Accrual that is being saved is in the file too */
+  function saved(x) { return x.what === 'accrual' || x.what === 'all' ? AP.accrualView.ready() : Promise.resolve(); }
   /* ask Python again; only the newest answer is shown */
   function look(typed) {
     var mine = at, n = ++mine.asked;
     ready(false);
-    return AP.api.export_info(mine.what, mine.ids, typed ? $('export-name').value : null, mine.folder, mine.month).then(function (r) {
+    return saved(mine).then(function () { return AP.api.export_info(mine.what, mine.ids, typed ? $('export-name').value : null, mine.folder, mine.month); }).then(function (r) {
       if (at !== mine || n !== mine.asked) return;
       if (AP.isError(r)) { state(r.error.message, true); return; }
       mine.folder = r.folder; mine.usual = r.default_folder;
@@ -57,7 +59,7 @@
     var mine = at;
     if (!mine || mine.saving || $('export-go').getAttribute('aria-disabled') === 'true') return;
     mine.saving = true; clearTimeout(wait); ready(false);
-    AP.api.export_excel(mine.what, mine.ids, $('export-name').value, mine.folder, mine.month).then(function (r) {
+    saved(mine).then(function () { return AP.api.export_excel(mine.what, mine.ids, $('export-name').value, mine.folder, mine.month); }).then(function (r) {
       mine.saving = false;
       if (at !== mine) return;
       if (AP.isError(r)) { state(r.error.message, true); ready(true); return; }

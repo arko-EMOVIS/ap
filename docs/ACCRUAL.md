@@ -136,3 +136,6 @@ Claude's readings from the screen, not confirmed:
 2. To Check counts Likely, Check and No Match. Earlier accruals are offered from AP's own months only where a person chose a coding.
 3. A split is for an ordinary invoice; the parts of a shared one get their own coding instead. The lines must add up before Save.
 4. Accrual is Ctrl+8 now and Metrics Ctrl+9.
+5. A choice belongs to an invoice by its company, vendor and number, and by its amount, currency and date when several fit
+   (`src/ap/accrual_who.py`). When AP cannot tell which one it was, it uses the choice for none, says so on the rows and marks them Check.
+6. When two windows change different things of one invoice, both stay. When they change the same thing, the later one counts, with Undo.

@@ -71,7 +71,9 @@ def _plain(value: Cell) -> str:
     if isinstance(value, date):
         return f"{value:%m/%d/%Y}"
     text = " ".join(value.split())  # a tab or a line break would start another cell
-    return f"'{text}" if text[:1] in tuple("=+-@'") else text
+    text = f"'{text}" if text[:1] in tuple("=+-@'") else text
+    # Excel takes all up to the next quote as one cell, over tabs and lines
+    return '"' + text.replace('"', '""') + '"' if '"' in text else text
 
 
 def as_text(rows: list[list[Cell]]) -> str:

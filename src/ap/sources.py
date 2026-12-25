@@ -3,14 +3,19 @@ file Excel has open).
 
 A copy is made again only when the source's time or size changed, and keeps the source's time, so
 the engine can keep what it parsed. The exports' folder keeps its name: the date is in it.
+
+Another version of a file gets a folder of its own, so a refresh that fails or refuses its files
+never touches the copies of the last good one: Accrual and New Invoices read those again later.
 """
 
 from __future__ import annotations
 
+import hashlib
 import io
 import logging
 import os
 import re
+import secrets
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime
@@ -151,6 +156,7 @@ class Copies:
         self.folder = folder
         self.sleep = sleep
         self._seen: dict[Path, tuple[int, int]] = {}
+        self._used: set[Path] = set()  # the folders of the last refresh that worked
         self._paid: tuple[tuple[int, int], list[dict]] | None = None
         self._older: tuple[tuple[str, int, int], int] | None = None
 
@@ -175,7 +181,25 @@ class Copies:
         return target, st
 
     def tracker(self, source: Path) -> tuple[Path, os.stat_result]:
-        return self.copy(source, self.folder / "tracker" / source.name, "The tracker")
+        home = self.folder / "tracker"
+        target = home / _version([source])
+        out = self.copy(source, target / source.name, "The tracker")
+        self._tidy(home, target)
+        return out
+
+    def used(self, tracker: Path, exports: Path) -> None:
+        """The refresh with these copies worked: they stay until another one has worked."""
+        self._used = {tracker.parent, exports.parent}
+
+    def _tidy(self, home: Path, target: Path) -> None:
+        """Older copies go: they are AP's own, the originals stay where they are."""
+        for path in list(home.iterdir()):
+            if path == target or path in self._used:
+                continue
+            if path.is_dir():
+                self.area.remove_tree(path)
+            else:
+                self.area.remove_file(path)  # by an older AP
 
     def rows_now(self, source: Path) -> list[dict]:
         """The tracker's rows as they are this moment. Not from the copy: a refresh may be writing
@@ -188,17 +212,11 @@ class Copies:
     def exports(self, found: ExportSet) -> Path:
         """The folder with the copies of the four files."""
         home = self.folder / "exports"
-        target = home / (found.folder.name if folder_date(found.folder.name) else "undated")
-        keep = {target / path.name for path in found.files.values()}
+        version = home / _version(sorted(found.files.values()))
+        target = version / (found.folder.name if folder_date(found.folder.name) else "undated")
         for name, path in found.files.items():
             self.copy(path, target / path.name, f"The “{EXPORTS[name]}” export")
-        # Older copies go: they are AP's own, the originals stay where they are.
-        for folder in _dirs(home):
-            if folder != target:
-                self.area.remove_tree(folder)
-        for path in target.iterdir():
-            if path not in keep:
-                self.area.remove_file(path)
+        self._tidy(home, version)
         return target
 
     def older_tracker(self, folder: Path, current: Path, today: date) -> list[str]:
@@ -253,6 +271,15 @@ class Copies:
             if recent or (r["Invoice #"], r["Vendor Name"]) in pending:
                 out.append(PaidRow(company=r["Company"], vendor=r["Vendor Name"]))
         return list(dict.fromkeys(out))
+
+
+def _version(sources: list[Path]) -> str:
+    """A short name that is the same only for the same files as they are now."""
+    try:
+        seen = [(str(p), (st := p.stat()).st_mtime_ns, st.st_size) for p in sources]
+    except OSError:
+        return secrets.token_hex(6)
+    return hashlib.sha256(repr(seen).encode("utf-8", "replace")).hexdigest()[:12]
 
 
 def _read_rows(tracker: bytes) -> list[dict]:

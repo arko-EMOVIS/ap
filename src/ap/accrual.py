@@ -92,11 +92,42 @@ def accrue(
     """The accrual of ``month`` ("2026-12"). ``choices``: what the person chose, by row id.
     ``earlier``: earlier months' accruals. ``recorded``: what AP has as recorded in SAP before the
     tracker (``ap.recorded.waiting``). ``new``: the items of New Invoices."""
-    exports, tracker = load_exports(inp.exports), load_tracker(inp.tracker)
-    with using(inp.setup):
-        run = analyse(inp, exports, tracker, lambda _: None)
-        work = _Month(run, build(inp, run), month, earlier)
-        return work.all(choices or {}, recorded or {}, new)
+    return Matched(inp).accrual(month, choices, earlier=earlier, recorded=recorded, new=new)
+
+
+class Matched:
+    """The tracker matched with SAP, which takes the longest. Kept, a month is made from it again
+    in a moment when only the choices are others."""
+
+    def __init__(self, inp: EngineInput) -> None:
+        self.inp = inp
+        exports, tracker = load_exports(inp.exports), load_tracker(inp.tracker)
+        with using(inp.setup):
+            self._run = analyse(inp, exports, tracker, lambda _: None)
+            self._review = build(inp, self._run)
+        self._months: dict[str, tuple[list[EarlierAccrual], _Month]] = {}
+
+    def accrual(
+        self,
+        month: str,
+        choices: Mapping[str, AccrualChoice] | None = None,
+        *,
+        earlier: Iterable[EarlierAccrual] = (),
+        recorded: Mapping[str, Recorded] | None = None,
+        new: Iterable[NewInvoice] = (),
+    ) -> Accrual:
+        """As ``accrue``."""
+        before = list(earlier)
+        with using(self.inp.setup):
+            if month not in self._months or self._months[month][0] != before:
+                self._months[month] = before, _Month(self._run, self._review, month, before)
+            return self._months[month][1].all(choices or {}, recorded or {}, new)
+
+
+def not_entered(new: Iterable[NewInvoice]) -> list[NewInvoice]:
+    """Those of New Invoices that are saved, and that the tracker does not have yet."""
+    return [i for i in new if i.state == "enter" and not any(
+        m.kind == "In Tracker" for m in i.marks)]  # fmt: skip
 
 
 @dataclass
@@ -324,13 +355,11 @@ class _Month:
             if booked := as_date(r.get("Date Recorded")) if out is None else None:
                 row.notes.append(f"It was recorded on {fmt_date(booked)}: its cost is in SAP.")
             rows.append(row)
-        for item in new:
-            in_tracker = any(m.kind == "In Tracker" for m in item.marks)
-            if item.state == "enter" and not in_tracker:
-                key, r = f"new|{item.id}", _as_row(item)
-                day = as_date(r["Invoice Date"])
-                if not day or day <= self.last:
-                    rows.append(self._row(key, r, ("new", NOT_ENTERED), choices.get(key)))
+        for item in not_entered(new):
+            key, r = f"new|{item.id}", _as_row(item)
+            day = as_date(r["Invoice Date"])
+            if not day or day <= self.last:
+                rows.append(self._row(key, r, ("new", NOT_ENTERED), choices.get(key)))
         rows.sort(key=lambda x: (x.company, x.vendor.casefold(), x.invoice_date or dt.date.min,
                                  x.number, x.row))  # fmt: skip
         gone = [k for k, c in choices.items() if c.on and k not in {x.id for x in rows}]

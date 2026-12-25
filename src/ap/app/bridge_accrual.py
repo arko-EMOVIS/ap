@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import TYPE_CHECKING, Annotated, Any
 
 from pydantic import BaseModel, Field, StringConstraints
@@ -28,6 +29,17 @@ class _ChoiceIn(BaseModel):
                       Field(min_length=1, max_length=2)]  # fmt: skip
 
 
+class _AboutIn(BaseModel):
+    """The invoice as the page showed it."""
+
+    company: str = Field(max_length=20)
+    number: str = Field(max_length=600)
+    amount: float | None = None
+
+
+log = logging.getLogger("ap.app.bridge")
+
+
 class AccrualApi:
     def _need(self) -> Workspace:  # Api has it
         raise NotImplementedError
@@ -50,12 +62,19 @@ class AccrualApi:
 
     @_api
     def choose_accrual(
-        self, month: Any = None, invoice: Any = None, change: Any = None
+        self, month: Any = None, invoice: Any = None, change: Any = None, about: Any = None
     ) -> dict[str, Any]:
-        """Saves one change (``AccrualDesk.choose``), and gives the month as it is with it."""
+        """Saves one change (``AccrualDesk.choose``), and gives the month as it is with it. Without
+        a month in the answer it was saved, but the month could not be worked out."""
         data = _ChoiceIn(month=month, invoice=invoice, change=change)
-        act = self._need().choose_accrual(data.month, data.invoice, data.change)
-        return {**self._accrual(data.month), "act": act.id if act else ""}
+        seen = _AboutIn.model_validate(about).model_dump() if about is not None else None
+        act = self._need().choose_accrual(data.month, data.invoice, data.change, seen)
+        saved = {"act": act.id if act else ""}
+        try:
+            return {**self._accrual(data.month), **saved}
+        except Exception:  # the page asks for the month again, and says what is wrong
+            log.warning("the accrual could not be made after a choice", exc_info=True)
+            return saved
 
     @_api
     def accrual_table(self, month: Any = None) -> dict[str, Any]:

@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from datetime import date
 
 import pytest
 from playwright.sync_api import expect
 
 from ap.accrual_desk import default_month, month_name, shifted
+from ap.errors import APError
 
 M = default_month(date.today())
 
@@ -143,7 +145,8 @@ def test_a_gr_that_came_after_a_typed_amount_is_said(app, screen):
     screen.wait_for_function("!AP.store.saving")
     file = app.api._current().folders.data / "ap-accrual.json"
     raw = json.loads(file.read_text(encoding="utf-8"))
-    kept = raw["months"][M][r["id"]]["choice"]
+    (one,) = raw["months"][M].values()
+    kept = one["choice"]
     assert kept["gr_was"] == r["gr"]
     kept["gr_was"] = 0  # as if it was typed before that GR
     file.write_text(json.dumps(raw), encoding="utf-8")
@@ -234,6 +237,88 @@ def test_copy_table_and_export(app, screen):
     expect(screen.locator("#export")).to_be_hidden()
     folder = app.api._current().folders.data / "Exports"
     assert (folder / f"Accrual {month_name(M)}.xlsx").is_file()
+
+
+def slow(app, monkeypatch, seconds=0.6):
+    """Saving a choice takes a while."""
+    ws = app.api._current()
+    real = ws.choose_accrual
+
+    def later(*args):
+        time.sleep(seconds)
+        return real(*args)
+
+    monkeypatch.setattr(ws, "choose_accrual", later)
+
+
+def copied(screen) -> list[list[str]]:
+    expect(screen.get_by_text(re.compile("lines copied")).first).to_be_visible(timeout=15_000)
+    text = screen.evaluate("navigator.clipboard.readText()")
+    return [x.split("\t") for x in text.splitlines()]
+
+
+def test_copy_waits_for_what_was_just_typed(app, screen, monkeypatch):
+    screen.context.grant_permissions(["clipboard-read", "clipboard-write"])
+    number = plain(app)["number"]
+    slow(app, monkeypatch)
+    row(screen, number).click()
+    screen.locator("#acc-amount").fill("1,000.25")
+    screen.locator("#acc-copy").click()
+    (line,) = [x for x in copied(screen) if x[3] == number]
+    assert line[7] == "1000.25"
+
+
+def test_copy_and_export_wait_for_an_untick(app, screen, monkeypatch):
+    screen.context.grant_permissions(["clipboard-read", "clipboard-write"])
+    on = sum(r["on"] for r in month(app)["rows"])
+    slow(app, monkeypatch)
+    row(screen, "HF34544").locator(".s4-checkbox").click()
+    screen.locator("#acc-copy").click()
+    assert not [x for x in copied(screen) if x[3] == "HF34544"]
+    row(screen, "KC46060").locator(".s4-checkbox").click()
+    screen.keyboard.press("Control+e")
+    expect(screen.locator("#export-count")).to_contain_text(f"{on - 2} invoices", timeout=15_000)
+
+
+def test_a_failure_is_said_and_the_tick_goes_back(app, screen, monkeypatch):
+    ws = app.api._current()
+
+    def fails(*_):
+        raise APError("not_ready", "AP is reading the tracker. Try again in a moment.")
+
+    with monkeypatch.context() as m:
+        m.setattr(ws, "choose_accrual", fails)
+        m.setattr(ws, "accrual_page", fails)
+        row(screen, "HF34544").locator(".s4-checkbox").click()
+        notes = screen.locator("#acc-notes")
+        expect(notes).to_contain_text("Not up to date. AP is reading the tracker.")
+        expect(row(screen, "HF34544").locator("input")).to_be_checked()
+        assert data_of(screen, "HF34544")
+    notes.get_by_role("button", name="Try Again").click()
+    expect(notes).to_be_empty()
+
+
+def data_of(screen, number: str) -> bool:
+    return row(screen, number).get_attribute("data-off") == "false"
+
+
+@pytest.mark.parametrize("months", [(-2,), (-1, -3, -2)])
+def test_the_last_wanted_month_always_arrives(app, screen, monkeypatch, months):
+    slow(app, monkeypatch, 0.4)
+    tick = row(screen, "HF34544").locator(".s4-checkbox")
+    tick.click()
+    screen.evaluate("AP.emit('data')")
+    tick.click()
+    for by in months:
+        screen.evaluate("""m => document.querySelector('#acc-months').dispatchEvent(
+            new CustomEvent('s4-select', {detail: {item: {dataset: {month: m}}}}))""",
+            shifted(M, by))  # fmt: skip
+        screen.wait_for_timeout(100)
+    expect(screen.locator("#acc-month")).to_have_text(month_name(shifted(M, -2)))
+    want = sum(r["on"] for r in app.api.accrual(shifted(M, -2))["accrual"]["rows"])
+    expect(screen.locator('#acc-show [value="on"]')).to_have_text(f"Accrue{want}", timeout=15_000)
+    screen.wait_for_function("!AP.store.saving")
+    assert data(app, "HF34544")["on"]
 
 
 def test_the_keys(app, screen):

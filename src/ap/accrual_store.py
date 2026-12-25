@@ -1,10 +1,10 @@
 """What a person chose for the month's accrual (``ap-accrual.json``).
 
-``{"version": 1, "months": {"2026-12": {<id of the invoice>: {"at": when, "company", "vendor_id",
-"currency", "choice": {…}}}}}``. ``choice`` is an ``AccrualChoice`` without its empty fields; ``{}``
-means that AP's own answer counts again. It stays, so that a conflict copy of OneDrive cannot bring
-the old one back. An entry AP does not understand is skipped; when that invoice is chosen again,
-the entry moves to a list ``odd`` in the same file.
+``{"version": 1, "months": {"2026-12": {<any key>: {"at": when, "who": {…}, "choice": {…}}}}}``.
+``who`` says which invoice it is about (``ap.accrual_who``); of two entries about one invoice the
+newer counts. ``choice`` is an ``AccrualChoice`` without its empty fields; ``{}`` means that AP's
+own answer counts again. It stays, so that a conflict copy of OneDrive cannot bring the old one
+back. An entry AP does not understand is skipped and stays in the file.
 """
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from ap.accrual_model import AccrualChoice, ChosenLine, EarlierAccrual
+from ap.accrual_who import Who
 from ap.errors import APError
 from ap.io.jsondoc import JsonDoc
 from ap.io.safe import WriteArea, open_shared
@@ -30,18 +31,20 @@ log = logging.getLogger(__name__)
 NAME = "ap-accrual.json"
 MONTH = re.compile(r"20\d\d-(0[1-9]|1[0-2])")
 # what the row said when the person chose, and where in the row that is
-FACTS = {"number": "number", "vendor": "vendor", "amount_was": "amount", "gr_was": "gr",
+FACTS = {"amount_was": "amount", "gr_was": "gr",
          "currency_was": "currency", "credits_was": "credits"}  # fmt: skip
 NEVER = datetime(1970, 1, 1, tzinfo=UTC)
+
+
+class Outdated(APError):
+    """The file has something else by now than what the change was made from."""
 
 
 class Kept(M):
     """One entry of the file."""
 
     at: datetime
-    company: str = ""
-    vendor_id: str = ""
-    currency: str = ""
+    who: Who
     choice: AccrualChoice = AccrualChoice()
 
     @property
@@ -114,32 +117,31 @@ class AccrualStore:
             out[month] = {k: v for k, v in found.items() if v is not None}
         return out
 
-    def put(self, month: str, key: str, new: Kept, only: Any = "any") -> None:
-        """``only``: what has to be there now (None: nothing), or the change is refused."""
+    def put(
+        self, month: str, key: str, new: Kept,
+        still: Callable[[dict[str, Kept]], bool] | None = None,
+    ) -> None:  # fmt: skip
+        """``still``: gets the month's entries as they are in the file now, and says whether the
+        change is still right. When not, nothing is saved."""
         if not MONTH.fullmatch(month):
             raise APError("invalid_input", "That month is not valid.")
 
         def change(raw: dict[str, Any]) -> bool:
             self._merge_conflicts(raw)
             if not isinstance(raw["months"].get(month, {}), dict):
-                self._odd(raw, raw["months"].pop(month))
+                odd = raw.get("odd", [])
+                raw["odd"] = [*(odd if isinstance(odd, list) else [odd]), raw["months"].pop(month)]
             entries = raw["months"].setdefault(month, {})
-            old = _kept(entries[key]) if key in entries else None
-            if key in entries and old is None:
-                self._odd(raw, entries.pop(key))
-            if only != "any" and not same(old, only):
-                raise APError("changed", "It changed again since, so nothing was undone.")
-            # later than what it replaces, also when that came from a PC whose clock is ahead
-            at = max(self.now().astimezone(UTC), (old.at if old else NEVER) + timedelta(seconds=1))
+            known = {k: one for k, v in entries.items() if (one := _kept(v)) is not None}
+            if still and not still(known):
+                raise Outdated("changed", "It changed again since, so nothing was saved.")
+            # the newest of the month, also when one came from a PC whose clock is ahead
+            last = max((x.at for x in known.values()), default=NEVER)
+            at = max(self.now().astimezone(UTC), last + timedelta(seconds=1))
             entries[key] = _written(new.model_copy(update={"at": at}))
             return True
 
         self.doc.update(change)
-
-    @staticmethod
-    def _odd(raw: dict[str, Any], value: Any) -> None:
-        odd = raw.get("odd", [])
-        raw["odd"] = [*(odd if isinstance(odd, list) else [odd]), value]
 
     @property
     def warnings(self) -> list[str]:
@@ -161,16 +163,16 @@ def earlier(months: dict[str, dict[str, Kept]], before: str) -> list[EarlierAccr
         if month >= before:
             continue
         for one in entries.values():
-            c = one.choice
-            if c.on is False or c.amount_was is None or not c.number:
+            c, who = one.choice, one.who
+            if c.on is False or not who.number:
                 continue
             lines = list(c.lines)
             if not lines and c.coding:
-                lines = [ChosenLine(amount=c.amount_was, coding=c.coding)]
+                lines = [ChosenLine(amount=who.amount, coding=c.coding)]
             if lines:
                 out.append(EarlierAccrual(
-                    month=month, company=one.company, vendor_id=one.vendor_id,
-                    vendor=c.vendor or "", number=c.number, amount=c.amount_was,
-                    currency=one.currency, lines=lines,
+                    month=month, company=who.company, vendor_id=who.vendor_id,
+                    vendor=who.vendor, number=who.number, amount=who.amount,
+                    currency=who.currency, lines=lines,
                 ))  # fmt: skip
     return out

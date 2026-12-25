@@ -10,7 +10,8 @@ import pytest
 from ap.accrual import accrue
 from ap.accrual_desk import AccrualDesk, Inputs, default_month, shifted, typed_coding
 from ap.accrual_model import AccrualChoice, AccrualCoding
-from ap.accrual_store import NAME, AccrualStore, Kept, earlier
+from ap.accrual_store import NAME, AccrualStore, Kept, Outdated, earlier
+from ap.accrual_who import Who
 from ap.activity import Activity
 from ap.engine import review
 from ap.errors import APError
@@ -55,8 +56,14 @@ def make(folder, clock):
 
 
 def kept(clock, **choice) -> Kept:
-    made = AccrualChoice(number="77", vendor="Halden", amount_was=10, **choice)
-    return Kept(at=clock(), company="1391", vendor_id="1", currency="USD", choice=made)
+    who = Who(id="77|1", company="1391", vendor_id="1", vendor="Halden", number="77", amount=10,
+              currency="USD")  # fmt: skip
+    return Kept(at=clock(), who=who, choice=AccrualChoice(amount_was=10, **choice))
+
+
+def chosen(store, month=M) -> AccrualChoice:
+    (one,) = store.load()[month].values()
+    return one.choice
 
 
 # -- the file ----------------------------------------------------------------------------------
@@ -89,9 +96,6 @@ def test_an_entry_ap_does_not_understand_stays_in_the_file(make, clock, folder):
     store.put(M, "c", kept(clock, on=True))
     now = json.loads((folder / NAME).read_text(encoding="utf-8"))
     assert now["months"][M]["a"] == odd and now["months"][M]["b"] == 7 and now["later"] == 1
-    store.put(M, "a", kept(clock, on=True))
-    now = json.loads((folder / NAME).read_text(encoding="utf-8"))
-    assert now["odd"] == [odd] and now["months"][M]["a"]["choice"]["on"] is True
 
 
 def test_the_newer_of_a_conflict_copy_counts(make, clock, folder):
@@ -111,17 +115,15 @@ def test_the_newer_of_a_conflict_copy_counts(make, clock, folder):
     assert got["a"].choice.on is False and got["b"].choice.amount == 1
     assert got["c"].choice.amount == 2
     # taken back here: the copy does not bring it back, though its clock was ahead
-    store.put(M, "a", Kept(at=clock()))
+    store.put(M, "a", kept(clock))
     assert store.load()[M]["a"].empty
 
 
 def test_a_change_is_refused_when_another_window_was_first(make, clock):
     store = make()
-    first = kept(clock, on=True)
-    store.put(M, "a", first)
     store.put(M, "a", kept(clock, on=False))
-    with pytest.raises(APError, match="changed again"):
-        store.put(M, "a", kept(clock), only=first)
+    with pytest.raises(Outdated):
+        store.put(M, "a", kept(clock), lambda now: now["a"].choice.on is True)
     assert store.load()[M]["a"].choice.on is False
 
 
@@ -171,7 +173,7 @@ def test_the_same_answer_as_the_calculation_and_one_matching(desk, inputs):
     assert desk.month(M, inputs) == plain
     desk.choose(M, ID, {"on": False}, inputs)
     desk.choose(M, ID, {"amount": 400}, inputs)
-    choices = {ID: desk.store.load()[M][ID].choice}
+    choices = {ID: chosen(desk.store)}
     assert desk.month(M, inputs) == accrue(inputs.read, M, choices)
     assert desk.matched == 1
     marked = Inputs(inputs.read.model_copy(update={"marks": {}, "today": date(2026, 12, 30)}),
@@ -212,10 +214,12 @@ def test_undo_in_order_and_not_over_a_newer_one(desk, inputs):
 
 def test_undo_keeps_what_another_window_chose_since(desk, inputs, make, clock):
     act = desk.choose(M, ID, {"amount": 400}, inputs)
-    make().put(M, ID, kept(clock, amount=7))
-    with pytest.raises(APError):
+    other = make()
+    ((key, one),) = other.load()[M].items()
+    other.put(M, key, one.model_copy(update={"choice": AccrualChoice(amount=7)}))
+    with pytest.raises(APError, match="changed again"):
         desk.activity.undo(act.id)
-    assert desk.store.load()[M][ID].choice.amount == 7
+    assert chosen(desk.store).amount == 7
 
 
 def now(world) -> Inputs:
@@ -225,10 +229,12 @@ def now(world) -> Inputs:
 
 def test_a_choice_keeps_what_the_row_said(desk, inputs):
     desk.choose(M, ID, {"amount": 400}, inputs)
-    c = desk.store.load()[M][ID].choice
-    r = row(desk, inputs)
-    assert (c.number, c.vendor, c.amount_was, c.gr_was, c.currency_was, c.credits_was) == (
-        r.number, r.vendor, r.amount, r.gr, r.currency, r.credits)  # fmt: skip
+    ((_, one),) = desk.store.load()[M].items()
+    c, who, r = one.choice, one.who, row(desk, inputs)
+    assert (c.amount_was, c.gr_was, c.currency_was, c.credits_was) == (
+        r.amount, r.gr, r.currency, r.credits)  # fmt: skip
+    assert (who.id, who.company, who.vendor_id, who.vendor, who.number, who.amount) == (
+        r.id, r.company, r.vendor_id, r.vendor, r.number, r.amount)  # fmt: skip
     assert None not in (c.gr_was, c.credits_was, c.currency_was)
 
 
@@ -290,9 +296,8 @@ def test_a_wrong_month_or_invoice_is_refused(desk, inputs):
 
 
 def test_the_choice_goes_along_when_the_vendor_gets_an_id(desk, inputs, make, clock):
-    put = kept(clock, amount=400)
-    put.choice.vendor, put.choice.amount_was = inputs.invoices[0].vendor, 1000
-    make().put(M, "77|", put)
+    was = Who(id="77|", company="1391", vendor=inputs.invoices[0].vendor, number="77", amount=1000)
+    make().put(M, "x", Kept(at=clock(), who=was, choice=AccrualChoice(amount=400)))
     assert row(desk, inputs).to_accrue == 400
 
 

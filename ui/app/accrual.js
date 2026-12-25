@@ -3,7 +3,7 @@
    What is chosen is saved at once, by month (src/ap/accrual_desk.py), and is in History. */
 (function () {
   var AP = window.AP, h = AP.h, S = AP.store, P = AP.proof, $ = AP.$, CENT = 0.005, FEW = 6;
-  var A = null, chosen = {}, months = [], month = '', failed = '', loading = false;
+  var A = null, server = null, chosen = {}, months = [], month = '', failed = '';      /* server: Python's last answer; A: the same with the ticks being saved */
   var show = 'on', at = '', opened = false, kept = '';      /* at: the row the keys are on; kept: stays in a filter while it is open */
   var split = null, other = null, typedAmount = null, wrong = '', more = {}, seen = {}, spread = {};
   var side, find = $('acc-find');
@@ -59,9 +59,10 @@
     return h`<tbody><tr class="am-acc-group"><th scope="rowgroup" colspan="2">${g.company}${g.currency ? h` <span>${g.currency}</span>` : ''}</th><td>${AP.n(n, 'invoice')}</td><td class="am-acc-w1"></td><td class="am-acc-w2"></td><td class="am-acc-w1"></td><td class="am-acc-amount"></td>
       <td class="s4-num">${show === 'out' ? '' : AP.money(total, g.currency)}</td><td colspan="3">${none ? h`<span class="am-acc-none">${AP.money(none, g.currency)} without coding</span>` : ''}</td></tr>${g.rows.map(one)}</tbody>`;
   }
+  function again() { return h`<button class="s4-button" data-variant="tonal" data-color="neutral" data-size="xs" type="button" data-acc-again>Try Again</button>`; }
   function table() {
     var rows = shown();
-    if (!A) return failed ? AP.empty('warning', 'Accrual Not Available', failed) : AP.empty('calendar', 'Loading', 'Matching the invoices with SAP.');
+    if (!A) return failed ? AP.empty('warning', 'Accrual Not Available', failed, again()) : AP.empty('calendar', 'Loading', 'Matching the invoices with SAP.');
     if (!rows.length) return find.value.trim() ? AP.empty('search', 'No Results', 'Try a different search.') : show === 'check' ? AP.empty('check', 'Nothing to Check', 'Every ticked invoice has its coding.') : show === 'out' ? AP.empty('check', 'Nothing Left Out', 'Every invoice of the month is ticked.') : AP.empty('calendar', 'Nothing to Accrue', 'No invoice of ' + monthName(month) + ' is waiting to be recorded.');
     return h`<table class="s4-table" aria-label="${'Accrual, ' + monthName(month)}"><thead><tr><th data-check><span class="s4-visually-hidden">Accrue</span></th><th scope="col">Vendor</th><th scope="col">Invoice #</th><th scope="col" class="am-acc-w1">Date</th><th scope="col" class="am-acc-w2">Description</th><th scope="col" class="am-acc-w1">PR/PO</th><th scope="col" class="s4-num am-acc-amount">Amount</th><th scope="col" class="s4-num am-acc-to">To Accrue</th>${show === 'out' ? h`<th scope="col" colspan="3">Reason</th>` : h`<th scope="col">GL</th><th scope="col">WBS/Cost Center</th><th scope="col">Match</th>`}</tr></thead>${groups(rows).map(group)}</table>`;
   }
@@ -140,39 +141,62 @@
     AP.draw($('acc-month'), h`${AP.icon('calendar')}<span>${monthName(month) || 'Month'}</span>${AP.icon('chevron-down')}`);
     AP.draw($('acc-months'), h`${months.map(function (m) { return h`<button class="s4-menu-item" type="button" role="menuitemradio" aria-checked="${String(m === month)}" data-month="${m}">${monthName(m)}</button>`; })}`);
     [['on', 'Accrue'], ['check', 'To Check'], ['out', 'Left Out']].forEach(function (x) { var b = $('acc-show').querySelector('[value="' + x[0] + '"]'); AP.draw(b, h`${x[1]}<span class="am-acc-count">${A ? count(x[0]) : ''}</span>`); b.setAttribute('aria-pressed', String(show === x[0])); });
-    AP.draw($('acc-notes'), h`${(A ? A.warnings.concat(failed ? [failed] : []) : []).map(function (w) { return h`<p class="am-warn">${AP.icon('warning')}<span>${w}</span></p>`; })}`);
+    AP.draw($('acc-notes'), h`${A && failed ? h`<p class="am-warn" role="alert">${AP.icon('warning')}<span>Not up to date. ${failed}</span>${again()}</p>` : ''}${(A ? A.warnings : []).map(function (w) { return h`<p class="am-warn">${AP.icon('warning')}<span>${w}</span></p>`; })}`);
     paint($('acc-table'), table()); tips();
     if (open) { paint($('acc-work'), detail(r)); AP.picker.put($('acc-work')); side(h``, fileOf(r)); }
     AP.picker.put($('acc-add')); AP.bar.draw();
   }
 
   /* ---------- Python ---------- */
-  /* one call after the other. An answer is only shown when no newer call waits, so a tick never goes back for a moment */
-  var chain = Promise.resolve(), waiting = 0;
-  function go(call) {
-    waiting += 1;
-    var p = chain.then(call).then(function (r) {
-      waiting -= 1; loading = false;
-      if (AP.isError(r)) { if (!A) failed = r.error.message; return r; }
-      if (!waiting && r.accrual && (!month || r.month === month)) { A = r.accrual; chosen = r.choices; months = r.months; month = r.month; failed = ''; }
-      return r;
-    });
-    chain = p.catch(function (e) { waiting = Math.max(0, waiting - 1); console.warn('AP: Accrual', e); }); return p;
+  /* one call after the other, each answered: what fails is an answer too */
+  var chain = Promise.resolve(), queued = null, wants = [];
+  function call(fn) {
+    return chain = chain.then(fn).catch(function (e) { console.warn('AP: Accrual', e); return { error: { code: 'failed', message: 'The accrual could not be read. Try again.' } }; });
   }
-  function load() { if (loading) return chain; loading = true; return go(function () { loading = false; return AP.api.accrual(month || null); }).then(function (r) { render(); return r; }); }
-  function choose(id, change, after) {
-    var of = month;
-    return S.queue(go(function () { return AP.api.choose_accrual(of, id, change); }).then(function (r) {
-      if (AP.isError(r)) { if (after) after(r.error.message); else AP.say(r.error.message); return load().then(function () { return false; }); }
-      if (after) after(''); render(); if (r.act) S.readActs(); return true;
+  /* the rows with the ticks that Python does not have yet */
+  function overlay() {
+    A = server; if (!A || !wants.length) return;
+    var on = {}, by = {}; wants.forEach(function (w) { on[w.id] = w.on; });
+    A = Object.assign({}, server, { totals: server.totals.map(function (t) { return by[t.company + t.currency] = Object.assign({}, t); }) });
+    A.rows = server.rows.map(function (r) {
+      if (!(r.id in on) || on[r.id] === r.on) return r;
+      var t = by[r.company + r.currency], up = on[r.id];
+      if (t) { t.to_accrue = sum([t.to_accrue, up ? r.to_accrue : -r.to_accrue]); t.invoices += up ? 1 : -1; }
+      return Object.assign({}, r, { on: up });
+    });
+  }
+  function take(r) {
+    if (month && r.month !== month) return;                  /* of the month before: this one's is on its way */
+    server = r.accrual; chosen = r.choices; months = r.months; month = r.month; failed = '';
+    wants = wants.filter(function (w) { return !w.saved; }); overlay();
+  }
+  /* one that did not start yet asks for the month of that moment, so it is enough for everyone who wants one */
+  function load() {
+    return queued = queued || call(function () {
+      var m = month; queued = null;
+      return AP.api.accrual(m || null).then(function (r) { if (!AP.isError(r)) take(r); else if (m === month) failed = r.error.message; return r; });
+    }).then(function (r) { render(); return r; });
+  }
+  function choose(id, change, after, want) {
+    var of = month, r = row(id) || S.inv[id] || {}, about = { company: r.company, number: r.number, amount: r.amount };
+    return S.queue(call(function () { return AP.api.choose_accrual(of, id, change, about); }).then(function (r) {
+      var bad = AP.isError(r);
+      if (bad) { wants = wants.filter(function (w) { return w !== want; }); overlay(); if (after) after(r.error.message); else AP.say(r.error.message); }
+      else { if (want) want.saved = true; if (r.accrual) take(r); if (after) after(''); if (r.act) S.readActs(); }
+      render(); if (!bad && r.accrual) return true;
+      return load().then(function () { return !bad; });
     }));
   }
+  /* what is being typed or saved comes first: Copy and Export give what the screen then shows */
+  function ready() {
+    var a = document.activeElement; if (typedAmount != null && a && a.id === 'acc-amount') amount(a);
+    var now = chain; return now.then(function () { return now === chain ? null : ready(); });
+  }
   function tick(id) {
-    var r = row(id); if (!r) return; var on = !r.on;
-    if (on && r.amount == null && mine(r).amount == null) { open(id); AP.say('Enter the amount to accrue first.'); return; }
-    r.on = on; r.chosen = true;
-    A.totals.forEach(function (t) { if (t.company === r.company && t.currency === r.currency) { t.to_accrue = sum([t.to_accrue, on ? r.to_accrue : -r.to_accrue]); t.invoices += on ? 1 : -1; } });
-    if (show === 'check') kept = id; render(); choose(id, { on: on });
+    var r = row(id); if (!r) return; var want = { id: id, on: !r.on };
+    if (want.on && r.amount == null && mine(r).amount == null) { open(id); AP.say('Enter the amount to accrue first.'); return; }
+    wants.push(want); overlay();
+    if (show === 'check') kept = id; render(); choose(id, { on: want.on }, null, want);
   }
 
   /* ---------- moving ---------- */
@@ -185,7 +209,7 @@
     if (opened) return open(ids[n]); at = ids[n]; kept = ''; render(); focusRow();
   }
   function setShow(v) { show = v; kept = ''; at = ''; opened = false; fresh(); render(); $('acc-table').scrollTop = 0; }
-  function setMonth(m) { if (!m || m === month) return; month = m; A = null; failed = ''; at = kept = ''; opened = false; fresh(); render(); load(); }
+  function setMonth(m) { if (!m || m === month) return; month = m; A = server = null; wants = []; failed = ''; at = kept = ''; opened = false; fresh(); render(); load(); }
 
   /* ---------- acts ---------- */
   function put(n, value) { var r = row(at), x = r.lines[n]; other = null; choose(r.id, r.lines.length === 1 ? { coding: value } : { part: x.key, coding: value }); }
@@ -225,7 +249,7 @@
       pick: function (id) { find.value = ''; show = 'on'; fresh(); choose(id, { on: true }).then(function (ok) { if (ok) open(id); }); } });
   }
   function copy() {
-    AP.api.accrual_table(month).then(function (r) {
+    ready().then(function () { return AP.api.accrual_table(month); }).then(function (r) {
       if (AP.isError(r)) return AP.say(r.error.message);
       AP.toClipboard(r.text, { html: r.html }).then(function (ok) { if (ok) AP.say(AP.n(r.lines, 'line') + ' copied' + (r.uncoded ? ', ' + r.uncoded + ' without coding' : '')); });
     });
@@ -233,6 +257,7 @@
 
   document.querySelector('[data-view="accrual"].s4-view').addEventListener('click', function (e) {
     var b = e.target.closest('button, input'), d = b && b.dataset, r = row(at), tr;
+    if (b && d.accAgain != null) return load();
     if (!b) { if (e.target.closest('[data-check]')) return; tr = e.target.closest('[data-id], [data-of]'); if (tr) { var id = tr.dataset.id || tr.dataset.of; if (opened && id === at) close(); else open(id); } return; }
     if (d.accOn != null) { at = d.accOn === at || opened ? at : d.accOn; e.preventDefault(); setTimeout(function () { tick(d.accOn); focusRow(); }, 0); }
     else if (b.closest('#acc-show')) setShow(b.value);
@@ -289,12 +314,12 @@
   }, true);                                          /* before Orion, which makes a click of Enter on a row */
 
   side = P.side($('acc-side'));
-  AP.accrualView = { month: function () { return month; } };
+  AP.accrualView = { month: function () { return month; }, ready: ready };
   AP.bar('accrual', function () { return { note: '', actions: h`<button class="s4-button" data-variant="text" data-color="neutral" type="button" id="acc-copy" ${A && count('on') ? '' : h`disabled`}>${AP.icon('copy')}Copy Table</button>${AP.exportButton}` }; });
   document.addEventListener('click', function (e) { if (e.target.closest('#acc-copy')) copy(); });
   /* it is worked out when the screen is open, and again when something it is made of changed */
   var stale = true;
-  function ask() { if (AP.view() === 'accrual' && S.snap && stale) { stale = false; load().then(function (r) { if (AP.isError(r) && !A) stale = true; }); } }
+  function ask() { if (AP.view() === 'accrual' && S.snap && stale) { stale = false; load().then(function (r) { if (AP.isError(r)) stale = true; }); } }
   AP.on('view', function (v) { if (v === 'accrual') { render(); ask(); } });
   AP.on('data', function () { stale = true; ask(); });
   AP.on('new', function () { stale = true; ask(); });
