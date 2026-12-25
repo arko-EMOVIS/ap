@@ -91,6 +91,10 @@ another company is never Matched; currencies are never added; a missing GL expor
 1. What already has a GR is left out; only the rest is accrued.
 2. 1320 invoices are accrued **with** GST and QST.
 3. Recorded after the month's end: left out, one tick adds it.
+4. A GR dated after the month's end counts: what it covers is not accrued for that month.
+5. A GR in 1320 is always the subtotal, without GST and QST. So a GR of the whole subtotal is a full GR, and the invoice starts without a tick (the
+   second half is Claude's reading of this answer).
+6. AP keeps the choices in `ap-accrual.json`.
 
 Claude's reading, not confirmed: small negative lines stay on their own coding; the columns above; words, not percentages; no GL exports at first; in the
 sidebar all month without a count; when the whole net amount has a GR, only GST and QST are left, and the invoice starts without a tick.
