@@ -49,6 +49,8 @@ Today, Reminders, Shared Invoices, Purchase Orders, Record in SAP, Invoice Filin
    Done and Dismiss stand far from it. Below: what SAP shows, and the PO. *Done Today* at the foot, with Undo. One that did
    not reach the tracker comes back under *Not in the Tracker Yet*. The same invoice twice is warned about at the top.
 2. **Reminders.** `docs/REMINDERS.md`.
+   **Vendor Setup:** an invoice that is not recorded, and whose Status says so or whose Vendor ID is blank, is in the stage before
+   No PO. It is never ready. Its PR, PO and GR are still checked. No steps are tracked: it is a small table in the reminder email.
 3. **File Issues** (a tab in Invoice Filing). PDFs in the wrong folder, missing, misnamed or unexplained. A wrong folder shows
    the current and the correct one, and both open with one click. *Move PDF* puts it in the folder the tracker says, and *Move N
    PDFs* does all the certain ones (`src/ap/moving.py`), with Undo. Only a file name is there to copy; AP never renames.

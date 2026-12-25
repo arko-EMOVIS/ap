@@ -33,6 +33,18 @@ Start here. The documents of the first app and the agent before it were deleted 
   - Requisition to Procurement and Minor Purchasing with the same rows: neither is used, and AP keeps its last result.
   The daily run's script needs the same rules (all but the Reminders ones). Open: an amount typed as text in an SAP export still counts as 0.
 
+- **Vendor Setup (Arko, December 25, 2026): "another status I want to include as it's important".** No steps: "just its own little table in the
+  reminder emails". An invoice that is not recorded, with that Status or a blank Vendor ID, has the stage Vendor Setup and is never ready.
+  Claude's readings, not confirmed:
+  - The Requestor is asked, once for the whole invoice, also on a shared one. Its PO and GR are asked for once the vendor is set up.
+  - A blank Vendor ID always counts, also on an employee expense and with PR/PO N/A.
+  - A credit memo with a Date Recorded counts as recorded, whatever its Vendor ID. A credit memo without one is not asked about.
+  - Its GR = Yes can still be a sure change when the PO number and the vendor name agree. It then stays in Vendor Setup.
+  - An invoice for a later month, or one whose amount AP cannot read, starts unticked here too.
+  - The email text is new: Arko has not seen it.
+  - Known: a mark is kept by invoice number and Vendor ID, so two vendors without an ID that use the same number share it.
+  The daily run's script needs the same rules.
+
 - **Next, when Arko says so:** one settings file that AP writes and the skill reads, `docs/SETTINGS.md`. Nothing of it is built.
 - **Reading invoices stays as it is** (Arko, December 25, 2026): the daily run opens a PDF only when SAP does not settle the match. No
   wider reading or OCR. The `ap-matching` skill now has a second agent check new changes against SAP before saving (on 14
