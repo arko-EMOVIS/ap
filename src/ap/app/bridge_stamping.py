@@ -54,6 +54,14 @@ class _CompanyIn(BaseModel):
     company: Annotated[str, StringConstraints(pattern=r"^\d{4}$")]
 
 
+class _MoveLookIn(BaseModel):
+    into: dict[InvoiceId, FolderName] = Field(default={}, max_length=400)
+
+
+class _MoveIn(_MoveLookIn):
+    ids: list[RowId] = Field(min_length=1, max_length=400)
+
+
 class StampingApi:
     def _need(self) -> Workspace:  # Api has it
         raise NotImplementedError
@@ -77,6 +85,24 @@ class StampingApi:
         """The names of the vendor folders in a company's Paid folder."""
         data = _CompanyIn(company=company)
         return {"folders": self._need().stamp_folders(data.company)}
+
+    @_api
+    def look_moves(self, into: Any = None) -> dict[str, Any]:
+        """Where each misplaced PDF would go. Changes nothing. ``into``: by issue, the vendor
+        folder a person selected."""
+        data = _MoveLookIn(into=into or {})
+        return {"moves": [m.model_dump(mode="json") for m in self._need().look_moves(data.into)]}
+
+    @_api
+    def move_pdfs(self, ids: Any = None, into: Any = None) -> dict[str, Any]:
+        """Move misplaced PDFs, by the ids ``look_moves`` gave. The page refreshes after it."""
+        data = _MoveIn(ids=ids, into=into or {})
+        done = self._need().move(data.ids, data.into)
+        return {
+            "acts": [a.id for a in done.acts],
+            "batch": done.acts[0].batch if done.acts else "",
+            "failed": done.failed,
+        }
 
     @_api
     def stamp(self, ask: Any = None) -> dict[str, Any]:

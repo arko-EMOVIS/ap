@@ -26,7 +26,7 @@ Id = Annotated[str, StringConstraints(min_length=1, max_length=600)]
 
 
 class _ExportIn(BaseModel):
-    view: Literal["today", "orders", "files", "shared", "invoices", "metrics"]
+    view: Literal["today", "orders", "files", "shared", "invoices", "metrics", "all"]
     ids: list[Id] | None = Field(default=None, max_length=20000)
     name: str | None = Field(default=None, max_length=400)
     folder: str | None = Field(default=None, max_length=1000)

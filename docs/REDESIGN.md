@@ -17,8 +17,8 @@ Arko's answer, word for word: "1c2a3a4a5a6a7b8a9a10. Nope looks great".
    strikethrough. The list never moves when something is unticked.
 5. **Purchase Orders (5A):** a list, and one PO explained: what to do in words, one bar, everything on it in order.
 6. **No Invoices screen (6A).** Search opens any invoice from any screen.
-7. **AP only shows where a misplaced PDF belongs (7B).** The person moves it. AP never does. The clickable design draws a
-   Move File button on Files: leave it out.
+7. **Move PDF.** Arko first chose 7B (AP only shows where a misplaced PDF belongs) and replaced it on December 24, 2026: AP moves
+   it to the folder the tracker says when the person clicks.
 8. **The main button in Reminders (8A)** opens every ticked email in Outlook at once. A person can also be opened alone.
 9. **"You already opened this" (9A):** a small note when one was opened for that person today, or two or more in the last 7
    days. AP does not track whether it was sent, and never blocks.

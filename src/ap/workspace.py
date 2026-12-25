@@ -38,6 +38,7 @@ from ap.model import (
     Invoice,
     LineRule,
     Mark,
+    MoveRow,
     PdfChoice,
     ReminderList,
     Review,
@@ -160,7 +161,7 @@ class Workspace:
         self.activity = Activity(self.area, self.folders.data, backups, now=now)
         self.activity.undoers.update(mark=self._undo_mark, line=self._undo_line)
         self.stamper = Stamper(self.folders, self.activity, cache / "stamps", sleep=sleep)
-        self.activity.undoers.update(stamp=self._undo_stamps)
+        self.activity.undoers.update(stamp=self._undo_stamps, move=self._undo_stamps)
         # the history itself says what was recorded: marking the act undone is all of it
         self.activity.undoers["assign"] = lambda saved: self.reminder_store.assign(
             str(saved["key"]), str(saved["name"]), str(saved["says"]), str(saved["since"])
@@ -277,7 +278,8 @@ class Workspace:
         warnings = list(dict.fromkeys([*notes, *snap.run.warnings]))
         run = snap.run.model_copy(update={"warnings": warnings, "demo": self.demo})
         files = snap.files
-        if any(f.kind == "move" for f in files) and (filed := self._just_filed(acts)):
+        filed = self._just_filed(acts, snap.run.refreshed_at)
+        if filed and any(f.kind == "move" for f in files):
             with self._lock:
                 paths = self._paths
             files = [f for f in files if f.kind != "move" or paths.get(f.file_id) not in filed]
@@ -644,7 +646,7 @@ class Workspace:
             return self.activity.add(recorded.KIND, what, undo, must=True)
 
     def issue_folder(self, key: str) -> Path:
-        """The folder a misplaced or missing PDF belongs in, to show it. AP never moves the PDF."""
+        """The folder a misplaced or missing PDF belongs in, to show it."""
         with self._lock:
             snap = self._snapshot
         issue = next((f for f in (snap.files if snap else ()) if f.key == key), None)
@@ -684,6 +686,21 @@ class Workspace:
         self._follow(done.moved)
         return done
 
+    def _misplaced(self) -> tuple[list[Any], dict[str, str]]:
+        snap = self.snapshot()
+        with self._lock:
+            return (snap.files if snap else []), dict(self._paths)
+
+    def look_moves(self, into: dict[str, str]) -> list[MoveRow]:
+        """What AP would do with each misplaced PDF. Changes nothing."""
+        return self.stamper.look_moves(*self._misplaced(), into, *self._for_stamping())
+
+    def move(self, ids: list[str], into: dict[str, str]) -> Done:
+        """Move misplaced PDFs to where the tracker says they belong."""
+        done = self.stamper.move(ids, *self._misplaced(), into, *self._for_stamping())
+        self._follow(done.moved)
+        return done
+
     def _undo_stamps(self, saved: dict[str, Any]) -> None:
         self.stamper.undo(saved)
         base = self.folders.root.parent.parent
@@ -696,14 +713,15 @@ class Workspace:
             self._paths = {k: places.get(v, v) for k, v in self._paths.items()}
             self._found = {}
 
-    def _just_filed(self, acts: list[Act]) -> set[str]:
-        """PDFs AP moved lately: the tracker does not say so yet, which is no reason to list them
-        as misplaced."""
+    def _just_filed(self, acts: list[Act], read_at: datetime) -> set[str]:
+        """PDFs AP filed lately: the tracker does not say so yet, which is no reason to list them
+        as misplaced. And misplaced ones AP moved since the folders were read."""
         base, since = self.folders.root.parent.parent, self.now() - FILED
         return {
             str(base / f["to"])
             for act in acts
-            if act.kind == "stamp" and act.undone is None and act.undo and act.at > since
+            if act.undone is None and act.undo
+            if act.kind == "stamp" and act.at > since or act.kind == "move" and act.at >= read_at
             for f in act.undo.get("files", ())
             if f["to"] != f["from"]
         }

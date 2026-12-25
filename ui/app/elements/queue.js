@@ -107,7 +107,7 @@
   AP.exportButton = h`<button class="s4-button" data-variant="text" data-color="neutral" type="button" data-cmd="export">${AP.icon('export')}Export</button>`;
 
   /* The foot of a list: what was done today and what was marked wrong before, each with a way back. AP.foot(el, fields) returns
-     the function that draws it; fields are the kinds of mark that belong to the screen. */
+     the function that draws it; fields are the kinds of mark that belong to the screen, kind the acts of today that do. */
   var S = AP.store;
   function takeBack(keys) {
     AP.foot.busy = true;
@@ -120,16 +120,17 @@
     }, Promise.resolve()).then(function () { AP.foot.busy = false; }, function () { AP.foot.busy = false; });
   }
   function told(k) { var f = S.field(k); return f === 'GR' || f === 'PR/PO' ? f + ' ' + S.said(k) : f === 'DUP' ? 'Not a duplicate' : f === 'FILE' ? '' : 'GR request'; }
-  AP.foot = function (el, fields) {
+  AP.foot = function (el, fields, kind) {
     var rows = [], old = el.id + '-old';
     el.innerHTML = '<div></div><div hidden><button class="s4-button" data-variant="text" data-color="neutral" type="button" data-expand="' + old + '"></button><div class="s4-expand" id="' + old + '" hidden><div class="s4-expand-body"></div></div></div>';
     var now = el.children[0], before = el.children[1], body = before.querySelector('.s4-expand-body');
     function buttons() { return Array.prototype.filter.call(el.querySelectorAll('[data-take-back]'), function (b) { return b.getClientRects().length; }); }
     function one(r) {
+      if (r.act) return h`<li><div class="s4-list-item am-past"><span class="s4-list-content"><span class="s4-list-headline">${r.act.text}</span><span class="s4-list-supporting">${AP.when(r.act.at, S.today)}</span></span><button class="s4-button" data-size="xs" data-variant="text" data-color="neutral" type="button" data-take-back="${rows.push(r) - 1}" aria-label="Undo: ${r.act.text}">Undo</button></div></li>`;
       var k = r.keys[0], p = k.split('|'), i = S.inv[p[0] + '|' + p[1]], m = S.marks[k], wrong = m.status === 'wrong', at = +m.at.slice(0, 4) > 2000 ? AP.when(r.today ? m.at : AP.local(m.at).slice(0, 10), S.today) : 'Before AP';
       return h`<li><div class="s4-list-item am-past"><span class="s4-list-content"><span class="s4-list-headline">${i ? i.vendor : p[0]}</span><span class="s4-list-supporting">${[wrong ? 'Dismissed' : '', i ? i.number : '', r.keys.map(told).filter(Boolean).join(', '), at].filter(Boolean).join(', ')}</span>${m.note ? h`<q class="s4-list-supporting">${m.note}</q>` : ''}</span><button class="s4-button" data-size="xs" data-variant="text" data-color="neutral" type="button" data-take-back="${rows.push(r) - 1}" aria-label="Undo ${i ? i.vendor + ' ' + i.number : p[0]}">Undo</button></div></li>`;
     }
-    el.addEventListener('click', function (e) { var b = e.target.closest('[data-take-back]'); if (b) takeBack(rows[+b.dataset.takeBack].keys); });
+    el.addEventListener('click', function (e) { var b = e.target.closest('[data-take-back]'); var r = b && rows[+b.dataset.takeBack]; if (r && r.act) { b.disabled = true; S.takeBack(r.act).then(function (ok) { if (!ok) b.disabled = false; }); } else if (r) takeBack(r.keys); });
     return function () {
       var late = S.late('change').concat(S.late('file')).map(function (c) { return c.key; }), list = [], seen = {};
       Object.keys(S.marks).filter(function (k) { var s = S.marks[k].status; return (s === 'done' || s === 'wrong') && fields.indexOf(S.field(k)) >= 0 && late.indexOf(k) < 0; })
@@ -138,6 +139,7 @@
           if (!today && m.status !== 'wrong') return;
           if (seen[id] && fields.length > 1) seen[id].keys.unshift(k); else list.push(seen[id] = { keys: [k], today: today });
         });
+      if (kind) S.acts.filter(function (a) { return a.kind === kind && a.undo && !a.undone && AP.local(a.at).slice(0, 10) === S.today; }).forEach(function (a) { list.push({ act: a, keys: [], today: true }); });
       var had = buttons().indexOf(document.activeElement), a = list.filter(function (r) { return r.today; }), b = list.filter(function (r) { return !r.today; });
       rows = [];
       var drew = AP.draw(now, a.length ? h`<ul class="s4-list" data-style="segmented" aria-label="Done today"><li class="s4-list-subheader">Completed Today <span class="am-sub">${a.length}</span></li>${a.map(one)}</ul>` : h``);

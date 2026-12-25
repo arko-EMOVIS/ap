@@ -341,4 +341,5 @@ def test_a_credit_memo_is_unmistakable(app, record):
     record.locator("#record-work", has_text="Record as a Credit Memo").wait_for()
     (amount,) = (v for k, v in shown(record) if k == "Amount, Credit Memo")
     assert "-" not in amount and "(" not in amount
+    assert " Cr. " in next(v for k, v in shown(record) if k == "Description")
     assert "Credit Memo" in record.locator("#record-list [aria-selected=true]").inner_text()

@@ -469,7 +469,7 @@ class LineRule(M):
 
 # -- what was done in AP ----------------------------------------------------------------------
 ActKind = Literal[
-    "done", "wrong", "mark", "reminder", "line", "assign", "export", "stamp", "recorded"
+    "done", "wrong", "mark", "reminder", "line", "assign", "export", "stamp", "move", "recorded"
 ]  # fmt: skip
 
 
@@ -709,6 +709,18 @@ class StampRow(M):
     line: str = ""  # what another PDF can be selected for
     company: str = ""  # where its PDF is
     vendor_key: str = ""  # it goes to a vendor's folder: what another one can be selected for
+
+
+class MoveRow(M):
+    """What AP would do with one misplaced PDF."""
+
+    key: str  # the issue's
+    id: str  # what a person agrees to: another one once anything about it changed
+    state: Literal["ready", "check", "blocked"]  # check: only by itself, never with all of them
+    company: str
+    goes: str = ""  # "1391 Recorded"
+    why: list[str] = []
+    folders: bool = False  # it goes to a vendor's folder: another one can be selected
 
 
 class PdfChoice(M):

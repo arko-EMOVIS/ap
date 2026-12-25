@@ -129,7 +129,7 @@
     var u = a.undo || {}, best = '';
     if (!S.snap || !a.undo) return '';
     if (u.do === 'recorded') return S.inv[u.key] ? u.key : '';
-    if (u.do === 'stamp') return (u.files || []).length === 1 && S.inv[u.files[0].invoice] ? u.files[0].invoice : '';
+    if (u.do === 'stamp' || u.do === 'move') return (u.files || []).length === 1 && S.inv[u.files[0].invoice] ? u.files[0].invoice : '';
     if (u.do === 'mark') Object.keys(S.inv).forEach(function (id) { if (String(u.key).indexOf(id + '|') === 0 && id.length > best.length) best = id; });
     return best;
   };
@@ -139,11 +139,11 @@
     return S.acts.filter(function (a) {
       if (a.undone || !a.undo || S.actInvoice(a) !== id || a.undo.not) return false;
       if (a.kind === 'recorded' && !S.snap.recorded[id]) return false;
-      var k = a.undo.do === 'stamp' ? a.id : a.undo.do + a.undo.key; if (seen[k]) return false;
+      var k = a.undo.do === 'stamp' || a.undo.do === 'move' ? a.id : a.undo.do + a.undo.key; if (seen[k]) return false;
       return seen[k] = true;
     });
   };
-  S.BACK = { done: 'Reopen', wrong: 'Reopen', recorded: 'Mark as Not Recorded', stamp: 'Remove Stamp', assign: 'Unassign' };
+  S.BACK = { done: 'Reopen', wrong: 'Reopen', recorded: 'Mark as Not Recorded', stamp: 'Remove Stamp', move: 'Move Back', assign: 'Unassign' };
   S.takeBack = function (a) {
     var id = a.undo && a.undo.key, r = a.kind === 'recorded' && S.snap.recorded[id];
     if (!r || !r.sap) return S.undo(a.id);

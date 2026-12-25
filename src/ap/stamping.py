@@ -16,13 +16,24 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from ap import fillsign, recorded
+from ap import fillsign, moving, recorded
 from ap.activity import Activity
 from ap.errors import APError
 from ap.folders import Folders
 from ap.io.invoice_pdfs import InvoicePdfs, digest
 from ap.io.safe import open_shared
-from ap.model import Act, Invoice, PayChoice, PayRow, PdfChoice, Setup, Stamping, StampRow
+from ap.model import (
+    Act,
+    FileIssue,
+    Invoice,
+    MoveRow,
+    PayChoice,
+    PayRow,
+    PdfChoice,
+    Setup,
+    Stamping,
+    StampRow,
+)
 from ap.sap_numbers import Found, Job, Payment, Plan, Planner, doubts_in
 
 log = logging.getLogger(__name__)
@@ -30,7 +41,8 @@ log = logging.getLogger(__name__)
 PREFIX = "stamp-"  # a file id that shows the PDF with its stamp
 PLAIN = "-plain"  # at its end: as it is now, to choose a spot on
 Places = dict[str, fillsign.Place]  # by Job.key
-BUSY = "AP is stamping already. Wait until it is done."
+BUSY = "AP is filing already. Wait until it is done."
+FILING = ("stamp", "move")  # the acts that put a PDF in another folder
 
 
 @dataclass(frozen=True)
@@ -93,7 +105,7 @@ class Stamper:
         out: dict[str, dict[str, Path]] = {}
         went: dict[Path, tuple[set[str], set[str]]] = {}  # where it is: its ids, its numbers
         for act in sorted(self.activity.load(), key=lambda a: a.at):
-            if act.kind != "stamp" or act.undone is not None or not act.undo:
+            if act.kind not in FILING or act.undone is not None or not act.undo:
                 continue
             files = act.undo.get("files")
             for f in files if isinstance(files, list) else ():
@@ -234,8 +246,17 @@ class Stamper:
         if not ready:
             return Done([], [], failed, {})
 
-        each = [(_said(j), {"do": "stamp", "files": [self._saved(j, new)]}) for j, new in ready]
-        acts = self.activity.add_all("stamp", each, must=True)
+        return self._do(ready, "stamp", [_said(j) for j, _ in ready], failed)
+
+    def _do(
+        self, ready: list[tuple[Job, bytes]], kind: str, says: list[str], failed: list[str]
+    ) -> Done:
+        """Written down first, then done, one PDF at a time."""
+        each = [
+            (text, {"do": kind, "files": [self._saved(j, new)]})
+            for (j, new), text in zip(ready, says, strict=True)
+        ]
+        acts = self.activity.add_all(kind, each, must=True)
         done: list[Job] = []
         kept: list[Act] = []
         moved: dict[Path, Path] = {}
@@ -253,7 +274,7 @@ class Stamper:
                 else:
                     saved |= {"sap": "", "paid": ""}  # not a PDF that is done
                     self.activity.amend(act, f"Not finished: {text}", undo)
-                    why += " Its stamp may still be on it: use Undo in History."
+                    why += " It may be half done: use Undo in History."
                 failed.append(f"{job.vendor} {job.invoice}: {why}")
                 continue
             done.append(job)
@@ -265,10 +286,47 @@ class Stamper:
         self.activity.amend_all(kept)
         return Done(kept, [j.id for j in done], failed, moved)
 
+    # -- misplaced PDFs ------------------------------------------------------------------------
+    def _moves(self, issues, paths, into, invoices, setup) -> list[moving.Move]:
+        planner = Planner(self.folders, invoices, setup, sleep=self.sleep)
+        return moving.plan(planner, issues, paths, into)
+
+    def look_moves(
+        self,
+        issues: Iterable[FileIssue],
+        paths: dict[str, str],
+        into: dict[str, str],
+        invoices: Iterable[Invoice],
+        setup: Setup,
+    ) -> list[MoveRow]:
+        return [m.row() for m in self._moves(issues, paths, into, invoices, setup)]
+
+    def move(
+        self,
+        ids: list[str],
+        issues: Iterable[FileIssue],
+        paths: dict[str, str],
+        into: dict[str, str],
+        invoices: Iterable[Invoice],
+        setup: Setup,
+    ) -> Done:
+        """Move the PDFs of these ``MoveRow.id``. What is not as the person saw it is left."""
+        if not self._one.acquire(blocking=False):
+            raise APError("busy", BUSY)
+        try:
+            some, gone = moving.chosen(self._moves(issues, paths, into, invoices, setup), ids)
+            failed = [f"{gone} changed since you looked, so AP left them alone."] if gone else []
+            if not some:
+                return Done([], [], failed, {})
+            ready = [(m.job, m.job.data) for m in some]
+            return self._do(ready, "move", [moving.said(m) for m in some], failed)
+        finally:
+            self._one.release()
+
     def settle(self, acts: Iterable[Act]) -> bool:
         """AP was closed or stopped while it filed: say what became of each PDF it had written
         down. True when something was settled."""
-        waits = [a for a in acts if a.kind == "stamp" and a.undone is None and _open(a)]
+        waits = [a for a in acts if a.kind in FILING and a.undone is None and _open(a)]
         if not waits or not self._one.acquire(blocking=False):  # it is filing right now
             return False
         out: list[Act] = []

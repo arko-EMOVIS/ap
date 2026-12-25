@@ -25,7 +25,7 @@ STAGE = {
     "other": "Other Folder",
 }
 _NAME = re.compile(
-    r"^(?P<vendor>.+?)\s+Inv(?:\.|oice)?(?:\s+no\.)?\s+(?P<inv>\S+)\s+"
+    r"^(?P<vendor>.+?)\s+(?:Inv(?:\.|oice)?|Cr\.)(?:\s+no\.)?\s+(?P<inv>\S+)\s+"
     r"(?P<date>\d{1,2}-\d{1,2}-\d{2,4})\s+(?P<amt>.+)$",
     re.I,
 )

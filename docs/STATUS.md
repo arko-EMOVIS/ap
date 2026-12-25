@@ -3,7 +3,22 @@
 Start here. The documents of the first app and the agent before it were deleted on 24 December 2026
 (Arko's OK); git history has them, up to commit `6a43a72`.
 
-## Now (December 23, 2026)
+## Now (December 25, 2026)
+
+- **Arko starts using AP for real on Monday, December 28, 2026.** The released AP Beta is the redesigned app from the merge of PR 113
+  on. Never tried: real PDFs and Acrobat, real payment lines, several emails in Outlook, two screens with different scaling.
+- **Move PDF (Arko, December 24, 2026), replaces 7B:** File Issues moves a misplaced PDF to the folder the tracker says, one or all
+  the certain ones, with Undo in the list and in History (`src/ap/moving.py`, hard rule 1 changed for it). Claude's readings, not
+  confirmed: a PDF is not in "all" when it carries a SAP number and the tracker says Pending, a payment number and the tracker says
+  Recorded, no number and the tracker says Paid, or when two invoices use it. Open: moving without a click.
+- **Credit memos are written "[Vendor] Cr. [number]"** in SAP from now on (Arko, December 24, 2026). AP reads both, and a file
+  name may say either.
+- **The daily run writes only the app's files** (Arko, December 24, 2026: "completely replace the AP matching spreadsheet. But keep it
+  as a manual export option"). It starts from the last `ap-results.json`; on the made-up company that gave the same answers as starting from the
+  workbook. Two ways to a spreadsheet: *Export to Excel*, *All Screens* in AP (`AP Review.xlsx`), or asking Claude for the AP Matching
+  spreadsheet. Marks belong in the app: Claude no longer reads those typed in the workbook.
+
+### Before that (December 23, 2026)
 
 The helper app is on `main`: engine, services, six screens, the made-up company, and AP Beta (one file, remade on every
 merge). Arko did a dry run with the real files; the app and the `ap-matching` skill agreed on every change.
@@ -33,8 +48,7 @@ one build. Until then no long test rounds.
 - **While the minutes are used up:** `packaging/portable_folder.py` packs AP for Windows on any computer, as a zip with
   `Open AP.bat`. It proves nothing on Windows by itself, so nothing merges on it alone.
 - **Design questions** go to Arko in the chat, with one picture per option, named "Option 1A - …". No quiz page.
-- **Chosen by Arko on December 23, 2026:** `docs/REDESIGN.md`, with the contract for the build. A misplaced PDF is still moved
-  by the person, not by AP (7B). The build is on the branch `claude/zen-meitner-b4a709`.
+- **Chosen by Arko on December 23, 2026:** `docs/REDESIGN.md`, with the contract for the build. The build is on the branch `claude/zen-meitner-b4a709`.
 - **SAP Numbers, built and reviewed twice:** paste the lines from SAP; AP stamps the invoice PDFs and moves them, as the
   `apply-sap-number` skill does, with Undo (`src/ap/sap_lines.py`, `sap_numbers.py`, `fillsign.py`, `stamping.py`,
   `io/invoice_pdfs.py`, `ui/app/sap.js`). Arko approved changing hard rules 1 and 4 for it on December 23, 2026. Never used on
@@ -272,4 +286,4 @@ Numbering carries on from the first app (1 to 55 were in the first app's status 
 
 ## Open questions for Arko
 
-None.
+1. Should misplaced PDFs move by themselves, without a click? Claude's pick: not yet; use Move N PDFs for some weeks first.

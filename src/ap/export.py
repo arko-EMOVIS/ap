@@ -102,7 +102,7 @@ VIEW_NAMES = {
     "invoices": "Open Invoices",
     "metrics": "Metrics",
 }
-FILE_NAMES = {**VIEW_NAMES, "files": "File Issues"}
+FILE_NAMES = {**VIEW_NAMES, "files": "File Issues", "all": "AP Review"}
 NOUNS = {
     "today": ("change", "changes"),
     "orders": ("PO and PR", "POs and PRs"),
@@ -110,6 +110,7 @@ NOUNS = {
     "shared": ("shared invoice", "shared invoices"),
     "invoices": ("invoice", "invoices"),
     "metrics": ("sheet", "sheets"),
+    "all": ("sheet", "sheets"),
 }
 
 
@@ -308,7 +309,13 @@ def _metrics(s: Snapshot, ids: list[str] | None) -> list[Sheet]:
     return out
 
 
+def _all(s: Snapshot, ids: list[str] | None) -> list[Sheet]:
+    """Every list in one workbook, in the order of the screens. Metrics has its own file."""
+    return [x for view in (_today, _orders, _files, _shared, _invoices) for x in view(s, None)]
+
+
 VIEWS = {
+    "all": _all,
     "today": _today,
     "orders": _orders,
     "files": _files,
@@ -413,7 +420,7 @@ def make_export(snapshot: Snapshot, view: str, ids: Iterable[str] | None) -> Exp
         count = sum(len(s.rows) for s in sheets)
     elif view == "shared":
         count = len({tuple(r[:2]) for r in sheets[0].rows})
-    elif view == "metrics":
+    elif view in ("metrics", "all"):
         count = len(sheets)
     else:
         count = len(sheets[0].rows)

@@ -14,7 +14,7 @@
   function build() {
     AP.draw(box, h`<h2 class="s4-dialog-headline" id="export-title">Export to Excel</h2>
       <div class="s4-dialog-content">
-        <div class="s4-button-group" data-connected data-select="single" data-fit="content" id="export-what" aria-label="What to export"><button class="s4-button" type="button" value="screen" aria-pressed="true"></button><button class="s4-button" type="button" value="invoices" aria-pressed="false">All Open Invoices</button></div>
+        <div class="s4-button-group" data-connected data-select="single" data-fit="content" id="export-what" aria-label="What to export"><button class="s4-button" type="button" value="screen" aria-pressed="true"></button><button class="s4-button" type="button" value="invoices" aria-pressed="false">All Open Invoices</button><button class="s4-button" type="button" value="all" aria-pressed="false">All Screens</button></div>
         <p class="am-export-count" id="export-count" role="status"></p>
         <div class="s4-text-field"><input id="export-name" type="text" autocomplete="off" spellcheck="false"><label for="export-name">File Name</label></div>
         <div class="am-export-where"><div class="am-grow"><p class="am-muted">Folder</p><p class="am-path" id="export-folder"></p></div>
@@ -69,7 +69,7 @@
 
   box.addEventListener('click', function (e) {
     var b = e.target.closest('button'); if (!b || !at) return;
-    if (b.parentElement.id === 'export-what') { var what = b.value === 'invoices' ? 'invoices' : at.view; if (what !== at.what) choose(what); }
+    if (b.parentElement.id === 'export-what') { var what = b.value === 'screen' ? at.view : b.value; if (what !== at.what) choose(what); }
     else if (b.id === 'export-go') go();
     else if (b.id === 'export-usual') { at.folder = at.usual; look(true); }
     else if (b.id === 'export-show') AP.api.show_export().then(function (r) { if (AP.isError(r)) AP.say(r.error.message); });
@@ -96,7 +96,7 @@
       if (!$('export-what')) build();
       at = { view: view, what: view, ids: null, folder: null, usual: null, asked: 0, saving: false };
       var group = $('export-what'), own = group.querySelector('[value="screen"]');
-      group.hidden = view === 'invoices';
+      group.querySelector('[value="invoices"]').hidden = view === 'invoices';
       own.textContent = LABEL[view];
       group.querySelectorAll('button').forEach(function (b) { b.setAttribute('aria-pressed', String(b === own)); });
       ['export-name', 'export-folder', 'export-count', 'export-state'].forEach(function (id) { var el = $(id); if ('value' in el) el.value = ''; else el.textContent = ''; });

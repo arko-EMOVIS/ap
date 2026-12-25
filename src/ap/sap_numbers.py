@@ -34,7 +34,7 @@ from ap.model import Invoice, Setup
 from ap.sap_lines import PaidLine, RecordedLine, number_only, read_lines
 
 HOUSE = re.compile(
-    r"^(?P<vendor>.+?)\s+Inv(?:\.|oice)?(?:\s+no\.)?\s+(?P<number>.+)\s+"
+    r"^(?P<vendor>.+?)\s+(?:Inv(?:\.|oice)?|Cr\.)(?:\s+no\.)?\s+(?P<number>.+)\s+"
     r"(?P<m>\d{1,2})-(?P<d>\d{1,2})-(?P<y>\d{4})(?:\s+(?P<rest>.*))?$",
     re.I,
 )

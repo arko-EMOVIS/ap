@@ -126,33 +126,45 @@ def test_only_one_of_two_changes_is_wrong(today):
     assert sorted(marks) == [["GR", "wrong"], ["PR/PO", ""]]
 
 
-def test_a_misplaced_pdf_is_only_shown_never_moved(today, home):
+def test_a_misplaced_pdf_moves_only_when_asked(today, home):
     page = today
-    files = sorted(p.relative_to(home) for p in home.rglob("*.pdf"))
-    page.evaluate("""() => { window.shown = []; 
-        const add = (x) => async () => { shown.push(x); return {}; };
-        AP.api.show_in_folder = add('file'); AP.api.open_issue_folder = add('to'); }""")
+
+    def pdfs():
+        return sorted(p.relative_to(home) for p in home.rglob("*.pdf"))
+
+    files = pdfs()
     page.evaluate("AP.go('files')")
-    assert page.locator("[data-view=files]").get_by_role("button", name="Move").count() == 0
-    page.locator("#files-list [aria-selected=true]").focus()
-    before, count = page.evaluate(MARKS), page.locator("#files-list [role=option]").count()
-    page.wait_for_timeout(600)  # keys rest for a moment after a screen opens
-    page.keyboard.press("Enter")
-    page.wait_for_function("shown.join() === 'to,file'")  # the file's folder is in front
-    page.locator("#files-work [data-place=to]").click()
-    page.wait_for_function("shown.join() === 'to,file,to'")
-    assert page.locator("#files-work .s4-copy").count() == 0  # nothing to copy for a folder
-    page.locator("#files-list [aria-selected=true]").focus()
-    page.wait_for_timeout(600)
-    assert page.evaluate(MARKS) == before
-    page.keyboard.press("d")
+    button = page.locator("#files-copy")
+    page.wait_for_function("!document.querySelector('#files-copy').disabled")
+    assert "Move PDF" in button.inner_text() and pdfs() == files
+    count = page.locator("#files-list [role=option]").count()
+    name = page.locator("#files-work .am-place-file").inner_text()
+    page.wait_for_timeout(500)
+    button.dblclick()
+    page.locator(".s4-snackbar", has_text="Moved 1 PDF").wait_for()
     page.wait_for_function(
-        "n => document.querySelectorAll('#files-list [role=option]').length < n", arg=count)
-    page.locator("#files-foot [data-take-back]").first.click()
+        "n => document.querySelectorAll('#files-list [role=option]').length === n - 1", arg=count)
+    (new,) = set(pdfs()) - set(files)
+    assert new.name == name and len(pdfs()) == len(files) + 1  # it lay in another company
+    page.wait_for_function("!AP.store.refreshing", timeout=30_000)  # it stays away when read again
+    assert page.locator("#files-list [role=option]").count() == count - 1
+    page.locator("#files-foot li", has_text="Moved").get_by_role("button").click()
     page.wait_for_function(
         "n => document.querySelectorAll('#files-list [role=option]').length === n", arg=count,
         timeout=30_000)
-    assert sorted(p.relative_to(home) for p in home.rglob("*.pdf")) == files
+    assert pdfs() == files
+
+
+def test_the_folders_of_a_misplaced_pdf_open(today):
+    page = today
+    page.evaluate("""() => { window.shown = [];
+        const add = (x) => async () => { shown.push(x); return {}; };
+        AP.api.show_in_folder = add('file'); AP.api.open_issue_folder = add('to'); }""")
+    page.evaluate("AP.go('files')")
+    page.locator("#files-work [data-place=to]").click()
+    page.locator("#files-work [data-place=file]").click()
+    page.wait_for_function("shown.join() === 'to,file'")
+    assert page.locator("#files-work .s4-copy").count() == 0  # nothing to copy for a folder
 
 
 def test_remind_on_a_po_opens_that_person(app, page):

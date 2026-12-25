@@ -98,6 +98,14 @@ def test_every_view(snap, view):
     assert len(tables) == len(opened(data).sheetnames)
 
 
+def test_all_screens_in_one_workbook(snap):
+    book = opened(made(snap, "all"))
+    assert book.sheetnames == [
+        "Today", "Purchase Orders", "Purchase Requests", "Files", "Shared Invoices", "Lines",
+        "Open Invoices",
+    ]  # fmt: skip
+
+
 def test_text_stays_text_and_numbers_are_numbers(snap):
     ws = opened(made(snap, "invoices")).active
     assert ws.max_row == 2  # the paid one only when asked for

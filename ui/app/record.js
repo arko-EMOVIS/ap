@@ -50,7 +50,7 @@
     put('Invoice Number', i.number);
     if (!lacks('amount')) put(credit ? 'Amount, Credit Memo' : 'Amount', AP.money(Math.abs(i.amount), i.currency).replace(/^[^\d]+/, ''), AP.plain(Math.abs(i.amount)));
     if (!lacks('currency')) put('Currency', i.currency);
-    if (i.number) put('Description', i.vendor + ' Inv. ' + i.number);
+    if (i.number) put('Description', i.vendor + (credit ? ' Cr. ' : ' Inv. ') + i.number);
     r.pos.forEach(function (p, n) { put(nth('PO', n, r.pos.length), p); });
     /* as many of both: they go together, line by line */
     if (gl.length === cost.length) for (k = 0; k < gl.length; k++) { put(nth('GL', k, gl.length), gl[k]); center(k); }

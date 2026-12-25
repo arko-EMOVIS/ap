@@ -16,7 +16,7 @@ from datetime import date
 DAY = r"(\d{1,2})/(\d{1,2})/(\d{4})"
 RECORDED = re.compile(
     rf"^(?:\d{{1,2}}/\d{{1,2}}/\d{{4}}\s+)?(\d{{10}})\s+([A-Z]{{2}})\s+{DAY}\s+"
-    r"(.+)\s+Inv(?:\.\s*|\s+)(.+?)$",
+    r"(.+)\s+(?:Inv(?:\.\s*|\s+)|Cr\.\s*)(.+?)$",  # "Cr." is a credit memo
     re.I,
 )
 PAID = re.compile(

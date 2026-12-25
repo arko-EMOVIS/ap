@@ -11,7 +11,7 @@ It replaces the *AP Matching* workbook, not the tracker.
 
 | Part | Reads | Writes |
 |---|---|---|
-| Claude's daily run | tracker, exports, PDFs, `ap-marks.json`, `ap-lines.json` | `ap-results.json` (and, for now, `AP Matching.xlsx`) |
+| Claude's daily run | tracker, exports, PDFs, `ap-marks.json`, `ap-lines.json` | `ap-results.json` (`AP Matching.xlsx` only when Arko asks for it) |
 | The app | all of the above | `ap-marks.json`, `ap-history.json`, `ap-reminders.json`, `ap-lines.json`, `ap-activity.json`, `ap-progress.json`, `Exports/` in the data folder; its cache in `%LOCALAPPDATA%\AP` |
 | Arko | the app | the tracker, by hand |
 
@@ -50,7 +50,8 @@ Today, Reminders, Shared Invoices, Purchase Orders, Record in SAP, Invoice Filin
    not reach the tracker comes back under *Not in the Tracker Yet*. The same invoice twice is warned about at the top.
 2. **Reminders.** `docs/REMINDERS.md`.
 3. **File Issues** (a tab in Invoice Filing). PDFs in the wrong folder, missing, misnamed or unexplained. A wrong folder shows
-   the current and the correct one, and both open with one click; only a file name is there to copy. The app never moves a file here.
+   the current and the correct one, and both open with one click. *Move PDF* puts it in the folder the tracker says, and *Move N
+   PDFs* does all the certain ones (`src/ap/moving.py`), with Undo. Only a file name is there to copy; AP never renames.
 4. **Shared Invoices.** One invoice is one table: each person with their lines, what was billed, the GR in SAP and the GR
    to post. A person's table can be copied.
 5. **Purchase Orders.** What needs action first. One PO: what to do, one bar, its months (and how many more it
@@ -84,12 +85,12 @@ select nothing. Never write a cell, never save, never change a filter; if a filt
 1. The engine, the services, the page and the platform, in parallel on the contract.
 2. Put together; checked against the daily run's own output on real files (outside git).
 3. Independent review of the engine, the write paths and Go to Cell; then QA of every screen.
-4. Arko tries it beside the daily run for two weeks. Then the workbook can retire.
+4. Arko uses it for real from December 28, 2026. The workbook is made only on request.
 
 ## 5. Later, not now
 
 - A fill-in for Arko; several people at once.
-- Claude writing only the data file, and the workbook retiring.
+- PDFs that follow the tracker by themselves, without a click (needs hard rule 1 changed; asked).
 
 The first app (its own database, email intake, SAP entry, payments, reminders, stamping) was removed on December 22,
 2026. Its last version is commit `aaba62b`; its documents are in git history only.

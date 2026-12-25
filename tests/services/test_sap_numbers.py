@@ -1180,3 +1180,10 @@ def test_a_damaged_history_does_not_stop_filing(place, ready, bad):
     ws = ready()
     ws.activity.add("stamp", "Filed something", {"do": "stamp", "files": bad})
     assert only(ws.stamper.look(Ask(HALDEN_LINE), *ws._for_stamping())).state == "ready"
+
+
+def test_a_credit_memos_line_says_cr():
+    text = "Halden Fiber Cr. CM-7\t200.00\n5599000415\tRE\t12/02/2026\tAcme Cr. Union Inv. 5"
+    (one, two), _ = read_lines("5599000414\tRE\t12/02/2026\t" + text)
+    assert (one.vendor, one.invoice, one.amount) == ("Halden Fiber", "CM-7", 200.0)
+    assert (two.vendor, two.invoice) == ("Acme Cr. Union", "5")

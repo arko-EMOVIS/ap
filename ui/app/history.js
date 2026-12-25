@@ -1,9 +1,9 @@
 /* History: what was done in AP, newest first, by day, with Undo (src/ap/activity.py). */
 (function () {
   var AP = window.AP, h = AP.h, S = AP.store, $ = AP.$, root = $('history');
-  var KINDS = [['all', 'All'], ['changes', 'Changes'], ['reminder', 'Reminders'], ['line', 'Reassignments'], ['stamp', 'SAP'], ['export', 'Exports']];
-  var GROUP = { done: 'changes', wrong: 'changes', mark: 'changes', recorded: 'stamp', assign: 'line' };
-  var ICON = { done: 'check', wrong: 'close', mark: 'check', reminder: 'mail', line: 'edit', assign: 'people', stamp: 'tag', recorded: 'checklist', export: 'export' };
+  var KINDS = [['all', 'All'], ['changes', 'Changes'], ['reminder', 'Reminders'], ['line', 'Reassignments'], ['stamp', 'SAP and Filing'], ['export', 'Exports']];
+  var GROUP = { done: 'changes', wrong: 'changes', mark: 'changes', recorded: 'stamp', assign: 'line', move: 'stamp' };
+  var ICON = { done: 'check', wrong: 'close', mark: 'check', reminder: 'mail', line: 'edit', assign: 'people', stamp: 'tag', move: 'folder', recorded: 'checklist', export: 'export' };
   var PAGE = 200, shown = PAGE, kind = 'all', find = '';
 
   function day(a) { return AP.local(a.at).slice(0, 10); }
@@ -52,7 +52,7 @@
       if (!g || g.day !== d) days.push(g = { day: d, acts: [] });
       g.acts.push(a);
     });
-    var empty = !S.acts.length ? AP.empty('history', 'No Activity', 'Changes, reminders, stamps and exports appear here.')
+    var empty = !S.acts.length ? AP.empty('history', 'No Activity', 'Changes, reminders, filed PDFs and exports appear here.')
       : !all.length ? AP.empty('search', 'No Results', 'No activity matches this filter.', h`<button class="s4-button" data-variant="tonal" data-color="neutral" type="button" data-everything>Clear Filters</button>`) : '';
     AP.draw(root, h`${empty}${days.map(function (g) {
       return h`<section aria-label="${title(g.day)}"><h2 class="am-hist-day">${title(g.day)}</h2><ul class="am-hist-list">${rows(g.acts)}</ul></section>`;
