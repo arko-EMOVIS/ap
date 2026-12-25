@@ -58,8 +58,8 @@ def app_files() -> list[tuple[Path, str]]:
 def check(wheels: Path) -> None:
     """Stop when a library AP needs is not there: the zip would not open."""
     have = {w.name.split("-")[0].lower() for w in wheels.glob("*.whl")}
-    if missing := {"fonttools", "openpyxl", "pandas", "pydantic", "pymupdf", "pythonnet",
-                   "pywebview", "pywin32"} - have:
+    if missing := {"fonttools", "olefile", "openpyxl", "pandas", "pydantic", "pymupdf",
+                   "pythonnet", "pywebview", "pywin32"} - have:
         raise SystemExit(f"Not in {wheels}: {', '.join(sorted(missing))}")
 
 

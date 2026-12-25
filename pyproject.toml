@@ -9,6 +9,7 @@ description = "AP: the helper that works beside the accounts-payable tracker"
 requires-python = ">=3.12"
 dependencies = [
     "fonttools>=4.50",
+    "olefile>=0.47",
     "openpyxl>=3.1",
     "pandas>=2.2",
     "PyMuPDF>=1.24",
