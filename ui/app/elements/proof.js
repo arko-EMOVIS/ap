@@ -314,11 +314,11 @@
     var top = el.children[0], box = el.children[1], none = el.children[2], view = null, timer = 0, want = null;
     function load() { if (view && view.picking) return; if (want && box.getClientRects().length) { view = view || AP.viewer.mount(box); view.load(want.id, want.find); } }
     new ResizeObserver(load).observe(el);
-    function draw(html, fileId, find, missing) {
+    function draw(html, fileId, find, missing, title) {
       AP.draw(top, html);
       want = fileId ? { id: fileId, find: find || '' } : null;
       box.hidden = !fileId; none.hidden = !!fileId;
-      if (!fileId) AP.draw(none, AP.empty('document', 'PDF Not Found', missing || 'The PDF is not in the invoice folders.'));
+      if (!fileId) AP.draw(none, AP.empty('document', title || 'PDF Not Found', missing || 'The PDF is not in the invoice folders.'));
       clearTimeout(timer); timer = setTimeout(load, 120);      /* holding Down through the list loads only where you stop */
     }
     /* the viewer, once the column is on screen: Invoice Filing lets a person choose the stamp's spot on it */

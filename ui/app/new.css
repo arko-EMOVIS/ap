@@ -1,0 +1,25 @@
+/* New Invoices: the PDF, and beside it the tracker's fields */
+.am-new-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s4-space-3) var(--s4-space-2); align-items: start; }
+.am-new-field { display: flex; flex-direction: column; gap: var(--s4-space-1); min-inline-size: 0; }
+.am-new-field[hidden], #new-marks[hidden] { display: none; }
+.am-new-field:is([data-wide], :has(.am-picker)) { grid-column: 1 / -1; }
+.am-new-field [data-slot]:empty, .am-new-under:not(:has(*)), #new-others:empty, #new-top:empty { display: none; }
+.am-new-under { display: flex; flex-direction: column; gap: var(--s4-space-1); padding-inline: var(--s4-space-2); }
+.am-new-under > p { margin: 0; }
+.am-new-under > .am-warn { font-size: var(--md-sys-typescale-body-small-size); line-height: var(--md-sys-typescale-body-small-line-height); }
+.am-new-note { display: block; color: var(--md-sys-color-on-surface-variant); font-size: var(--md-sys-typescale-body-small-size); line-height: var(--md-sys-typescale-body-small-line-height); }
+.am-new-options { display: flex; flex-wrap: wrap; gap: var(--s4-space-1); }
+#new-marks { display: flex; flex-direction: column; gap: var(--s4-space-1); }
+#new-work > * { flex: none; }
+#new-work { padding-inline: var(--s4-space-1); }
+#new-work .am-new-file.s4-pane { gap: var(--s4-space-1); }
+.am-new-name { overflow-wrap: anywhere; font-weight: var(--md-sys-typescale-emphasized-body-large-weight); }
+.am-new-end { position: sticky; inset-block-end: calc(-1 * var(--s4-space-6)); margin-block-end: calc(-1 * var(--s4-space-6)); z-index: 1; padding-block: var(--s4-space-1) var(--s4-space-4); background: var(--am-page); }
+#new-list .am-rec-no { color: var(--md-sys-color-on-surface); font-size: var(--md-sys-typescale-body-large-size); font-variant-numeric: tabular-nums; }
+#new-list [aria-selected="true"] .am-rec-no { color: inherit; }
+#new-end { flex: 0 0 auto; display: flex; flex-direction: column; gap: var(--s4-space-1); padding-block-end: var(--s4-space-4); }
+#new-end:empty { display: none; }
+.am-new-folds { display: flex; flex-direction: column; align-items: flex-start; }
+@container am-detail (width >= 600px) { .am-rec.am-new { grid-template-columns: minmax(0, 1fr) clamp(calc(var(--s4-space-16) * 5), 40cqi, calc(var(--s4-space-16) * 7.5)); } }
+/* where the field in use is printed. The paper is always light, so is this */
+.am-viewer-spot { position: absolute; z-index: 2; pointer-events: none; border-radius: var(--md-sys-shape-corner-extra-small); background: color-mix(in srgb, var(--md-sys-color-primary) 14%, transparent); box-shadow: 0 0 0 2px var(--md-sys-color-primary); }

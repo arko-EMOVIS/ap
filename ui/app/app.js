@@ -89,6 +89,7 @@
     badge('shared', S.snap.shared.filter(function (s) { return S.owing(s).length; }).length, 'with a GR to post');
     status(); S4.commands.refresh(); AP.bar.draw();
   });
+  AP.on('new', function () { badge('new', AP.newView.left(), 'to save'); });
   AP.on('reminders', function () { var n = AP.remindersView.ready(); badge('reminders', n, n === 1 ? 'person to remind' : 'people to remind'); S4.commands.refresh(); });
   AP.on('state', function () {
     cover(); banner(); status();

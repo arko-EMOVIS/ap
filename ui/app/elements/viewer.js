@@ -156,10 +156,26 @@
     });
   };
 
+  /* mark one place on a page: box has page (from 1) and left, top, right, bottom as parts of the page as it is seen. It
+     waits for the PDF when that is still loading; null takes the mark off */
+  Viewer.prototype.spot = function (fileId, box) {
+    var v = this; v.spotted = box ? { file: fileId, box: box } : null;
+    v.area.querySelectorAll('.am-viewer-spot').forEach(function (m) { m.remove(); });
+    var page = box && v.fileId === fileId && v.pageEls[box.page - 1]; if (!page || v.rotation) return;
+    var m = document.createElement('div'); m.className = 'am-viewer-spot';
+    m.style.insetInlineStart = box.left * 100 + '%'; m.style.insetBlockStart = box.top * 100 + '%';
+    m.style.inlineSize = (box.right - box.left) * 100 + '%'; m.style.blockSize = (box.bottom - box.top) * 100 + '%';
+    page.appendChild(m);
+    var a = v.area.getBoundingClientRect(), r = m.getBoundingClientRect();
+    if (r.top < a.top || r.bottom > a.bottom || r.left < a.left || r.right > a.right) reveal(v.area, m, 'center');
+  };
+
   /* fileId comes from the snapshot; `find` is a word to mark once the page is drawn (what Claude read on it) */
   Viewer.prototype.load = function (fileId, find) {
     if (this.fileId === fileId && this.doc) return Promise.resolve();
     this.fileId = fileId; this.search.value = find || '';
+    /* a new invoice is still in its email: that is what opens */
+    var out = this.bar.querySelector('[data-act="external"]'), says = this.opens = /^mail-/.test(fileId) ? 'Open Email' : 'Open in PDF App'; out.setAttribute('aria-label', says); out.dataset.tooltip = says;
     return this.show(AP.api.pdf(fileId).then(function (r) { return AP.isError(r) ? r : { name: r.name, data: bytes(r.data) }; }));
   };
 
@@ -167,7 +183,7 @@
     this.setEnabled(false);
     this.state('<div class="s4-empty am-viewer-state"><span class="s4-empty-icon"><span class="s4-icon" data-icon="' + (code === 'cloud_only' ? 'cloud' : 'document') + '"></span></span>' +
       '<h3 class="s4-empty-title">' + esc(title) + '</h3><p class="s4-empty-text">' + esc(text) + '</p><div class="s4-row">' +
-      (TITLES[code] === TITLES.not_found ? '' : '<button class="s4-button" data-variant="tonal" data-color="neutral" type="button" data-broken="external">Open in PDF App</button>') +
+      (TITLES[code] === TITLES.not_found ? '' : '<button class="s4-button" data-variant="tonal" data-color="neutral" type="button" data-broken="external">' + (this.opens || 'Open in PDF App') + '</button>') +
       '<button class="s4-button" data-variant="text" data-color="neutral" type="button" data-broken="again">Try Again</button></div></div>', false);
     var v = this;
     this.area.querySelectorAll('[data-broken]').forEach(function (b) {
@@ -242,6 +258,7 @@
     });
     v.area.appendChild(frag);
     v.layout(false);
+    if (v.spotted) v.spot(v.spotted.file, v.spotted.box);
     v.shown = 0; v.track();
   };
 
@@ -409,7 +426,7 @@
     return this.relayout();
   };
 
-  Viewer.prototype.rotate = function () { if (!this.doc) return; this.rotation = (this.rotation + 90) % 360; return this.relayout(); };
+  Viewer.prototype.rotate = function () { if (!this.doc) return; this.rotation = (this.rotation + 90) % 360; if (this.spotted) this.spot(this.spotted.file, this.spotted.box); return this.relayout(); };
 
   /* choose a spot on page 1 for a stamp: it follows the pointer, a click (or the arrows and Enter) sets it, Escape stops.
      o: { fileId, lines, size: [width, height] in points, white, at: [x, y] or null, done(x, y), stop() }. The spot is the

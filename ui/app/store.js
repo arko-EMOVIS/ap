@@ -147,7 +147,7 @@
       return seen[k] = true;
     });
   };
-  S.BACK = { done: 'Reopen', wrong: 'Reopen', recorded: 'Mark as Not Recorded', stamp: 'Remove Stamp', move: 'Move Back', rename: 'Restore Name', assign: 'Unassign' };
+  S.BACK = { done: 'Reopen', wrong: 'Reopen', recorded: 'Mark as Not Recorded', stamp: 'Remove Stamp', move: 'Move Back', rename: 'Restore Name', save: 'Undo Save', assign: 'Unassign' };
   S.takeBack = function (a) {
     var id = a.undo && a.undo.key, r = a.kind === 'recorded' && S.snap.recorded[id];
     if (!r || !r.sap) return S.undo(a.id);

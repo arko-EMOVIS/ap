@@ -12,6 +12,7 @@
     { id: 'export', label: 'Export to Excel…', group: 'File', icon: 'export', shortcut: 'mod+e', keywords: 'spreadsheet save download', enabled: function () { return ready() && AP.exporter.can(AP.view()); }, run: function () { AP.exporter.open(AP.view()); } },
     { id: 'tracker', label: 'Open Tracker', group: 'File', icon: 'table', keywords: 'excel spreadsheet', enabled: ready, run: AP.openTracker },
     { id: 'folder', label: 'Choose AP Folder…', group: 'File', icon: 'folder', run: function () { AP.choose(); } },
+    { id: 'emails', label: 'Choose Email Folder…', group: 'File', icon: 'mail', enabled: ready, run: function () { AP.newView.choose(); } },
     { id: 'close', label: 'Close AP', group: 'File', icon: 'close', keywords: 'quit exit', run: function () { AP.api.window_action('close'); } },
     { id: 'undo', label: 'Undo', group: 'Edit', icon: 'undo', shortcut: 'mod+z', enabled: function () { return !!S.lastAct() || S.saving > 0; }, run: function () { S.undo(); } },
     { id: 'find', label: 'Search', group: 'Edit', icon: 'search', shortcut: 'mod+f', enabled: ready, run: function () {
@@ -26,13 +27,14 @@
     { id: 'reminders', label: 'Open Reminder Emails in Outlook', group: 'Invoice', icon: 'mail', keywords: 'email send gr po', enabled: function () { return ready() && AP.remindersView.any(); }, run: function () { AP.go('reminders'); } },
     { id: 'directory', label: 'People and Emails', group: 'Invoice', icon: 'people', keywords: 'directory email address manager', enabled: function () { return ready() && AP.remindersView.loaded(); }, run: function () { AP.remindersView.directory(); } },
     { id: 'go.today', label: 'Today', group: 'Go', icon: 'inbox', shortcut: 'mod+1', enabled: ready, run: go('today') },
-    { id: 'go.reminders', label: 'Reminders', group: 'Go', icon: 'mail', shortcut: 'mod+2', enabled: ready, run: go('reminders') },
+    { id: 'go.new', label: 'New Invoices', group: 'Go', icon: 'document', shortcut: 'mod+2', keywords: 'email msg pdf save pending', enabled: ready, run: go('new') },
+    { id: 'go.reminders', label: 'Reminders', group: 'Go', icon: 'mail', shortcut: 'mod+3', enabled: ready, run: go('reminders') },
     { id: 'go.files', label: 'File Issues', group: 'Go', icon: 'folder', keywords: 'files misplaced missing rename pdf folder', enabled: ready, run: go('files') },
-    { id: 'go.shared', label: 'Shared Invoices', group: 'Go', icon: 'people', shortcut: 'mod+3', enabled: ready, run: go('shared') },
-    { id: 'go.orders', label: 'Purchase Orders', group: 'Go', icon: 'cart', shortcut: 'mod+4', enabled: ready, run: go('orders') },
-    { id: 'go.metrics', label: 'Metrics', group: 'Go', icon: 'chart', shortcut: 'mod+7', enabled: ready, run: go('metrics') },
-    { id: 'go.record', label: 'Record in SAP', group: 'Go', icon: 'checklist', shortcut: 'mod+5', keywords: 'ready to record miro fb60 enter copy gl cost center wbs', enabled: ready, run: go('record') },
-    { id: 'go.sap', label: 'Invoice Filing', group: 'Go', icon: 'tag', shortcut: 'mod+6', keywords: 'stamp file sap numbers stamp 5500 1500 payment recorded file move pdf', enabled: ready, run: go('sap') },
+    { id: 'go.shared', label: 'Shared Invoices', group: 'Go', icon: 'people', shortcut: 'mod+4', enabled: ready, run: go('shared') },
+    { id: 'go.orders', label: 'Purchase Orders', group: 'Go', icon: 'cart', shortcut: 'mod+5', enabled: ready, run: go('orders') },
+    { id: 'go.metrics', label: 'Metrics', group: 'Go', icon: 'chart', shortcut: 'mod+8', enabled: ready, run: go('metrics') },
+    { id: 'go.record', label: 'Record in SAP', group: 'Go', icon: 'checklist', shortcut: 'mod+6', keywords: 'ready to record miro fb60 enter copy gl cost center wbs', enabled: ready, run: go('record') },
+    { id: 'go.sap', label: 'Invoice Filing', group: 'Go', icon: 'tag', shortcut: 'mod+7', keywords: 'stamp file sap numbers stamp 5500 1500 payment recorded file move pdf', enabled: ready, run: go('sap') },
     { id: 'go.history', label: 'History', group: 'Go', icon: 'history', shortcut: 'mod+h', enabled: ready, run: go('history') },
     { id: 'settings', label: 'Settings', group: 'File', icon: 'settings', shortcut: 'mod+comma', enabled: ready, run: go('settings') },
     { id: 'keys', label: 'Keyboard Shortcuts', group: 'Help', icon: 'info', enabled: ready, run: function () { AP.settings.show('keys'); } },
@@ -40,9 +42,9 @@
     { id: 'about', label: 'About AP', group: 'Help', icon: 'info', enabled: ready, run: function () { AP.settings.show('about'); } }
   ]);
   S4.commands.menu('ap', [
-    { label: 'File', items: ['refresh', 'export', 'tracker', '-', 'folder', 'settings', '-', 'close'] },
+    { label: 'File', items: ['refresh', 'export', 'tracker', '-', 'folder', 'emails', 'settings', '-', 'close'] },
     { label: 'Edit', items: ['undo', 'find'] },
-    { label: 'View', items: ['go.today', 'go.reminders', 'go.shared', 'go.orders', 'go.record', 'go.sap', 'go.files', 'go.metrics', 'go.history', '-', 'larger', 'smaller', 'normal', '-', 'dark'] },
+    { label: 'View', items: ['go.today', 'go.new', 'go.reminders', 'go.shared', 'go.orders', 'go.record', 'go.sap', 'go.files', 'go.metrics', 'go.history', '-', 'larger', 'smaller', 'normal', '-', 'dark'] },
     { label: 'Invoice', items: ['copy', 'reminders', 'directory'] },
     { label: 'Help', items: ['keys', 'updates', 'about'] }
   ]);

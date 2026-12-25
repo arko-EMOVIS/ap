@@ -35,6 +35,7 @@
 <link rel="stylesheet" href="app/history.css">
 <link rel="stylesheet" href="app/sap.css">
 <link rel="stylesheet" href="app/record.css">
+<link rel="stylesheet" href="app/new.css">
 <link rel="stylesheet" href="app/matching.css">
 </head>
 <body>
@@ -63,6 +64,7 @@
     <div class="s4-nav-rail-header"><button class="s4-icon-button" type="button" data-rail-toggle aria-expanded="false" aria-label="Expand Sidebar" data-label-expand="Expand Sidebar" data-label-collapse="Collapse Sidebar"><span class="s4-icon" data-icon="menu"></span></button></div>
     <div class="s4-nav-rail-items">
       <a class="s4-nav-item" href="#today" data-view="today" aria-current="page"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="inbox"></span></span><span class="s4-nav-label">Today</span><span class="am-count" id="count-today"></span></a>
+      <a class="s4-nav-item" href="#new" data-view="new"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="document"></span></span><span class="s4-nav-label">New Invoices</span><span class="am-count" id="count-new"></span></a>
       <a class="s4-nav-item" href="#reminders" data-view="reminders"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="mail"></span></span><span class="s4-nav-label">Reminders</span><span class="am-count" id="count-reminders"></span></a>
       <a class="s4-nav-item" href="#shared" data-view="shared"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="people"></span></span><span class="s4-nav-label">Shared Invoices</span><span class="am-count" id="count-shared"></span></a>
       <a class="s4-nav-item" href="#orders" data-view="orders"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="cart"></span></span><span class="s4-nav-label">Purchase Orders</span><span class="am-count" id="count-orders"></span></a>
@@ -97,6 +99,20 @@
           </section>
         </div>
         <div class="am-news-pop s4-glass" id="today-news" role="region" aria-label="Changed since yesterday" hidden></div>
+      </section>
+
+      <section class="s4-view am-fill" data-view="new" data-title="New Invoices" hidden>
+        <div class="s4-split am-split" id="new-split" data-resizable data-resize-key="ap-new">
+          <section class="s4-split-pane am-list" aria-label="New invoices">
+            <div class="am-list-top" id="new-top"></div>
+            <div class="am-scroll"><ul class="s4-list am-queue" id="new-list" data-style="segmented" role="listbox" aria-label="New invoices"></ul></div>
+            <div id="new-end"></div>
+          </section>
+          <section class="s4-split-pane am-detail" aria-label="The open invoice">
+            <div class="am-duo am-rec am-new" hidden><div class="am-main" id="new-work"></div><aside class="am-side" id="new-side" aria-label="The PDF"></aside></div>
+            <div class="am-finished" id="new-finished" hidden></div>
+          </section>
+        </div>
       </section>
 
       <section class="s4-view am-fill" data-view="orders" data-title="Purchase Orders" hidden>
@@ -263,6 +279,7 @@
 <script src="app/history.js"></script>
 <script src="app/search.js"></script>
 <script src="app/metrics.js"></script>
+<script src="app/new.js"></script>
 <script src="app/record.js"></script>
 <script src="app/sap.js"></script>
 <script src="app/matching.js"></script>
