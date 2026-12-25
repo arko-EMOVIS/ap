@@ -278,9 +278,16 @@ def test_what_the_tracker_lacks_is_no_box(record):
 
 
 def test_a_slow_double_click_records_one(app, record):
+    first = record.locator("#record-list [aria-selected=true]").get_attribute("data-value")
+    record.evaluate("window.clicked = Date.now()")
     record.locator("#record-done").click()
-    record.wait_for_timeout(600)
-    record.locator("#record-done").click()
+    record.wait_for_function(
+        """was => { const now = document.querySelector('#record-list [aria-selected=true]');
+            return now && now.dataset.value !== was && document.getElementById('record-done'); }""",
+        arg=first)
+    # the second click, 600 ms after the first however slow this computer is
+    record.evaluate("""() => { const real = Date.now; Date.now = () => window.clicked + 600;
+        document.getElementById('record-done').click(); Date.now = real; }""")
     record.wait_for_timeout(700)
     assert len(app.api.snapshot()["snapshot"]["recorded"]) == 1
 

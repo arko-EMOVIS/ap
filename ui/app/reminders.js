@@ -17,8 +17,22 @@
     if (!reads) { flying.push(call); call.then(function (r) { flying.splice(flying.indexOf(call), 1); if (AP.isError(r)) failedAt = Date.now(); }); }
     return call.then(function (r) { if (!AP.isError(r) && r.reminders && mine > taken) { taken = mine; take(r.reminders); } return r; });
   }
+  /* settings on their way to the file, one after the other: an answer to an earlier one does not have the later ones yet */
+  var onWay = [], turnOf = Promise.resolve();
+  function send(change) {
+    data.settings = Object.assign({}, data.settings, change); onWay.push(change);
+    function done(r) {
+      onWay.splice(onWay.indexOf(change), 1);
+      if (!r || AP.isError(r)) setTimeout(load, 0);   /* the page goes back to what the file has */
+      return r;
+    }
+    var going = turnOf.then(function () { return AP.api.set_reminder_settings(change); }).then(done, function (e) { done(); throw e; });
+    turnOf = going.catch(function () {});
+    return ask(going);
+  }
   function take(list) {
     error = ''; data = list;
+    onWay.forEach(function (x) { Object.assign(data.settings, x); });
     /* a tick on its way to the file is not in this answer yet: what the person just did stays */
     rows().forEach(function (x) { if (saving[x.id]) x.on = saving[x.id].on; });
     render(); renderDirectory(); fillSettings();
@@ -373,10 +387,10 @@
   $('rem-deadline').addEventListener('click', function () { AP.settings.show('reminders'); });
 
   function setting(change) {
-    var before = data.settings; data.settings = Object.assign({}, before, change); options();
-    return ask(AP.api.set_reminder_settings(change)).then(function (r) {
+    var going = send(change); options();
+    return going.then(function (r) {
       if (!AP.isError(r)) return true;
-      data.settings = before; options(); fillSettings(); AP.say(r.error.message);
+      options(); fillSettings(); AP.say(r.error.message);
     });
   }
 
@@ -670,9 +684,11 @@
     Object.keys(change).forEach(function (k) { if (change[k].trim() === data.settings[k]) delete change[k]; });
     if (!Object.keys(change).length) return Promise.resolve(true);
     var turn = ++saves;
-    return ask(AP.api.set_reminder_settings(change)).then(function (r) {
+    return send(change).then(function (r) {
       var saved = $('mail-saved');
-      if (AP.isError(r)) { AP.say(r.error.message); if (saved) saved.textContent = 'Not saved'; return false; }
+      if (AP.isError(r)) {
+        Object.keys(change).forEach(function (k) { if (!(k in typed)) typed[k] = change[k]; });   /* the words stay in the box, and the next save tries again */
+        AP.say(r.error.message); if (saved) saved.textContent = 'Not saved'; return false; }
       if (saved && turn === saves && !Object.keys(typed).length) saved.textContent = 'Saved';   /* not while newer words still wait */
       return true;
     });

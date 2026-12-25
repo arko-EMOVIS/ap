@@ -184,3 +184,21 @@ class Harness:
                 self._send(200, target.read_bytes(), ctype or "application/octet-stream")
 
         return Handler
+
+
+ANSWERED = "Object.keys(window.__apTestReturn).length === 0"
+
+
+def at_rest(app: Harness, page: Any, timeout: float = 60_000) -> None:
+    """The page is open and nothing goes on behind it: its own first refresh and the reading of the
+    PDFs for GST and QST have ended, and the page has their events. Before that, new data replaces
+    what a test put in the page, on a slow computer in the middle of the test."""
+    page.wait_for_function(
+        f"window.AP && AP.store && AP.store.phase === 'ready' && {ANSWERED}", timeout=timeout)
+    ws = app.api._current()
+    assert ws.wait(timeout / 1000) and ws.taxes.wait(timeout / 1000)
+    app.window.evaluate_js("window.__apTestRest = true")  # after the events that wait already
+    page.wait_for_function("window.__apTestRest === true", timeout=timeout)
+    page.evaluate("AP.store.reload()")
+    page.wait_for_function(f"!AP.store.refreshing && {ANSWERED}", timeout=timeout)
+    page.evaluate("window.__apTestRest = false")

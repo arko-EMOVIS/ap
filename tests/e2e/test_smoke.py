@@ -8,7 +8,7 @@ from playwright.sync_api import expect
 
 from ap.app.selftest import refresh_once
 
-from .harness import SHIM
+from .harness import SHIM, at_rest
 
 pytestmark = pytest.mark.e2e
 
@@ -72,7 +72,7 @@ def test_export_to_excel_writes_the_rows_on_screen(app, page):
     """It once saved headings only on four screens: the page sent an empty list for "all"."""
     snapshot = refresh_once(app.api)
     page.goto(app.url)
-    page.wait_for_function("window.AP && AP.store.phase === 'ready'", timeout=30_000)
+    at_rest(app, page)
     have = {
         "today": ("Today", snapshot["changes"]),
         "orders": ("Purchase Orders", snapshot["pos"]),
@@ -115,7 +115,7 @@ def test_export_to_excel_writes_the_rows_on_screen(app, page):
 def ready(app, page):
     snapshot = refresh_once(app.api)
     page.goto(app.url)
-    page.wait_for_function("window.AP && AP.store.phase === 'ready'", timeout=30_000)
+    at_rest(app, page)
     return snapshot
 
 
@@ -401,3 +401,24 @@ def test_a_tracker_missing_for_a_moment_can_be_tried_again(app, page, home):
     away.rename(tracker)
     cover.get_by_role("button", name="Try Again").click()
     page.wait_for_function("AP.store.phase === 'ready'", timeout=20000)
+
+
+def test_tracker_not_found_stays_when_something_ends_in_the_background(app, page, home):
+    snapshot = ready(app, page)
+    page.wait_for_function("!AP.store.refreshing")
+    tracker = next(p for p in home.glob("*Accounts Payable*.xlsx"))
+    away = tracker.with_name("away.tmp")
+    tracker.rename(away)
+    page.goto("about:blank")
+    page.goto(app.url)
+    again = page.locator("#cover").get_by_role("button", name="Try Again")
+    again.wait_for()
+    page.evaluate("AP.emit('taxes', { done: true, changed: 1 })")
+    page.evaluate("s => AP.emit('snapshot', { snapshot: s })", snapshot)
+    page.evaluate("AP.emit('refresh_failed', { message: 'It could not be read.' })")
+    page.wait_for_timeout(500)
+    page.evaluate("AP.emit('state')")
+    assert again.is_visible() and "Tracker Not Found" in page.locator("#cover").inner_text()
+    away.rename(tracker)  # it is back, and AP read it by itself
+    page.evaluate("s => AP.emit('snapshot', { snapshot: s })", snapshot)
+    page.wait_for_function("AP.store.phase === 'ready' && document.getElementById('cover').hidden")
