@@ -36,6 +36,7 @@
 <link rel="stylesheet" href="app/sap.css">
 <link rel="stylesheet" href="app/record.css">
 <link rel="stylesheet" href="app/new.css">
+<link rel="stylesheet" href="app/accrual.css">
 <link rel="stylesheet" href="app/matching.css">
 </head>
 <body>
@@ -70,6 +71,7 @@
       <a class="s4-nav-item" href="#orders" data-view="orders"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="cart"></span></span><span class="s4-nav-label">Purchase Orders</span><span class="am-count" id="count-orders"></span></a>
       <a class="s4-nav-item" href="#record" data-view="record"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="checklist"></span></span><span class="s4-nav-label">Record in SAP</span><span class="am-count" id="count-record"></span></a>
       <a class="s4-nav-item" href="#sap" data-view="sap"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="tag"></span></span><span class="s4-nav-label">Invoice Filing</span><span class="am-count" id="count-sap"></span></a>
+      <a class="s4-nav-item" href="#accrual" data-view="accrual"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="calendar"></span></span><span class="s4-nav-label">Accrual</span></a>
       <a class="s4-nav-item" href="#metrics" data-view="metrics"><span class="s4-nav-indicator"><span class="s4-icon" data-icon="chart"></span></span><span class="s4-nav-label">Metrics</span></a>
     </div>
     <div class="s4-nav-rail-footer">
@@ -216,6 +218,23 @@
         </div>
       </section>
 
+      <section class="s4-view am-fill" data-view="accrual" data-title="Accrual" hidden>
+        <div class="am-acc-top">
+          <button class="s4-button" data-variant="tonal" data-color="neutral" type="button" id="acc-month" data-menu="acc-months"></button>
+          <div class="s4-menu" id="acc-months" aria-label="Month"></div>
+          <div class="s4-button-group" data-connected data-select="single" data-fit="content" id="acc-show" aria-label="Show"><button class="s4-button" type="button" value="on" aria-pressed="true"></button><button class="s4-button" type="button" value="check" aria-pressed="false"></button><button class="s4-button" type="button" value="out" aria-pressed="false"></button></div>
+          <div class="s4-search" role="search"><span class="s4-icon" data-icon="search"></span><input class="s4-search-input" id="acc-find" type="text" placeholder="Find an Invoice or Vendor" aria-label="Find an invoice or vendor in the accrual" autocomplete="off" spellcheck="false"></div>
+          <span class="am-grow"></span>
+          <button class="s4-button" data-variant="text" data-color="neutral" type="button" id="acc-add-open"><span class="s4-icon" data-icon="add"></span>Add Invoice</button>
+        </div>
+        <div id="acc-add"><div data-slot="acc add"></div></div>
+        <div id="acc-notes"></div>
+        <div class="am-acc-body" id="acc-body">
+          <div class="am-acc-frame"><div class="s4-table-wrap" id="acc-table"></div></div>
+          <section class="am-acc-detail am-detail" id="acc-detail" aria-label="The open invoice" hidden><div class="am-duo"><div class="am-main" id="acc-work"></div><aside class="am-side" id="acc-side" aria-label="The PDF"></aside></div></section>
+        </div>
+      </section>
+
       <section class="s4-view am-fill am-metrics" data-view="metrics" data-title="Metrics" id="metrics" hidden>
         <div class="am-dash" id="metrics-dash"></div>
         <div class="s4-menu" id="metrics-periods" aria-label="Period" data-align="end">
@@ -280,6 +299,7 @@
 <script src="app/search.js"></script>
 <script src="app/metrics.js"></script>
 <script src="app/new.js"></script>
+<script src="app/accrual.js"></script>
 <script src="app/record.js"></script>
 <script src="app/sap.js"></script>
 <script src="app/matching.js"></script>

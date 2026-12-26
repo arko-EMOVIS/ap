@@ -201,7 +201,7 @@
     AP.say(text);
     acts.forEach(function (act) { AP.emit('undone', act); });
     return Promise.all([S.readActs(), S.reload()]).then(function () {
-      if (acts.some(function (act) { var d = (act.undo || {}).do; return d !== 'recorded' && (d !== 'mark' || act.kind === 'wrong'); })) S.recheck();
+      if (acts.some(function (act) { var d = (act.undo || {}).do; return d !== 'recorded' && d !== 'accrual' && (d !== 'mark' || act.kind === 'wrong'); })) S.recheck();
       return true;
     });
   }

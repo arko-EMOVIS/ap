@@ -32,7 +32,8 @@
     { id: 'go.files', label: 'File Issues', group: 'Go', icon: 'folder', keywords: 'files misplaced missing rename pdf folder', enabled: ready, run: go('files') },
     { id: 'go.shared', label: 'Shared Invoices', group: 'Go', icon: 'people', shortcut: 'mod+4', enabled: ready, run: go('shared') },
     { id: 'go.orders', label: 'Purchase Orders', group: 'Go', icon: 'cart', shortcut: 'mod+5', enabled: ready, run: go('orders') },
-    { id: 'go.metrics', label: 'Metrics', group: 'Go', icon: 'chart', shortcut: 'mod+8', enabled: ready, run: go('metrics') },
+    { id: 'go.metrics', label: 'Metrics', group: 'Go', icon: 'chart', shortcut: 'mod+9', enabled: ready, run: go('metrics') },
+    { id: 'go.accrual', label: 'Accrual', group: 'Go', icon: 'calendar', shortcut: 'mod+8', keywords: 'month end close gl wbs cost center coding', enabled: ready, run: go('accrual') },
     { id: 'go.record', label: 'Record in SAP', group: 'Go', icon: 'checklist', shortcut: 'mod+6', keywords: 'ready to record miro fb60 enter copy gl cost center wbs', enabled: ready, run: go('record') },
     { id: 'go.sap', label: 'Invoice Filing', group: 'Go', icon: 'tag', shortcut: 'mod+7', keywords: 'stamp file sap numbers stamp 5500 1500 payment recorded file move pdf', enabled: ready, run: go('sap') },
     { id: 'go.history', label: 'History', group: 'Go', icon: 'history', shortcut: 'mod+h', enabled: ready, run: go('history') },
@@ -44,7 +45,7 @@
   S4.commands.menu('ap', [
     { label: 'File', items: ['refresh', 'export', 'tracker', '-', 'folder', 'emails', 'settings', '-', 'close'] },
     { label: 'Edit', items: ['undo', 'find'] },
-    { label: 'View', items: ['go.today', 'go.new', 'go.reminders', 'go.shared', 'go.orders', 'go.record', 'go.sap', 'go.files', 'go.metrics', 'go.history', '-', 'larger', 'smaller', 'normal', '-', 'dark'] },
+    { label: 'View', items: ['go.today', 'go.new', 'go.reminders', 'go.shared', 'go.orders', 'go.record', 'go.sap', 'go.files', 'go.accrual', 'go.metrics', 'go.history', '-', 'larger', 'smaller', 'normal', '-', 'dark'] },
     { label: 'Invoice', items: ['copy', 'reminders', 'directory'] },
     { label: 'Help', items: ['keys', 'updates', 'about'] }
   ]);

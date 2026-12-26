@@ -31,6 +31,8 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.table import Table, TableStyleInfo
 
+from ap import accrual_table
+from ap.accrual_model import Accrual
 from ap.errors import APError
 from ap.folders import TRACKER, WORKBOOK
 from ap.io.safe import open_shared, retry_locked
@@ -102,6 +104,7 @@ VIEW_NAMES = {
     "shared": "Shared Invoices",
     "invoices": "Open Invoices",
     "metrics": "Metrics",
+    "accrual": "Accrual",
 }
 FILE_NAMES = {**VIEW_NAMES, "files": "File Issues", "all": "AP Review"}
 NOUNS = {
@@ -111,6 +114,7 @@ NOUNS = {
     "shared": ("shared invoice", "shared invoices"),
     "invoices": ("invoice", "invoices"),
     "metrics": ("sheet", "sheets"),
+    "accrual": ("invoice", "invoices"),
     "all": ("sheet", "sheets"),
 }
 
@@ -310,6 +314,17 @@ def _metrics(s: Snapshot, ids: list[str] | None) -> list[Sheet]:
     return out
 
 
+def _accrual(a: Accrual) -> Sheet:
+    """One line for each coding, as Copy Table has them."""
+    at = [accrual_table.HEADS.index(h) for h in accrual_table.MONEY]
+    cur = accrual_table.HEADS.index("Currency")
+    rows = [
+        [Cash(v, str(r[cur])) if n in at and v is not None else v for n, v in enumerate(r)]
+        for r in accrual_table.table(a)
+    ]
+    return Sheet("Accrual", accrual_table.HEADS, rows)
+
+
 def _all(s: Snapshot, ids: list[str] | None) -> list[Sheet]:
     """Every list in one workbook, in the order of the screens. Metrics has its own file."""
     return [x for view in (_today, _orders, _files, _shared, _invoices) for x in view(s, None)]
@@ -411,12 +426,23 @@ class Export:
     sheets: list[Sheet]
     count: int
     noun: str  # "changes", as it reads after the count
+    note: str = ""  # what a person has to know about it
 
 
-def make_export(snapshot: Snapshot, view: str, ids: Iterable[str] | None) -> Export:
+def make_export(
+    snapshot: Snapshot, view: str, ids: Iterable[str] | None, accrual: Accrual | None = None
+) -> Export:
+    """``accrual``: the month's, for its own sheet and as one of all."""
+    if view == "accrual" and accrual is not None:
+        sheet = _accrual(accrual)
+        count, none = sum(r.on for r in accrual.rows), accrual_table.uncoded(sheet.rows)
+        note = f"{none} {'line has' if none == 1 else 'lines have'} no coding." if none else ""
+        return Export([sheet], count, NOUNS[view][count != 1], note)
     if view not in VIEWS:
         raise APError("invalid_input", "AP cannot export that.")
     sheets = VIEWS[view](snapshot, None if ids is None else list(ids))
+    if view == "all" and accrual is not None:
+        sheets.append(_accrual(accrual))
     if view == "orders":
         count = sum(len(s.rows) for s in sheets)
     elif view == "shared":

@@ -1,4 +1,11 @@
-# Accrual (design draft, not built)
+# Accrual (pieces 1 to 6 built; GL exports are not)
+
+Built (December 25, 2026): which invoices, how much, their coding and shared invoices, as tested Python (`src/ap/accrual.py`,
+`src/ap/accrual_coding.py`, `src/ap/accrual_model.py`); the screen (`ui/app/accrual.js`, `src/ap/app/bridge_accrual.py`), the choices with
+Undo (`src/ap/accrual_store.py`, `src/ap/accrual_desk.py`), Copy Table and Export (`src/ap/accrual_table.py`, `src/ap/export.py`). No GL exports
+yet. Not tried: real data, and pasting into real Excel.
+
+Arko approved the new file `ap-accrual.json` (hard rule 2) on December 25, 2026.
 
 At month end: the invoices that are not recorded in SAP, each with a GL and a WBS or cost center, ready as an Excel file or to paste. It does what
 the `ap-accrual` skill does, from what AP already reads. AP posts nothing in SAP (hard rule 4).
@@ -58,7 +65,7 @@ The first that answers is selected; the others stay as choices.
 ## Exceptions
 | Case | What happens |
 |---|---|
-| No GL exports | Everything works; step 4 uses only AP's own months. One line says that earlier accruals in SAP were not searched |
+| No GL exports | Everything works; step 4 uses only AP's own months. |
 | PO with several codings | The line with that amount, else that text, else Check with all lines to choose from. Never divided by a guess |
 | Several POs in one cell | One line per PO when the PDF gave the amounts, else Check |
 | PO or PR not in SAP's lists | Said; the next source is used, as Likely at best |
@@ -72,7 +79,7 @@ The first that answers is selected; the others stay as choices.
 - **Reads:** the tracker, the PO list, both PR lists, Material Documents. Optional: GL line exports, one per company, in the SAP exports folder.
   **Writes:** `ap-accrual.json` (choices by month) in the data folder, and the Excel file through Export.
 - **Hard rules:** only rule 2 changes, for `ap-accrual.json`. Real GLs, WBS and names stay in `ap-setup.json` and the exports.
-- **Missing in the engine today:** the PR lists are read without GL and cost center (only the WBS); both columns are in the exports.
+- The PR lists are read with GL and cost center (a PR's lines, `coding`). No other answer of AP uses them.
 - **Not carried over from the skill:** its Excel script. AP makes a new file, so the tracker's links do not matter.
 - **The rules are now in two places.** The skill and AP must give the same answers; the skill's percentages map to AP's words.
 
@@ -88,6 +95,48 @@ another company is never Matched; currencies are never added; a missing GL expor
 1. What already has a GR is left out; only the rest is accrued.
 2. 1320 invoices are accrued **with** GST and QST.
 3. Recorded after the month's end: left out, one tick adds it.
+4. A GR dated after the month's end counts: what it covers is not accrued for that month.
+5. A GR in 1320 is always the subtotal, without GST and QST. So a GR of the whole subtotal is a full GR, and the invoice starts without a tick (the
+   second half is Claude's reading of this answer).
+6. AP keeps the choices in `ap-accrual.json`.
 
 Claude's reading, not confirmed: small negative lines stay on their own coding; the columns above; words, not percentages; no GL exports at first; in the
 sidebar all month without a count; when the whole net amount has a GR, only GST and QST are left, and the invoice starts without a tick.
+
+Claude's readings from the build, not confirmed:
+1. A GR dated after the month's end is taken off too, and AP says how much. For an invoice recorded after the month's end, only the GR dated
+   by the month's end is taken off. Confirmed (Arko, December 25, 2026): a GR dated later counts. The rule is `gr_counts` in `src/ap/accrual.py`.
+2. A GR within the tolerance of AP counts as a full one, so the invoice starts without a tick.
+3. A GR that may be another invoice's is taken off, with a note. A GR that Today only suggests from another PO is not taken off, with a note.
+   Nor is a GR in another currency than the invoice's, nor one that AP cannot give to one of several waiting invoices: each says so.
+4. Also without a tick: a Payment Date with no Date Recorded, recorded in AP but not in the tracker, no readable invoice date, status or company.
+5. Entered twice is the same vendor, number, company, amount, currency and PR/PO (an empty PR/PO is no other one; an amount
+   within the tolerance of AP is the same): the recorded one counts, else
+   the first that AP can read and that is for this month; the others start without a tick. When one of these differs, all stay, with a note.
+   A copy never makes a GR sure: what counts is what the invoice would have without it.
+6. An invoice and its own credit memo are two rows, also when the GR covers the net: +150 and -150. A cloud credit memo that is already in the
+   parts of its invoice starts without a tick while that invoice belongs to this accrual, ticked or not, or has a GR for all of it. It is on its own
+   when AP itself left that invoice out for another reason, such as paid or for a later month. One dated after
+   the month's end does not lower that month's accrual.
+7. A PO's line found by its text is Likely; the line's words must all be in the description. A PR's line with the amount is Likely too.
+   A line with no coding, or on a closed WBS, that is not fully invoiced could be the invoice's: Check, unless another line alone has the amount.
+   A fully invoiced line is not found by its amount, unless the invoice is recorded.
+8. Fewer than 3 earlier invoices of the vendor with a coding: selected, but Check. When they differ, or a PO has several codings and no line
+   fits, nothing is selected.
+9. Without a coding for every part, GST and QST of a split invoice go on its coding only when all parts have the same one, else Check.
+10. A PO of another vendor or currency, or a PO without a GL or without a WBS and cost center: its coding is selected as Check.
+11. A choice stays when the amount in the tracker changed, as Check, but a typed amount or split is not used then, nor when its GR,
+    credit memos or currency changed; AP says which. A choice of a coding that differs from the PO is Likely, as the table says.
+12. For a part of a shared invoice its PO decides; another coding in the tracker makes it Likely.
+13. A part whose GR is more than billed by more than the tolerance is Check, and the invoice stays ticked.
+
+Claude's readings from the screen, not confirmed:
+1. In the copy and in Excel an invoice's Amount is on its first line only, so the column adds up. Only ticked invoices are there; a part
+   with nothing left to accrue is not. The part's name follows the description.
+2. To Check counts Likely, Check and No Match. Earlier accruals are offered from AP's own months only where a person chose a coding.
+3. A split is for an ordinary invoice; the parts of a shared one get their own coding instead. The lines must add up before Save.
+4. Accrual is Ctrl+8 now and Metrics Ctrl+9.
+5. A choice belongs to an invoice by its company, vendor and number, and by its amount, currency, date and PR/PO too when several
+   had or have those, or it has no number (`src/ap/accrual_who.py`). When AP cannot tell which one it was, it uses the choice for none, marks
+   the rows it may be for Check, and names above the table what was chosen. Choosing again on such a row, or Undo in History, ends that.
+6. When two windows change different things of one invoice, both stay. When they change the same thing, the later one counts, with Undo.

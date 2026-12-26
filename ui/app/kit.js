@@ -43,6 +43,13 @@
   AP.money = function (n, cur) { if (n == null) return ''; var t = sign(cur) + digits(n, 2); return n < 0 ? '(' + t + ')' : t; };
   /* what is pasted into SAP or a cell: the number alone */
   AP.plain = function (n) { return (n < 0 ? '-' : '') + Math.abs(n).toFixed(2); };
+  /* an amount a person typed: '' for nothing, { error } when it is none */
+  AP.readMoney = function (text) {
+    text = text.trim(); if (!text) return '';
+    var t = text.replace(/^(\(?-?)\s*(?:CAD|USD|EUR|GBP|MXN)?\s*[$€£]?\s*/i, '$1'), less = /^\(.*\)$/.test(t) || /^-|-$/.test(t);
+    t = t.replace(/^[(-]+|[)-]+$/g, '').trim();
+    return /^(\d{1,3}(,\d{3})+|\d+)?(\.\d{1,2})?$/.test(t) && /\d/.test(t) ? (less ? -1 : 1) * +t.replace(/,/g, '') : { error: 'Enter an amount, such as 1,234.50.' };
+  };
   AP.short = function (n, cur) {
     var a = Math.abs(n), t = a >= 999500 ? digits(a / 1e6, 1) + 'M' : a >= 10000 ? digits(a / 1000, 0) + 'K' : a >= 1000 ? digits(a / 1000, 1) + 'K' : digits(a, 0);
     return (n < 0 ? '-' : '') + sign(cur) + t;

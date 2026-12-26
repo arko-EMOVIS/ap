@@ -98,10 +98,13 @@ then made simpler and reviewed again: no file lost, replaced or wrongly moved.
 The screen is `ui/app/new.js` with `src/ap/app/bridge_new_invoices.py`; `src/ap/tracker_row.py` makes the row for the tracker. The email folder is chosen
 on the screen or in Settings, Folder, and kept in the app's own settings on this computer. The made-up company has such a folder (`ap.demo.emails`).
 
+**Confirmed by Arko (December 25, 2026):** the look of the screen; Passthrough is left empty, with a note, when an earlier 1391 invoice of the vendor
+was one; a number Excel would change (like 10-2026, which is rare) is left out of the row and has its own copy box.
+
 **The screen, Claude's reading, not confirmed by Arko:**
 - An invoice that the tracker has with the same amount is under Already in Tracker, folded at the foot, and not in the count. With another amount it stays in To Save.
 - The row holds the values as they were when the PDF was saved. To change one, Undo Save comes first.
-- Recorder is the name that is most frequent in the tracker's newest 30 rows. Passthrough is left empty, with a note, when an earlier 1391 invoice of the vendor was one.
+- Recorder is the name that is most frequent in the tracker's newest 30 rows.
 - With PR/PO `N/A`, GL and WBS/Cost Center come from the vendor's last invoices without a PO in that company, only when those all agree.
 - A number Excel would change is left out of the row. Its copy box holds an apostrophe before the number, to paste inside the cell.
 - GST and QST show for 1320 and Tax for the other companies, unless AP found a value.

@@ -5,7 +5,7 @@ A copy is made again only when the source's time or size changed, and keeps the 
 the engine can keep what it parsed. The exports' folder keeps its name: the date is in it.
 
 Another version of a file gets a folder of its own, so a refresh that fails or refuses its files
-never touches the copies of the last good one: New Invoices reads those again later.
+never touches the copies of the last good one: Accrual and New Invoices read those again later.
 """
 
 from __future__ import annotations

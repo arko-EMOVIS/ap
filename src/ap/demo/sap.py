@@ -69,16 +69,30 @@ def _write(path: Path, headers: list[str], rows: list[list], formats: dict[str, 
     wb.save(path)
 
 
+GLS = ("604000", "604200", "616000", "622600", "623100", "626000")
+
+
+def _coding(w: World, p: Po) -> tuple[str, str]:
+    """The GL and cost center of a PO of which the scene says nothing: a vendor always has the
+    same. One vendor's POs have no cost center."""
+    if p.wbs or p.cost_center:
+        return p.gl, p.cost_center
+    vid = w.vid(p.vendor)
+    cost = "" if p.vendor == "Aster Field Events" else f"{p.company}0{100 * (vid % 3 + 1)}"
+    return GLS[vid % len(GLS)], cost
+
+
 def po_rows(w: World) -> list[list]:
     out = []
     for p in w.pos.values():
+        gl, cost = _coding(w, p)
         for ln in p.lines:
             out.append([
                 f"{p.number}/{ln.line}", None, p.owner.upper(), ln.text[:40], r2(ln.value),
                 r2(ln.received), r2(ln.invoiced), r2(ln.value - ln.received),
                 r2(ln.value - ln.invoiced), _when(w.day(-p.delivery_in)), p.number, p.status,
-                _sap_name(p.vendor), str(p.company), p.cost_center or None, p.currency, None,
-                p.gl, 1.0, None, str(w.vid(p.vendor)), p.wbs or None,
+                _sap_name(p.vendor), str(p.company), cost or None, p.currency, None,
+                gl, 1.0, None, str(w.vid(p.vendor)), p.wbs or None,
             ])
     for o in w.other_pos:
         out.append([
@@ -133,19 +147,20 @@ def pr_rows(w: World) -> tuple[list[list], list[list]]:
     rtp: list[list] = []
     mp: list[list] = []
 
-    def add(number, po, status, company, creator, text, value, currency, source, vendor, wbs):
+    def add(number, po, status, company, creator, text, value, currency, source, vendor, wbs,
+            cost_center="", gl="69990000"):
         minor = source == "mp"
         (mp if minor else rtp).append([
             f"{number}/10", f"{po}/10" if po else None, None, status, _plant(company), "E09",
             creator, "52999", text[:40], None, _when(w.day(-30)), 1.0, r2(value), str(company),
-            _sap_name(vendor) if minor else None, None, "69990000",
+            _sap_name(vendor) if minor else None, cost_center or None, gl,
             str(w.vid(vendor) if vendor in VENDORS else 900900) if minor else None, wbs or None,
             currency, None,
         ])
 
     for q in w.prs.values():
         add(q.number, q.po, q.status, q.company, q.created_by, q.text, q.value, q.currency,
-            q.source, q.vendor, q.wbs)
+            q.source, q.vendor, q.wbs, q.cost_center, q.gl)
     # the requisitions behind past POs: converted, so they suggest nothing
     named = {q.po for q in w.prs.values()}
     open_rows = {part.strip().split("-")[0] for r in w.rows if not r.recorded
@@ -156,7 +171,7 @@ def pr_rows(w: World) -> tuple[list[list], list[list]]:
         value = sum(ln.value for ln in p.lines)
         source = "mp" if value < 5000 else "rtp"
         add(w.number("2099"), p.number, "Approved", p.company, p.owner, p.lines[0].text, value,
-            p.currency, source, p.vendor, "")
+            p.currency, source, p.vendor, "", *reversed(_coding(w, p)))
     for q in w.other_prs:
         add(q["pr"], q["po"], "Approved", q["company"], "Noor Haddad", "Fournitures atelier",
             q["value"], q["currency"], "rtp", "", "")

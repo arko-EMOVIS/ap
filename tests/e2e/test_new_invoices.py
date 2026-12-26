@@ -159,6 +159,11 @@ def test_a_scan_typed_and_saved_from_the_keyboard(new, home):
     field(page, "description").focus()
     page.keyboard.type("Cooler bottles")
     page.keyboard.press("Control+Enter")  # what was just typed counts
+    # saved, or the reason it was not: a failure shows which
+    page.wait_for_function("""() => AP.$('count-new').textContent === '8'
+        || (AP.$('new-told') || {}).textContent""", timeout=20_000)
+    said = page.locator("#new-told")
+    assert (said.inner_text() if said.count() else "") == ""
     expect(page.locator("#count-new")).to_have_text("8")
     assert len(pending(home, "Cinder Valley Water Inv. CVW-5602 12-1-2026 $1,212.35.pdf")) == 1
     pick(page, "CVW-5602")
